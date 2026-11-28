@@ -64,7 +64,7 @@ const listCursor = z.tuple([z.int().nonnegative(), z.uuid(), z.string(), z.strin
 const fileCursor = z.tuple([z.uuid(), z.int().positive(), z.string()])
 const revisionCursor = z.tuple([z.uuid(), z.int().positive()])
 
-function decodeCursor<S extends z.ZodType>(cursor: string, schema: S): z.output<S> {
+export function decodeCursor<S extends z.ZodType>(cursor: string, schema: S): z.output<S> {
   try {
     // Forge's longest cursor is a file tuple containing a path of at most 512 UTF-16 code units.
     if (cursor.length > 4096) throw new Error('Cursor length exceeds limit')

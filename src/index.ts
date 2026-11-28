@@ -17,6 +17,7 @@ import { manageUi } from './manage/ui'
 import { manageUpload } from './manage/upload'
 import { read } from './read'
 import { readHeaders } from './read/headers'
+import { shortHost } from './short'
 
 function managePage(response: Response, locale: Config['locale']): Response {
   const result = manageHeaders(response)
@@ -33,8 +34,12 @@ export default {
     const url = new URL(request.url)
     const host = request.headers.get('Host')
     if (host !== null && host.toLowerCase() !== url.host) return new Response('Not found', { status: 404 })
-    // Theme assets and browser icon fallbacks are public on both configured origins.
-    if (url.origin === config.readOrigin || url.origin === config.manageOrigin) {
+    // Theme assets and browser icon fallbacks are public on every configured origin.
+    if (
+      url.origin === config.readOrigin ||
+      url.origin === config.manageOrigin ||
+      url.origin === config.shortOrigin
+    ) {
       if (
         url.pathname.startsWith(themePrefix) ||
         url.pathname === '/_theme' ||
@@ -46,6 +51,10 @@ export default {
       if (icon) return icon
     }
     const runtime: Runtime = { config, env }
+    if (url.origin === config.shortOrigin) {
+      runtime.config = instance.locales[visitorLocale(request, config.locale)]
+      return shortHost(request, url, runtime, ctx)
+    }
     if (url.origin === config.readOrigin) {
       if (url.pathname.startsWith(previewPrefix)) return galleryPreview(request, url, runtime, 'public')
       if (url.pathname === languagePath) return setLanguage(request, url.origin, readHeaders())

@@ -83,6 +83,27 @@ For a first publish, call `publish` with:
 
 Open the returned URL in your browser. It is private until a publisher changes visibility; a valid share link is a separate access path.
 
+## Short links
+
+These tools and the short-link rule in `initialize` instructions are available only when `SHORT_ORIGIN` is configured. Short links are public: anyone with the code can follow it, including to a share URL. Get explicit user approval before creating, retargeting or deleting a short link. Any active member can read; writes require publisher or admin (including publisher bots).
+
+| Tool                     | Inputs                       | Result                                                       |
+| ------------------------ | ---------------------------- | ------------------------------------------------------------ |
+| `create_short_link`      | `target`, `code?`            | The short link; omit `code` to generate one.                 |
+| `update_short_link`      | `code`, `target`             | The short link with the same code, totals and visit history. |
+| `delete_short_link`      | `code`                       | `{}`; deletes the link and its visits and frees the code.    |
+| `list_short_links`       | `query?`, `cursor?`          | `{shortLinks, nextCursor?}`                                  |
+| `get_short_link_stats`   | `code`, `days?`              | The short link plus `stats`.                                 |
+| `list_short_link_visits` | `code?`, `since?`, `cursor?` | `{visits, nextCursor?}`                                      |
+
+A short link returns `code`, the short `url`, `target`, all-time `visits` and `nonBotVisits`, `createdBy: {id, name, kind}`, `createdAt` and `updatedAt`. A `target` is `{type: "url", url}` or `{type: "share", shareLinkId, slug, active}`. The share object never includes the key or share URL; `active` is false if the share is revoked or purged or its artefact is deleted. After purge, `shareLinkId` and `slug` are null.
+
+- **Targets:** pass an absolute HTTP(S) URL of at most 4,096 characters, with no credentials and not on the short origin. For this instance's read-origin `/s/` URLs, only an active share URL of a live artefact is allowed: `/s/<slug>/<key>` with an optional final slash, no extra path, query or fragment. A renamed slug can resolve to its current artefact. Forge stores only the share link ID, never the share URL or key.
+- **Errors:** `forbidden` for a viewer write; `conflict` for a code already in use; `not_found` for an unknown code or a missing or inactive share target; `invalid_input` for an invalid target, cursor or [malformed or reserved code](spec.md#5-data-model). Codes are case-sensitive.
+- **List:** up to 50 links per page in binary code order. `query` matches a substring of the code or external target, ignoring ASCII case, and is limited to 200 characters. Reuse `nextCursor` with the same query.
+- **Stats:** `days` is 1–365 (default 30), ending today in UTC. `stats` includes `days`, `since` (`YYYY-MM-DD`), window totals `visits` and `nonBotVisits`, and breakdowns `byDay`, `byCountry` and `byReferrer`. Each row has both counters and a `day`, `country` or `host` field, respectively. Days are ascending; country and referrer each return up to 50 entries by descending visits, with `null` for an unknown country or absent referrer.
+- **Export:** visits are `{code, at, country, referrerHost, bot, browser}`, ordered by ascending `at` then internal visit ID, up to 500 per page. Omit `code` to export all links; `since` is an inclusive lower bound in milliseconds. Reuse `nextCursor` with the same `code` and `since`.
+
 ## Upload binary or large files
 
 1. Compute byte count and lowercase SHA-256 from the file you will upload:

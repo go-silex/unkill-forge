@@ -1,11 +1,12 @@
 # Forge architecture
 
-Forge is one Cloudflare Worker per team. `src/index.ts` validates configuration and dispatches by exact HTTPS origin before handling a request. The deploy template deliberately starts without public routes; [self-hosting](self-hosting.md) explains how to attach both origins with Custom Domains.
+Forge is one Cloudflare Worker per team. `src/index.ts` validates configuration and dispatches by exact HTTPS origin before handling a request. The deploy template starts without public routes; [self-hosting](self-hosting.md) explains how to attach the read and manage origins and the optional `SHORT_ORIGIN` with Custom Domains.
 
 | Boundary                     | Responsibility                                                                                                                                                                        |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Read origin, `src/read/`     | Delivers published files and the landing page, serves `/a/<slug>/` and `/s/<slug>/<key>/`, and redeems private read handoffs. It never hosts management.                              |
 | Manage origin, `src/manage/` | Sign-in, UI, OAuth, MCP, streamed uploads and read handoffs. It does not serve artefacts as web content; authorized MCP `read_file` can return file text.                             |
+| Short origin, `src/short/`   | Optional public code redirects, branded error pages and assets. No artefact delivery or management.                                                                                   |
 | Core, `src/core/`            | Holds role and lifecycle policy, D1 queries, publish compare-and-set, guarded R2 I/O and scheduled maintenance. Adapters translate HTTP/MCP messages; they do not own the data model. |
 
 | Binding        | What it stores                                                                                                                                                                                                                    |
@@ -19,6 +20,7 @@ Forge is one Cloudflare Worker per team. `src/index.ts` validates configuration 
 1. **Read:** resolve an artefact or alias and enforce the requested canonical or share access mode in D1. For a missing private session, a top-level navigation hands off to the manage origin to sign in. The manage origin posts a single-use, browser-bound code back to the read origin. The read cookie is host-only and tied to the live manage session. A valid read resolves the file at the current head and streams it from R2 (single byte range when supported). Public conditional responses still recheck access; private and share content is not cached.
 2. **Publish:** OAuth or an API token authenticates to the manage host, which rechecks current role. Inline bytes are hashed and stored in R2 first; alternatively a capability PUT streams and verifies a binary before `publish` can use its upload ID. One D1 batch checks slug ownership and head, writes the new revision and manifest, consumes upload IDs, advances the head, audits and prunes up to two outdated revisions. A retry never partially publishes a head. A retained revision can be restored by copying references, not bytes.
 3. **Delete:** soft deletion immediately hides canonical and share reads and reserves the slug. An administrator can restore during the 30-day window if purge has not started. Renames and aliases bind to stable artefact IDs so old URLs do not resolve to an unrelated artefact that later reuses a slug.
+4. **Short links:** `core/short-links.ts` manages codes and targets; `core/short-redirect.ts` resolves active targets; `core/visits.ts` classifies visits and aggregates statistics. On a `GET` redirect, the short adapter uses `waitUntil` to record the visit in the background without delaying the response. The visit and counter increments share one D1 batch; a recording failure does not change the redirect.
 
 ## Manage UI
 
