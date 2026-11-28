@@ -18,7 +18,6 @@ import {
 } from './revision-entry'
 import { generateShareKey, sealShareKey, unsealShareKey, validShareKey } from './share-keys'
 import { type ShareLinkMetadata, shareLinkColumns, trackShareUse } from './share-usage'
-import type { Visit } from './visits'
 
 type ErrorCode = 'not_found' | 'forbidden' | 'conflict' | 'invalid_input' | 'too_large'
 export class ArtefactError extends Error {
@@ -379,7 +378,6 @@ export async function shareRead(
   path: string | undefined,
   pathname: string,
   ctx: ExecutionContext,
-  visit: Visit | null,
 ) {
   const keyHash = await hashSecret(key)
   const link = await db
@@ -401,8 +399,9 @@ export async function shareRead(
     if (entry !== null) return { kind: 'entry', path: encodeFilePath(entry) } as const
   }
   if (resolved.kind !== 'serve') return resolved
-  trackShareUse(db, ctx, { id: link.id, lastUsedAt: link.lastUsedAt }, visit)
-  return resolved
+  trackShareUse(db, ctx, { id: link.id, lastUsedAt: link.lastUsedAt })
+  // The reader counts a visit only once the bytes are served.
+  return { ...resolved, shareId: link.id }
 }
 
 export async function readFile(

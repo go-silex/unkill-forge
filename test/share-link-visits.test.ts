@@ -74,7 +74,7 @@ async function shared(call: Call, slug = 'deck') {
   return { ...share, key: new URL(share.url).pathname.split('/')[3] as string }
 }
 
-it('counts page views and downloads, but not subresources, frames, prefetches or redirects', async () => {
+it('counts page views and downloads, but not subresources, frames, prefetches, redirects or unserved files', async () => {
   const send = runtime()
   const call = await bot(send)
   const { id, url, key } = await shared(call)
@@ -94,6 +94,7 @@ it('counts page views and downloads, but not subresources, frames, prefetches or
   expect(pdf.headers.get('cache-control')).toBe('private, no-store')
   // Without fetch metadata, a request accepting HTML counts; this one is a bot by its user agent.
   expect((await open('', { Accept: 'text/html', 'User-Agent': 'curl/8.0' })).status).toBe(200)
+  expect((await open('report.pdf', { ...download, Range: 'bytes=999-' })).status).toBe(416)
   for (const [path, headers, method] of [
     ['site.css', { 'Sec-Fetch-Mode': 'no-cors', 'Sec-Fetch-Dest': 'style' }],
     ['', { 'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Dest': 'iframe' }],
@@ -172,6 +173,26 @@ it('serves the file when the visit write fails', async () => {
   expect((await call('list_share_links', { slug: 'deck' })).shareLinks[0]).toMatchObject({
     visits: 0,
     lastUsedAt: expect.any(Number),
+  })
+})
+
+it('keeps the earliest and latest visit times when visits are written out of order', async () => {
+  const send = runtime()
+  const call = await bot(send)
+  const { url } = await shared(call)
+  const now = vi.spyOn(Date, 'now')
+  try {
+    for (const at of [2_000_000, 1_000_000, 1_500_000]) {
+      now.mockReturnValue(at)
+      expect((await send(url, { headers: page })).status).toBe(200)
+    }
+  } finally {
+    now.mockRestore()
+  }
+  expect((await call('list_share_links', { slug: 'deck' })).shareLinks[0]).toMatchObject({
+    visits: 3,
+    firstVisitAt: 1_000_000,
+    lastVisitAt: 2_000_000,
   })
 })
 

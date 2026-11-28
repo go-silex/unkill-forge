@@ -10,17 +10,17 @@ import { galleryQueryLimit, gallerySearch } from '../core/gallery-search'
 import { handoffChallenge, readBoundSession, redeemHandoff, validHandoffState } from '../core/handoffs'
 import { randomSecret } from '../core/index'
 import { artefactPath, maxReadReturnLength, readReturnPath, sharePath } from '../core/read-path'
-import { classifyVisit } from '../core/visits'
 import { time } from '../dates'
 import { Gallery, GalleryViews, galleryView } from '../gallery'
 import { DocumentHead } from '../head'
-import { isDocumentNavigation, isVisitNavigation, readBoundedBody, readCookie, writeCookie } from '../http'
+import { isDocumentNavigation, readBoundedBody, readCookie, writeCookie } from '../http'
 import { messages } from '../i18n'
 import { LanguageSwitch } from '../language-switch'
 import { TagChips } from '../tag-chips'
 import { serveFile } from './file'
 import { readHeaders } from './headers'
 import { documentResponse, handoffStatus, notFound, statusPage } from './pages'
+import { countShareVisit } from './share-visits'
 
 const stateCookie = '__Host-forge-state'
 const readSessionCookie = '__Host-forge'
@@ -241,8 +241,7 @@ export async function read(
     if (url.pathname.startsWith('/s/')) {
       const target = sharePath(url.pathname)
       if (!target) return notFound(config, head)
-      const visit = isVisitNavigation(request) ? classifyVisit(request) : null
-      decision = await shareRead(runtime, target.slug, target.key, target.path, url.pathname, ctx, visit)
+      decision = await shareRead(runtime, target.slug, target.key, target.path, url.pathname, ctx)
     } else {
       const target = artefactPath(url.pathname)
       if (target) {
@@ -255,7 +254,9 @@ export async function read(
     switch (decision?.kind) {
       case 'serve': {
         const isPublic = 'public' in decision && decision.public === true
-        return await serveFile(request, runtime.env.BLOBS, decision.file, isPublic, config.allowIndexing)
+        const served = serveFile(request, runtime.env.BLOBS, decision.file, isPublic, config.allowIndexing)
+        if ('shareId' in decision) countShareVisit(runtime, ctx, decision.shareId, request, await served)
+        return await served
       }
       case 'slash':
         return redirect(`${url.pathname}/${url.search}`, 301)
