@@ -2,8 +2,9 @@ import { base64url } from 'jose'
 import { z } from 'zod'
 import type { Config, Runtime } from '../config'
 import { ArtefactError, checkMember, decodeCursor } from './artefacts'
-import { auditChange, hashSecret, type Member } from './index'
+import { auditChange, type Member } from './index'
 import { trimLookahead } from './pagination'
+import { resolveTarget } from './short-targets'
 import { maxStatsDays, shortLinkVisits, type Visit, visitStats } from './visits'
 
 const codePattern = /^[A-Za-z0-9][A-Za-z0-9._~-]{0,63}$/
@@ -16,7 +17,6 @@ const reservedCodes = [
   'robots.txt',
 ]
 const codeAlphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'
-const maxTargetLength = 4096
 export const maxShortLinkQuery = 200
 const pageSize = 50
 const visitPageSize = 500
@@ -50,9 +50,6 @@ type LinkRow = {
   createdAt: number
   updatedAt: number
 }
-type Target =
-  | { url: string; shareLinkId: null; artefactId: null }
-  | { url: null; shareLinkId: string; artefactId: string }
 
 export function isShortCode(code: string) {
   return codePattern.test(code) && !reservedCodes.includes(code.toLowerCase())
@@ -74,38 +71,6 @@ function generateCode() {
       if (byte < 248 && code.length < 7) code += codeAlphabet[byte % 62]
   }
   return code
-}
-
-async function resolveTarget(db: D1Database, config: Config, input: string): Promise<Target> {
-  const url = input.length <= maxTargetLength ? URL.parse(input) : null
-  if (
-    !url ||
-    (url.protocol !== 'https:' && url.protocol !== 'http:') ||
-    url.username ||
-    url.password ||
-    url.href.length > maxTargetLength
-  )
-    throw new ArtefactError(
-      'invalid_input',
-      'The target must be an http or https URL of at most 4,096 characters, without credentials',
-    )
-  if (url.origin === config.shortOrigin)
-    throw new ArtefactError('invalid_input', 'The target cannot be a short URL')
-  if (url.origin !== config.readOrigin || !url.pathname.startsWith('/s/'))
-    return { url: url.href, shareLinkId: null, artefactId: null }
-  const share = /^\/s\/([^/]+)\/([^/]+)\/?$/.exec(url.pathname)
-  if (!share || url.search || url.hash)
-    throw new ArtefactError('invalid_input', 'A share target is a share URL without path, query or fragment')
-  // A renamed artefact keeps serving its share links under the old slug through a root redirect.
-  const link = await db
-    .prepare(`SELECT s.id, s.artefact_id AS artefactId FROM share_links s JOIN artefacts a ON a.id = s.artefact_id
-      WHERE s.key_hash = ?1 AND s.revoked_at IS NULL AND a.deleted_at IS NULL AND (a.slug = ?2
-        OR (NOT EXISTS (SELECT 1 FROM artefacts WHERE slug = ?2) AND EXISTS (SELECT 1 FROM redirects r
-          WHERE r.from_prefix = '/s/' || ?2 || '/' AND r.target_artefact_id = a.id AND r.target_path = '')))`)
-    .bind(await hashSecret(share[2]), share[1])
-    .first<{ id: string; artefactId: string }>()
-  if (!link) throw new ArtefactError('not_found', 'No active share link of a live artefact has this URL')
-  return { url: null, shareLinkId: link.id, artefactId: link.artefactId }
 }
 
 function auditDetail(code: string, { url, shareLinkId }: { url: string | null; shareLinkId: string | null }) {
@@ -134,14 +99,6 @@ function shortLink(config: Config, row: LinkRow) {
   }
 }
 
-async function getShortLink({ env: { DB: db }, config }: Runtime, member: Member, code: string) {
-  checkMember(member)
-  checkCode(code)
-  const row = await db.prepare(`SELECT ${linkColumns} WHERE l.code = ?`).bind(code).first<LinkRow>()
-  if (!row) throw new ArtefactError('not_found', 'No short link has this code')
-  return shortLink(config, row)
-}
-
 export async function createShortLink(
   runtime: Runtime,
   member: Member,
@@ -154,14 +111,16 @@ export async function createShortLink(
   for (let attempt = 0; attempt < 5; attempt++) {
     const code = input.code ?? generateCode()
     const now = Date.now()
-    const [insert] = await db.batch([
+    const id = crypto.randomUUID()
+    const [insert, , created] = await db.batch<LinkRow>([
       db
         .prepare(`INSERT INTO short_links (id, code, target_url, share_link_id, created_by, created_at, updated_by,
           updated_at) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?5, ?6 WHERE ${activeShare} ON CONFLICT(code) DO NOTHING`)
-        .bind(crypto.randomUUID(), code, target.url, target.shareLinkId, member.id, now),
+        .bind(id, code, target.url, target.shareLinkId, member.id, now),
       auditChange(db, now, member.id, 'short.create', auditDetail(code, target), target.artefactId),
+      db.prepare(`SELECT ${linkColumns} WHERE l.id = ?`).bind(id),
     ])
-    if (insert.meta.changes === 1) return getShortLink(runtime, member, code)
+    if (insert.meta.changes === 1) return shortLink(runtime.config, created.results[0])
     if (!(await db.prepare('SELECT 1 FROM short_links WHERE code = ?').bind(code).first()))
       throw new ArtefactError('not_found', 'The share link was revoked or its artefact deleted')
     if (input.code !== undefined) throw new ArtefactError('conflict', 'This code is already in use')
@@ -180,12 +139,14 @@ export async function updateShortLink(
   checkCode(input.code)
   const target = await resolveTarget(db, runtime.config, input.target)
   const now = Date.now()
-  const [update] = await db.batch([
+  // The final read returns the row as this batch left it, before any later write.
+  const [update, , updated] = await db.batch<LinkRow>([
     db
       .prepare(`UPDATE short_links SET target_url = ?3, share_link_id = ?4, updated_by = ?5, updated_at = ?6
         WHERE code = ?2 AND (?1 IS NULL OR id = ?1) AND ${activeShare}`)
       .bind(expectedId ?? null, input.code, target.url, target.shareLinkId, member.id, now),
     auditChange(db, now, member.id, 'short.update', auditDetail(input.code, target), target.artefactId),
+    db.prepare(`SELECT ${linkColumns} WHERE l.code = ?`).bind(input.code),
   ])
   if (update.meta.changes !== 1) {
     const exists = await db
@@ -197,7 +158,7 @@ export async function updateShortLink(
       exists ? 'The share link was revoked or its artefact deleted' : 'No short link has this code',
     )
   }
-  return getShortLink(runtime, member, input.code)
+  return shortLink(runtime.config, updated.results[0])
 }
 
 export async function deleteShortLink(
@@ -208,18 +169,20 @@ export async function deleteShortLink(
 ) {
   checkMember(member, true)
   checkCode(code)
-  const link = await db
-    .prepare(`SELECT l.id, l.target_url AS url, l.share_link_id AS shareLinkId, s.artefact_id AS artefactId
-      FROM short_links l LEFT JOIN share_links s ON s.id = l.share_link_id
-      WHERE l.code = ?1 AND (?2 IS NULL OR l.id = ?2)`)
-    .bind(code, expectedId ?? null)
-    .first<{ id: string; url: string | null; shareLinkId: string | null; artefactId: string | null }>()
-  if (!link) throw new ArtefactError('not_found', 'No short link has this code')
-  const now = Date.now()
-  // Visits go with the link through ON DELETE CASCADE.
-  const [deleted] = await db.batch([
-    db.prepare('DELETE FROM short_links WHERE id = ?').bind(link.id),
-    auditChange(db, now, member.id, 'short.delete', auditDetail(code, link), link.artefactId),
+  // The audit row reads the target inside the deleting transaction, so it describes what was deleted.
+  const [, deleted] = await db.batch([
+    db
+      .prepare(`INSERT INTO audit_log (id, at, member_id, action, artefact_id, detail_json)
+        SELECT ?3, ?4, ?5, 'short.delete', s.artefact_id, CASE WHEN l.target_url IS NULL
+          THEN json_object('code', l.code, 'shareLinkId', l.share_link_id)
+          ELSE json_object('code', l.code, 'url', l.target_url) END
+        FROM short_links l LEFT JOIN share_links s ON s.id = l.share_link_id
+        WHERE l.code = ?1 AND (?2 IS NULL OR l.id = ?2)`)
+      .bind(code, expectedId ?? null, crypto.randomUUID(), Date.now(), member.id),
+    // Visits go with the link through ON DELETE CASCADE.
+    db
+      .prepare('DELETE FROM short_links WHERE code = ?1 AND (?2 IS NULL OR id = ?2)')
+      .bind(code, expectedId ?? null),
   ])
   // D1 counts the cascaded visit rows in `changes`.
   if (deleted.meta.changes === 0) throw new ArtefactError('not_found', 'No short link has this code')
@@ -252,11 +215,23 @@ export async function listShortLinks(
   }
 }
 
-export async function shortLinkStats(runtime: Runtime, member: Member, code: string, days = 30) {
+export async function shortLinkStats(
+  { env: { DB: db }, config }: Runtime,
+  member: Member,
+  code: string,
+  days = 30,
+) {
+  checkMember(member)
+  checkCode(code)
   if (!Number.isInteger(days) || days < 1 || days > maxStatsDays)
     throw new ArtefactError('invalid_input', `Days must be an integer from 1 to ${maxStatsDays}`)
-  const link = await getShortLink(runtime, member, code)
-  return { ...link, stats: await visitStats(runtime.env.DB, shortLinkVisits, link.id, days, Date.now()) }
+  const id = await db.prepare('SELECT id FROM short_links WHERE code = ?').bind(code).first<string>('id')
+  if (!id) throw new ArtefactError('not_found', 'No short link has this code')
+  // Totals and breakdowns come from one batch, so one snapshot.
+  const linkRow = db.prepare(`SELECT ${linkColumns} WHERE l.id = ?`).bind(id)
+  const { head, stats } = await visitStats<LinkRow>(db, shortLinkVisits, id, days, Date.now(), linkRow)
+  if (!head) throw new ArtefactError('not_found', 'No short link has this code')
+  return { ...shortLink(config, head), stats }
 }
 
 export async function listShortLinkVisits(

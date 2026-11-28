@@ -200,14 +200,17 @@ it('resolves share targets without storing keys and expires them with the share 
   const key = new URL(share.url).pathname.split('/')[3]
   const created = await call('create_short_link', { target: share.url.slice(0, -1), code: 'deck' })
   expect(created.target).toEqual({ type: 'share', shareLinkId: share.id, slug: 'deck', active: true })
-  const stored = await db.prepare('SELECT * FROM short_links').first<Record<string, unknown>>()
-  expect(JSON.stringify(stored)).not.toContain(key)
+  // The read host sees `/%73/%64eck/` as `/s/deck/` after Cloudflare normalization.
+  const encoded = await call('create_short_link', { target: `${read}/%73/%64eck/${key}/`, code: 'encoded' })
+  expect(encoded.target).toEqual({ type: 'share', shareLinkId: share.id, slug: 'deck', active: true })
+  const stored = await db.prepare('SELECT * FROM short_links').all()
+  expect(JSON.stringify(stored.results)).not.toContain(key)
   const audit = await db
     .prepare(
       "SELECT detail_json AS detail, artefact_id AS artefactId FROM audit_log WHERE action = 'short.create'",
     )
     .first<{ detail: string; artefactId: string }>()
-  expect(audit?.detail).not.toContain(key)
+  expect(JSON.stringify(await db.prepare('SELECT * FROM audit_log').all())).not.toContain(key)
   expect(audit?.artefactId).toEqual(expect.any(String))
   expect((await visit(send, '/deck?ref=mail')).headers.get('location')).toBe(`${share.url}?ref=mail`)
 

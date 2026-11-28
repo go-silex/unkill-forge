@@ -45,16 +45,19 @@ type Count = { visits: number; nonBotVisits: number }
 type Source = { table: 'short_link_visits'; key: 'short_link_id' }
 export const shortLinkVisits: Source = { table: 'short_link_visits', key: 'short_link_id' }
 
-// The table and key come from the fixed sources above, never from input.
-export async function visitStats(
+// The table and key come from the fixed sources above, never from input. `head` reads the counted row in the
+// same batch, so its totals and the window come from one snapshot.
+export async function visitStats<Head>(
   db: D1Database,
   { table, key }: Source,
   id: string,
   days: number,
   now: number,
+  head: D1PreparedStatement,
 ) {
   const since = Math.floor(now / dayMs) * dayMs - (days - 1) * dayMs
-  const [byDay, byCountry, byReferrer] = await db.batch<Count & Record<string, string | null>>([
+  const [first, byDay, byCountry, byReferrer] = await db.batch<Count & Record<string, string | null>>([
+    head,
     db
       .prepare(`SELECT date(at / 1000, 'unixepoch') AS day, COUNT(*) AS visits, SUM(1 - bot) AS nonBotVisits
         FROM ${table} WHERE ${key} = ?1 AND at >= ?2 GROUP BY day ORDER BY day`)
@@ -70,7 +73,7 @@ export async function visitStats(
         .bind(id, since),
     ),
   ])
-  return {
+  const stats = {
     days,
     since: new Date(since).toISOString().slice(0, 10),
     visits: byDay.results.reduce((sum, row) => sum + row.visits, 0),
@@ -79,4 +82,5 @@ export async function visitStats(
     byCountry: byCountry.results,
     byReferrer: byReferrer.results,
   }
+  return { head: first.results[0] as Head | undefined, stats }
 }
