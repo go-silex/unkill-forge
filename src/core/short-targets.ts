@@ -24,13 +24,17 @@ export async function resolveTarget(db: D1Database, config: Config, input: strin
     )
   if (url.origin === config.shortOrigin)
     throw new ArtefactError('invalid_input', 'The target cannot be a short URL')
-  // Cloudflare decodes unreserved percent-escapes before the read host routes a path; match share URLs alike.
-  const path = url.pathname.replace(/%[0-9A-Fa-f]{2}/g, (encoded) => {
-    const character = String.fromCharCode(Number.parseInt(encoded.slice(1), 16))
-    return /[A-Za-z0-9._~-]/.test(character) ? character : encoded
-  })
-  if (url.origin !== config.readOrigin || !path.startsWith('/s/'))
-    return { url: url.href, shareLinkId: null, artefactId: null }
+  // Cloudflare serves the read host over http too, accepts a trailing-dot host name, decodes unreserved
+  // percent-escapes and merges repeated slashes before routing; match share URLs as the read host receives them.
+  const read = new URL(config.readOrigin)
+  const readHost = url.hostname.replace(/\.$/, '') === read.hostname && url.port === read.port
+  const path = url.pathname
+    .replace(/%[0-9A-Fa-f]{2}/g, (encoded) => {
+      const character = String.fromCharCode(Number.parseInt(encoded.slice(1), 16))
+      return /[A-Za-z0-9._~-]/.test(character) ? character : encoded
+    })
+    .replace(/\/{2,}/g, '/')
+  if (!readHost || !path.startsWith('/s/')) return { url: url.href, shareLinkId: null, artefactId: null }
   const share = /^\/s\/([^/]+)\/([^/]+)\/?$/.exec(path)
   if (!share || url.search || url.hash)
     throw new ArtefactError('invalid_input', 'A share target is a share URL without path, query or fragment')

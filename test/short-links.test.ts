@@ -200,9 +200,13 @@ it('resolves share targets without storing keys and expires them with the share 
   const key = new URL(share.url).pathname.split('/')[3]
   const created = await call('create_short_link', { target: share.url.slice(0, -1), code: 'deck' })
   expect(created.target).toEqual({ type: 'share', shareLinkId: share.id, slug: 'deck', active: true })
-  // The read host sees `/%73/%64eck/` as `/s/deck/` after Cloudflare normalization.
-  const encoded = await call('create_short_link', { target: `${read}/%73/%64eck/${key}/`, code: 'encoded' })
-  expect(encoded.target).toEqual({ type: 'share', shareLinkId: share.id, slug: 'deck', active: true })
+  // Spellings the read host receives as `/s/deck/<key>/` after Cloudflare normalization.
+  for (const [code, target] of [
+    ['encoded', `${read}/%73/%64eck/${key}/`],
+    ['slashes', `${read}//s//deck//${key}`],
+    ['spelled', `${read.replace('https:', 'http:')}./s/deck/${key}/`],
+  ])
+    expect((await call('create_short_link', { target, code })).target).toEqual(created.target)
   const stored = await db.prepare('SELECT * FROM short_links').all()
   expect(JSON.stringify(stored.results)).not.toContain(key)
   const audit = await db
