@@ -36,7 +36,8 @@ import {
 import { maxRedirectPrefix } from '../../core/read-path'
 import { shareKeyMax, shareKeyMin } from '../../core/share-keys'
 import { checkUploadCount, createUploads } from '../../core/uploads'
-import { MCP_INSTRUCTIONS } from './instructions'
+import { mcpInstructions } from './instructions'
+import { shortLinkTools } from './short-links'
 import { result, tool } from './tool'
 
 const slug = z.string().describe('1–64 lowercase letters, digits or internal hyphens')
@@ -171,7 +172,7 @@ export async function handleMcp(
 
   const server = new Server(
     { name: config.name, version: '0.0.0' },
-    { capabilities: { tools: {} }, instructions: MCP_INSTRUCTIONS },
+    { capabilities: { tools: {} }, instructions: mcpInstructions(config.shortOrigin !== undefined) },
   )
   const tools = [
     tool(
@@ -349,6 +350,7 @@ export async function handleMcp(
       }),
       (input) => setRedirects(runtime, member, input),
     ),
+    ...(config.shortOrigin ? shortLinkTools(runtime, member) : []),
   ]
   server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: tools.map((tool) => tool.definition) }))
   server.setRequestHandler(CallToolRequestSchema, ({ params }) => {

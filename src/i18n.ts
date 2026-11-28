@@ -1,4 +1,5 @@
 import { enRead, frRead } from './i18n-read'
+import { enShort, frShort } from './i18n-short'
 
 export type Locale = 'en' | 'fr'
 
@@ -91,6 +92,7 @@ const en = {
     },
   },
   read: enRead,
+  short: enShort,
   noticeTone: {
     info: 'Information',
     success: 'Success',
@@ -454,6 +456,7 @@ const fr: typeof en = {
     },
   },
   read: frRead,
+  short: frShort,
   noticeTone: {
     info: 'Information',
     success: 'Succès',

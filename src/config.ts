@@ -106,6 +106,7 @@ const vars = z
     BRAND: parseJson.pipe(brand).default({ accent }),
     READ_ORIGIN: origin,
     MANAGE_ORIGIN: origin,
+    SHORT_ORIGIN: z.preprocess((value) => (value === '' ? undefined : value), origin.optional()),
     ADMIN_EMAILS: csv
       .pipe(z.array(z.email()))
       .transform((emails) => emails.map((email) => email.toLowerCase())),
@@ -143,6 +144,10 @@ const vars = z
     path: ['MANAGE_ORIGIN'],
     message: 'Read and manage origins must differ',
   })
+  .refine((value) => value.SHORT_ORIGIN !== value.READ_ORIGIN && value.SHORT_ORIGIN !== value.MANAGE_ORIGIN, {
+    path: ['SHORT_ORIGIN'],
+    message: 'The short origin must differ from the read and manage origins',
+  })
   .refine(({ BRAND, THEME }) => THEME !== undefined || (!BRAND.logo && !BRAND.favicon), {
     path: ['BRAND'],
     message: 'Custom logo and favicon require the THEME binding',
@@ -164,6 +169,7 @@ export type Config = {
   theme?: Fetcher
   readOrigin: string
   manageOrigin: string
+  shortOrigin?: string
   adminEmails: string[]
   providers: Provider[]
   cookieKey: string
@@ -221,6 +227,7 @@ export function instanceConfiguration(env: Env): InstanceConfiguration | null {
         theme: value.THEME,
         readOrigin: value.READ_ORIGIN,
         manageOrigin: value.MANAGE_ORIGIN,
+        shortOrigin: value.SHORT_ORIGIN,
         adminEmails: value.ADMIN_EMAILS,
         providers,
         cookieKey: value.FORGE_COOKIE_KEY,

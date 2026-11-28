@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Enable an optional short-link hostname to create, retarget and delete short URLs for web destinations and Forge share links in Manage and MCP.
+- See visit totals and breakdowns in Manage and MCP, and export visit records through MCP.
+- Upgrade: apply additive D1 migration `0014_short_links.sql` before activating the Worker. Set `SHORT_ORIGIN` and attach its Custom Domain to opt in.
+
 ## v2.10.0 — 2026-11-26
 
 - Ignore emoji presentation selectors in artefact searches on Manage, the public gallery, and MCP.

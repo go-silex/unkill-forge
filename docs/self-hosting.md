@@ -1,6 +1,6 @@
 # Self-hosting Forge
 
-## 1. Choose two hostnames
+## 1. Choose hostnames
 
 Use a Cloudflare account with an active DNS zone on which you can attach Worker Custom Domains. For example, use `forge.example.com` to serve artefacts and `manage.forge.example.com` for sign-in, administration and MCP. Pick unused names: conflicting DNS records may block Custom Domains. Do not put artefacts and management on one origin.
 
@@ -10,7 +10,7 @@ Install Node.js 24+, Git and OpenSSL. In **R2 Object Storage**, complete the R2 
 
 **Deploy button:** [Deploy to Cloudflare](https://deploy.workers.cloudflare.com/?url=https://github.com/go-silex/unkill-forge) is an alternative to manual provisioning. It uses [Workers Builds](https://developers.cloudflare.com/workers/platform/deploy-buttons/) to create a repository and provision the template's D1, R2 and KV bindings. Keep `npm run deploy` as the build's deploy command so it applies migrations before deploying the unrouted Worker. The fresh-instance walkthrough was verified using manual provisioning, not the button.
 
-Clone the generated repository, run `npm ci` and `npx wrangler login`, and select the same Cloudflare account. Keep the generated bindings; do not provision duplicates. Disable the button-created automatic deployment before switching to the private CLI config. You still need to configure production vars, register an identity provider, set Worker secrets, install the R2 lifecycle rule, and attach both Custom Domains as described below.
+Clone the generated repository, run `npm ci` and `npx wrangler login`, and select the same Cloudflare account. Keep the generated bindings; do not provision duplicates. Disable the button-created automatic deployment before switching to the private CLI config. You still need to configure production vars, register an identity provider, set Worker secrets, install the R2 lifecycle rule, and attach the Custom Domains as described below.
 
 **Manual provisioning:** clone the repository, `cd` into it, then run:
 
@@ -33,6 +33,8 @@ mkdir -p "$(dirname "$FORGE_CONFIG")"
 ```
 
 Set `name` to your Worker name. Set the binding IDs/names and `FORGE_NAME`, `READ_ORIGIN`, `MANAGE_ORIGIN` and `ADMIN_EMAILS` in the private copy. Origins must be distinct canonical HTTPS origins, with no trailing slash. `ADMIN_EMAILS` is a comma-separated list of verified identity-provider email addresses; use one address you control for bootstrap. Leave `routes` empty until step 4. Keep `main` and `migrations_dir` relative to the checkout, not the private file. The deploy script temporarily copies the file to the checkout, applies pending D1 migrations by binding name, and deploys only after Wrangler confirms none remain.
+
+To enable short links, set `SHORT_ORIGIN` to a distinct canonical HTTPS origin such as `https://short.forge.example.com` (no trailing slash). Omit it or set it to an empty string to leave short links disabled.
 
 In the checkout, add the required lifecycle rule using the bound bucket name (substitute it for `forge-blobs`):
 
@@ -94,7 +96,7 @@ The last command prompts for the OAuth client secret; GitHub asks you to confirm
 
 ## 4. Open the instance and bootstrap
 
-Set `routes` in the private config to the two hostnames (no scheme or path), matching the vars exactly:
+Set `routes` in the private config to the read and manage hostnames (no scheme or path), matching the vars exactly:
 
 ```json
 "routes": [
@@ -103,7 +105,9 @@ Set `routes` in the private config to the two hostnames (no scheme or path), mat
 ]
 ```
 
-Run `npm run deploy -- --config "$FORGE_CONFIG"` again. In Workers & Pages → your Worker → Settings → Domains & Routes, verify both Custom Domains are attached. Certificates may still be provisioning just after this deploy; if HTTPS fails, wait until both certificates are active and retry. Keep `workers_dev` and preview URLs off.
+If you set `SHORT_ORIGIN`, add `{ "pattern": "short.forge.example.com", "custom_domain": true }` as a third entry in `routes` for the same Worker. The short host returns 404 at `/`; to send visitors elsewhere, add a Cloudflare redirect rule matching only the short hostname and exact path `/` before requests reach the Worker.
+
+Run `npm run deploy -- --config "$FORGE_CONFIG"` again. In Workers & Pages → your Worker → Settings → Domains & Routes, verify all configured Custom Domains are attached. Certificates may still be provisioning just after this deploy; if HTTPS fails, wait until the certificates are active and retry. Keep `workers_dev` and preview URLs off.
 
 Add a Cloudflare Configuration Rule matching the **read hostname** and turn off Email Obfuscation, Rocket Loader and Automatic HTTPS Rewrites; they may rewrite HTML or cause Cloudflare to drop its strong ETags. Do not add zone-level cache rules that bypass Forge's access checks.
 
@@ -128,7 +132,7 @@ Publication does not wait for capture. The scheduled pass also discovers existin
 
 ## Branding and locale
 
-Set `LOCALE` to `en` (default) or `fr` as the fallback for Forge-authored UI on both hosts. Forge first uses the visitor's explicit preference on that host, then the best supported language in the browser's `Accept-Language` header. Visitors can switch between English and French on the read landing, access cards and in Manage. Each host saves its own preference for one year. This does not translate published artefacts, operator branding, provider labels or member names.
+Set `LOCALE` to `en` (default) or `fr` as the fallback for Forge-authored UI. Forge first uses the visitor's explicit preference on that host, then the best supported language in the browser's `Accept-Language` header. Visitors can switch between English and French on the read landing, access cards and in Manage. The read and manage hosts each save their own preference for one year; the short host has no language switch. This does not translate published artefacts, operator branding, provider labels or member names.
 
 `FORGE_NAME` supplies the instance name in document titles, MCP and OAuth resource metadata. `BRAND` is a JSON-encoded string; keep `"{}"` for the bundled defaults, or override the six-digit hex accent, the brand block label (trimmed plain text, 1–40 characters; defaults to `FORGE_NAME`), and the non-index read landing's plain text (up to 500 characters). A label does not require a theme binding:
 
@@ -145,7 +149,7 @@ Set the optional `TIMEZONE` to an IANA time zone name (default `UTC`, for exampl
 
 ## Theme
 
-Without a theme, both hosts use Forge's bundled light and dark styles, logo and favicon. To override them without forking, ship a private theme directory with your Worker deploy. Merge the following into your external `wrangler.jsonc` (keep the other keys and vars):
+Without a theme, Forge-authored pages use Forge's bundled light and dark styles, logo and favicon. To override them without forking, ship a private theme directory with your Worker deploy. Merge the following into your external `wrangler.jsonc` (keep the other keys and vars):
 
 ```jsonc
 {
@@ -164,9 +168,9 @@ Without a theme, both hosts use Forge's bundled light and dark styles, logo and 
 
 Place `theme.css`, `wordmark.svg` and `icon.png` in `theme/` for this example. `BRAND.logo` and `BRAND.favicon` are optional root filenames matching `^[a-z0-9-]+\.(svg|png)$`. Configuring either without the `THEME` binding makes Forge unavailable. Omit a key to keep its bundled SVG; Forge does not look up a custom mark before linking to it.
 
-Browsers can request `/favicon.ico` and `/apple-touch-icon.png` without signing in on either host. Both URLs serve your `BRAND.favicon` if it names an available PNG in `THEME`; otherwise they serve Forge's bundled PNG. An SVG favicon still works on Forge-authored pages, but use a PNG to brand the browser fallback for published pages that don't declare their own icon. Forge does not rewrite those pages.
+Browsers can request `/favicon.ico` and `/apple-touch-icon.png` without signing in on every configured host. Both URLs serve your `BRAND.favicon` if it names an available PNG in `THEME`; otherwise they serve Forge's bundled PNG. An SVG favicon still works on Forge-authored pages, but use a PNG to brand the browser fallback for published pages that don't declare their own icon. Forge does not rewrite those pages.
 
-Forge-authored pages load `/_theme/theme.css` after `/style.css` whenever `THEME` is bound. Theme assets are public on both configured hosts. Use relative URLs in `theme.css` (for example, `url("fonts/ui.woff2")`); do not reference external origins. The `/_theme/` prefix is separate from canonical `/a/` and share `/s/` routes, whose slugs cannot contain `_`.
+Forge-authored pages load `/_theme/theme.css` after `/style.css` whenever `THEME` is bound. Theme assets are public on every configured host. Use relative URLs in `theme.css` (for example, `url("fonts/ui.woff2")`); do not reference external origins. The `/_theme/` prefix is separate from canonical `/a/` and share `/s/` routes, whose slugs cannot contain `_`.
 
 Manage access and error cards that replace plain-text responses keep the original restrictive Content Security Policy (`default-src 'none'` with no `font-src` exception). The theme stylesheet still loads, but its `@font-face` downloads are blocked on those cards; include a system font fallback in your font stack.
 
@@ -293,6 +297,7 @@ The Access form uses `:has()` and native popovers to swap Save for a confirmatio
 - **Admin UI and cron:** `0009_ui_flashes.sql` adds one-use notices and catalogue indexes; `0010_maintenance.sql` adds expiry indexes and maintenance progress. The deploy script applies both before activating the Worker. Flashes expire after two minutes; changing `FORGE_COOKIE_KEY` also makes pending sealed flashes unreadable.
 - **Generated covers:** deploy migration `0012_generated_covers.sql` before enabling `COVER_BROWSER`. Check Workers Logs for `Forge cover` on failed attempts. To pause all rendering, remove the `COVER_BROWSER` binding and redeploy; removing just the cover trigger pauses retries and backfill. Already generated covers still work. Before rolling back to an engine without cover support, remove the cover trigger and wait for the change to propagate: those Workers run daily maintenance on any trigger.
 - **Artefact tags:** `0013_artefact_tags.sql` adds a table and index. Apply the migration before activating the Worker; the previous Worker preserves tag rows on publish and simply does not display or edit them. No new bindings or configuration.
+- **Short links:** apply additive migration `0014_short_links.sql` before deploying the new Worker (`npm run deploy` applies it first). The previous Worker does not query the new tables. With `SHORT_ORIGIN` unset, routes, tools and pages are unchanged.
 - **Maintenance:** `0 3 * * *` means daily at 03:00 UTC. Check Workers Logs for `Forge maintenance` or recent Cron Events; a failed run reports task names only, and later runs retry unfinished work. Expiry removes metadata, not R2 blobs. Soft-deleted artefacts become eligible for purge after 30 days; completion depends on the backlog and artefact size. Scheduled maintenance also resumes registered admin purges. Do not rely on soft-deleted items as backups. See [architecture](architecture.md#maintenance) for the per-run rate.
 - **Backup:** record a [D1 Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/) bookmark and periodically export the database (e.g. `npx wrangler d1 export forge --remote --output "$HOME/forge-backup.sql"`; use your database name). Keep an encrypted copy of the private configuration and secrets, and independently copy the private R2 `blobs/` prefix to backup storage through the [R2 S3 API](https://developers.cloudflare.com/r2/api/s3/api/). Protect exports like production data. KV holds OAuth state; plan to start with empty KV and reauthorize clients for a restore rather than recovering inconsistent grants. Do not assume a D1 snapshot restores R2 or KV.
 - **Restore drill:** on an isolated Worker, restore D1 and the matching R2 objects, bind a fresh KV namespace, set the original seal key, register the drill callbacks and use different hostnames. Disable cron while inspecting the restored data. Verify member sign-in and representative private, public and shared files before relying on the backup. To get a consistent recovery point when possible, pause publishing and purge while taking the database and blob copies.

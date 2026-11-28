@@ -28,6 +28,7 @@ import { isUnambiguousBrowserPath, manageError, PendingAccess, SignIn } from '..
 import { openInvite, requireBrowserSession, returnPath } from '../login'
 import { adminPages } from './admin-pages'
 import { Action, Avatar, Badge, Fold, flash, page, pageLink, Table, type UiContext } from './page'
+import { shortLinkPages } from './short-links'
 
 function withQuery(path: string, params: Record<string, string | undefined>) {
   const query = new URLSearchParams()
@@ -742,5 +743,6 @@ app.post(botsPath, async (c) => {
 })
 
 app.route('/', adminPages)
+app.route('/', shortLinkPages)
 
 export { app as manageUi }

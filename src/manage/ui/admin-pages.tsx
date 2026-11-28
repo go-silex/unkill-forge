@@ -127,7 +127,7 @@ type BrowserHandler = (
 ) => Promise<Response>
 type ActionResult = { message: AdminMessage; path?: string; secret?: string }
 
-function browser(minimum: Role, handler: BrowserHandler) {
+export function browser(minimum: Role, handler: BrowserHandler) {
   return async (c: UiContext) => {
     const t = adminMessages(c.env.config.locale)
     const session = await requireBrowserSession(c.req.raw, c.env)
@@ -182,7 +182,7 @@ function table(columns: TableColumn[], rows: Child[], t: AdminTranslate) {
   return <Table columns={columns}>{rows}</Table>
 }
 
-function nextPage(
+export function nextPage(
   path: string,
   cursor: string | undefined,
   label: string,

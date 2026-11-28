@@ -10,6 +10,10 @@ Forge protects a single team's private artefacts and management credentials from
 - **Share URLs are bearer secrets.** Generated keys have 128 random bits; only admins can import a custom key. Forge hashes keys for lookup, keeps revoked keys reserved while their records exist and seals the revealable copy with AES-256-GCM bound to link and artefact IDs. `Referrer-Policy` helps by default, but artefact HTML can override it, scripts can read their own URL and platform request logs can record paths. A recipient can forward the link until revocation. Avoid capturing bearer paths in Cloudflare logs; treat their history as sensitive.
 - **Invite and upload URLs can also leak through paths.** Invites authorize one admission until used, revoked or expired; upload URLs authorize one PUT attempt until claimed or expired. Neither is meant for logs or analytics. API tokens are 256-bit bearer secrets, shown only once, stored as hashes and revocable; use separate bot tokens with the least privilege needed.
 
+**Short links are public pointers.** Anyone with the code can follow it. A short link to a share URL is only as secret as the short code: generated codes have about 41 bits of entropy, and custom codes are guessable. Revoke the share link to stop both URLs. Forge stores only the share link ID as the target and unseals the share key only to build each redirect.
+
+The short host sets no cookies. Visit records contain no IP address or raw user agent, only time, country, referrer host, bot flag and browser family. Bot classification is a user-agent heuristic that counts known preview fetchers and missing agents as bots; non-bot totals are not a count of people.
+
 Private handoff codes are short-lived and sent in a manage-origin form POST, not in a URL. Codes are consumed once, even if browser binding fails. Binding failures (including racing initial tabs) can require restarting navigation from the read host. Browsers with strict cross-origin cookie policies may block the handoff state. There is no cross-artefact authorization inside a publisher's own origin. Downloaded copies cannot be revoked.
 
 ## Operator theme

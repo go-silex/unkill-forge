@@ -26,7 +26,7 @@ Non-goals:
 - Multi-tenant SaaS. One deployment serves one team.
 - Access control per page inside an artefact; assets shared across artefacts.
 - HTML or CSS rewriting; revision-pinned reads.
-- Built-in URL shorteners.
+- A shortener API compatible with other products, QR code generation or lead capture. Short links (§7) are managed through MCP and Manage only.
 - A local plugin, native binaries, a CLI or an HTTP API. MCP is the programmatic interface (see §17).
 - Browser upload in the admin UI.
 - Trusted-proxy identity headers (`Cf-Access-Jwt-Assertion`, forward-auth): external managers connect over OIDC.
@@ -38,7 +38,7 @@ Non-goals:
 
 | Term                  | Meaning                                                                                               |
 | --------------------- | ----------------------------------------------------------------------------------------------------- |
-| **Instance**          | One deployment: its two hostnames, members, artefacts and storage.                                    |
+| **Instance**          | One deployment: its two hostnames (three with a short host), members, artefacts and storage.          |
 | **Artefact**          | A named folder of files served under `/a/<slug>/`. The unit of access.                                |
 | **Slug**              | The artefact's address name.                                                                          |
 | **Revision**          | An immutable, numbered snapshot of an artefact's file list. Publishing creates the next number.       |
@@ -51,6 +51,9 @@ Non-goals:
 | **Member**            | A human (one identity) or a bot (created by an admin), with a role: `viewer`, `publisher` or `admin`. |
 | **API token**         | A bearer secret belonging to one member, used by bots and scripts on the MCP endpoint.                |
 | **Invite link**       | A single-use URL that makes the person who signs in through it a member with a given role.            |
+| **Short host**        | An optional third hostname whose paths are short-link codes.                                          |
+| **Short link**        | A code on the short host that redirects to an external URL or to a share link, and counts its visits. |
+| **Visit**             | One counted redirect: time, country, referrer host, bot flag and browser family; never IP or agent.   |
 
 ## 4. Architecture
 
@@ -59,20 +62,23 @@ flowchart LR
   Agent[MCP client] -->|OAuth 2.1 or API token| M
   Browser[Admin / member] --> M
   Reader[Reader] --> R
+  Visitor[Short-link visitor] --> S
   IdP[GitHub / Google / external OIDC] <-->|sign-in, back-channel logout| M
   subgraph W[One Worker]
     M[manage host: sign-in, OAuth, MCP, admin UI, uploads]
     R[read host: artefact delivery]
+    S[short host, optional: code redirects]
     C[core]
     M --> C
     R --> C
+    S --> C
   end
   C --> D1[(D1)]
   C --> R2[(R2: blobs)]
   M --> KV[(KV: OAuth grants)]
 ```
 
-- **One Worker, two hostnames.** The read host serves untrusted artefact HTML; the manage host carries sessions, OAuth and administration. The Worker first matches the request against the two configured HTTPS origins and answers 404 to anything else, before any authentication, routing or asset lookup. `workers_dev` and preview URLs are disabled. The hosts apply separate access policies even when a path exists on both.
+- **One Worker, two hostnames, an optional third.** The read host serves untrusted artefact HTML; the manage host carries sessions, OAuth and administration; the optional short host (`SHORT_ORIGIN`) only redirects short-link codes and never serves artefacts, cookies or management. The Worker first matches the request against the configured HTTPS origins (two, or three with a short host) and answers 404 to anything else, before any authentication, routing or asset lookup. `workers_dev` and preview URLs are disabled. The hosts apply separate access policies even when a path exists on several.
 - **Core owns policy.** `src/core/` alone owns Forge's tables and R2, and alone decides access, roles and session validity. Adapters (delivery, MCP, admin UI, sign-in, OAuth glue) verify credentials, call core and render results; they make no authorization decision of their own.
 
 | Concern           | Choice                                                                               | Why                                                                                                                                                                                                                         |
@@ -91,8 +97,9 @@ Repository layout:
 ```
 src/
   index.ts        origin dispatch, cron entry
-  core/           artefacts, revisions, blobs, access, shares, members, sessions, tokens, uploads, redirects, audit
+  core/           artefacts, revisions, blobs, access, shares, short links, visits, members, sessions, tokens, uploads, redirects, audit
   read/           delivery, login handoff
+  short/          optional short host: code redirects, expired and not-found pages
   manage/         ui/ (Hono JSX), mcp/ (tools), oauth/ (consent, provider glue), login/ (oidc, github, back-channel), upload.ts
   config.ts       parse and validate configuration once
 migrations/
@@ -106,27 +113,29 @@ wrangler.jsonc    template without account identifiers
 
 ## 5. Data model
 
-| Table                  | Columns (essentials)                                                                                                                                                                           |
-| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `members`              | `id` PK, `kind` ∈ human/bot, `name`, `email`, `role` ∈ viewer/publisher/admin, `status` ∈ pending/active/removed, `created_at`, `created_by`, `removed_at`, `generation` (advanced on removal) |
-| `identities`           | (`provider`, `subject`) PK, `member_id` UNIQUE, `email`, `email_verified`, `last_login_at`                                                                                                     |
-| `login_flows`          | `state_hash` PK, `browser_hash`, `provider`, `return_path`, `session_hash` for revalidation, `created_at`, `expires_at`                                                                        |
-| `login_flow_metadata`  | `state_hash` PK and FK, `generation` (removal watermark), `invite_hash`, `retry_login_hint` (silent OIDC flows only)                                                                           |
-| `invite_contexts`      | `id` PK, `browser_hash`, `invite_hash` FK, `expires_at`                                                                                                                                        |
-| `sessions`             | `id_hash` PK, `member_id`, `provider`, `subject`, `sid`, `auth_time`, `created_at`, `validated_at`, `expires_at`, `revoked_at`, `generation`                                                   |
-| `identity_revocations` | (`provider`, `jti`) PK, `subject` NULL for sid-only events, `sid` NULL for subject-wide events, `received_at`                                                                                  |
-| `oauth_consents`       | `token_hash` PK, `session_hash`, validated authorization request URL, `expires_at`                                                                                                             |
-| `invites`              | `token_hash` PK, `role`, `created_by`, `created_at`, `expires_at`, `used_by`, `used_at`                                                                                                        |
-| `artefacts`            | `id` PK, `slug` UNIQUE, `title`, `visibility` ∈ private/public, `current_revision`, `created_by`, `created_at`, `updated_at`, `deleted_at`                                                     |
-| `artefact_tags`        | (`artefact_id`, `tag`) PK, `artefact_id` FK to `artefacts` with `ON DELETE CASCADE`, reverse index (`tag`, `artefact_id`)                                                                      |
-| `revisions`            | (`artefact_id`, `number`) PK, `created_by`, `created_at`, `message`, nullable `entry_path` for legacy revisions                                                                                |
-| `files`                | (`artefact_id`, `revision`, `path`) PK, `sha256`, `size`, `content_type`                                                                                                                       |
-| `share_links`          | `id` PK, `artefact_id`, `label`, `key_hash` UNIQUE, `key_sealed`, `created_by`, `created_at`, `revoked_at`, `last_used_at`                                                                     |
-| `api_tokens`           | `id` PK, `member_id`, `name`, `prefix`, `token_hash` UNIQUE, `created_at`, `last_used_at`, `revoked_at`                                                                                        |
-| `uploads`              | `token_hash` PK, `upload_id` UNIQUE, `member_id`, `member_generation`, `slug`, `path`, `sha256`, `size`, `content_type`, `state`, `expires_at`, `created_at`                                   |
-| `handoffs`             | `code_hash` PK, `session_id_hash`, `state_hash`, `return_path`, `expires_at`                                                                                                                   |
-| `redirects`            | `from_prefix` PK, `source_slug`, `target_artefact_id` FK, `target_path` (encoded suffix), `created_at`, `created_by`                                                                           |
-| `audit_log`            | `id`, `at`, `member_id`, `action`, `artefact_id`, `detail_json`                                                                                                                                |
+| Table                  | Columns (essentials)                                                                                                                                                                                                                 |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `members`              | `id` PK, `kind` ∈ human/bot, `name`, `email`, `role` ∈ viewer/publisher/admin, `status` ∈ pending/active/removed, `created_at`, `created_by`, `removed_at`, `generation` (advanced on removal)                                       |
+| `identities`           | (`provider`, `subject`) PK, `member_id` UNIQUE, `email`, `email_verified`, `last_login_at`                                                                                                                                           |
+| `login_flows`          | `state_hash` PK, `browser_hash`, `provider`, `return_path`, `session_hash` for revalidation, `created_at`, `expires_at`                                                                                                              |
+| `login_flow_metadata`  | `state_hash` PK and FK, `generation` (removal watermark), `invite_hash`, `retry_login_hint` (silent OIDC flows only)                                                                                                                 |
+| `invite_contexts`      | `id` PK, `browser_hash`, `invite_hash` FK, `expires_at`                                                                                                                                                                              |
+| `sessions`             | `id_hash` PK, `member_id`, `provider`, `subject`, `sid`, `auth_time`, `created_at`, `validated_at`, `expires_at`, `revoked_at`, `generation`                                                                                         |
+| `identity_revocations` | (`provider`, `jti`) PK, `subject` NULL for sid-only events, `sid` NULL for subject-wide events, `received_at`                                                                                                                        |
+| `oauth_consents`       | `token_hash` PK, `session_hash`, validated authorization request URL, `expires_at`                                                                                                                                                   |
+| `invites`              | `token_hash` PK, `role`, `created_by`, `created_at`, `expires_at`, `used_by`, `used_at`                                                                                                                                              |
+| `artefacts`            | `id` PK, `slug` UNIQUE, `title`, `visibility` ∈ private/public, `current_revision`, `created_by`, `created_at`, `updated_at`, `deleted_at`                                                                                           |
+| `artefact_tags`        | (`artefact_id`, `tag`) PK, `artefact_id` FK to `artefacts` with `ON DELETE CASCADE`, reverse index (`tag`, `artefact_id`)                                                                                                            |
+| `revisions`            | (`artefact_id`, `number`) PK, `created_by`, `created_at`, `message`, nullable `entry_path` for legacy revisions                                                                                                                      |
+| `files`                | (`artefact_id`, `revision`, `path`) PK, `sha256`, `size`, `content_type`                                                                                                                                                             |
+| `share_links`          | `id` PK, `artefact_id`, `label`, `key_hash` UNIQUE, `key_sealed`, `created_by`, `created_at`, `revoked_at`, `last_used_at`                                                                                                           |
+| `api_tokens`           | `id` PK, `member_id`, `name`, `prefix`, `token_hash` UNIQUE, `created_at`, `last_used_at`, `revoked_at`                                                                                                                              |
+| `uploads`              | `token_hash` PK, `upload_id` UNIQUE, `member_id`, `member_generation`, `slug`, `path`, `sha256`, `size`, `content_type`, `state`, `expires_at`, `created_at`                                                                         |
+| `handoffs`             | `code_hash` PK, `session_id_hash`, `state_hash`, `return_path`, `expires_at`                                                                                                                                                         |
+| `redirects`            | `from_prefix` PK, `source_slug`, `target_artefact_id` FK, `target_path` (encoded suffix), `created_at`, `created_by`                                                                                                                 |
+| `short_links`          | `id` PK, `code` UNIQUE (binary, case-sensitive), `target_url` (external target) or `share_link_id` FK to `share_links` with `ON DELETE SET NULL`, `created_by`, `created_at`, `updated_by`, `updated_at`, `visits`, `non_bot_visits` |
+| `short_link_visits`    | `id` PK, `short_link_id` FK with `ON DELETE CASCADE`, `at`, `country`, `referrer_host`, `bot`, `browser`                                                                                                                             |
+| `audit_log`            | `id`, `at`, `member_id`, `action`, `artefact_id`, `detail_json`                                                                                                                                                                      |
 
 Indexes:
 
@@ -135,7 +144,8 @@ Indexes:
 - `api_tokens(member_id)`, `audit_log(artefact_id, at)`;
 - `expires_at` on `login_flows`, `invites`, `uploads`, `handoffs`.
 - `redirects(from_prefix)` for exact probes of the URL's slash-delimited prefixes, `redirects(source_slug)` for slug reservations, `redirects(target_artefact_id)` for cascading removal;
-- `uploads(sha256, expires_at)` for stored-upload references to blobs.
+- `uploads(sha256, expires_at)` for stored-upload references to blobs;
+- `short_links(share_link_id)` for share targets, `short_link_visits(short_link_id, at)` for statistics and `short_link_visits(at)` for visit export.
 
 `generated_covers` stores one row per artefact: the exact revision, retry and lease state, and an optional bounded JPEG. These are derived catalogue data, not revision files.
 
@@ -149,6 +159,10 @@ Rules:
 - Path: relative POSIX path, ≤ 512 characters, no empty, `.` or `..` segment, no segment starting with `.`, no backslash or control character.
 - Retention: the last 20 revisions per artefact by default (configurable), so `files` stays bounded within D1's size limits.
 - Defaults (configurable): 1,000 files per artefact; 500 distinct new blob writes per publish; 2 MiB of decoded inline content per MCP call; 100 MB per uploaded file. Inline content is capped at 8 MiB; larger files must use uploads. The blob-write limit leaves room within the Workers subrequest budget and does not count hashes already referenced in D1. Split updates with more new blobs into several `merge` publishes.
+- Short-link code: 1–64 characters from `A–Z a–z 0–9 . _ ~ -`, starting with a letter or digit, compared byte for byte (`Abc` and `abc` are different codes). Codes are matched against the request path as it reaches the Worker, without further decoding; Cloudflare's URL normalization may already have decoded unreserved percent-escapes and removed dot segments, so `/%41bc` reaches the Worker as `/Abc`. `favicon.ico`, `apple-touch-icon.png`, `favicon.svg`, `logo.svg`, `style.css` and `robots.txt` are reserved in any letter case. A generated code has 7 random characters from `A–Z a–z 0–9`.
+- Short-link target: exactly one of `target_url` and `share_link_id` is set at creation and on every retarget. An external target is an absolute `http:` or `https:` URL of at most 4,096 characters, without user name or password and not on the short origin, stored in its normalised WHATWG form. A share target references the share link record; the short link stores no key, hash or sealed copy. A share target whose share link row is later removed by purge keeps `share_link_id` null and answers as expired.
+- Visit: `at` (milliseconds), `country` (the ISO 3166-1 alpha-2 code from Cloudflare request metadata, or `T1`; null when absent or `XX`), `referrer_host` (lowercase host name of an `http:` or `https:` `Referer`, at most 253 characters; null otherwise), `bot` (0 or 1, below), `browser` (`chrome`, `edge`, `firefox`, `safari`, `opera`, `samsung` or `other`, from the `User-Agent`, tested in that order with Edge, Opera and Samsung Internet before Chrome). Forge never stores the IP address, the full user agent, the path, the query or cookies. `visits` and `non_bot_visits` on the link are advanced in the same D1 batch as the visit row.
+- Bot rule: `bot` is 1 when the `User-Agent` is missing or blank, or contains, ignoring case, `bot` at the end of a word or before `/` (Googlebot, Bingbot, Applebot, Slackbot, LinkedInBot, Twitterbot, Discordbot, TelegramBot…), or any of `crawl`, `spider`, `slurp`, `preview`, `imgproxy`, `scrape`, `monitor`, `uptime`, `headless`, `lighthouse`, `facebookexternalhit`, `embedly`, `whatsapp`, `curl/`, `wget/`, `python`, `go-http-client`, `java/`, `okhttp`, `axios`, `node-fetch`, `undici`, `libwww`, `httpclient`, `postman` and `php/`. Link-preview fetchers therefore count as bots; in-app browsers that only name their app, such as `LinkedInApp`, do not.
 
 ## 6. Access model
 
@@ -161,12 +175,12 @@ Rules:
 
 **Share-link reads** (`/s/…`) use one rule only: the key matches an unrevoked share link of that artefact, whatever its visibility. A revoked key returns 404 even on a public artefact.
 
-| Action                                                                        | viewer | publisher | admin |
-| ----------------------------------------------------------------------------- | :----: | :-------: | :---: |
-| Read private artefacts                                                        |   ✓    |     ✓     |   ✓   |
-| Create, publish, edit, rename, delete, restore; visibility; tags; share links |        |     ✓     |   ✓   |
-| Own API tokens                                                                |        |     ✓     |   ✓   |
-| Members, bots, invite links, redirects, purge; supply a share key at creation |        |           |   ✓   |
+| Action                                                                                     | viewer | publisher | admin |
+| ------------------------------------------------------------------------------------------ | :----: | :-------: | :---: |
+| Read private artefacts; list short links and read their visit statistics                   |   ✓    |     ✓     |   ✓   |
+| Create, publish, edit, rename, delete, restore; visibility; tags; share links; short links |        |     ✓     |   ✓   |
+| Own API tokens                                                                             |        |     ✓     |   ✓   |
+| Members, bots, invite links, redirects, purge; supply a share key at creation              |        |           |   ✓   |
 
 - Publishers may change any artefact: a team trusts its publishers.
 - Every request loads the member's live status and role from D1; tokens and cookies never carry a role. Removing a member ends read, UI and MCP access on their next request, OAuth refresh included.
@@ -205,6 +219,21 @@ Response headers:
 2. The manage host requires a valid session (signing in if needed). It decodes the base64url value, validates it as a read-host path starting with `/a/` (decoded, normalised, no scheme or empty segments), and enforces the same return URL limit. It stores a single-use code (60 s) with the session and the state hash, then serves an auto-submitting form that POSTs the code, challenge, nonce and validated path to `/_forge/session` on the read host. The code never enters a URL. A pending member can establish identity on the read host to receive the pending page, not the file.
 3. The read host streams at most 32 KiB into memory for the form, allowing for re-encoding the return URL and the fixed fields. It atomically consumes the code (`DELETE … RETURNING`) before verifying the challenge against the cookie and nonce. A valid redemption sets `__Host-forge` (HttpOnly, Secure, SameSite=Lax), an HMAC-signed `{sessionIdHash, exp}`, then 303s to the stored path. It keeps the browser-state cookie for other pending tabs. A binding mismatch returns a non-cacheable 400, including when initial tabs raced to set the cookie. A manual retry link is shown only if the posted return path passes the same validation and URL limit; the page never discloses the stored path. Unknown, expired and already-used codes return 404.
 4. Each private read checks that the bound manage session is still valid and its member active. Signing out, session revocation and identity revocation on the manage side end read access too. Stale OIDC sessions follow §10.
+
+### Short host (optional)
+
+With `SHORT_ORIGIN` set, the Worker dispatches that exact origin as a third host. Unset, the instance keeps its two origins, and none of the short-host routes, short-link tools or pages exist.
+
+1. `GET` and `HEAD` on `/favicon.ico`, `/apple-touch-icon.png`, `/favicon.svg`, `/logo.svg`, `/style.css` and `/_theme/…` answer as on the other hosts, so the short host's own pages are branded.
+2. `GET` or `HEAD /<code>`, one path segment matching an existing code byte for byte:
+   - external target → `302` to the stored URL;
+   - share target whose link is active on a live artefact → `302` to `<read origin>/s/<current slug>/<key>/`. The key is unsealed for this response only;
+   - share target whose link is revoked or purged, or whose artefact is soft-deleted → `410` "expired link" page. Restoring the artefact or retargeting the code makes it redirect again.
+3. Anything else, including `/`, unknown codes, several segments and other methods → `404` page.
+
+The incoming query string is forwarded: incoming parameters replace target parameters with the same name, other target parameters and the target fragment are kept, and the encoding of both is preserved. Redirects and pages send `Cache-Control: private, no-store`, `Referrer-Policy: strict-origin-when-cross-origin`, `X-Content-Type-Options: nosniff` and `X-Robots-Tag: noindex`; the short host never sets a cookie. The 404 and 410 pages are branded HTML cards in the visitor's language (§11) without a language switch; `HEAD` has no body.
+
+A `GET` answered with a redirect records one visit (§5) after the response is sent. Recording is best effort: a failed write is logged without detail and never changes the response. `HEAD`, expired and unknown codes record nothing. Operators who want the bare short host to go elsewhere add a redirect rule in front of the Worker.
 
 ## 8. Publishing semantics
 
@@ -281,6 +310,25 @@ Gate 0 reserves the code's `grant_id` and `redeemed_at` in D1's `oauth_code_rede
 - `list_revisions` returns up to 20 retained revisions per page. `set_redirects` accepts up to 50 entries in each array and atomically upserts additions and removes the requested prefixes; targets must be live artefacts. Both prefixes must be slash-terminated, same-namespace read-host paths with different slugs. Canonical prefixes may include URL-encoded directories; use uppercase hex escapes and leave unreserved characters unescaped. Share prefixes may contain only `/s/<slug>/`, never a key.
 - Members, bots, invites, restoration of deleted artefacts and hard purge are admin UI operations, not MCP tools.
 
+**Short-link tools** exist only when `SHORT_ORIGIN` is configured. A short link is returned as `{code, url, target, visits, nonBotVisits, createdBy, createdAt, updatedAt}`: `url` is the short URL, `visits` and `nonBotVisits` are all-time totals, `createdBy` is `{id, name, kind}` of the creating member, and `target` is `{type: "url", url}` or `{type: "share", shareLinkId, slug, active}`. A share target never carries a key or share URL; `shareLinkId` and `slug` are null after the share link was purged, and `active` is false when the link is revoked or purged or the artefact deleted.
+
+| Tool                     | Input                        | Result                                                                                                                                               |
+| ------------------------ | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `create_short_link`      | `target`, `code?`            | the short link                                                                                                                                       |
+| `update_short_link`      | `code`, `target`             | the short link, same code, totals and history                                                                                                        |
+| `delete_short_link`      | `code`                       | —                                                                                                                                                    |
+| `list_short_links`       | `query?`, `cursor?`          | `{shortLinks, nextCursor?}`                                                                                                                          |
+| `get_short_link_stats`   | `code`, `days?`              | the short link plus `stats: {days, since, visits, nonBotVisits, byDay[{day, visits, nonBotVisits}], byCountry[{country, …}], byReferrer[{host, …}]}` |
+| `list_short_link_visits` | `code?`, `since?`, `cursor?` | `{visits: [{code, at, country, referrerHost, bot, browser}], nextCursor?}`                                                                           |
+
+- Every active member may list short links, read statistics and list visits. Publishers and admins, including publisher bots, create, retarget and delete them; viewers receive `forbidden`.
+- `target` is either an external URL (§5) or a share URL of this instance: `<read origin>/s/<slug>/<key>/`, with or without the final slash and without path, query or fragment. Forge matches it as the read host receives it after Cloudflare normalization: over `http:` or `https:`, with or without a trailing dot on the host name, with unreserved percent-escapes decoded and repeated slashes merged. The slug may be the current one or a slug renamed to it. Forge resolves the key to an active link of a live artefact and stores the link ID; an unknown or revoked key returns `not_found`, and any other read-origin `/s/` URL returns `invalid_input`. A share URL is never stored as an external URL.
+- Without `code`, Forge generates one. An existing code returns `conflict`; a malformed or reserved code, a URL that is not `http:` or `https:`, has credentials, exceeds 4,096 characters or points to the short origin returns `invalid_input`; an unknown code on update, delete or statistics returns `not_found`. Deleting a short link removes its visits and frees the code.
+- `list_short_links` returns up to 50 links per page in binary code order. `query` (up to 200 characters) matches an ASCII case-insensitive substring of the code or of an external target; the cursor is bound to the query.
+- `get_short_link_stats` takes `days` from 1 to 365 (default 30). The window covers that many UTC days ending today and starts at `since` (`YYYY-MM-DD`). `stats.visits` and `stats.nonBotVisits` count the window; `byDay` lists days with visits in ascending order; `byCountry` and `byReferrer` list at most 50 entries by descending visits, with `null` for an unknown country or a direct visit.
+- `list_short_link_visits` returns the stored visit fields, nothing more, in ascending (`at`, visit ID) order, up to 500 per page. Without `code` it covers every short link; `since` (milliseconds, inclusive) bounds `at` from below. The cursor is bound to `code` and `since`; an unknown code returns `not_found`.
+- Creation, retargeting and deletion write `short.create`, `short.update` and `short.delete` audit entries with the code and the target (external URL or share link ID, with the artefact ID); never a key.
+
 **Uploads.** `create_uploads` returns capability URLs on the manage host, `PUT /upload/<token>`. They serve shells that cannot hold the OAuth token.
 
 - An active publisher or admin submits one slug and up to `MAX_BLOB_WRITES_PER_CALL` distinct paths. Sizes are byte counts (zero is allowed), bounded by `MAX_UPLOAD_BYTES`; SHA-256 is 64 lowercase hex digits. An explicit `contentType` overrides the inferred type and must be a media type with optional parameters, at most 255 ASCII characters. Bad declarations return `invalid_input`, exceeding the limits returns `too_large`, and viewers receive `forbidden`.
@@ -349,6 +397,8 @@ Server-rendered with Hono JSX: no SPA. Shared role-aware navigation links to the
 | `/admin/members`                 | Admins. Approve or refuse human access requests, change roles, remove and reinstate members, and create or revoke invitation links.                                                                                                           |
 | `/admin/bots`                    | Admins. List all robots, including removed robots; create robots, manage their credentials, change role, deactivate or reactivate in the detail panel.                                                                                        |
 | `/admin/redirects`               | Admins. List source and destination prefixes with creator and creation date; add or remove redirects under the same rules as `set_redirects`. Uses `cursor`.                                                                                  |
+| `/links`                         | Active members, only with a short host. List short links in code order with target and visit totals, search by code or external target, and page with `cursor`. Publishers and admins create a link with an optional custom code.             |
+| `/links/<code>`                  | Active members see totals and breakdowns by day, country and referrer host for 7, 30 or 90 days. Publishers and admins retarget the link or delete it after confirmation; forms bind the displayed link ID to the code.                       |
 | `/connect`, `/authorize`         | Active members. Get the MCP URL and setup instructions for claude.ai, Claude Desktop, Claude Code, Codex, OMP and Hermes; review OAuth consent on `/authorize`.                                                                               |
 
 On the **catalogue**, grid and list views retain server-rendered next-page links for browse and search. With JavaScript, nearing a next link loads that same-origin page and appends its results without a reload. While loading, the results are marked busy. If a request fails, redirects, or does not return a catalogue document, the browser follows the next link as a normal navigation, including when sign-in needs revalidation.
@@ -381,17 +431,19 @@ Forge HTML has matching `<html lang>` and `Content-Language` and is `no-store`. 
 
 ## 12. Configuration, branding, deployment
 
-| Kind     | Names                                                                                                                                                                                                                                      |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Vars     | `FORGE_NAME`, `READ_ORIGIN`, `MANAGE_ORIGIN`, `ADMIN_EMAILS`, `AUTH_PROVIDERS` (§10), optional `LOCALE`, `TIMEZONE`, `BRAND`, `MCP_ALLOWED_ORIGINS` and limits below; `ALLOW_DCR`, `PUBLIC_INDEX` and `ALLOW_INDEXING` default to `false`. |
-| Secrets  | `FORGE_SEAL_KEY`, `FORGE_COOKIE_KEY`, one `AUTH_<ID>_CLIENT_SECRET` per provider                                                                                                                                                           |
-| Bindings | `DB` (D1), `BLOBS` (R2), `OAUTH_KV` (KV), optional `THEME` (Workers Static Assets) and optional rate-limit binding                                                                                                                         |
+| Kind     | Names                                                                                                                                                                                                                                                           |
+| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Vars     | `FORGE_NAME`, `READ_ORIGIN`, `MANAGE_ORIGIN`, `ADMIN_EMAILS`, `AUTH_PROVIDERS` (§10), optional `SHORT_ORIGIN` (§7), `LOCALE`, `TIMEZONE`, `BRAND`, `MCP_ALLOWED_ORIGINS` and limits below; `ALLOW_DCR`, `PUBLIC_INDEX` and `ALLOW_INDEXING` default to `false`. |
+| Secrets  | `FORGE_SEAL_KEY`, `FORGE_COOKIE_KEY`, one `AUTH_<ID>_CLIENT_SECRET` per provider                                                                                                                                                                                |
+| Bindings | `DB` (D1), `BLOBS` (R2), `OAUTH_KV` (KV), optional `THEME` (Workers Static Assets) and optional rate-limit binding                                                                                                                                              |
 
 The publish limits are positive integers: `MAX_FILES_PER_ARTEFACT` (default `1000`, up to `10000`, applied to the resulting revision), `MAX_BLOB_WRITES_PER_CALL` (default `500`, up to `900` to stay within the Workers subrequest budget), and `MAX_INLINE_BYTES` (default `2097152`, up to `8388608`, summed decoded bytes per call). Each of the `files` and `delete` arrays is independently capped at 10,000 entries.
 
 `MAX_UPLOAD_BYTES` is a positive integer with a default and hard ceiling of `100000000` (100 MB), the Workers Free request-size limit. Set a smaller value to reduce the maximum per-file upload size.
 
 `REVISION_RETENTION` defaults to `20` and accepts positive integers up to `100`.
+
+`SHORT_ORIGIN` is a canonical HTTPS origin different from both other origins; an empty value means unset.
 
 - Configuration is parsed once. Any invalid value makes every request answer 503 and logs the list of errors.
 - **Locale:** `LOCALE` sets the fallback for Forge-authored browser pages: `en` (default) or `fr`.
@@ -405,13 +457,14 @@ Database migrations are additive and must keep the previous Worker working; `INS
 
 ## 13. Security
 
-- **Origins.** Dispatch on the configured origins before anything else; host-only cookies. Branding, operator theme assets and the policy-gated catalogue preview route are available on both hosts.
+- **Origins.** Dispatch on the configured origins before anything else; host-only cookies. Branding, operator theme assets and the policy-gated catalogue preview route are available on both hosts; the short host serves only branding, theme assets and code redirects, and never sets a cookie.
+- **Short links.** A short link is a public pointer: anyone with its code follows it. A short link to a share link is as secret as its code, not as its share key: custom codes are guessable and generated codes have about 41 bits. Revoking the share link stops both. Short links store a reference to the share link, never the key or its hash; the key is unsealed only to build a redirect. Visits store no IP address or user agent.
 - **Cross-origin writes.** The two hosts are same-site, so SameSite cookies do not stop a read-origin page from sending requests to the manage host. Every state-changing request authenticated by cookie (UI forms, consent, logout) requires `Origin` to equal the manage origin exactly. MCP rejects any browser `Origin` other than an allowlisted client origin.
 - **Manage host.** Strict CSP, `frame-ancestors 'none'`. Never serves artefact documents; the preview route responds only to authenticated same-origin image requests with a sandboxed raster response.
 - **Sign-in.** Flow bound to the browser and consumed once; PKCE S256; nonce; strict issuer and audience checks; no implicit or hybrid flows; refusal on any missing required claim; a provider or D1 failure denies access.
 - **Share keys.** 128 random bits, base64url, by default. Only admins may import keys of 16–128 characters in `[A-Za-z0-9_-]`. A unique SHA-256 hash is used for indexed lookups; revoked hashes stay reserved while the link record exists. The revealable copy uses AES-256-GCM with a random 96-bit IV and additional authenticated data binding the share link and artefact IDs. HKDF-SHA-256 derives the AES key from the required `FORGE_SEAL_KEY` under a dedicated share-link context. Keys are never written to application logs or audit entries.
 - **API tokens.** 256 random bits, stored as SHA-256, shown once, revocable, `last_used_at` tracked.
-- **Audit.** Every mutation writes `audit_log`. Optional rate limiting on sign-in, OAuth, handoff and share paths.
+- **Audit.** Every mutation writes `audit_log`. Optional rate limiting on sign-in, OAuth, handoff, share and short-link paths.
 
 See [security and known limits](security.md) for the trust model, browser isolation, logout and OAuth failure modes, bearer URLs, and purge limits.
 
@@ -429,7 +482,8 @@ See [security and known limits](security.md) for the trust model, browser isolat
   - handoff binding and replay;
   - admission, removal and reinstatement;
   - OAuth consent and API-token resolution;
-  - scheduled expiry, revision retention, and resumable soft-delete purge.
+  - scheduled expiry, revision retention, and resumable soft-delete purge;
+  - short-host dispatch, short-link redirects, expiry and recorded visit fields.
 
 ## 15. Delivery
 
@@ -441,20 +495,21 @@ See [security and known limits](security.md) for the trust model, browser isolat
 
 ## 16. Acceptance criteria
 
-| #   | Criterion                                                                                                                                                                                                                                                                      |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| C1  | From claude.ai, a member signed in with GitHub publishes a single HTML file in one tool call and gets its URL; the artefact is private.                                                                                                                                        |
-| C2  | The same member reads the file, changes one sentence with `edit_file` at the read revision, and the URL serves the change. An `edit_file` with a stale revision fails with `conflict`; two concurrent publishes yield one winner and one `conflict`, with no partial revision. |
-| C3  | An anonymous browser opens a share link, including relative CSS, JS and images. After `revoke_share_link`, the next request returns 404, even if the artefact is public.                                                                                                       |
-| C4  | Anonymous: a public artefact is readable; a private one starts the login handoff. Signed-in non-member: pending page. Viewer: reads private, cannot publish.                                                                                                                   |
-| C5  | A member removed by an admin loses read, UI, MCP and refresh access on the next request, and is not re-admitted by bootstrap or auto-join.                                                                                                                                     |
-| C6  | Sign-in works with GitHub, Google (with `hostedDomains`) and an external OIDC manager. A person lacking a required claim is refused. Deactivating the person at the manager ends their Forge sessions and MCP grant, through back-channel logout or at the next revalidation.  |
-| C7  | Claude Code, Codex, OMP and Hermes use the same `/mcp`; a bot member publishes with its publisher token and cannot call admin tools.                                                                                                                                           |
-| C8  | A newcomer follows the README on a fresh Cloudflare account with a zone, and reaches a working instance whose first admin comes from `ADMIN_EMAILS`.                                                                                                                           |
-| C9  | A 50 MB binary goes through `create_uploads` and `curl -T`, is published, and serves with Range support; replaying the upload URL fails.                                                                                                                                       |
-| C10 | A script on the read origin cannot change anything on the manage host; a handoff code or login flow redeemed in another browser does not create a session.                                                                                                                     |
-| C11 | The repository holds no instance data or migration tooling; the runtime line count is reported in the README.                                                                                                                                                                  |
-| C12 | Publishers can set and clear tags through MCP or Manage, with auditing. Viewers cannot edit tags. Tag search and filtering paginate; private-only tags never appear publicly. Rename and restore preserve tags; hard purge deletes them.                                       |
+| #   | Criterion                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| C1  | From claude.ai, a member signed in with GitHub publishes a single HTML file in one tool call and gets its URL; the artefact is private.                                                                                                                                                                                                                                                                                                                                                                               |
+| C2  | The same member reads the file, changes one sentence with `edit_file` at the read revision, and the URL serves the change. An `edit_file` with a stale revision fails with `conflict`; two concurrent publishes yield one winner and one `conflict`, with no partial revision.                                                                                                                                                                                                                                        |
+| C3  | An anonymous browser opens a share link, including relative CSS, JS and images. After `revoke_share_link`, the next request returns 404, even if the artefact is public.                                                                                                                                                                                                                                                                                                                                              |
+| C4  | Anonymous: a public artefact is readable; a private one starts the login handoff. Signed-in non-member: pending page. Viewer: reads private, cannot publish.                                                                                                                                                                                                                                                                                                                                                          |
+| C5  | A member removed by an admin loses read, UI, MCP and refresh access on the next request, and is not re-admitted by bootstrap or auto-join.                                                                                                                                                                                                                                                                                                                                                                            |
+| C6  | Sign-in works with GitHub, Google (with `hostedDomains`) and an external OIDC manager. A person lacking a required claim is refused. Deactivating the person at the manager ends their Forge sessions and MCP grant, through back-channel logout or at the next revalidation.                                                                                                                                                                                                                                         |
+| C7  | Claude Code, Codex, OMP and Hermes use the same `/mcp`; a bot member publishes with its publisher token and cannot call admin tools.                                                                                                                                                                                                                                                                                                                                                                                  |
+| C8  | A newcomer follows the README on a fresh Cloudflare account with a zone, and reaches a working instance whose first admin comes from `ADMIN_EMAILS`.                                                                                                                                                                                                                                                                                                                                                                  |
+| C9  | A 50 MB binary goes through `create_uploads` and `curl -T`, is published, and serves with Range support; replaying the upload URL fails.                                                                                                                                                                                                                                                                                                                                                                              |
+| C10 | A script on the read origin cannot change anything on the manage host; a handoff code or login flow redeemed in another browser does not create a session.                                                                                                                                                                                                                                                                                                                                                            |
+| C11 | The repository holds no instance data or migration tooling; the runtime line count is reported in the README.                                                                                                                                                                                                                                                                                                                                                                                                         |
+| C12 | Publishers can set and clear tags through MCP or Manage, with auditing. Viewers cannot edit tags. Tag search and filtering paginate; private-only tags never appear publicly. Rename and restore preserve tags; hard purge deletes them.                                                                                                                                                                                                                                                                              |
+| C13 | With `SHORT_ORIGIN` unset, existing behaviour, tools and pages are unchanged. With it set, a short link to an external URL redirects with `302`, forwards the query and records a visit with only time, country, referrer host, bot flag and browser family. A short link created from a share URL stores no key; after the share link is revoked, the next request returns the expired page. Retargeting keeps the code; a viewer reads statistics but cannot create, retarget or delete; every mutation is audited. |
 
 ## 17. Decisions
 
@@ -496,3 +551,6 @@ See [security and known limits](security.md) for the trust model, browser isolat
 36. **Documentation budget:** G5 counts the four maintained guides (self-hosting, MCP, architecture, security); the product specification and root project metadata are not operator guides.
 37. **Bootstrap:** `ADMIN_EMAILS` applies only during first admission of a new identity, not on an existing pending member's next login; document how to use another eligible identity before bootstrap rather than broadening the authorization path.
 38. **Runtime budget:** G5 was revised from about 5,000 to about 7,000 lines after Phase 1 (#22). Behaviour-preserving cuts brought `src/` from 7,224 to 7,098 lines. Reaching the original 5,000-line target would require removing features, and Phase 2 migrates production at feature parity.
+39. **Short links on an optional third origin:** reverses the earlier non-goal so one instance can replace a self-hosted shortener. The short host is opt-in; without `SHORT_ORIGIN` an instance keeps exactly two origins. Codes are case-sensitive and compared byte for byte so existing short codes import unchanged; the reserved names are root files that browsers and crawlers request on any host. Query forwarding lets incoming parameters win, as common shorteners do.
+40. **Short links to share links:** store the share link ID, never the key, and unseal the key only for a redirect. A revoked, purged or deleted target answers `410` instead of redirecting, and stays retargetable so printed codes can be repaired. Purge clears the reference with `ON DELETE SET NULL`.
+41. **Visits:** record only time, country, referrer host, bot flag and browser family, for `GET` redirects, after the response. A failed write never changes the redirect. Totals live on the link row and advance in the visit's batch; breakdowns read the visit rows of a bounded window in UTC days. Visits are kept until their short link is deleted.

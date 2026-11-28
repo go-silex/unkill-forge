@@ -13,6 +13,7 @@ const navGroups = [
     'content',
     [
       ['/artefacts', 'artefacts', 'viewer'],
+      ['/links', 'short', 'viewer'],
       ['/admin/deleted', 'deleted', 'admin'],
       ['/admin/redirects', 'redirects', 'admin'],
     ],
@@ -58,7 +59,10 @@ export function ManageShell({
       {member.status === 'active' && (
         <nav class="forge-nav" aria-label={t.navigation}>
           {navGroups.map(([group, links]) => {
-            const visible = links.filter(([, , role]) => roleRank[member.role] >= roleRank[role])
+            const visible = links.filter(
+              ([, label, role]) =>
+                roleRank[member.role] >= roleRank[role] && (label !== 'short' || config.shortOrigin),
+            )
             return (
               visible.length > 0 && (
                 <section class="forge-nav__group" aria-label={t.navGroups[group]}>
@@ -69,7 +73,7 @@ export function ManageShell({
                       href={href}
                       aria-current={path === href || path.startsWith(`${href}/`) ? 'page' : undefined}
                     >
-                      {t[label]}
+                      {label === 'short' ? t.short.manage.title : t[label]}
                     </a>
                   ))}
                 </section>
