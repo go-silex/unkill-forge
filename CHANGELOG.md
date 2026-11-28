@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.11.0 — 2026-11-29
 
 - Enable an optional short-link hostname to create, retarget and delete short URLs for web destinations and Forge share links in Manage and MCP.
 - See visit totals and breakdowns in Manage and MCP, and export visit records through MCP.
