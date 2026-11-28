@@ -254,6 +254,16 @@ it('resolves share targets without storing keys and expires them with the share 
   })
 })
 
+it('recognizes share URLs when the read origin ends with a dot', async () => {
+  const send = runtime({ SHORT_ORIGIN: short, READ_ORIGIN: `${read}.` })
+  const { call } = await bot(send)
+  await call('publish', { slug: 'deck', mode: 'replace', files: [{ path: 'index.html', content: 'hi' }] })
+  const share = await call('create_share_link', { slug: 'deck' })
+  expect(share.url.startsWith(`${read}./s/deck/`)).toBe(true)
+  for (const target of [share.url, share.url.replace(`${read}.`, read)])
+    expect((await call('create_short_link', { target })).target.shareLinkId).toBe(share.id)
+})
+
 it('validates codes and targets and enforces roles', async () => {
   const send = withShort()
   const publisher = await bot(send)

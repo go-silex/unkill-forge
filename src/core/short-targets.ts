@@ -27,7 +27,8 @@ export async function resolveTarget(db: D1Database, config: Config, input: strin
   // Cloudflare serves the read host over http too, accepts a trailing-dot host name, decodes unreserved
   // percent-escapes and merges repeated slashes before routing; match share URLs as the read host receives them.
   const read = new URL(config.readOrigin)
-  const readHost = url.hostname.replace(/\.$/, '') === read.hostname && url.port === read.port
+  const host = (name: string) => name.replace(/\.$/, '')
+  const readHost = host(url.hostname) === host(read.hostname) && url.port === read.port
   const path = url.pathname
     .replace(/%[0-9A-Fa-f]{2}/g, (encoded) => {
       const character = String.fromCharCode(Number.parseInt(encoded.slice(1), 16))
