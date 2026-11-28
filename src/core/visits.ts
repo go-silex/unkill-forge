@@ -42,8 +42,11 @@ export function classifyVisit(request: Request): Visit {
 }
 
 type Count = { visits: number; nonBotVisits: number }
-type Source = { table: 'short_link_visits'; key: 'short_link_id' }
+type Source =
+  | { table: 'short_link_visits'; key: 'short_link_id' }
+  | { table: 'share_link_visits'; key: 'share_link_id' }
 export const shortLinkVisits: Source = { table: 'short_link_visits', key: 'short_link_id' }
+export const shareLinkVisits: Source = { table: 'share_link_visits', key: 'share_link_id' }
 
 // The table and key come from the fixed sources above, never from input. `head` reads the counted row in the
 // same batch, so its totals and the window come from one snapshot.

@@ -1,4 +1,5 @@
 import { enRead, frRead } from './i18n-read'
+import { enShareVisits, frShareVisits } from './i18n-share-visits'
 import { enShort, frShort } from './i18n-short'
 
 export type Locale = 'en' | 'fr'
@@ -93,6 +94,7 @@ const en = {
   },
   read: enRead,
   short: enShort,
+  shareVisits: enShareVisits,
   noticeTone: {
     info: 'Information',
     success: 'Success',
@@ -457,6 +459,7 @@ const fr: typeof en = {
   },
   read: frRead,
   short: frShort,
+  shareVisits: frShareVisits,
   noticeTone: {
     info: 'Information',
     success: 'Succès',

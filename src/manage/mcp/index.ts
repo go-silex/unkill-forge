@@ -35,7 +35,9 @@ import {
 } from '../../core/artefacts'
 import { maxRedirectPrefix } from '../../core/read-path'
 import { shareKeyMax, shareKeyMin } from '../../core/share-keys'
+import { shareLinkStats } from '../../core/share-link-stats'
 import { checkUploadCount, createUploads } from '../../core/uploads'
+import { maxStatsDays } from '../../core/visits'
 import { mcpInstructions } from './instructions'
 import { shortLinkTools } from './short-links'
 import { result, tool } from './tool'
@@ -291,9 +293,16 @@ export async function handleMcp(
     ),
     tool(
       'list_share_links',
-      'List active share link IDs, labels and timestamps without revealing bearer keys. Use an ID to copy or revoke a link.',
+      'List active share link IDs, labels, timestamps and visit totals without revealing bearer keys. Use an ID to copy, revoke or get statistics for a link.',
       z.strictObject({ slug: slug.max(64) }),
       (input) => listShareLinks(runtime, member, input.slug),
+      true,
+    ),
+    tool(
+      'get_share_link_stats',
+      'Show an active share link’s visit totals and its visits per day, country and referrer host over the last UTC days, without its key. Page views and downloads each count; visits minus nonBotVisits are bots and link previews.',
+      z.strictObject({ slug: slug.max(64), id: z.uuid(), days: z.int().min(1).max(maxStatsDays).optional() }),
+      (input) => shareLinkStats(runtime, member, input),
       true,
     ),
     tool(

@@ -20,6 +20,7 @@ import { TagChips } from '../tag-chips'
 import { serveFile } from './file'
 import { readHeaders } from './headers'
 import { documentResponse, handoffStatus, notFound, statusPage } from './pages'
+import { countShareVisit } from './share-visits'
 
 const stateCookie = '__Host-forge-state'
 const readSessionCookie = '__Host-forge'
@@ -253,7 +254,9 @@ export async function read(
     switch (decision?.kind) {
       case 'serve': {
         const isPublic = 'public' in decision && decision.public === true
-        return await serveFile(request, runtime.env.BLOBS, decision.file, isPublic, config.allowIndexing)
+        const served = serveFile(request, runtime.env.BLOBS, decision.file, isPublic, config.allowIndexing)
+        if ('shareId' in decision) countShareVisit(runtime, ctx, decision.shareId, request, await served)
+        return await served
       }
       case 'slash':
         return redirect(`${url.pathname}/${url.search}`, 301)

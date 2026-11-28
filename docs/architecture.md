@@ -21,10 +21,13 @@ Forge is one Cloudflare Worker per team. `src/index.ts` validates configuration 
 2. **Publish:** OAuth or an API token authenticates to the manage host, which rechecks current role. Inline bytes are hashed and stored in R2 first; alternatively a capability PUT streams and verifies a binary before `publish` can use its upload ID. One D1 batch checks slug ownership and head, writes the new revision and manifest, consumes upload IDs, advances the head, audits and prunes up to two outdated revisions. A retry never partially publishes a head. A retained revision can be restored by copying references, not bytes.
 3. **Delete:** soft deletion immediately hides canonical and share reads and reserves the slug. An administrator can restore during the 30-day window if purge has not started. Renames and aliases bind to stable artefact IDs so old URLs do not resolve to an unrelated artefact that later reuses a slug.
 4. **Short links:** `core/short-links.ts` manages codes and targets; `core/short-redirect.ts` resolves active targets; `core/visits.ts` classifies visits and aggregates statistics. On a `GET` redirect, the short adapter uses `waitUntil` to record the visit in the background without delaying the response. The visit and counter increments share one D1 batch; a recording failure does not change the redirect.
+5. **Share-link visits:** once a qualifying `GET` under `/s/` is answered with the file (`200` or `206`), the read host records the visit in the background with `waitUntil`. A single D1 batch inserts the visit and advances the link's totals and first and last visit times. A failed write does not change the response. See [what counts](security.md#browser-origins-and-bearer-links).
 
 ## Manage UI
 
 Server-rendered Hono pages share role-aware navigation. Active members browse `/artefacts` and its detail pages or connect a client at `/connect`. Publishers manage artefacts and their personal credentials (`/tokens`). Admin pages cover people, invites and roles (`/admin/members`), bots and bot tokens (`/admin/bots`), aliases (`/admin/redirects`) and deleted artefacts or purge progress (`/admin/deleted`). Sign-in, invite entry, pending access and OAuth consent are served on the same manage origin.
+
+On an artefact's detail page, publishers and admins see each share link's visit totals and last visit. Its statistics page shows the label, totals, first and last visit, and breakdowns by day, country and referrer host for 7, 30 or 90 days, without revealing the key.
 
 An artefact form submits the displayed stable ID with the slug. Most mutations redirect to a destination-bound, one-use D1 flash; only the continuation ID goes in the URL. A valid document navigation consumes it and can display a previously sealed secret. See [UI security](security.md#manage-ui-forms-and-one-use-notices) for the two-minute lifetime, access checks and referrer policy.
 
@@ -39,6 +42,8 @@ The daily 03:00 UTC trigger calls core with a cutoff no later than the current t
 - **Deleted artefacts:** Register up to eight artefacts soft-deleted strictly more than 30 days ago. Advance up to three purge steps, oldest attempt first, including registered admin purges that already removed their artefact rows.
 
 The schedule reserves 13 D1 calls for sweeps and 10 per purge step, capped at 45 calls, including failed attempts (each D1 batch is one call). A lone job can progress three pages per run, but queued jobs share that rate. Each step removes at most 256 rows per dependent table and processes at most 64 candidate blob hashes. Thirty days marks eligibility, not a deadline for physical deletion.
+
+Share-link visits are kept while the link row exists, including after revocation. Purge drains visits in bounded steps before deleting their share links.
 
 With `COVER_BROWSER` bound, each successful revision commit starts a cover attempt in the background for that exact head, without delaying the publication response. A separate five-minute trigger recovers missed attempts, discovers up to 64 existing artefacts by stable ID and inspects up to five due heads. It captures at most one HTML entry per run. Both paths respect valid supplied covers and share the same lease and retry backoff. The cover is tied to the live artefact ID and revision; a stale attempt cannot attach to a later head. Chromium runs in a fresh, network-restricted session. D1 stores at most one generated JPEG (≤1 MiB) per artefact, outside its manifest. Hard purge removes that row with the artefact; no derivative objects are left in R2.
 

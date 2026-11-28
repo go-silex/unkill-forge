@@ -297,7 +297,7 @@ adminPages.get(
     const canWrite = actor.role !== 'viewer'
     const { config } = c.env
     const copyLabels = messages(config)
-    const { confirmation, detail: labels } = copyLabels
+    const { confirmation, detail: labels, shareVisits } = copyLabels
     const count = artefact.shareLinks.length
     const currentAccess = artefact.visibility === 'public' ? 'public' : count ? 'shared' : 'private'
     const params = new URLSearchParams()
@@ -502,7 +502,23 @@ adminPages.get(
                             <span aria-hidden="true">•••• · </span>
                             {labels.maskedLink}
                           </p>
+                          <p class="forge-detail__meta">
+                            {shareVisits.counts(share.visits, share.nonBotVisits)}
+                          </p>
+                          <p class="forge-detail__meta">
+                            {share.lastVisitAt === null ? (
+                              shareVisits.none
+                            ) : (
+                              <>
+                                {shareVisits.firstVisit} {time(config, share.firstVisitAt)} ·{' '}
+                                {shareVisits.lastVisit} {time(config, share.lastVisitAt)}
+                              </>
+                            )}
+                          </p>
                           <div class="forge-detail__actions">
+                            <a class="forge-button" href={`${path}/share-links/${share.id}`}>
+                              {shareVisits.statistics}
+                            </a>
                             <Action action="reveal-share" label={t('showShare')} fields={{ id: share.id }} />
                             <Action
                               action="revoke-share"

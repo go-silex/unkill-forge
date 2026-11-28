@@ -1694,7 +1694,18 @@ it('serves private share links anonymously with relative subresources and thrott
   const { id, url } = await call('create_share_link', { slug, label: 'Preview' })
   expect(url).toMatch(new RegExp(`^${read}/s/${slug}/[A-Za-z0-9_-]{22}/$`))
   const list = async () => (await call('list_share_links', { slug })).shareLinks
-  expect(await list()).toEqual([{ id, label: 'Preview', createdAt: expect.any(Number), lastUsedAt: null }])
+  expect(await list()).toEqual([
+    {
+      id,
+      label: 'Preview',
+      createdAt: expect.any(Number),
+      lastUsedAt: null,
+      visits: 0,
+      nonBotVisits: 0,
+      firstVisitAt: null,
+      lastVisitAt: null,
+    },
+  ])
   const slash = await send(`${url.slice(0, -1)}?x=1`)
   expect(slash.status).toBe(301)
   expect(slash.headers.get('location')).toBe(`${new URL(url).pathname}?x=1`)
@@ -2016,7 +2027,18 @@ it('restricts share management to publishers, reveals keys only on create or get
   expect(await viewer.call('list_share_links', { slug })).toMatchObject({ error: 'forbidden' })
   expect(await viewer.call('revoke_share_link', { id })).toMatchObject({ error: 'forbidden' })
 
-  const metadata = [{ id, label: 'Demo', createdAt: expect.any(Number), lastUsedAt: null }]
+  const metadata = [
+    {
+      id,
+      label: 'Demo',
+      createdAt: expect.any(Number),
+      lastUsedAt: null,
+      visits: 0,
+      nonBotVisits: 0,
+      firstVisitAt: null,
+      lastVisitAt: null,
+    },
+  ]
   expect(await publisher.call('list_share_links', { slug })).toEqual({ shareLinks: metadata })
   expect((await publisher.call('get_artefact', { slug })).shareLinks).toEqual(metadata)
   expect(await publisher.call('revoke_share_link', { id })).toEqual({})
