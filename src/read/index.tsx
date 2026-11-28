@@ -10,10 +10,11 @@ import { galleryQueryLimit, gallerySearch } from '../core/gallery-search'
 import { handoffChallenge, readBoundSession, redeemHandoff, validHandoffState } from '../core/handoffs'
 import { randomSecret } from '../core/index'
 import { artefactPath, maxReadReturnLength, readReturnPath, sharePath } from '../core/read-path'
+import { classifyVisit } from '../core/visits'
 import { time } from '../dates'
 import { Gallery, GalleryViews, galleryView } from '../gallery'
 import { DocumentHead } from '../head'
-import { isDocumentNavigation, readBoundedBody, readCookie, writeCookie } from '../http'
+import { isDocumentNavigation, isVisitNavigation, readBoundedBody, readCookie, writeCookie } from '../http'
 import { messages } from '../i18n'
 import { LanguageSwitch } from '../language-switch'
 import { TagChips } from '../tag-chips'
@@ -240,7 +241,8 @@ export async function read(
     if (url.pathname.startsWith('/s/')) {
       const target = sharePath(url.pathname)
       if (!target) return notFound(config, head)
-      decision = await shareRead(runtime, target.slug, target.key, target.path, url.pathname, ctx)
+      const visit = isVisitNavigation(request) ? classifyVisit(request) : null
+      decision = await shareRead(runtime, target.slug, target.key, target.path, url.pathname, ctx, visit)
     } else {
       const target = artefactPath(url.pathname)
       if (target) {

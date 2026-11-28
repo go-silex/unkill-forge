@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Count qualifying page views and downloads on share links without storing the share key, file path or IP address.
+- See share-link visit totals and breakdowns by day, country and referrer host in Manage and MCP.
+- Upgrade: apply additive D1 migration `0015_share_link_visits.sql` before activating the Worker. No new bindings or configuration.
+
 ## v2.11.0 — 2026-11-29
 
 - Enable an optional short-link hostname to create, retarget and delete short URLs for web destinations and Forge share links in Manage and MCP.

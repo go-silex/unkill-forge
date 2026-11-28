@@ -16,6 +16,7 @@ import type { enShort } from '../../i18n-short'
 import { manageError } from '../access'
 import { browser, nextPage } from './admin-pages'
 import { Action, Badge, flash, page, pageLink, Table } from './page'
+import { CountCells, VisitStats, visitWindow } from './visit-stats'
 
 export const shortLinkPages = new Hono<{ Bindings: Runtime }>({
   getPath: (request) => new URL(request.url).pathname,
@@ -24,8 +25,6 @@ export const shortLinkPages = new Hono<{ Bindings: Runtime }>({
 const linksPath = '/links'
 const detailRoute = '/links/:code'
 const detailPath = (code: string) => `${linksPath}/${encodeURIComponent(code)}`
-const windows = ['7', '30', '90'] as const
-const windowSchema = z.enum(windows).default('30')
 const createAction = z.strictObject({
   action: z.literal('create'),
   code: z.string().optional(),
@@ -38,9 +37,6 @@ const detailAction = z.discriminatedUnion('action', [
 
 type Labels = typeof enShort.manage
 type LinkTarget = { type: 'url'; url: string } | { type: 'share'; slug: string | null; active: boolean }
-type Counts = { visits: number; nonBotVisits: number }
-type Bucket = Counts & Record<string, string | null>
-type Breakdown = Counts & { byDay: Bucket[]; byCountry: Bucket[]; byReferrer: Bucket[] }
 
 const shortBrowser: typeof browser = (minimum, handler) => {
   const available = browser(minimum, handler)
@@ -62,15 +58,6 @@ function TargetField({ labels, value }: { labels: Labels; value?: string }) {
     <label>
       {labels.target} <input type="url" name="target" value={value} maxlength={4096} required />
     </label>
-  )
-}
-
-function CountCells({ visits, nonBotVisits }: Counts) {
-  return (
-    <>
-      <td>{visits}</td>
-      <td>{nonBotVisits}</td>
-    </>
   )
 }
 
@@ -154,41 +141,15 @@ shortLinkPages.post(
   }),
 )
 
-function VisitBreakdown({ stats, labels }: { stats: Breakdown; labels: Labels }) {
-  if (stats.visits === 0) return <p class="forge-empty">{labels.noVisits}</p>
-  const groups = [
-    [labels.byDay, 'day', stats.byDay, labels.unknown],
-    [labels.byCountry, 'country', stats.byCountry, labels.unknown],
-    [labels.byReferrer, 'host', stats.byReferrer, labels.noReferrer],
-  ] as const
-  return (
-    <>
-      {groups.map(([title, field, rows, missing]) => (
-        <section aria-label={title}>
-          <h3>{title}</h3>
-          <Table columns={[title, labels.visits, labels.nonBotVisits]}>
-            {rows.map((row) => (
-              <tr>
-                <th scope="row">{row[field] ?? missing}</th>
-                <CountCells visits={row.visits} nonBotVisits={row.nonBotVisits} />
-              </tr>
-            ))}
-          </Table>
-        </section>
-      ))}
-    </>
-  )
-}
-
 shortLinkPages.get(
   detailRoute,
   shortBrowser('viewer', async (c, session, actor, t) => {
     const code = c.req.param('code')
     if (!code || !isShortCode(code))
       return manageError(c.env.config, 404, t('not_found'), { home: '/artefacts' })
-    const days = windowSchema.safeParse(c.req.query('days'))
+    const days = visitWindow.safeParse(c.req.query('days'))
     if (!days.success) return manageError(c.env.config, 400, t('malformed'), { home: '/artefacts' })
-    const link = await shortLinkStats(c.env, actor, code, Number(days.data))
+    const link = await shortLinkStats(c.env, actor, code, days.data)
     const {
       short: { manage: labels },
       confirmation,
@@ -235,37 +196,7 @@ shortLinkPages.get(
             />
           </div>
         )}
-        <section aria-label={labels.visitStats}>
-          <h2>{labels.visitStats}</h2>
-          <Table columns={[labels.period, labels.visits, labels.nonBotVisits]}>
-            <tr>
-              <th scope="row">{labels.lifetime}</th>
-              <CountCells visits={link.visits} nonBotVisits={link.nonBotVisits} />
-            </tr>
-            <tr>
-              <th scope="row">{labels.days(link.stats.days)}</th>
-              <CountCells visits={link.stats.visits} nonBotVisits={link.stats.nonBotVisits} />
-            </tr>
-          </Table>
-          <div class="forge-toolbar">
-            <form class="forge-action" method="get" action={path}>
-              <label>
-                {labels.period}{' '}
-                <select name="days">
-                  {windows.map((value) => (
-                    <option value={value} selected={value === days.data}>
-                      {labels.days(Number(value))}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <button class="forge-button" type="submit">
-                {labels.show}
-              </button>
-            </form>
-          </div>
-          <VisitBreakdown stats={link.stats} labels={labels} />
-        </section>
+        <VisitStats link={link} labels={labels} path={path} />
       </>,
       { beforeTitle: pageLink(linksPath, labels.title) },
     )

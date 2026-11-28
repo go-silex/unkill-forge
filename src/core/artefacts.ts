@@ -17,6 +17,8 @@ import {
   revisionEntry,
 } from './revision-entry'
 import { generateShareKey, sealShareKey, unsealShareKey, validShareKey } from './share-keys'
+import { type ShareLinkMetadata, shareLinkColumns, trackShareUse } from './share-usage'
+import type { Visit } from './visits'
 
 type ErrorCode = 'not_found' | 'forbidden' | 'conflict' | 'invalid_input' | 'too_large'
 export class ArtefactError extends Error {
@@ -370,8 +372,6 @@ async function resolveReadFile(db: D1Database, artefactId: string, revision: num
   return { kind: 'serve', file } as const
 }
 
-const shareUseInterval = 60_000
-
 export async function shareRead(
   { env: { DB: db } }: Runtime,
   slug: string,
@@ -379,6 +379,7 @@ export async function shareRead(
   path: string | undefined,
   pathname: string,
   ctx: ExecutionContext,
+  visit: Visit | null,
 ) {
   const keyHash = await hashSecret(key)
   const link = await db
@@ -400,25 +401,8 @@ export async function shareRead(
     if (entry !== null) return { kind: 'entry', path: encodeFilePath(entry) } as const
   }
   if (resolved.kind !== 'serve') return resolved
-  const now = Date.now()
-  const cutoff = now - shareUseInterval
-  if (link.lastUsedAt === null || link.lastUsedAt <= cutoff) {
-    ctx.waitUntil(
-      recordShareUse(db, link.id, now, cutoff).catch(() =>
-        console.error('Forge share usage tracking failed'),
-      ),
-    )
-  }
+  trackShareUse(db, ctx, { id: link.id, lastUsedAt: link.lastUsedAt }, visit)
   return resolved
-}
-
-async function recordShareUse(db: D1Database, id: string, now: number, cutoff: number) {
-  // Recheck the cutoff in D1 so parallel subresources cannot each write.
-  await db
-    .prepare(`UPDATE share_links SET last_used_at = ? WHERE id = ? AND revoked_at IS NULL
-      AND (last_used_at IS NULL OR last_used_at <= ?)`)
-    .bind(now, id, cutoff)
-    .run()
 }
 
 export async function readFile(
@@ -1232,18 +1216,11 @@ const maxActiveShareLinks = 100
 
 async function shareLinkMetadata(db: D1Database, artefactId: string, includeCreator = false) {
   const { results } = await db
-    .prepare(`SELECT s.id, s.label, s.created_at AS createdAt, s.last_used_at AS lastUsedAt
-      ${includeCreator ? ', m.name AS creator' : ''} FROM share_links s
+    .prepare(`SELECT ${shareLinkColumns} ${includeCreator ? ', m.name AS creator' : ''} FROM share_links s
       ${includeCreator ? 'JOIN members m ON m.id = s.created_by' : ''}
       WHERE s.artefact_id = ? AND s.revoked_at IS NULL ORDER BY s.created_at DESC, s.id LIMIT ?`)
     .bind(artefactId, maxActiveShareLinks)
-    .all<{
-      id: string
-      label: string | null
-      createdAt: number
-      lastUsedAt: number | null
-      creator?: string
-    }>()
+    .all<ShareLinkMetadata & { creator?: string }>()
   return results
 }
 

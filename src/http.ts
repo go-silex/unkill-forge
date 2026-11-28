@@ -57,6 +57,16 @@ export function isDocumentNavigation(request: Request): boolean {
   )
 }
 
+// A navigation to a document, or a download (`Sec-Fetch-Dest: empty`); never a frame, subresource or prefetch.
+export function isVisitNavigation(request: Request): boolean {
+  if (request.headers.has('Sec-Purpose')) return false
+  const download =
+    request.method === 'GET' &&
+    request.headers.get('Sec-Fetch-Mode') === 'navigate' &&
+    request.headers.get('Sec-Fetch-Dest') === 'empty'
+  return download || isDocumentNavigation(request)
+}
+
 export function readCookie(request: Request, name: string): string | null {
   const prefix = `${name}=`
   let value: string | null = null

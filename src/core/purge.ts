@@ -70,7 +70,7 @@ async function runPurgeStep(
   }
   const { slug } = pending
   if (!pending.deleted) {
-    const [, , , , , hardDelete] = await db.batch([
+    const [, , , , , , hardDelete] = await db.batch([
       db
         .prepare(`INSERT OR IGNORE INTO purge_candidates (slug, sha256)
           SELECT ?1, sha256 FROM (
@@ -82,9 +82,18 @@ async function runPurgeStep(
           SELECT rowid FROM files WHERE artefact_id = ?1 ORDER BY revision, path LIMIT ?2
         ) AND EXISTS (SELECT 1 FROM artefact_purges WHERE artefact_id = ?1)`)
         .bind(id, rowStep),
+      // Visits go first, in bounded steps, so deleting a share link never cascades over an unbounded set.
+      db
+        .prepare(`DELETE FROM share_link_visits WHERE id IN (
+          SELECT v.id FROM share_links s JOIN share_link_visits v ON v.share_link_id = s.id
+          WHERE s.artefact_id = ?1 LIMIT ?2
+        ) AND EXISTS (SELECT 1 FROM artefact_purges WHERE artefact_id = ?1)`)
+        .bind(id, rowStep),
       db
         .prepare(`DELETE FROM share_links WHERE rowid IN (
-          SELECT rowid FROM share_links WHERE artefact_id = ?1 ORDER BY rowid LIMIT ?2
+          SELECT rowid FROM share_links WHERE artefact_id = ?1
+            AND NOT EXISTS (SELECT 1 FROM share_link_visits WHERE share_link_id = share_links.id)
+          ORDER BY rowid LIMIT ?2
         ) AND EXISTS (SELECT 1 FROM artefact_purges WHERE artefact_id = ?1)`)
         .bind(id, rowStep),
       db
