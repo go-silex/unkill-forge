@@ -1,10 +1,10 @@
 # Changelog
 
-## Unreleased
+## v2.12.0 — 2026-11-29
 
 - Count qualifying page views and downloads on share links without storing the share key, file path or IP address.
 - See share-link visit totals and breakdowns by day, country and referrer host in Manage and MCP.
-- Upgrade: apply additive D1 migration `0015_share_link_visits.sql` before activating the Worker. No new bindings or configuration.
+- Upgrade: apply additive D1 migration `0015_share_link_visits.sql` before activating the Worker. No new bindings or configuration. Once visits are recorded, keep purge and the cron trigger off whenever an older Worker runs.
 
 ## v2.11.0 — 2026-11-29
 
