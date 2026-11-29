@@ -7,7 +7,7 @@ export const shellStyle = `
   .forge-search { position: relative; display: flex; align-items: center }
   .forge-search__icon { position: absolute; inset-inline-start: calc(1.5 * var(--forge-space)); color: var(--forge-muted); pointer-events: none }
   .forge-search__input { flex: 1; min-inline-size: 0; padding-inline: calc(2.5 * var(--forge-space) + 16px) calc(1.5 * var(--forge-space)); background: var(--forge-page) }
-  @media (hover: hover) { :where(.forge-search:has(.forge-search__key:not([hidden]))) .forge-search__input { padding-inline-end: 4.5em } }
+  @media (hover: hover) { :where(.forge-search[data-forge-shortcut]) .forge-search__input { padding-inline-end: 4.5em } }
   .forge-search__key { position: absolute; inset-inline-end: calc(1.5 * var(--forge-space)); color: var(--forge-muted); font: inherit; font-size: var(--forge-text-small); pointer-events: none }
   .forge-search__key[hidden] { display: none }
   @media (hover: none) { .forge-search__key { display: none } }
