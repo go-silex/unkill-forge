@@ -1,5 +1,5 @@
 import type { Context } from 'hono'
-import { raw } from 'hono/html'
+import { html, raw } from 'hono/html'
 import type { Child } from 'hono/jsx'
 import type { Config, Runtime } from '../../config'
 import type { BrowserSession } from '../../core'
@@ -240,28 +240,30 @@ export async function page(
   ])
   const secret = notice?.secret
   return c.html(
-    <ManageShell
-      config={config}
-      title={title}
-      member={member}
-      path={c.req.path}
-      pendingMembers={pendingMembers}
-      {...options}
-    >
-      {notice && (
-        <aside
-          class="forge-notice"
-          role="status"
-          aria-label={t.notice}
-          data-secret-flash={secret === undefined ? undefined : ''}
-        >
-          <p>{notice.message}</p>
-          {secret !== undefined && <CopyField value={secret} labels={t} flash />}
-        </aside>
-      )}
-      {children}
-      <script>{raw(copyScript)}</script>
-      {member.status === 'active' && <script>{raw(searchScript)}</script>}
-    </ManageShell>,
+    html`<!doctype html>${(
+      <ManageShell
+        config={config}
+        title={title}
+        member={member}
+        path={c.req.path}
+        pendingMembers={pendingMembers}
+        {...options}
+      >
+        {notice && (
+          <aside
+            class="forge-notice"
+            role="status"
+            aria-label={t.notice}
+            data-secret-flash={secret === undefined ? undefined : ''}
+          >
+            <p>{notice.message}</p>
+            {secret !== undefined && <CopyField value={secret} labels={t} flash />}
+          </aside>
+        )}
+        {children}
+        <script>{raw(copyScript)}</script>
+        {member.status === 'active' && <script>{raw(searchScript)}</script>}
+      </ManageShell>
+    )}`,
   )
 }

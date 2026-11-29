@@ -350,6 +350,14 @@ it('omits the account menu email when the identity provider has none', async () 
   expect(catalogue).not.toContain('forge-account-menu__email')
 })
 
+it('serves every Manage shell page in standards mode', async () => {
+  const owner = await mockProvider().signedIn(runtime(), admin)
+  for (const path of ['/artefacts', members, bots, tokens, redirects, deleted, '/connect']) {
+    expect((await html(owner, path)).startsWith('<!doctype html><html'), path).toBe(true)
+  }
+  expect((await html(owner, '/missing-page', 404)).startsWith('<!doctype html><html')).toBe(true)
+})
+
 it('shows a personal token exactly once, stores its hash, records use and enforces ownership', async () => {
   const send = runtime()
   const idp = mockProvider()
