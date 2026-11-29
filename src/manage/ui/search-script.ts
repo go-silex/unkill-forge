@@ -1,4 +1,4 @@
-export const searchScriptSource = "'sha256-a5dXgaiF8yyG7A++7DmGBii15T2GpcS7Dk1OGCbAAEk='"
+export const searchScriptSource = "'sha256-tWr9AQEieZhkcdqYe48IpbsuB6h9VhfblK98/n95Nmk='"
 
 // The Manage CSP test hashes the exact script emitted in a page. Without it, the
 // tray search still submits and its key hint stays hidden. The shortcut is Cmd+K on
@@ -11,7 +11,7 @@ export const searchScript = `(() => {
     hint.parentElement.setAttribute('data-forge-shortcut', '');
   }
   const editing = 'textarea, select, input:not([type="checkbox"], [type="radio"], [type="button"], [type="submit"], [type="reset"], [type="file"])';
-  const shown = (field) => (field.checkVisibility ? field.checkVisibility() : field.offsetParent !== null);
+  const shown = (field) => !field.closest('details:not([open])') && (field.checkVisibility ? field.checkVisibility() : field.offsetParent !== null);
   document.addEventListener('keydown', (event) => {
     if (event.defaultPrevented || event.isComposing || (event.key !== 'k' && event.key !== 'K')) return;
     if (event.altKey || event.shiftKey || (mac ? !event.metaKey || event.ctrlKey : !event.ctrlKey || event.metaKey)) return;
