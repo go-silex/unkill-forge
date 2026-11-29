@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.13.0 — 2026-11-29
 
 - Open the Manage account menu to connect an agent, find your API tokens if available, switch languages or sign out. On wide screens, the account button stays in view as you scroll.
 - Find Manage sections in two groups, Content and Administration, each with an icon. Admins see a dot on Members while access requests wait. Search artefacts from the tray, or press Ctrl K (⌘K on a Mac) to focus the field. Themes can show the instance icon in the tray with the new `.forge-brand__icon`, `.forge-nav__icon`, `.forge-nav__pending` and `.forge-search*` hooks.
