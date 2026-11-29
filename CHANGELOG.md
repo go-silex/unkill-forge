@@ -3,7 +3,7 @@
 ## v2.14.0 — 2026-11-29
 
 - Choose System, Light or Dark for Manage pages from the account menu.
-- Upgrade: custom themes keep their existing behaviour. Once your theme supports forced light and dark, set `BRAND.schemeChoice` to `true` to enable the choice.
+- Upgrade: custom themes keep their existing behaviour. Once your theme supports forced light and dark, set `BRAND.schemeChoice` to `true` to enable the choice. Remove the key before rolling back to v2.13.0 or earlier: they reject it and respond 503.
 
 ## v2.13.0 — 2026-11-29
 
