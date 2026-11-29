@@ -309,6 +309,10 @@ it('refuses every browser mutation without the manage origin and refuses insuffi
   expect(
     publisherTokens.match(/<a class="forge-account-menu__item" href="\/tokens" aria-current="page">/g),
   ).toHaveLength(2)
+  const viewerConnect = await html(viewer, '/connect')
+  expect(
+    viewerConnect.match(/<a class="forge-account-menu__item" href="\/connect" aria-current="page">/g),
+  ).toHaveLength(2)
   for (const browser of [viewer, publisher]) {
     for (const path of [bots, redirects, deleted]) expect((await browser.request(path)).status).toBe(403)
     expect((await browser.post(bots, { action: 'create', name: 'Denied', role: 'viewer' })).status).toBe(403)
@@ -333,6 +337,17 @@ it('refuses every browser mutation without the manage origin and refuses insuffi
     (await publisher.post(detail, { action: 'visibility', visibility: 'public', artefactId: selectedId }))
       .status,
   ).toBe(403)
+})
+
+it('omits the account menu email when the identity provider has none', async () => {
+  const viewer = await mockProvider().signedIn(runtime(), 'no-email', {
+    token: { email: undefined },
+    userinfo: { email: undefined },
+  })
+  const catalogue = await html(viewer, '/artefacts')
+  expect(catalogue).toContain('class="forge-account-menu__header"')
+  expect(catalogue).toContain('class="forge-account__name" dir="auto">no-email')
+  expect(catalogue).not.toContain('forge-account-menu__email')
 })
 
 it('shows a personal token exactly once, stores its hash, records use and enforces ownership', async () => {
@@ -2634,12 +2649,18 @@ it.each(['en', 'fr'] as const)(
     expect(await html(owner, local)).toContain(french ? 'Client MCP local' : 'Local MCP client')
     const shellPath = '/artefacts?view=list'
     const shell = await html(owner, shellPath)
-    const forms = [...shell.matchAll(/<form action="\/_forge\/language" method="post">(.*?)<\/form>/gs)]
+    const forms = [
+      ...shell.matchAll(
+        /<form class="forge-language-switch" action="\/_forge\/language" method="post">(.*?)<\/form>/gs,
+      ),
+    ]
     expect(forms).toHaveLength(2)
     for (const [, form] of forms) {
       expect(form).toContain(`<legend>${french ? 'Langue' : 'Language'}</legend>`)
       for (const language of ['fr', 'en']) {
-        expect(form).toContain(`name="language" value="${language}" lang="${language}"`)
+        expect(form).toContain(
+          `class="forge-language-switch__button" type="submit" name="language" value="${language}" lang="${language}"`,
+        )
         expect(form).toContain(
           `aria-label="${language === 'fr' ? 'Français' : 'English'}" aria-pressed="${language === locale}">${language.toUpperCase()}</button>`,
         )
