@@ -45,6 +45,14 @@ export async function countHumanMembers(db: D1Database, actor: string) {
   return Object.fromEntries(results.map(({ status, total }) => [status, total]))
 }
 
+// The Manage shell shows this to admins only; the caller checks the role.
+export async function hasPendingMembers(db: D1Database): Promise<boolean> {
+  const row = await db
+    .prepare("SELECT EXISTS (SELECT 1 FROM members WHERE kind = 'human' AND status = 'pending') AS pending")
+    .first<{ pending: number }>()
+  return row?.pending === 1
+}
+
 export async function changeMember(
   db: D1Database,
   actor: string,

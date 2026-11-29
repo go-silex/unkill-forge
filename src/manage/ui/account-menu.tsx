@@ -84,14 +84,14 @@ export function AccountMenu({
         {offersSchemeChoice(config) && (
           <form action={schemePath} method="post">
             <fieldset class="forge-account-menu__group">
-              <legend>{t.scheme.label}</legend>
+              <legend>{t.tray.scheme.label}</legend>
               {schemes.map(([value, icon]) => (
                 <button
                   type="submit"
                   name="scheme"
                   value={value}
-                  aria-label={t.scheme[value]}
-                  title={t.scheme[value]}
+                  aria-label={t.tray.scheme[value]}
+                  title={t.tray.scheme[value]}
                   aria-pressed={(config.scheme ?? 'system') === value ? 'true' : 'false'}
                 >
                   <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20">

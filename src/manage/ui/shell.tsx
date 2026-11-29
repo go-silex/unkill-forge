@@ -5,6 +5,8 @@ import type { Member } from '../../core'
 import { DocumentHead } from '../../head'
 import { messages } from '../../i18n'
 import { AccountMenu } from './account-menu'
+import { NavIcon } from './nav-icons'
+import { TraySearch } from './search'
 
 export type PageHead = { lead?: string; actions?: Child }
 
@@ -14,15 +16,15 @@ const navGroups = [
     [
       ['/artefacts', 'artefacts', 'viewer'],
       ['/links', 'short', 'viewer'],
-      ['/admin/deleted', 'deleted', 'admin'],
-      ['/admin/redirects', 'redirects', 'admin'],
     ],
   ],
   [
-    'access',
+    'admin',
     [
       ['/admin/members', 'members', 'admin'],
       ['/admin/bots', 'bots', 'admin'],
+      ['/admin/deleted', 'deleted', 'admin'],
+      ['/admin/redirects', 'redirects', 'admin'],
     ],
   ],
 ] as const
@@ -34,6 +36,7 @@ export function ManageShell({
   title,
   member,
   path,
+  pendingMembers,
   beforeTitle,
   lead,
   actions,
@@ -43,35 +46,43 @@ export function ManageShell({
   title: string
   member: Member
   path: string
+  pendingMembers: boolean
   beforeTitle?: Child
   children: Child
 } & PageHead) {
   const t = messages(config)
   const navigation = member.status === 'active' && (
-    <nav class="forge-nav" aria-label={t.navigation}>
-      {navGroups.map(([group, links]) => {
-        const visible = links.filter(
-          ([, label, role]) =>
-            roleRank[member.role] >= roleRank[role] && (label !== 'short' || config.shortOrigin),
-        )
-        return (
-          visible.length > 0 && (
-            <section class="forge-nav__group" aria-label={t.navGroups[group]}>
-              <span class="forge-nav__group-label">{t.navGroups[group]}</span>
-              {visible.map(([href, label]) => (
-                <a
-                  class="forge-nav__link"
-                  href={href}
-                  aria-current={path === href || path.startsWith(`${href}/`) ? 'page' : undefined}
-                >
-                  {label === 'short' ? t.short.manage.title : t[label]}
-                </a>
-              ))}
-            </section>
+    <>
+      <TraySearch label={t.tray.search} placeholder={t.tray.searchPlaceholder} />
+      <nav class="forge-nav" aria-label={t.navigation}>
+        {navGroups.map(([group, links]) => {
+          const visible = links.filter(
+            ([, label, role]) =>
+              roleRank[member.role] >= roleRank[role] && (label !== 'short' || config.shortOrigin),
           )
-        )
-      })}
-    </nav>
+          return (
+            visible.length > 0 && (
+              <section class="forge-nav__group" aria-label={t.tray.groups[group]}>
+                <span class="forge-nav__group-label">{t.tray.groups[group]}</span>
+                {visible.map(([href, label]) => (
+                  <a
+                    class="forge-nav__link"
+                    href={href}
+                    aria-current={path === href || path.startsWith(`${href}/`) ? 'page' : undefined}
+                  >
+                    <NavIcon name={label} class="forge-nav__icon" />
+                    {label === 'short' ? t.short.manage.title : t[label]}
+                    {label === 'members' && pendingMembers && (
+                      <span class="forge-nav__pending" role="img" aria-label={t.tray.pendingMembers} />
+                    )}
+                  </a>
+                ))}
+              </section>
+            )
+          )
+        })}
+      </nav>
+    </>
   )
   const titleElement = <h1 class="forge-title">{title}</h1>
   const heading =
@@ -93,7 +104,7 @@ export function ManageShell({
         <div class="forge-shell">
           <header class="forge-tray">
             <div class="forge-bar">
-              <BrandBlock config={config} variant="home-link" />
+              <BrandBlock config={config} variant="home-link" icon />
               <details class="forge-drawer">
                 <summary class="forge-menu forge-button">{t.menu}</summary>
                 <div class="forge-drawer__panel">

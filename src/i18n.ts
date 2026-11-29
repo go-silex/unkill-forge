@@ -1,6 +1,7 @@
 import { enRead, frRead } from './i18n-read'
 import { enShareVisits, frShareVisits } from './i18n-share-visits'
 import { enShort, frShort } from './i18n-short'
+import { enTray, frTray } from './i18n-tray'
 
 export type Locale = 'en' | 'fr'
 
@@ -61,9 +62,8 @@ const en = {
     renameHint: 'The old address redirects to the new one.',
   },
   navigation: 'Management',
-  navGroups: { content: 'Content', access: 'Access' },
+  tray: enTray,
   language: 'Language',
-  scheme: { label: 'Theme', system: 'System', light: 'Light', dark: 'Dark' },
   menu: 'Menu',
   notice: 'Notice',
   forbidden: 'Forbidden',
@@ -428,9 +428,8 @@ const fr: typeof en = {
     renameHint: 'L’ancienne adresse redirige vers la nouvelle.',
   },
   navigation: 'Gestion de Forge',
-  navGroups: { content: 'Contenu', access: 'Accès' },
+  tray: frTray,
   language: 'Langue',
-  scheme: { label: 'Thème', system: 'Système', light: 'Clair', dark: 'Sombre' },
   menu: 'Menu',
   notice: 'Notification',
   forbidden: 'Accès interdit',
