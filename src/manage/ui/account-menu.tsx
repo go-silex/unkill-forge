@@ -71,11 +71,12 @@ export function AccountMenu({
             )}
           </>
         )}
-        <form action={languagePath} method="post">
+        <form class="forge-language-switch" action={languagePath} method="post">
           <fieldset class="forge-account-menu__group">
             <legend>{t.language}</legend>
             {languages.map(([value, label, code]) => (
               <button
+                class="forge-language-switch__button"
                 type="submit"
                 name="language"
                 value={value}
