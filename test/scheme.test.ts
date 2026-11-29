@@ -221,6 +221,7 @@ it('ships the complete dark palette and sheet backdrops for device and forced da
   expect(blocks(outsideDarkMedia, String.raw`:root\[data-forge-scheme="light"\]`)).toMatch(
     /\bcolor-scheme\s*:\s*light\s*(?:;|$)/,
   )
+  expect(blocks(outsideDarkMedia, forcedRoot)).toMatch(/\bcolor-scheme\s*:\s*dark\s*(?:;|$)/)
 })
 
 it('keeps pressed account choices highlighted in forced colours', async () => {
