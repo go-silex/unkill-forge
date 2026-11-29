@@ -6,6 +6,8 @@
 - Choose System, Light or Dark for Manage pages from the account menu.
 - Upgrade: custom themes keep their existing behaviour. Once your theme supports forced light and dark, set `BRAND.schemeChoice` to `true` to enable the choice.
 - Upgrade: install dependencies with `bun install --frozen-lockfile` (Bun 1.4+) and deploy with `bun run deploy -- --config "$FORGE_CONFIG"`. `bun.lock` replaces `package-lock.json`; Node.js 24+ is still required because Wrangler runs on it. For Deploy-button builds, set the deploy command to `bun run deploy`. No D1 migration, binding or config change.
+- With `ALLOW_DCR=true`, Dynamic Client Registration keeps the grant types Forge supports (`authorization_code`, `refresh_token`) and lists them in its response, instead of refusing a client that also asks for others, such as VS Code's device-code grant. A registration with empty `grant_types` and `response_types` lists, accepted before, is now refused. Registration never enables a grant type Forge does not support.
+- Wrangler 4.168 adds Cloudflare's `billing:write` scope to a new `bunx wrangler login`; existing logins keep their scopes. To grant less, log in with `bunx wrangler login --scopes …` or deploy with a scoped API token.
 
 ## v2.12.0 — 2026-11-29
 
