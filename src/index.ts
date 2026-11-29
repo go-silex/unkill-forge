@@ -34,7 +34,7 @@ function managePage(response: Response, locale: Config['locale']): Response {
   return result
 }
 
-function visitorConfig(request: Request, instance: InstanceConfiguration): Config {
+function manageVisitorConfig(request: Request, instance: InstanceConfiguration): Config {
   const config = instance.locales[visitorLocale(request, instance.default.locale)]
   const scheme = visitorScheme(request, config)
   return scheme ? { ...config, scheme } : config
@@ -66,16 +66,15 @@ export default {
     }
     const runtime: Runtime = { config, env }
     if (url.origin === config.shortOrigin) {
-      runtime.config = visitorConfig(request, instance)
+      runtime.config = instance.locales[visitorLocale(request, config.locale)]
       return shortHost(request, url, runtime, ctx)
     }
     if (url.origin === config.readOrigin) {
       if (url.pathname.startsWith(previewPrefix)) return galleryPreview(request, url, runtime, 'public')
       if (url.pathname === languagePath) return setLanguage(request, url.origin, readHeaders())
-      if (url.pathname === schemePath) return setScheme(request, url.origin, readHeaders())
       const asset = brandAsset(request.method, url.pathname, config)
       if (asset) return asset
-      runtime.config = visitorConfig(request, instance)
+      runtime.config = instance.locales[visitorLocale(request, config.locale)]
       return read(request, url, runtime, ctx)
     }
     if (url.origin !== config.manageOrigin) return new Response('Not found', { status: 404 })
@@ -106,7 +105,7 @@ export default {
         )
       if (path === schemePath) return manageHeaders(await setScheme(request, url.origin, new Headers()))
       if (path === '/authorize' && (request.method === 'GET' || request.method === 'POST')) {
-        runtime.config = visitorConfig(request, instance)
+        runtime.config = manageVisitorConfig(request, instance)
         return managePage(await oauthFetch(request, runtime, ctx), runtime.config.locale)
       }
       if (
@@ -119,7 +118,7 @@ export default {
         return manageHeaders(await oauthFetch(request, runtime, ctx))
       }
       if (!/^\/login\/[^/]+\/backchannel-logout$/.test(path))
-        runtime.config = visitorConfig(request, instance)
+        runtime.config = manageVisitorConfig(request, instance)
       if (path === '/auth/handoff')
         return managePage(await manageHandoff(request, url, runtime), runtime.config.locale)
       const response =

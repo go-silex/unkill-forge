@@ -85,7 +85,7 @@ async function home(runtime: Runtime, url: URL, head: boolean, ctx: ExecutionCon
   const languageReturn = languageQuery ? `/?${languageQuery}${view === 'list' ? '&view=list' : ''}` : clear
   return documentResponse(
     config,
-    <html lang={config.locale} data-forge-scheme={config.scheme}>
+    <html lang={config.locale}>
       <DocumentHead config={config} title={name} />
       <body>
         <div class="forge-panel forge-panel--landing forge-panel--gallery">

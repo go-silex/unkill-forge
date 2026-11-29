@@ -39,6 +39,11 @@ export const shellNavStyle = `
   :where(.forge-account-menu__group button) > svg { vertical-align: middle }
   :where(.forge-account-menu__group) > button:where(:hover, :focus-visible) { background: var(--forge-page) }
   :where(.forge-account-menu__group) > button:where([aria-pressed="true"]) { background: var(--forge-accent); color: var(--forge-on-accent) }
+  @media (forced-colors: active) {
+    :where(.forge-account-menu__group) > button:where([aria-pressed="true"]) {
+      background: Highlight; color: HighlightText; border-color: Highlight; forced-color-adjust: none;
+    }
+  }
   .forge-account-menu__separator { margin: var(--forge-space) 0 calc(.5 * var(--forge-space)); border: 0; border-block-start: 1px solid var(--forge-hairline) }
   @supports selector(:popover-open) {
     .forge-account-menu {

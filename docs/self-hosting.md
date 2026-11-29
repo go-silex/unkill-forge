@@ -215,7 +215,7 @@ For example, `theme.css` can register a font and set the UI stack:
 
 ### Light and dark palettes
 
-The bundled theme offers System, Light and Dark in the Manage account menu. Forge sets `color-scheme` on the root and, for a forced preference, renders `data-forge-scheme="light"` or `data-forge-scheme="dark"` on `<html>`. The attribute is absent for System.
+The bundled theme offers System, Light and Dark in the Manage account menu. Forge sets `color-scheme` on the root and renders `data-forge-scheme="light"` or `data-forge-scheme="dark"` on `<html>` for a forced choice on the Manage host. The attribute is absent for System. Forge-authored pages on the read and short hosts always follow the device.
 
 An existing custom theme keeps following the device setting until you opt in. To support forced schemes, write token values with `light-dark()`, for example `:root { --forge-page: light-dark(#fafafa, #14161d); }`. Alternatively, keep your light tokens on `:root` and apply the same dark tokens in both of these cases:
 
