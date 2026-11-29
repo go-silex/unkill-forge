@@ -222,9 +222,11 @@ These classes and the custom properties above are the supported theme contract. 
 | `.forge-shell`, `.forge-tray`, `.forge-content`                                                   | Signed-in manage grid, navigation/brand tray, and main content                                             |
 | `.forge-tray__sections`, `.forge-bar`                                                             | Desktop section navigation and account controls; top bar on narrow screens                                 |
 | `.forge-drawer`, `.forge-menu`, `.forge-drawer__panel`                                            | Native narrow-screen disclosure, summary control and panel; use `[open]` on `.forge-drawer` for its state  |
-| `.forge-brand`, `.forge-brand__logo`                                                              | Shared instance mark/label group and height-sized image                                                    |
+| `.forge-brand`, `.forge-brand__logo`, `.forge-brand__icon`                                        | Instance mark/label group, height-sized logo, and Manage tray favicon icon (hidden by default)             |
 | `.forge-nav`, `.forge-nav__link`                                                                  | Section navigation and links; use `[aria-current="page"]` for the active section                           |
-| `.forge-nav__group`, `.forge-nav__group-label`                                                    | Role-gated section group and its visible label                                                             |
+| `.forge-nav__group`, `.forge-nav__group-label`                                                    | Role-gated section group (Content, Administration) and its visible label                                   |
+| `.forge-nav__icon`, `.forge-nav__pending`                                                         | Decorative section icon and the Members dot shown to admins while access requests wait                     |
+| `.forge-search`, `.forge-search__icon`, `.forge-search__input`, `.forge-search__key`              | Tray catalogue search form, decorative icon, field and shortcut hint (`[hidden]` without JavaScript)       |
 | `.forge-account`, `.forge-account__trigger`                                                       | Account wrapper and popover button at the foot of the tray or drawer                                       |
 | `.forge-account__identity`, `.forge-account__name`, `.forge-account__role`                        | Identity stack with name and role                                                                          |
 | `.forge-account__chevron`                                                                         | Decorative chevrons on the account button                                                                  |
@@ -287,6 +289,8 @@ These classes and the custom properties above are the supported theme contract. 
 Form and confirmation sheets use the native `popover` attribute without JavaScript (Chrome 114+, Safari 17+, Firefox 125+). Older browsers show the heading, editable fields or explanation, and submit button inline, and hide the opener and cancel controls that cannot work there. Themes must not set `display` on `.forge-sheet` outside `:popover-open`, or closed sheets may become visible. `.forge-button--danger-solid` fills with `--forge-danger` and uses `--forge-surface` for its label, the reverse of the outlined danger button.
 
 The Manage account menu also uses native popover and shows its contents inline without popover support. Themes must not set `display` on `.forge-account-menu` outside `:popover-open`, or the closed menu may become visible.
+
+The tray search submits a plain GET to the `/artefacts` search. Its shortcut hint appears only once the page script has run and is hidden on devices without hover, so themes must not override `display` on `.forge-search__key[hidden]`.
 
 The sign-in panel promotes the first configured identity provider and gives the other providers secondary buttons. Consent uses a paired form with Deny first and Allow second; the buttons stack on narrow screens.
 

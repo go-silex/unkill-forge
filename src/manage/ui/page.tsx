@@ -3,10 +3,13 @@ import { raw } from 'hono/html'
 import type { Child } from 'hono/jsx'
 import type { Config, Runtime } from '../../config'
 import type { BrowserSession } from '../../core'
+import { hasPendingMembers, isAdmin } from '../../core/admin'
 import type { CatalogueAccess } from '../../core/catalogue'
 import { putUiFlash, takeUiFlash } from '../../core/ui-flash'
-import { type CopyLabels, messages } from '../../i18n'
+import { messages } from '../../i18n'
 import { avatarInitials } from './avatar'
+import { CopyField, copyScript } from './copy'
+import { searchScript } from './search-script'
 import { ManageShell, type PageHead } from './shell'
 
 export type UiContext = Context<{ Bindings: Runtime }>
@@ -108,52 +111,6 @@ export function pageLink(href: string, label: string) {
     </p>
   )
 }
-
-function CopyButton({ labels }: { labels: CopyLabels }) {
-  return (
-    <button
-      class="forge-button"
-      type="button"
-      data-copy=""
-      data-copied={labels.copied}
-      data-failed={labels.copyFailed}
-      hidden
-    >
-      {labels.copy}
-    </button>
-  )
-}
-
-export function CopyField({
-  value,
-  labels,
-  block,
-  flash,
-}: {
-  value: string
-  labels: CopyLabels
-  block?: boolean
-  flash?: boolean
-}) {
-  const code = <code>{value}</code>
-  if (flash)
-    return (
-      <p class="forge-secret">
-        {code}
-        <CopyButton labels={labels} />
-      </p>
-    )
-  return (
-    <div class={block ? 'forge-copy forge-copy--block' : 'forge-copy'}>
-      {block ? <pre>{code}</pre> : code}
-      <CopyButton labels={labels} />
-    </div>
-  )
-}
-
-const copyScript =
-  'document.addEventListener("click",async(e)=>{const b=e.target.closest("button[data-copy]");if(!b)return;try{await navigator.clipboard.writeText(b.previousElementSibling.textContent);b.textContent=b.dataset.copied}catch{b.textContent=b.dataset.failed}});addEventListener("pageshow",(e)=>{if(e.persisted)document.querySelector("[data-secret-flash]")?.remove()});document.querySelectorAll("button[data-copy]").forEach((b)=>{b.hidden=false});'
-export const copyScriptSource = "'sha256-gKtKyAGgpJlKo+7uRRmAq5ws0oWd85H3QGIE/Wvp3Gc='"
 
 export function Badge({
   variant,
@@ -274,12 +231,23 @@ export async function page(
   children: Child,
   options?: PageHead & { beforeTitle?: Child },
 ) {
-  const { config } = c.env
+  const { config, env } = c.env
   const t = messages(config)
-  const notice = await navigationFlash(c, session)
+  const { member } = session
+  const [notice, pendingMembers] = await Promise.all([
+    navigationFlash(c, session),
+    isAdmin(member) && hasPendingMembers(env.DB),
+  ])
   const secret = notice?.secret
   return c.html(
-    <ManageShell config={config} title={title} member={session.member} path={c.req.path} {...options}>
+    <ManageShell
+      config={config}
+      title={title}
+      member={member}
+      path={c.req.path}
+      pendingMembers={pendingMembers}
+      {...options}
+    >
       {notice && (
         <aside
           class="forge-notice"
@@ -293,6 +261,7 @@ export async function page(
       )}
       {children}
       <script>{raw(copyScript)}</script>
+      {member.status === 'active' && <script>{raw(searchScript)}</script>}
     </ManageShell>,
   )
 }

@@ -68,7 +68,7 @@ it('shows links to viewers but refuses all viewer mutations and cross-origin cre
   const created = await post(owner, links, create, detail)
   const id = formValue(created, 'id')
   const catalogue = await html(viewer, links)
-  expect(catalogue).toContain('href="/links" aria-current="page">Short links')
+  expect(catalogue).toMatch(/href="\/links" aria-current="page"><svg [^>]*>.*?<\/svg>Short links<\/a>/s)
   expect(catalogue).toContain(`href="${detail}"`)
   expect(catalogue).toContain(`${shortOrigin}/${code}`)
   expect(catalogue).toContain(target)
