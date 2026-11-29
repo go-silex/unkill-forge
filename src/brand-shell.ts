@@ -1,0 +1,76 @@
+export const shellStyle = `
+  .forge-shell { min-height: 100vh; display: grid; grid-template-columns: minmax(0, 15rem) minmax(0, 1fr) }
+  .forge-tray { position: sticky; top: 0; height: 100vh; height: 100dvh; overflow-y: auto; background: var(--forge-surface); border-inline-end: 1px solid var(--forge-hairline); padding: calc(3 * var(--forge-space)); display: flex; flex-direction: column; gap: calc(3 * var(--forge-space)) }
+  .forge-tray__sections { display: flex; flex: 1; flex-direction: column; gap: calc(3 * var(--forge-space)) }
+  .forge-drawer { display: none }
+  .forge-nav { display: flex; flex-direction: column; gap: calc(2 * var(--forge-space)) }
+  .forge-nav__link { display: flex; align-items: center; min-height: var(--forge-control-height); padding-inline: var(--forge-space); border-radius: var(--forge-radius); color: var(--forge-muted); text-decoration: none }
+  .forge-nav__link:where(:hover, [aria-current="page"]) { background: var(--forge-page); color: var(--forge-ink); box-shadow: inset .2em 0 var(--forge-accent) }
+  .forge-nav__group-label { display: block; padding-inline: var(--forge-space); font-size: var(--forge-text-small); color: var(--forge-muted); font-weight: 600 }
+  .forge-account { margin-block-start: auto; padding-block-start: calc(2 * var(--forge-space)); border-block-start: 1px solid var(--forge-hairline); overflow-wrap: anywhere }
+  :where(.forge-account__trigger, .forge-account-menu__item, .forge-account-menu__group button) {
+    min-height: var(--forge-control-height); padding: var(--forge-space); border: 0; border-radius: var(--forge-radius);
+    font: inherit; color: inherit; background: transparent; text-align: start; cursor: pointer;
+  }
+  .forge-account__trigger, .forge-account-menu__item { display: flex; align-items: center; width: 100% }
+  .forge-account__trigger { gap: var(--forge-space) }
+  .forge-account__trigger:where(:hover, :focus-visible), .forge-account-menu__item:where(:hover, :focus-visible, [aria-current="page"]) { background: var(--forge-page) }
+  .forge-account__identity { flex: 1; min-inline-size: 0 }
+  :where(.forge-account__identity) > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+  .forge-account__name { display: block; font-weight: 600 }
+  .forge-account__role, .forge-account-menu__email { display: block; color: var(--forge-muted); font-size: var(--forge-text-small) }
+  .forge-account__chevron { flex: none; color: var(--forge-muted) }
+  .forge-account-menu {
+    padding: var(--forge-space); border: 1px solid var(--forge-hairline); border-radius: calc(1.5 * var(--forge-radius));
+    background: var(--forge-surface); color: var(--forge-ink); box-shadow: 0 .35rem 1.3rem rgb(0 0 0 / .22);
+    font: inherit; overflow-wrap: anywhere;
+  }
+  .forge-account-menu__header { padding: var(--forge-space); margin-block-end: calc(.5 * var(--forge-space)); border-block-end: 1px solid var(--forge-hairline) }
+  .forge-account-menu__item { text-decoration: none }
+  .forge-account-menu__item:where([aria-current="page"]) { box-shadow: inset .2em 0 var(--forge-accent) }
+  .forge-account-menu__group { display: flex; min-inline-size: 0; margin: var(--forge-space) 0 0; padding: 0 var(--forge-space); border: 0 }
+  :where(.forge-account-menu__group) > legend { padding: 0; color: var(--forge-muted); font-size: var(--forge-text-small); font-weight: 600 }
+  :where(.forge-account-menu__group) > button { flex: 1; border: 1px solid var(--forge-hairline); font-size: var(--forge-text-small); font-weight: 600; text-align: center }
+  :where(.forge-account-menu__group) > button:first-of-type { border-start-end-radius: 0; border-end-end-radius: 0 }
+  :where(.forge-account-menu__group) > button:last-of-type { border-start-start-radius: 0; border-end-start-radius: 0; border-inline-start: 0 }
+  :where(.forge-account-menu__group) > button:where(:hover, :focus-visible) { background: var(--forge-page) }
+  :where(.forge-account-menu__group) > button:where([aria-pressed="true"]) { background: var(--forge-accent); color: var(--forge-on-accent) }
+  .forge-account-menu__separator { margin: var(--forge-space) 0 calc(.5 * var(--forge-space)); border: 0; border-block-start: 1px solid var(--forge-hairline) }
+  @supports selector(:popover-open) {
+    .forge-account-menu {
+      position: fixed; inset: auto auto var(--forge-space) var(--forge-space); margin: 0;
+      width: min(18rem, calc(100vw - 2 * var(--forge-space)));
+      max-height: calc(100vh - 2 * var(--forge-space)); max-height: calc(100dvh - 2 * var(--forge-space)); overflow: auto;
+    }
+    @supports (anchor-name: --a) and (position-area: block-start span-inline-end) and (position-try-fallbacks: flip-block) {
+      :where(.forge-tray__sections) .forge-account__trigger { anchor-name: --forge-account-tray }
+      :where(.forge-drawer__panel) .forge-account__trigger { anchor-name: --forge-account-drawer }
+      :where(.forge-tray__sections) .forge-account-menu { position-anchor: --forge-account-tray }
+      :where(.forge-drawer__panel) .forge-account-menu { position-anchor: --forge-account-drawer }
+      .forge-account-menu {
+        inset: auto; position-area: block-start span-inline-end; justify-self: start; margin-block: var(--forge-space);
+        width: min(calc(100vw - 2 * var(--forge-space)), max(14rem, anchor-size(width, 14rem)));
+        position-try-fallbacks: flip-block, --forge-account-viewport;
+      }
+      @position-try --forge-account-viewport {
+        position-area: none; inset: auto auto var(--forge-space) var(--forge-space); margin: 0;
+        width: min(18rem, calc(100vw - 2 * var(--forge-space)));
+      }
+    }
+  }
+  @supports not selector(:popover-open) {
+    .forge-account__trigger { display: none }
+    .forge-account-menu { box-shadow: none }
+  }
+  @media (max-width: 45rem) {
+    .forge-shell { display: block }
+    .forge-tray { position: static; height: auto; overflow-y: visible; border-inline-end: 0; border-bottom: 1px solid var(--forge-hairline); padding: calc(2 * var(--forge-space)); gap: var(--forge-space) }
+    .forge-bar { position: relative }
+    :where(.forge-bar .forge-brand) { max-inline-size: 70% }
+    .forge-tray__sections { display: none }
+    .forge-drawer { display: block }
+    .forge-menu { display: list-item; list-style-position: inside; position: absolute; inset-block-start: 0; inset-inline-end: 0; white-space: nowrap }
+    .forge-drawer__panel { margin-block-start: var(--forge-space); padding: var(--forge-space); border: 1px solid var(--forge-hairline); border-radius: var(--forge-radius); overflow-wrap: anywhere }
+    :where(.forge-drawer__panel .forge-nav) { margin-block-end: calc(2 * var(--forge-space)) }
+  }
+`

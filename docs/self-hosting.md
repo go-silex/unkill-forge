@@ -220,12 +220,16 @@ These classes and the custom properties above are the supported theme contract. 
 | Class                                                                                             | Purpose                                                                                                    |
 | ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
 | `.forge-shell`, `.forge-tray`, `.forge-content`                                                   | Signed-in manage grid, navigation/brand tray, and main content                                             |
-| `.forge-tray__sections`, `.forge-bar`                                                             | Always-visible section links/sign-out on desktop (and without CSS); top bar on narrow screens              |
+| `.forge-tray__sections`, `.forge-bar`                                                             | Desktop section navigation and account controls; top bar on narrow screens                                 |
 | `.forge-drawer`, `.forge-menu`, `.forge-drawer__panel`                                            | Native narrow-screen disclosure, summary control and panel; use `[open]` on `.forge-drawer` for its state  |
 | `.forge-brand`, `.forge-brand__logo`                                                              | Shared instance mark/label group and height-sized image                                                    |
 | `.forge-nav`, `.forge-nav__link`                                                                  | Section navigation and links; use `[aria-current="page"]` for the active section                           |
 | `.forge-nav__group`, `.forge-nav__group-label`                                                    | Role-gated section group and its visible label                                                             |
-| `.forge-account`, `.forge-account__name`, `.forge-account__role`                                  | Signed-in account block with member name, role and sign-out form                                           |
+| `.forge-account`, `.forge-account__trigger`                                                       | Account wrapper and popover button at the foot of the tray or drawer                                       |
+| `.forge-account__identity`, `.forge-account__name`, `.forge-account__role`                        | Identity stack with name and role                                                                          |
+| `.forge-account__chevron`                                                                         | Decorative chevrons on the account button                                                                  |
+| `.forge-account-menu`, `.forge-account-menu__header`, `.forge-account-menu__email`                | Native account popover, identity header and optional email                                                 |
+| `.forge-account-menu__item`, `.forge-account-menu__group`, `.forge-account-menu__separator`       | Action row, labelled choice group (selected via `[aria-pressed="true"]`), and divider                      |
 | `.forge-language-switch`, `.forge-language-switch__button`                                        | Same-origin language preference form and button (uses `lang` for the alternate language)                   |
 | `.forge-filters`, `.forge-filters__link`, `.forge-filters__count`                                 | Catalogue visibility filters, links (active via `[aria-current="page"]`) and catalogue-wide counts         |
 | `.forge-badge`, `.forge-badge--current`                                                           | Text badge and current-version variant                                                                     |
@@ -281,6 +285,8 @@ These classes and the custom properties above are the supported theme contract. 
 | `.forge-link-list`                                                                                | Sign-in provider links or public artefact list                                                             |
 
 Form and confirmation sheets use the native `popover` attribute without JavaScript (Chrome 114+, Safari 17+, Firefox 125+). Older browsers show the heading, editable fields or explanation, and submit button inline, and hide the opener and cancel controls that cannot work there. Themes must not set `display` on `.forge-sheet` outside `:popover-open`, or closed sheets may become visible. `.forge-button--danger-solid` fills with `--forge-danger` and uses `--forge-surface` for its label, the reverse of the outlined danger button.
+
+The Manage account menu also uses native popover and shows its contents inline without popover support. Themes must not set `display` on `.forge-account-menu` outside `:popover-open`, or the closed menu may become visible.
 
 The sign-in panel promotes the first configured identity provider and gives the other providers secondary buttons. Consent uses a paired form with Deny first and Allow second; the buttons stack on narrow screens.
 

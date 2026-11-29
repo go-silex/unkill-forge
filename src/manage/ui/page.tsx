@@ -6,6 +6,7 @@ import type { BrowserSession } from '../../core'
 import type { CatalogueAccess } from '../../core/catalogue'
 import { putUiFlash, takeUiFlash } from '../../core/ui-flash'
 import { type CopyLabels, messages } from '../../i18n'
+import { avatarInitials } from './avatar'
 import { ManageShell, type PageHead } from './shell'
 
 export type UiContext = Context<{ Bindings: Runtime }>
@@ -168,18 +169,10 @@ export function AccessBadge({ access, label }: { access: CatalogueAccess; label:
   return <Badge variant={access}>{label}</Badge>
 }
 
-const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
-
 export function Avatar({ name }: { name: string }) {
-  const initials = name
-    .trim()
-    .split(/\s+/, 2)
-    .map((word) => graphemes.segment(word).containing(0)?.segment)
-    .join('')
-    .toUpperCase()
   return (
     <span class="forge-avatar" aria-hidden="true" dir="auto">
-      {initials || '—'}
+      {avatarInitials(name)}
     </span>
   )
 }
