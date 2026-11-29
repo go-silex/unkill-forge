@@ -131,10 +131,45 @@ test('refuses entries that are not exact npm releases', () => {
 
 test('reads only the bun.lock layout the guard knows', () => {
   const lock =
-    '{ "lockfileVersion": 2, "workspaces": {}, "packages": { "example": ["example@1.2.3", "", {}, "x"], }, }'
+    '{ "lockfileVersion": 2, "workspaces": { "": {} }, "packages": { "example": ["example@1.2.3", "", {}, "x"], }, }'
   expect(parseLockfile(lock).packages.example?.[0]).toBe('example@1.2.3')
   expect(() => parseLockfile('{ "lockfileVersion": 3, "packages": {} }')).toThrow(/lockfileVersion 2/)
   expect(() => parseLockfile('{ "lockfileVersion": 2 }')).toThrow(/packages map/)
+})
+
+test('refuses lockfiles that Bun could read differently from the guard', () => {
+  const lock = (packages: string, extra = '') =>
+    `{ "lockfileVersion": 2, "workspaces": { "": {} },${extra} "packages": { ${packages} } }`
+  const tuple = (version: string) => `["example@${version}", "", {}, "x"]`
+  expect(() => parseLockfile(lock(`"example": ${tuple('1.2.3')}, "example": ${tuple('9.9.9')}`))).toThrow(
+    /repeats the key "example"/,
+  )
+  expect(() =>
+    parseLockfile(lock(`"exa\\u006dple": ${tuple('1.2.3')}, "example": ${tuple('9.9.9')}`)),
+  ).toThrow(/repeats the key/)
+  expect(() => parseLockfile(lock(`// note\n"example": ${tuple('1.2.3')}`))).toThrow(/comments/)
+  expect(
+    parseLockfile(lock(`"a": ["a@1.0.0", "", { "x": "/", "y": [{ "x": 1 }] }, "x"], "b": ${tuple('1.0.0')}`)),
+  ).toBeDefined()
+})
+
+test('refuses workspace packages and dependency patches', () => {
+  const packages = '"packages": {}'
+  for (const workspaces of ['', '"workspaces": {},', '"workspaces": { "": {}, "packages/a": {} },']) {
+    expect(() => parseLockfile(`{ "lockfileVersion": 2, ${workspaces} ${packages} }`)).toThrow(
+      /root workspace/,
+    )
+  }
+  expect(() =>
+    parseLockfile(
+      `{ "lockfileVersion": 2, "workspaces": { "": {} }, "patchedDependencies": { "example@1.2.3": "p.patch" }, ${packages} }`,
+    ),
+  ).toThrow(/patch dependencies/)
+})
+
+test('without a base bun.lock every entry needs seven days', () => {
+  const candidates = cooldownCandidates(undefined, base)
+  expect(candidates.map(({ requiredDays }) => requiredDays)).toEqual([7])
 })
 
 test('cannot clear missing or invalid registry timestamps', () => {

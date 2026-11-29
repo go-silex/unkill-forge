@@ -6,7 +6,6 @@ import {
   type Candidate,
   cooldownCandidates,
   evaluateCooldown,
-  type Lockfile,
   packageVersion,
   parseLockfile,
   type Release,
@@ -90,14 +89,16 @@ async function check(base: string, tip?: string) {
   validateInstallInputs(hasBinaryLockfile, allowlist, now)
   const mergeBase = git('merge-base', base, tip ?? 'HEAD').trim()
   const after = readLockfile(tip)
-  // A merge base from before the move to Bun has no bun.lock: check every entry as new.
+  // A merge base from before the move to Bun has no bun.lock: every entry is new and needs seven days.
   const before = regularFileExists(lockfile, mergeBase) ? read(lockfile, mergeBase) : undefined
   if (before === after) {
     console.log(`lockfile-cooldown: ${lockfile} unchanged`)
     return
   }
-  const previous: Lockfile = before === undefined ? { packages: {} } : parseLockfile(before)
-  const candidates = cooldownCandidates(previous, parseLockfile(after))
+  const candidates = cooldownCandidates(
+    before === undefined ? undefined : parseLockfile(before),
+    parseLockfile(after),
+  )
   const releases = await loadReleases(candidates)
   const offenders = evaluateCooldown(candidates, now, releases, allowlist)
   if (!offenders.length) {

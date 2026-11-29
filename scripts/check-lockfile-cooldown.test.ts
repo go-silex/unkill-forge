@@ -4,7 +4,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-const lock = '{"lockfileVersion":2,"packages":{}}'
+const lock = '{"lockfileVersion":2,"workspaces":{"":{}},"packages":{}}'
 const temporary: string[] = []
 afterEach(() => {
   for (const path of temporary.splice(0)) rmSync(path, { recursive: true, force: true })

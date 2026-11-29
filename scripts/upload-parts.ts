@@ -26,7 +26,12 @@ export function readUpload(bytes: Buffer) {
     }
     position += delimiter.length
     const next = bytes.subarray(position, position + 2).toString()
-    if (next === '--') return { metadata: JSON.parse(fields.get('metadata') ?? 'null'), files }
+    if (next === '--') {
+      if (!bytes.subarray(position + 2).equals(Buffer.from(crlf))) {
+        throw new Error('Wrangler upload has data after the closing multipart delimiter')
+      }
+      return { metadata: JSON.parse(fields.get('metadata') ?? 'null'), files }
+    }
     const headersEnd = bytes.indexOf(`${crlf}${crlf}`, position)
     const bodyEnd = bytes.indexOf(`${crlf}--${boundary}`, headersEnd)
     if (next !== crlf || headersEnd === -1 || bodyEnd === -1) {
@@ -52,7 +57,8 @@ export function readUpload(bytes: Buffer) {
     if (name === undefined) throw new Error('Wrangler upload has a multipart part without a name')
     const body = bytes.subarray(headersEnd + 4, bodyEnd)
     if (filename === undefined) {
-      if (!fields.has(name)) fields.set(name, body.toString())
+      if (fields.has(name)) throw new Error(`Wrangler upload repeats the field ${name}`)
+      fields.set(name, body.toString())
     } else files.push({ name, type, bytes: body })
     position = bodyEnd + 2
   }

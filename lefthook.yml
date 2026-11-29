@@ -3,7 +3,8 @@ pre-commit:
   commands:
     install-config:
       priority: 1
-      run: bun scripts/check-install-config.ts
+      # --config=/dev/null: the gate vets bunfig.toml, so it must not load it first.
+      run: bun --no-env-file --config=/dev/null scripts/check-install-config.ts
     biome:
       glob: "*.{ts,tsx,json,jsonc}"
       run: bun node_modules/.bin/biome check --staged

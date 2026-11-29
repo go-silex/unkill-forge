@@ -32,13 +32,58 @@ function identity(entry: LockEntry | undefined): { name?: string; version?: stri
   return separator > 0 ? { name: id.slice(0, separator), version: id.slice(separator + 1) } : {}
 }
 
+/**
+ * Rejects comments and repeated object keys: `Bun.JSONC.parse` keeps the last duplicate while
+ * Bun's installer reads the first, so the guard could clear a different map from the one installed.
+ */
+function assertUnambiguousJson(text: string) {
+  const scopes: (Set<string> | undefined)[] = []
+  let expectKey = false
+  for (let index = 0; index < text.length; index++) {
+    const char = text[index]
+    if (char === '"') {
+      let end = index + 1
+      while (text[end] !== '"') {
+        if (end >= text.length) throw new Error('bun.lock has an unterminated string')
+        end += text[end] === '\\' ? 2 : 1
+      }
+      const keys = scopes.at(-1)
+      if (keys && expectKey) {
+        const key = JSON.parse(text.slice(index, end + 1)) as string
+        if (keys.has(key)) throw new Error(`bun.lock repeats the key ${JSON.stringify(key)}`)
+        keys.add(key)
+        expectKey = false
+      }
+      index = end
+    } else if (char === '{') {
+      scopes.push(new Set())
+      expectKey = true
+    } else if (char === '[') scopes.push(undefined)
+    else if (char === '}' || char === ']') scopes.pop()
+    else if (char === ',') expectKey = scopes.at(-1) !== undefined
+    else if (char === '/') throw new Error('bun.lock must not contain comments')
+  }
+}
+
 export function parseLockfile(text: string): Lockfile {
-  const lock = Bun.JSONC.parse(text) as { lockfileVersion?: unknown; packages?: unknown }
+  assertUnambiguousJson(text)
+  const lock = Bun.JSONC.parse(text) as Record<string, unknown> | null
   // The guard reads the tuple layout of this version; review it before accepting another.
   if (lock?.lockfileVersion !== 2) throw new Error('Expected a bun.lock with lockfileVersion 2')
   if (!lock.packages || typeof lock.packages !== 'object' || Array.isArray(lock.packages)) {
     throw new Error('Expected a bun.lock with a packages map')
   }
+  // Workspace packages and dependency patches install code that no registry release identifies.
+  const workspaces = lock.workspaces
+  if (
+    !workspaces ||
+    typeof workspaces !== 'object' ||
+    Object.keys(workspaces).length !== 1 ||
+    !Object.hasOwn(workspaces, '')
+  ) {
+    throw new Error('Expected a bun.lock with the root workspace only')
+  }
+  if (Object.hasOwn(lock, 'patchedDependencies')) throw new Error('bun.lock must not patch dependencies')
   return { packages: lock.packages as Record<string, LockEntry> }
 }
 
@@ -69,9 +114,10 @@ export function validateInstallInputs(hasBinaryLockfile: boolean, allowlist: unk
   }
 }
 
-export function cooldownCandidates(base: Lockfile, current: Lockfile): Candidate[] {
+/** Without a base `bun.lock` (before the move to Bun) there is no major history: every entry needs seven days. */
+export function cooldownCandidates(base: Lockfile | undefined, current: Lockfile): Candidate[] {
   const baseMajors = new Map<string, Set<string>>()
-  for (const entry of Object.values(base.packages)) {
+  for (const entry of Object.values(base?.packages ?? {})) {
     const { name, version } = identity(entry)
     const major = semver.exec(version ?? '')?.[1]
     if (name === undefined || major === undefined) continue
@@ -81,7 +127,7 @@ export function cooldownCandidates(base: Lockfile, current: Lockfile): Candidate
 
   const candidates: Candidate[] = []
   for (const [path, entry] of Object.entries(current.packages)) {
-    const previous = base.packages[path]
+    const previous = base?.packages[path]
     if (isDeepStrictEqual(entry, previous)) continue
     const { name, version } = identity(entry)
     const major = semver.exec(version ?? '')?.[1]
@@ -96,7 +142,7 @@ export function cooldownCandidates(base: Lockfile, current: Lockfile): Candidate
       path,
       name,
       version,
-      requiredDays: majorChanged ? 7 : 3,
+      requiredDays: base === undefined || majorChanged ? 7 : 3,
       registry: entry[1],
       integrity: entry[3],
     })

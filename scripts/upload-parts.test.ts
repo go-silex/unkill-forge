@@ -36,6 +36,8 @@ test('fails closed outside the undici multipart encoding', () => {
     upload(metadata, part([file, 'Content-Type: text/javascript', 'Content-Type: text/plain'], 'x')),
     upload(metadata, part(['Content-Type: text/plain'], 'x')),
     Buffer.from(metadata),
+    Buffer.concat([upload(metadata), Buffer.from('trailing')]),
+    upload(metadata, metadata),
   ]) {
     expect(() => readUpload(body)).toThrow(/Wrangler/)
   }

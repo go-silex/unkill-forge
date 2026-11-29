@@ -24,7 +24,8 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "24"
-      - run: bun scripts/check-install-config.ts
+      # --config=/dev/null: the gate vets bunfig.toml, so it must not load it first.
+      - run: bun --no-env-file --config=/dev/null scripts/check-install-config.ts
       - name: Lockfile cooldown
         env:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
