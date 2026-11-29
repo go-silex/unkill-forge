@@ -229,24 +229,8 @@ it('refuses every browser mutation without the manage origin and refuses insuffi
     expect((await publisher.request(path)).status).toBe(403)
   }
   for (const [browser, name, role, expected] of [
-    [
-      viewer,
-      'viewer',
-      'viewer',
-      [
-        ['Content', ['/artefacts']],
-        ['My account', ['/connect']],
-      ],
-    ],
-    [
-      publisher,
-      'publisher',
-      'publisher',
-      [
-        ['Content', ['/artefacts']],
-        ['My account', ['/connect', tokens]],
-      ],
-    ],
+    [viewer, 'viewer', 'viewer', [['Content', ['/artefacts']]]],
+    [publisher, 'publisher', 'publisher', [['Content', ['/artefacts']]]],
     [
       owner,
       admin,
@@ -254,7 +238,6 @@ it('refuses every browser mutation without the manage origin and refuses insuffi
       [
         ['Content', ['/artefacts', deleted, redirects]],
         ['Access', [members, bots]],
-        ['My account', ['/connect', tokens]],
       ],
     ],
   ] as const) {
@@ -268,15 +251,46 @@ it('refuses every browser mutation without the manage origin and refuses insuffi
       )
       expect(groups).toEqual(expected)
     }
-    const accounts = [...catalogue.matchAll(/<div class="forge-account">(.*?)<\/div>/gs)]
-    expect(accounts).toHaveLength(2)
-    for (const [, account] of accounts) {
-      expect(account).toContain(`<span class="forge-account__name">${name}</span>`)
+    const openers = [
+      ...catalogue.matchAll(
+        /<button type="button" class="forge-account__trigger" popovertarget="([^"]+)">(.*?)<\/button>/gs,
+      ),
+    ]
+    const accounts = [
+      ...catalogue.matchAll(
+        /<div id="([^"]+)" class="forge-account-menu" popover="auto">(.*?)<\/form><\/div><\/div>/gs,
+      ),
+    ]
+    const ids = ['forge-account-menu-drawer', 'forge-account-menu-tray']
+    expect(openers.map(([, id]) => id)).toEqual(ids)
+    expect(accounts.map(([, id]) => id)).toEqual(ids)
+    for (const [, , opener] of openers) {
+      expect(opener).toContain(`<span class="forge-account__name" dir="auto">${name}</span>`)
+      expect(opener).toContain(`<span class="forge-account__role">${role}</span>`)
+    }
+    for (const [, , account] of accounts) {
+      expect(account).toContain(`<span class="forge-account__name" dir="auto">${name}</span>`)
+      expect(account).toContain(
+        `<span class="forge-account-menu__email" dir="auto">${name}@example.test</span>`,
+      )
       expect(account).toContain(`<span class="forge-account__role">${role}</span>`)
-      expect(account).toContain('action="/logout" method="post"')
+      expect(
+        [...account.matchAll(/<a class="forge-account-menu__item" href="([^"]+)"/g)].map(([, href]) => href),
+      ).toEqual(role === 'viewer' ? ['/connect'] : ['/connect', tokens])
+      expect(account).toContain(
+        '<form action="/logout" method="post"><button class="forge-account-menu__item" type="submit">Sign out</button>',
+      )
     }
   }
   expect((await viewer.request(tokens)).status).toBe(403)
+  const publisherTokens = await html(publisher, tokens)
+  expect(
+    publisherTokens.match(/<a class="forge-account-menu__item" href="\/tokens" aria-current="page">/g),
+  ).toHaveLength(2)
+  const viewerConnect = await html(viewer, '/connect')
+  expect(
+    viewerConnect.match(/<a class="forge-account-menu__item" href="\/connect" aria-current="page">/g),
+  ).toHaveLength(2)
   for (const browser of [viewer, publisher]) {
     for (const path of [bots, redirects, deleted]) expect((await browser.request(path)).status).toBe(403)
     expect((await browser.post(bots, { action: 'create', name: 'Denied', role: 'viewer' })).status).toBe(403)
@@ -301,6 +315,17 @@ it('refuses every browser mutation without the manage origin and refuses insuffi
     (await publisher.post(detail, { action: 'visibility', visibility: 'public', artefactId: selectedId }))
       .status,
   ).toBe(403)
+})
+
+it('omits the account menu email when the identity provider has none', async () => {
+  const viewer = await mockProvider().signedIn(runtime(), 'no-email', {
+    token: { email: undefined },
+    userinfo: { email: undefined },
+  })
+  const catalogue = await html(viewer, '/artefacts')
+  expect(catalogue).toContain('class="forge-account-menu__header"')
+  expect(catalogue).toContain('class="forge-account__name" dir="auto">no-email')
+  expect(catalogue).not.toContain('forge-account-menu__email')
 })
 
 it('shows a personal token exactly once, stores its hash, records use and enforces ownership', async () => {
@@ -1777,7 +1802,7 @@ it('continues an interrupted purge after its artefact row has already been remov
     slug: formValue(panel.form, 'slug'),
   })
   expect(intermediate).toContain('Resume purge')
-  expect(intermediate).not.toContain('popovertarget')
+  expect(namedRow(intermediate, slug)).not.toContain('popovertarget')
   const resume = directAction(intermediate, 'purge', deleted)
   expect(resume.form).toContain('>Resume purge</button>')
   expect(formValue(resume.form, 'id')).toBe(id)
@@ -2601,7 +2626,24 @@ it.each(['en', 'fr'] as const)(
     expect(await html(owner, local)).toContain(french ? 'Client MCP local' : 'Local MCP client')
     const shellPath = '/artefacts?view=list'
     const shell = await html(owner, shellPath)
-    expect(shell).toContain('class="forge-language-switch"')
+    const forms = [
+      ...shell.matchAll(
+        /<form class="forge-language-switch" action="\/_forge\/language" method="post">(.*?)<\/form>/gs,
+      ),
+    ]
+    expect(forms).toHaveLength(2)
+    for (const [, form] of forms) {
+      expect(form).toContain(`<legend>${french ? 'Langue' : 'Language'}</legend>`)
+      for (const language of ['fr', 'en']) {
+        expect(form).toContain(
+          `class="forge-language-switch__button" type="submit" name="language" value="${language}" lang="${language}"`,
+        )
+        expect(form).toContain(
+          `aria-label="${language === 'fr' ? 'Français' : 'English'}" aria-pressed="${language === locale}">${language.toUpperCase()}</button>`,
+        )
+      }
+      expect(form).not.toContain('name="return"')
+    }
     const other = french ? 'en' : 'fr'
     const switched = await owner.request('/_forge/language', {
       method: 'POST',

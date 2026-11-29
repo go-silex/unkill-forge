@@ -109,7 +109,7 @@ it('keeps invite contexts separate across tabs and ignores them in ordinary or o
 
   const expectAccount = async (name: string, role: string) => {
     expect(await (await browser.request('/artefacts')).text()).toContain(
-      `<div class="forge-account"><span class="forge-account__name">${name}</span><span class="forge-account__role">${role}</span>`,
+      `<span class="forge-account__name" dir="auto">${name}</span><span class="forge-account__role">${role}</span>`,
     )
   }
   const viewerStart = location(await browser.request(viewerTab.href))
@@ -154,7 +154,7 @@ it('admits only one of two concurrent invite callbacks and shows the URL only at
   expect(homes.map((home) => home.status).sort()).toEqual([200, 303])
   const winner = homes[0].status === 303 ? first : second
   expect(await (await winner.request('/artefacts')).text()).toContain(
-    `<div class="forge-account"><span class="forge-account__name">${winner === first ? 'first' : 'second'}-invitee</span><span class="forge-account__role">publisher</span>`,
+    `<span class="forge-account__name" dir="auto">${winner === first ? 'first' : 'second'}-invitee</span><span class="forge-account__role">publisher</span>`,
   )
   expect(await homes.find((home) => home.status === 200)?.text()).toContain('Pending access')
   const used = await send(link)
@@ -238,7 +238,7 @@ it('lists and claims invites using D1 time and can revoke an expired unused invi
     clock.mockRestore()
   }
   expect(await (await browser.request('/artefacts')).text()).toContain(
-    '<div class="forge-account"><span class="forge-account__name">expired-invitee</span><span class="forge-account__role">viewer</span>',
+    '<span class="forge-account__name" dir="auto">expired-invitee</span><span class="forge-account__role">viewer</span>',
   )
   expect((await owner.post(members, { action: 'revoke-invite', id })).status).toBe(303)
   const conflict = await owner.post(members, { action: 'revoke-invite', id })
@@ -310,7 +310,7 @@ it('restricts invite creation and revocation to same-origin admins and audits a 
   expect((await send(link)).status).toBe(404)
   expect((await browser.request(callback)).status).toBe(302)
   expect(await (await browser.request('/artefacts')).text()).toContain(
-    '<div class="forge-account"><span class="forge-account__name">revoked-invitee</span><span class="forge-account__role">viewer</span>',
+    '<span class="forge-account__name" dir="auto">revoked-invitee</span><span class="forge-account__role">viewer</span>',
   )
   const audit = (
     await DB.prepare("SELECT action FROM audit_log WHERE action LIKE 'invite.%' ORDER BY action").all()
