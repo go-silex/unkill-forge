@@ -13,8 +13,8 @@ import { useApiToken } from '../../core/admin'
 import { readBoundedBody } from '../../http'
 import { messages } from '../../i18n'
 import { handleMcp } from '../mcp'
-import { manageHeaders } from '../origin'
 import { authorize } from './consent'
+import { localClientPath } from './local-client'
 
 const grant = z.object({
   memberId: z.uuid(),
@@ -33,22 +33,6 @@ const apiToken = z.object({
 type Redemption = { grantId?: string; retryableGrantWriteFailed: boolean }
 type OAuthEnv = Env & Pick<Runtime, 'onRevisionCommitted'> & { redemption?: Redemption }
 const providers = new WeakMap<Config, OAuthProvider<OAuthEnv>>()
-export const localClientPath = '/oauth/clients/local.json'
-
-export function localClientDocument(config: Config): Response {
-  const response = manageHeaders(
-    Response.json({
-      client_id: config.manageOrigin + localClientPath,
-      client_name: 'Local MCP client',
-      redirect_uris: ['http://127.0.0.1/callback', 'http://localhost/callback'],
-      grant_types: ['authorization_code', 'refresh_token'],
-      response_types: ['code'],
-      token_endpoint_auth_method: 'none',
-    }),
-  )
-  response.headers.set('Cache-Control', 'public, max-age=300')
-  return response
-}
 
 export async function oauthFetch(
   request: Request,
@@ -65,6 +49,8 @@ export async function oauthFetch(
       tokenEndpoint: '/token',
       ...(config.allowDcr ? { clientRegistrationEndpoint: '/register' } : {}),
       clientIdMetadataDocumentEnabled: true,
+      // No last-good CIMD copy: past its HTTP cache lifetime, a failing document host refuses the client.
+      clientIdMetadataDocumentFallback: false,
       accessTokenTTL: 3_600,
       refreshTokenTTL: 7 * 24 * 3_600,
       scopesSupported: ['mcp'],
@@ -163,7 +149,7 @@ export async function oauthFetch(
 }
 
 async function oauthMember(bindings: Env, claims: z.infer<typeof grant>, grantId: string) {
-  // OAuth Provider 1.2.4 refresh uses this same grant key. A token record alone is not enough.
+  // OAuth Provider 1.4.0 refresh uses this same grant key. A token record alone is not enough.
   const key = `grant:${claims.memberId}:${grantId}`
   if ((await bindings.OAUTH_KV.get(key)) === null) return null
   return grantMember(bindings.DB, claims, grantId)
@@ -239,7 +225,7 @@ async function exchangeToken(
   return restartAuthorization(request, response)
 }
 
-// Provider 1.2.4 parses /token with Request.formData(); URLSearchParams can disagree on edge input.
+// Provider 1.4.0 parses /token with Request.formData(); URLSearchParams can disagree on edge input.
 async function tokenForm(request: Request, body: Uint8Array<ArrayBuffer>): Promise<FormData | null> {
   const headers = new Headers()
   const type = request.headers.get('Content-Type')
@@ -253,7 +239,7 @@ async function tokenForm(request: Request, body: Uint8Array<ArrayBuffer>): Promi
 
 async function recordProviderReplay(form: FormData, response: Response, db: D1Database): Promise<void> {
   const error = await response.clone().json<{ error?: string; error_description?: string }>()
-  // Provider 1.2.4 emits this description only after checking the code hash and client.
+  // Provider 1.4.0 emits this description only after checking the code hash and client.
   if (error.error !== 'invalid_grant' || error.error_description !== 'Authorization code already used') return
   const code = form.get('code')
   if (form.get('grant_type') !== 'authorization_code' || typeof code !== 'string') return
