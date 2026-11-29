@@ -4,8 +4,25 @@ import { assetHeaders, fetchThemeAsset } from './brand-response'
 import { narrowShellStyle, shellNavStyle, shellStyle } from './brand-shell'
 import type { Config } from './config'
 
+const darkTokens = `
+    --forge-page: #14161d;
+    --forge-surface: #1e212a;
+    --forge-ink: #eef0f6;
+    --forge-muted: #b2b7c6;
+    --forge-hairline: #373d4b;
+    --forge-danger: #ff9da9;
+    --forge-focus: #b9b6ff;
+    --forge-link: #c0beff;
+`
+
+const forcedDark = ':root[data-forge-scheme="dark"]'
+const systemDark = ':root:not([data-forge-scheme="light"])'
+const darkSheets =
+  ':is(.forge-detail__aside .forge-sheet, .forge-sheet:has(.forge-sheet__fields), .forge-member-section .forge-sheet, .forge-admin-split .forge-sheet, .forge-page-head ~ .forge-table-scroll .forge-sheet)'
+const darkBackdrop = 'background: color-mix(in srgb, var(--forge-page) 72%, transparent)'
+
 const style = `
-  :root {
+  :where(:root) {
     color-scheme: light dark;
     --forge-font-sans: system-ui, sans-serif;
     --forge-font-mono: ui-monospace, monospace;
@@ -27,17 +44,11 @@ const style = `
     --forge-link: #423ea0;
   }
   @media (prefers-color-scheme: dark) {
-    :root {
-      --forge-page: #14161d;
-      --forge-surface: #1e212a;
-      --forge-ink: #eef0f6;
-      --forge-muted: #b2b7c6;
-      --forge-hairline: #373d4b;
-      --forge-danger: #ff9da9;
-      --forge-focus: #b9b6ff;
-      --forge-link: #c0beff;
-    }
+    :where(${systemDark}) { ${darkTokens} }
   }
+  :where(${forcedDark}) { ${darkTokens} }
+  :where(:root[data-forge-scheme="light"]) { color-scheme: light }
+  :where(${forcedDark}) { color-scheme: dark }
   :where(*) { box-sizing: border-box }
   :where(body) { margin: 0; background: var(--forge-page); color: var(--forge-ink); font: var(--forge-text-base)/1.5 var(--forge-font-sans) }
   :where(a) { color: var(--forge-link); text-underline-offset: .15em }
@@ -264,10 +275,9 @@ const style = `
     :where(.forge-access:has(> div > button[popovertarget]):has(input[type="radio"][value="private"]:checked) > form) > .forge-button { display: none }
   }
   @media (prefers-color-scheme: dark) {
-    :where(.forge-detail__aside .forge-sheet)::backdrop { background: color-mix(in srgb, var(--forge-page) 72%, transparent) }
-    :where(.forge-sheet:has(.forge-sheet__fields), .forge-member-section .forge-sheet)::backdrop { background: color-mix(in srgb, var(--forge-page) 72%, transparent) }
-    :where(.forge-admin-split .forge-sheet, .forge-page-head ~ .forge-table-scroll .forge-sheet)::backdrop { background: color-mix(in srgb, var(--forge-page) 72%, transparent) }
+    :where(${systemDark} ${darkSheets})::backdrop { ${darkBackdrop} }
   }
+  :where(${forcedDark} ${darkSheets})::backdrop { ${darkBackdrop} }
   @media (max-width: 66rem) {
     .forge-detail { grid-template-columns: minmax(0, 1fr) }
     .forge-admin-split { grid-template-columns: minmax(0, 1fr) }

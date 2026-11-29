@@ -35,8 +35,9 @@ export async function manageHandoff(request: Request, url: URL, runtime: Runtime
   if (session instanceof Response) return session
   // Pending identities can complete the handoff, but cannot read private content.
   const code = await issueHandoff(runtime.env.DB, session, state, path)
+  const scheme = config.scheme ? html` data-forge-scheme="${config.scheme}"` : ''
   return new Response(
-    html`<!doctype html><html lang="${locale}">${DocumentHead({ config, title })}<body>
+    html`<!doctype html><html lang="${locale}"${scheme}>${DocumentHead({ config, title })}<body>
 <div class="forge-panel forge-panel--handoff">
 <header class="forge-panel__header">${BrandBlock({ config })}</header>
 <main class="forge-panel__body">

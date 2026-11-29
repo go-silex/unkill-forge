@@ -44,10 +44,16 @@ export const shellNavStyle = `
   .forge-account-menu__group { display: flex; min-inline-size: 0; margin: var(--forge-space) 0 0; padding: 0 var(--forge-space); border: 0 }
   :where(.forge-account-menu__group) > legend { padding: 0; color: var(--forge-muted); font-size: var(--forge-text-small); font-weight: 600 }
   :where(.forge-account-menu__group) > button { flex: 1; border: 1px solid var(--forge-hairline); font-size: var(--forge-text-small); font-weight: 600; text-align: center }
-  :where(.forge-account-menu__group) > button:first-of-type { border-start-end-radius: 0; border-end-end-radius: 0 }
-  :where(.forge-account-menu__group) > button:last-of-type { border-start-start-radius: 0; border-end-start-radius: 0; border-inline-start: 0 }
+  :where(.forge-account-menu__group) > button:where(:not(:last-of-type)) { border-start-end-radius: 0; border-end-end-radius: 0 }
+  :where(.forge-account-menu__group) > button:where(:not(:first-of-type)) { border-start-start-radius: 0; border-end-start-radius: 0; border-inline-start: 0 }
+  :where(.forge-account-menu__group button) > svg { vertical-align: middle }
   :where(.forge-account-menu__group) > button:where(:hover, :focus-visible) { background: var(--forge-page) }
   :where(.forge-account-menu__group) > button:where([aria-pressed="true"]) { background: var(--forge-accent); color: var(--forge-on-accent) }
+  @media (forced-colors: active) {
+    :where(.forge-account-menu__group) > button:where([aria-pressed="true"]) {
+      background: Highlight; color: HighlightText; border-color: Highlight; forced-color-adjust: none;
+    }
+  }
   .forge-account-menu__separator { margin: var(--forge-space) 0 calc(.5 * var(--forge-space)); border: 0; border-block-start: 1px solid var(--forge-hairline) }
   @supports selector(:popover-open) {
     .forge-account-menu {

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Choose System, Light or Dark for Manage pages from the account menu.
+- Upgrade: custom themes keep their existing behaviour. Once your theme supports forced light and dark, set `BRAND.schemeChoice` to `true` to enable the choice.
+
 ## v2.13.0 — 2026-11-29
 
 - Open the Manage account menu to connect an agent, find your API tokens if available, switch languages or sign out. On wide screens, the account button stays in view as you scroll.
