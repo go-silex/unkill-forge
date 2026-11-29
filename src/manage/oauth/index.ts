@@ -49,7 +49,7 @@ export async function oauthFetch(
       tokenEndpoint: '/token',
       ...(config.allowDcr ? { clientRegistrationEndpoint: '/register' } : {}),
       clientIdMetadataDocumentEnabled: true,
-      // Keep no last-good CIMD copy: a document whose host fails still refuses the client.
+      // No last-good CIMD copy: past its HTTP cache lifetime, a failing document host refuses the client.
       clientIdMetadataDocumentFallback: false,
       accessTokenTTL: 3_600,
       refreshTokenTTL: 7 * 24 * 3_600,

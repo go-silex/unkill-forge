@@ -385,17 +385,17 @@ describe('OAuth with DCR enabled for this runtime only', () => {
 
   it('registers only the supported grant types and refuses an empty grant list', async () => {
     const send = runtime({ ALLOW_DCR: 'true' })
-    const registerWith = (grant_types: string[]) =>
+    const registerWith = (fields: object) =>
       send('/register', {
         method: 'POST',
         headers: jsonHeaders,
-        body: JSON.stringify({ ...registerBody, grant_types }),
+        body: JSON.stringify({ ...registerBody, ...fields }),
       })
     const deviceCode = 'urn:ietf:params:oauth:grant-type:device_code'
-    const narrowed = await registerWith(['authorization_code', 'refresh_token', deviceCode])
+    const narrowed = await registerWith({ grant_types: ['authorization_code', 'refresh_token', deviceCode] })
     expect(narrowed.status).toBe(201)
     expect(await narrowed.json()).toMatchObject({ grant_types: ['authorization_code', 'refresh_token'] })
-    const empty = await registerWith([])
+    const empty = await registerWith({ grant_types: [], response_types: [] })
     expect(empty.status).toBe(400)
     expect(await empty.json()).toMatchObject({ error: 'invalid_client_metadata' })
   })
