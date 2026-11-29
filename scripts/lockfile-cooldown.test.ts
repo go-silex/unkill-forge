@@ -138,19 +138,10 @@ test('reads only the bun.lock layout the guard knows', () => {
 })
 
 test('refuses lockfiles that Bun could read differently from the guard', () => {
-  const lock = (packages: string, extra = '') =>
-    `{ "lockfileVersion": 2, "workspaces": { "": {} },${extra} "packages": { ${packages} } }`
   const tuple = (version: string) => `["example@${version}", "", {}, "x"]`
-  expect(() => parseLockfile(lock(`"example": ${tuple('1.2.3')}, "example": ${tuple('9.9.9')}`))).toThrow(
-    /repeats the key "example"/,
-  )
-  expect(() =>
-    parseLockfile(lock(`"exa\\u006dple": ${tuple('1.2.3')}, "example": ${tuple('9.9.9')}`)),
-  ).toThrow(/repeats the key/)
-  expect(() => parseLockfile(lock(`// note\n"example": ${tuple('1.2.3')}`))).toThrow(/comments/)
-  expect(
-    parseLockfile(lock(`"a": ["a@1.0.0", "", { "x": "/", "y": [{ "x": 1 }] }, "x"], "b": ${tuple('1.0.0')}`)),
-  ).toBeDefined()
+  const lock = `{ "lockfileVersion": 2, "workspaces": { "": {} }, "packages": { "example": ${tuple('1.2.3')}, 'example': ${tuple('9.9.9')} } }`
+  expect(() => parseLockfile(lock)).toThrow(/bun.lock has syntax the checks cannot read/)
+  expect(() => parseLockfile(lock.replace("'example'", '"example"'))).toThrow(/repeats the key "example"/)
 })
 
 test('refuses workspace packages and dependency patches', () => {

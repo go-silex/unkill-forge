@@ -1,5 +1,7 @@
 import { lstatSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
+import { assertUnambiguousJson } from './strict-json.ts'
 
 const root = join(import.meta.dir, '..')
 // Root scripts that Bun or npm can run during an install.
@@ -15,9 +17,10 @@ const lifecycle = [
 ]
 // npm can still run package scripts; these options make it load or run code.
 const npmCodeOptions = new Set(['node-options', 'script-shell', 'onload-script'])
-// The Bun options this repository sets. Others can load code (`preload`, `install.security.scanner`,
-// plugins) or change where packages come from, so adding one goes through this gate and its review.
-const bunOptions = new Set(['env', 'install.auto'])
+// The only Bun configuration accepted. Without it Bun's installer reads BUN_CONFIG_* settings from a
+// checkout .env and installs missing packages; other options can load code (`preload`,
+// `install.security.scanner`) or change where packages come from.
+const bunConfig = { env: false, install: { auto: 'disable' } }
 // Bun installs workspace packages and applies dependency patches outside the checked registry releases.
 const packageFields = ['workspaces', 'patchedDependencies']
 
@@ -29,16 +32,10 @@ function readConfig(name: string) {
   return readFileSync(path, 'utf8')
 }
 
-function optionKeys(table: object, prefix = ''): string[] {
-  return Object.entries(table).flatMap(([key, value]) =>
-    value && typeof value === 'object' && !Array.isArray(value)
-      ? optionKeys(value, `${prefix}${key}.`)
-      : [prefix + key],
-  )
-}
-
 export function checkInstallConfig() {
-  const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
+  const manifest = readFileSync(join(root, 'package.json'), 'utf8')
+  assertUnambiguousJson(manifest, 'package.json')
+  const pkg = JSON.parse(manifest)
   const declared = lifecycle.filter((name) => Object.hasOwn(pkg.scripts ?? {}, name))
   if (declared.length)
     throw new Error(`package.json declares unsupported install scripts: ${declared.join(', ')}`)
@@ -53,10 +50,8 @@ export function checkInstallConfig() {
   }
   // Run this check with `--config=/dev/null`: Bun executes a bunfig.toml preload before its entry script.
   const bunfig = readConfig('bunfig.toml')
-  const unsupported =
-    bunfig === undefined ? [] : optionKeys(Bun.TOML.parse(bunfig)).filter((key) => !bunOptions.has(key))
-  if (unsupported.length) {
-    throw new Error(`bunfig.toml declares unsupported Bun option: ${unsupported.join(', ')}`)
+  if (bunfig === undefined || !isDeepStrictEqual(Bun.TOML.parse(bunfig), bunConfig)) {
+    throw new Error('bunfig.toml must set exactly env = false and [install] auto = "disable"')
   }
 }
 

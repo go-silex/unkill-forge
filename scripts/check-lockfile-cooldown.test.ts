@@ -28,7 +28,7 @@ function makeRepo() {
   git('init', '--quiet')
   mkdirSync(join(cwd, 'scripts'))
   mkdirSync(join(cwd, 'config'))
-  for (const file of ['check-lockfile-cooldown.ts', 'lockfile-cooldown.ts']) {
+  for (const file of ['check-lockfile-cooldown.ts', 'lockfile-cooldown.ts', 'strict-json.ts']) {
     copyFileSync(join(import.meta.dir, file), join(cwd, 'scripts', file))
   }
   writeFileSync(join(cwd, 'config/lockfile-cooldown-allowlist.json'), '{}')

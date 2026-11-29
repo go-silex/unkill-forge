@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util'
+import { assertUnambiguousJson } from './strict-json.ts'
 
 const dayMs = 86_400_000
 const npmName = /^(?:@[a-z0-9_.-]+\/)?[a-z0-9_.-]+$/i
@@ -32,41 +33,8 @@ function identity(entry: LockEntry | undefined): { name?: string; version?: stri
   return separator > 0 ? { name: id.slice(0, separator), version: id.slice(separator + 1) } : {}
 }
 
-/**
- * Rejects comments and repeated object keys: `Bun.JSONC.parse` keeps the last duplicate while
- * Bun's installer reads the first, so the guard could clear a different map from the one installed.
- */
-function assertUnambiguousJson(text: string) {
-  const scopes: (Set<string> | undefined)[] = []
-  let expectKey = false
-  for (let index = 0; index < text.length; index++) {
-    const char = text[index]
-    if (char === '"') {
-      let end = index + 1
-      while (text[end] !== '"') {
-        if (end >= text.length) throw new Error('bun.lock has an unterminated string')
-        end += text[end] === '\\' ? 2 : 1
-      }
-      const keys = scopes.at(-1)
-      if (keys && expectKey) {
-        const key = JSON.parse(text.slice(index, end + 1)) as string
-        if (keys.has(key)) throw new Error(`bun.lock repeats the key ${JSON.stringify(key)}`)
-        keys.add(key)
-        expectKey = false
-      }
-      index = end
-    } else if (char === '{') {
-      scopes.push(new Set())
-      expectKey = true
-    } else if (char === '[') scopes.push(undefined)
-    else if (char === '}' || char === ']') scopes.pop()
-    else if (char === ',') expectKey = scopes.at(-1) !== undefined
-    else if (char === '/') throw new Error('bun.lock must not contain comments')
-  }
-}
-
 export function parseLockfile(text: string): Lockfile {
-  assertUnambiguousJson(text)
+  assertUnambiguousJson(text, 'bun.lock')
   const lock = Bun.JSONC.parse(text) as Record<string, unknown> | null
   // The guard reads the tuple layout of this version; review it before accepting another.
   if (lock?.lockfileVersion !== 2) throw new Error('Expected a bun.lock with lockfileVersion 2')

@@ -55,13 +55,16 @@ execution—is covered by independent review, not by the gates.
 The pre-install check refuses the root scripts Bun or npm can run during an
 install: `preinstall`, `install`, `postinstall`, `prepublish`, `preprepare`,
 `prepare`, `postprepare`, and `dependencies`. It also refuses `binding.gyp`
-(which can trigger an implicit install script), the `package.json` fields
-`workspaces` and `patchedDependencies`, the `.npmrc` options `node-options`,
-`script-shell`, and `onload-script`, and any `bunfig.toml` option other than
-`env` and `install.auto` (others such as `preload` or
-`install.security.scanner` load code). It runs with `--config=/dev/null` so
-Bun does not load `bunfig.toml` before checking it. CI and Lefthook invoke
-checks directly, not through package script lifecycle wrappers.
+(which can trigger an implicit install script), a `package.json` that is not
+strict JSON or repeats a key (Bun reads the first copy, `JSON.parse` the last),
+the `package.json` fields `workspaces` and `patchedDependencies`, and the
+`.npmrc` options `node-options`, `script-shell`, and `onload-script`.
+`bunfig.toml` must set exactly `env = false` and `[install] auto = "disable"`:
+without it Bun's installer reads settings from a checkout `.env`, and other
+options such as `preload` or `install.security.scanner` load code. The check
+runs with `--config=/dev/null` so Bun does not load `bunfig.toml` before
+checking it. CI and Lefthook invoke checks directly, not through package
+script lifecycle wrappers.
 
 Bundled first-party code must be in the length, coverage, and Knip scopes, even
 outside `src/`. JSON imports and Wrangler attachments typed as data (for example,
@@ -71,8 +74,9 @@ text files) are exempt from source checks.
 base with `origin/main`. Pre-push checks the commits being pushed; set
 `COOLDOWN_BASE` if the PR targets a different branch. CI checks each PR and
 push before `bun install`. `bun.lock` must be a regular file and the binary
-`bun.lockb` is not permitted. It must hold the root workspace only, no
-`patchedDependencies`, no comments and no repeated keys. Changed entries must
+`bun.lockb` is not permitted. It must be strict JSON (trailing commas allowed)
+without repeated keys, hold the root workspace only and no
+`patchedDependencies`. Changed entries must
 come from the default npm registry, match its tarball and integrity and be at
 least three days old. A major change at the same install path or a relocated
 release on a major line absent from the base requires seven days instead. A
