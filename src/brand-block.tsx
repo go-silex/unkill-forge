@@ -1,9 +1,18 @@
 import { brandMark } from './brand'
 import type { Config } from './config'
 
-export function BrandBlock({ config, variant }: { config: Config; variant?: 'heading' | 'home-link' }) {
+export function BrandBlock({
+  config,
+  variant,
+  icon,
+}: {
+  config: Config
+  variant?: 'heading' | 'home-link'
+  icon?: boolean
+}) {
   const content = (
     <>
+      {icon && <img class="forge-brand__icon" src={brandMark(config, 'favicon')} alt="" />}
       <img class="forge-brand__logo" src={brandMark(config, 'logo')} alt="" />
       {config.brand.label ?? config.name}
     </>

@@ -41,11 +41,11 @@ import { manageError } from '../access'
 import { requireBrowserSession } from '../login'
 import { localClientPath } from '../oauth'
 import { CatalogueResults } from './catalogue-results'
+import { CopyField } from './copy'
 import {
   AccessBadge,
   Action,
   Badge,
-  CopyField,
   Fold,
   flash,
   Notice,

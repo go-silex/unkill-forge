@@ -236,14 +236,21 @@ it('refuses every browser mutation without the manage origin and refuses insuffi
       admin,
       'admin',
       [
-        ['Content', ['/artefacts', deleted, redirects]],
-        ['Access', [members, bots]],
+        ['Content', ['/artefacts']],
+        ['Administration', [members, bots, deleted, redirects]],
       ],
     ],
   ] as const) {
     const catalogue = await html(browser, '/artefacts')
     const menus = [...catalogue.matchAll(/<nav class="forge-nav"[^>]*>(.*?)<\/nav>/gs)]
     expect(menus).toHaveLength(2)
+    expect(catalogue).toContain('<img class="forge-brand__icon" src="/favicon.svg" alt=""/>')
+    expect(
+      catalogue.match(
+        /<search><form class="forge-search" action="\/artefacts" method="get">.*?<input class="forge-search__input" type="search" name="q" maxlength="\d+" placeholder="Search" aria-label="Search artefacts" data-forge-search=""\/><kbd class="forge-search__key" hidden="" data-forge-search-key="">Ctrl K<\/kbd><\/form><\/search><nav class="forge-nav"/gs,
+      ),
+    ).toHaveLength(2)
+    expect(catalogue).not.toContain('forge-nav__pending')
     for (const [, menu] of menus) {
       const groups = Array.from(
         menu.matchAll(/<section class="forge-nav__group" aria-label="([^"]+)">(.*?)<\/section>/gs),
@@ -282,6 +289,21 @@ it('refuses every browser mutation without the manage origin and refuses insuffi
       )
     }
   }
+  const pendingId = crypto.randomUUID()
+  await db
+    .prepare(`INSERT INTO members (id, kind, name, role, status, created_at)
+    VALUES (?, 'human', 'Dana', 'viewer', 'pending', ?)`)
+    .bind(pendingId, Date.now())
+    .run()
+  const pendingDot = new RegExp(
+    `<a class="forge-nav__link" href="${members}">(?:(?!</a>).)*<span class="forge-nav__pending" role="img" aria-label="Access requests waiting"></span></a>`,
+    'gs',
+  )
+  expect((await html(owner, deleted)).match(pendingDot)).toHaveLength(2)
+  expect(await html(publisher, '/artefacts')).not.toContain('forge-nav__pending')
+  expect(await post(owner, members, { action: 'admit', id: pendingId, role: 'viewer' })).not.toContain(
+    'forge-nav__pending',
+  )
   expect((await viewer.request(tokens)).status).toBe(403)
   const publisherTokens = await html(publisher, tokens)
   expect(
@@ -907,7 +929,7 @@ it('serves paginated catalogue hooks and allows only the emitted scripts in Mana
       const hashes = Array.from(body.matchAll(/<script>([\s\S]*?)<\/script>/g), ([, script]) => {
         return `'sha256-${createHash('sha256').update(script).digest('base64')}'`
       })
-      expect(hashes).toHaveLength(2)
+      expect(hashes).toHaveLength(3)
       const scriptPolicy = policy?.find((rule) => rule.startsWith('script-src '))
       expect(scriptPolicy?.slice(11).split(' ').sort()).toEqual(hashes.sort())
       expect(policy?.filter((rule) => rule.startsWith('connect-src '))).toEqual(["connect-src 'self'"])
@@ -929,10 +951,10 @@ it('serves paginated catalogue hooks and allows only the emitted scripts in Mana
       }
       expect(laterIds).toHaveLength(q ? 3 : 2)
       expect(last).not.toContain('class="forge-page-link"')
-      expect(last.match(/<script>/g)).toHaveLength(1)
+      expect(last.match(/<script>/g)).toHaveLength(2)
     }
   }
-  expect((await html(owner, '/connect')).match(/<script>/g)).toHaveLength(1)
+  expect((await html(owner, '/connect')).match(/<script>/g)).toHaveLength(2)
   const readPolicy = (await send(read)).headers.get('Content-Security-Policy')
   expect(readPolicy).not.toContain('connect-src')
   expect(readPolicy).not.toContain('script-src')
@@ -1051,6 +1073,7 @@ it('shows private artefacts with an active share link as shared and filters on t
   expect(approvalPage).toContain('Pending access')
   expect(approvalPage).not.toContain('forge-filters__count')
   expect(approvalPage).not.toContain('forge-nav__group')
+  expect(approvalPage).not.toContain('data-forge-search')
   const titles = async (filter: string) => {
     const page = await html(owner, `/artefacts?${filter}`)
     return ['Private notes', 'Shared deck', 'Open deck'].filter((title) => page.includes(title))
