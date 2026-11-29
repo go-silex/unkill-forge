@@ -9,7 +9,7 @@
     "scripts/**",
     "test/**",
     "vitest.config.ts",
-    "**/*.{test,spec,node-test}.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
+    "**/*.{test,spec}.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
     "**/*.d.{ts,mts,cts}"
   ]
 }

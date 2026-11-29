@@ -2,12 +2,13 @@ import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join, matchesGlob, relative, resolve } from 'node:path'
+import { dirname, join, relative, resolve } from 'node:path'
 import { experimental_readRawConfig, unstable_readConfig } from 'wrangler'
-import { checkInstallConfig } from './check-install-config.mjs'
-import { inCoverageScope, inLengthScope, worktreePaths } from './source-scope.mjs'
+import { checkInstallConfig } from './check-install-config.ts'
+import { inCoverageScope, inLengthScope, matchesGlob, worktreePaths } from './source-scope.ts'
+import { readUpload, type UploadFile } from './upload-parts.ts'
 
-const root = join(import.meta.dirname, '..')
+const root = join(import.meta.dir, '..')
 const wrangler = join(root, 'node_modules/wrangler/bin/wrangler.js')
 const configNames = ['wrangler.json', 'wrangler.jsonc', 'wrangler.toml']
 // Commands, module collection/resolution, and files injected outside the JS/TS graph.
@@ -28,8 +29,8 @@ const blockedOptions = [
   'unsafe',
   'wasm_modules',
 ]
-const capture = new URL('./capture-worker-outputs.cjs', import.meta.url)
-const digest = (bytes) => createHash('sha256').update(bytes).digest('hex')
+const capture = new URL('./capture-worker-outputs.ts', import.meta.url)
+const digest = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex')
 const dataTypes = new Set([
   'application/json',
   'application/octet-stream',
@@ -37,26 +38,21 @@ const dataTypes = new Set([
   'text/plain',
 ])
 
-async function uploadParts(path, outdir) {
-  const bytes = readFileSync(path)
-  const boundary = /^--([^\r\n]+)\r\n/.exec(bytes.subarray(0, 256).toString())?.[1]
-  if (!boundary) throw new Error('Wrangler did not produce a multipart upload inventory')
-  const response = new Response(bytes, {
-    headers: { 'content-type': `multipart/form-data; boundary=${boundary}` },
-  })
-  const form = await response.formData()
-  const metadata = JSON.parse(form.get('metadata'))
-  const parts = new Map()
-  for (const [name, part] of form) {
-    if (typeof part === 'string') continue
-    const path = relative(outdir, resolve(outdir, name))
+function uploadParts(path: string, outdir: string) {
+  const { metadata, files } = readUpload(readFileSync(path)) as {
+    metadata: { main_module?: string; body_part?: string }
+    files: UploadFile[]
+  }
+  const parts = new Map<string, UploadFile>()
+  for (const part of files) {
+    const path = relative(outdir, resolve(outdir, part.name))
     if (parts.has(path)) throw new Error(`Wrangler upload contains colliding module names: ${path}`)
     parts.set(path, part)
   }
-  return { main: metadata.main_module ?? metadata.body_part, parts }
+  return { main: (metadata.main_module ?? metadata.body_part) as string, parts }
 }
 
-let temporary
+let temporary: string | undefined
 
 try {
   checkInstallConfig()
@@ -67,11 +63,12 @@ try {
   // Use the same cwd and default config discovery as the deployment script.
   process.chdir(root)
   const { rawConfig, configPath } = experimental_readRawConfig({})
-  if (configPath !== join(root, configs[0])) {
+  if (configPath !== join(root, configs[0] ?? '')) {
     throw new Error(`Wrangler must use the root config directly; resolved to ${configPath}`)
   }
-  for (const [location, section] of [['root', rawConfig], ...Object.entries(rawConfig.env ?? {})]) {
-    if (section !== rawConfig && Object.hasOwn(section, 'main') && section.main !== rawConfig.main) {
+  const sections: [string, object][] = [['root', rawConfig], ...Object.entries(rawConfig.env ?? {})]
+  for (const [location, section] of sections) {
+    if (section !== rawConfig && 'main' in section && section.main !== rawConfig.main) {
       throw new Error(`Wrangler config ${location} must use the root Worker entry`)
     }
     const declared = blockedOptions.filter((key) => Object.hasOwn(section, key))
@@ -88,14 +85,14 @@ try {
   const metafile = join(temporary, 'meta.json')
   const outfile = join(temporary, 'upload')
   const snapshot = join(temporary, 'output-hashes.json')
+  // Wrangler requires Node.js; its launcher spawns the real CLI in a separate Node process.
   const result = spawnSync(
-    process.execPath,
+    'node',
     [wrangler, 'deploy', '--dry-run', '--outdir', outdir, '--metafile', metafile, '--outfile', outfile],
     {
       cwd: root,
       env: {
         ...process.env,
-        // Wrangler's launcher spawns the real CLI in a separate Node process.
         NODE_OPTIONS: `--import=${capture.href}`,
         WRANGLER_SEND_METRICS: 'false',
         FORGE_SCOPE_METAFILE: metafile,
@@ -107,15 +104,16 @@ try {
   if (result.status !== 0) {
     throw new Error(result.error?.message || result.stderr.trim() || 'Wrangler dry run failed')
   }
-  const { inputs, outputs } = JSON.parse(readFileSync(metafile, 'utf8'))
+  const { inputs, outputs }: { inputs: object; outputs: Record<string, { entryPoint?: string }> } =
+    JSON.parse(readFileSync(metafile, 'utf8'))
   if (!Object.keys(inputs).length || !Object.keys(outputs).length) {
     throw new Error('Wrangler metafile did not contain a Worker bundle')
   }
   const bundled = new Set(Object.keys(inputs).map((path) => relative(root, resolve(root, path))))
   const generated = new Set(Object.keys(outputs).map((path) => relative(outdir, resolve(root, path))))
-  const hashes = JSON.parse(readFileSync(snapshot, 'utf8'))
-  const { main, parts } = await uploadParts(outfile, outdir)
-  const outputPath = (path) => relative(outdir, resolve(root, path))
+  const hashes: Record<string, string> = JSON.parse(readFileSync(snapshot, 'utf8'))
+  const { main, parts } = uploadParts(outfile, outdir)
+  const outputPath = (path: string) => relative(outdir, resolve(root, path))
   const isEntry = Object.entries(outputs).some(
     ([path, output]) => output.entryPoint && outputPath(path) === main,
   )
@@ -129,7 +127,7 @@ try {
     const compareUpload = uploaded && (path === main || uploaded.type !== 'application/source-map')
     if (
       digest(readFileSync(join(outdir, path))) !== hashes[output] ||
-      (compareUpload && digest(new Uint8Array(await uploaded.arrayBuffer())) !== hashes[output])
+      (compareUpload && digest(uploaded.bytes) !== hashes[output])
     ) {
       throw new Error(`Wrangler emitted bytes different from the esbuild output: ${path}`)
     }
@@ -141,7 +139,7 @@ try {
     ...parts.keys(),
   ])
   const moduleRoot = config.base_dir ?? dirname(config.main)
-  const attachedCode = new Set()
+  const attachedCode = new Set<string>()
   for (const path of emitted) {
     if (path === '..' || path.startsWith('../')) {
       throw new Error(`Wrangler emitted a module outside its output directory: ${path}`)
@@ -149,7 +147,7 @@ try {
     if (generated.has(path) || (path === 'README.md' && !parts.has(path))) continue
     // Wrangler can attach a module without esbuild visiting it. Use the native
     // upload MIME type so an executable can't opt out by using a data extension.
-    if (dataTypes.has(parts.get(path)?.type)) continue
+    if (dataTypes.has(parts.get(path)?.type ?? '')) continue
     const origin = resolve(moduleRoot, path)
     if (
       !lstatSync(origin, { throwIfNoEntry: false })?.isFile() ||
@@ -162,7 +160,9 @@ try {
     bundled.add(source)
   }
   const paths = worktreePaths()
-  const knip = JSON.parse(readFileSync(join(root, 'knip.jsonc'), 'utf8'))
+  const knip: { project: string[]; ignore?: string[] } = JSON.parse(
+    readFileSync(join(root, 'knip.jsonc'), 'utf8'),
+  )
   const omitted = [...bundled]
     .filter((path) => !path.startsWith('node_modules/'))
     .filter(
@@ -185,7 +185,7 @@ try {
     console.log('check-worker-scope: all bundled first-party inputs are in scope')
   }
 } catch (error) {
-  console.error(`check-worker-scope: ${error.message}`)
+  console.error(`check-worker-scope: ${(error as Error).message}`)
   process.exitCode = 1
 } finally {
   if (temporary) rmSync(temporary, { recursive: true, force: true })

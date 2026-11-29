@@ -4,27 +4,27 @@
 
 Use a Cloudflare account with an active DNS zone on which you can attach Worker Custom Domains. For example, use `forge.example.com` to serve artefacts and `manage.forge.example.com` for sign-in, administration and MCP. Pick unused names: conflicting DNS records may block Custom Domains. Do not put artefacts and management on one origin.
 
-Install Node.js 24+, Git and OpenSSL. In **R2 Object Storage**, complete the R2 subscription checkout if prompted; the free usage allowance still applies. Workers Free is enough for light use; consider Paid for large publishes or maintenance workloads. Keep the Worker, D1, KV and R2 in the same account and keep the R2 bucket private (no `r2.dev`, bucket website or public custom domain).
+Install Bun 1.4+, Node.js 24+ (Wrangler runs on Node.js), Git and OpenSSL. In **R2 Object Storage**, complete the R2 subscription checkout if prompted; the free usage allowance still applies. Workers Free is enough for light use; consider Paid for large publishes or maintenance workloads. Keep the Worker, D1, KV and R2 in the same account and keep the R2 bucket private (no `r2.dev`, bucket website or public custom domain).
 
 ## 2. Provision and configure
 
-**Deploy button:** [Deploy to Cloudflare](https://deploy.workers.cloudflare.com/?url=https://github.com/go-silex/unkill-forge) is an alternative to manual provisioning. It uses [Workers Builds](https://developers.cloudflare.com/workers/platform/deploy-buttons/) to create a repository and provision the template's D1, R2 and KV bindings. Keep `npm run deploy` as the build's deploy command so it applies migrations before deploying the unrouted Worker. The fresh-instance walkthrough was verified using manual provisioning, not the button.
+**Deploy button:** [Deploy to Cloudflare](https://deploy.workers.cloudflare.com/?url=https://github.com/go-silex/unkill-forge) is an alternative to manual provisioning. It uses [Workers Builds](https://developers.cloudflare.com/workers/platform/deploy-buttons/) to create a repository and provision the template's D1, R2 and KV bindings. Keep `bun run deploy` as the build's deploy command so it applies migrations before deploying the unrouted Worker. The fresh-instance walkthrough was verified using manual provisioning, not the button.
 
-Clone the generated repository, run `npm ci` and `npx wrangler login`, and select the same Cloudflare account. Keep the generated bindings; do not provision duplicates. Disable the button-created automatic deployment before switching to the private CLI config. You still need to configure production vars, register an identity provider, set Worker secrets, install the R2 lifecycle rule, and attach the Custom Domains as described below.
+Clone the generated repository, run `bun install --frozen-lockfile` and `bunx wrangler login`, and select the same Cloudflare account. Keep the generated bindings; do not provision duplicates. Disable the button-created automatic deployment before switching to the private CLI config. You still need to configure production vars, register an identity provider, set Worker secrets, install the R2 lifecycle rule, and attach the Custom Domains as described below.
 
 **Manual provisioning:** clone the repository, `cd` into it, then run:
 
 ```sh
-npm ci
-npx wrangler login
-npx wrangler d1 create forge
-npx wrangler r2 bucket create forge-blobs
-npx wrangler kv namespace create forge-oauth
+bun install --frozen-lockfile
+bunx wrangler login
+bunx wrangler d1 create forge
+bunx wrangler r2 bucket create forge-blobs
+bunx wrangler kv namespace create forge-oauth
 ```
 
 If Wrangler offers to update the repository template, decline. Copy the IDs and bucket name from Wrangler's output, but keep the template binding names `DB`, `BLOBS` and `OAUTH_KV`. If you have multiple Cloudflare accounts, select the same account for each command and deployment; you can set `CLOUDFLARE_ACCOUNT_ID` in your local shell to select it. Do not commit that ID.
 
-**Both paths:** work from the checkout (`npm ci` there if not already installed). Copy the populated `wrangler.jsonc` to a private path outside the repository, for example:
+**Both paths:** work from the checkout (`bun install --frozen-lockfile` there if not already installed). Copy the populated `wrangler.jsonc` to a private path outside the repository, for example:
 
 ```sh
 FORGE_CONFIG="$HOME/.config/forge/wrangler.jsonc"
@@ -39,7 +39,7 @@ To enable short links, set `SHORT_ORIGIN` to a distinct canonical HTTPS origin s
 In the checkout, add the required lifecycle rule using the bound bucket name (substitute it for `forge-blobs`):
 
 ```sh
-npx wrangler r2 bucket lifecycle add forge-blobs upload-verification upload-verification/ --expire-days 1 -y
+bunx wrangler r2 bucket lifecycle add forge-blobs upload-verification upload-verification/ --expire-days 1 -y
 ```
 
 This is a **bucket** setting, not a Worker setting. Set it on fresh and upgraded deployments. Restrict it to `upload-verification/`: never add expiry to `blobs/`. Forge usually deletes verification copies itself; interrupted uploads can leave copies until lifecycle expiry. R2 deletion is asynchronous.
@@ -78,19 +78,19 @@ Google web clients use `client_secret_post`; the OIDC default is `client_secret_
 If the button did not already create the Worker, deploy it with no routes first:
 
 ```sh
-npm run deploy -- --config "$FORGE_CONFIG"
+bun run deploy -- --config "$FORGE_CONFIG"
 ```
 
 Run `openssl rand -base64 32` twice to generate two independent keys. Save each value in your password manager under its own name **before** uploading it. Run the following and paste the saved value into each interactive prompt. Do not place secrets in command arguments, the config, or logs; use your Worker `name`, not the database name.
 
 ```sh
 FORGE_WORKER=unkill-forge  # Replace with the configured Worker name
-npx wrangler secret put FORGE_COOKIE_KEY --name "$FORGE_WORKER"
-npx wrangler secret put FORGE_SEAL_KEY --name "$FORGE_WORKER"
-npx wrangler secret put AUTH_GITHUB_CLIENT_SECRET --name "$FORGE_WORKER"
+bunx wrangler secret put FORGE_COOKIE_KEY --name "$FORGE_WORKER"
+bunx wrangler secret put FORGE_SEAL_KEY --name "$FORGE_WORKER"
+bunx wrangler secret put AUTH_GITHUB_CLIENT_SECRET --name "$FORGE_WORKER"
 ```
 
-If you pipe a secret through stdin instead of using the prompt, pass only the saved value with no trailing newline: `tr -d '\n' < saved-file | npx wrangler secret put FORGE_SEAL_KEY --name "$FORGE_WORKER"`. Use a protected file and never put the secret in shell arguments or history.
+If you pipe a secret through stdin instead of using the prompt, pass only the saved value with no trailing newline: `tr -d '\n' < saved-file | bunx wrangler secret put FORGE_SEAL_KEY --name "$FORGE_WORKER"`. Use a protected file and never put the secret in shell arguments or history.
 
 The last command prompts for the OAuth client secret; GitHub asks you to confirm sudo mode (passkey or 2FA) before generating it. Repeat for every provider: use `AUTH_<ID>_CLIENT_SECRET`, uppercasing the ID and replacing non-alphanumerics with `_`, e.g. `AUTH_GOOGLE_CLIENT_SECRET`. Changing the cookie key invalidates signed read cookies. A restore needs the exact original seal key to reveal existing share keys; changing it does not revoke their URLs.
 
@@ -107,7 +107,7 @@ Set `routes` in the private config to the read and manage hostnames (no scheme o
 
 If you set `SHORT_ORIGIN`, add `{ "pattern": "short.forge.example.com", "custom_domain": true }` as a third entry in `routes` for the same Worker. The short host returns 404 at `/`; to send visitors elsewhere, add a Cloudflare redirect rule matching only the short hostname and exact path `/` before requests reach the Worker.
 
-Run `npm run deploy -- --config "$FORGE_CONFIG"` again. In Workers & Pages → your Worker → Settings → Domains & Routes, verify all configured Custom Domains are attached. Certificates may still be provisioning just after this deploy; if HTTPS fails, wait until the certificates are active and retry. Keep `workers_dev` and preview URLs off.
+Run `bun run deploy -- --config "$FORGE_CONFIG"` again. In Workers & Pages → your Worker → Settings → Domains & Routes, verify all configured Custom Domains are attached. Certificates may still be provisioning just after this deploy; if HTTPS fails, wait until the certificates are active and retry. Keep `workers_dev` and preview URLs off.
 
 Add a Cloudflare Configuration Rule matching the **read hostname** and turn off Email Obfuscation, Rocket Loader and Automatic HTTPS Rewrites; they may rewrite HTML or cause Cloudflare to drop its strong ETags. Do not add zone-level cache rules that bypass Forge's access checks.
 
@@ -164,7 +164,7 @@ Without a theme, Forge-authored pages use Forge's bundled light and dark styles,
 }
 ```
 
-`run_worker_first: true` is required so Forge stays in control of routing and headers. Leave Wrangler's asset not-found handling at its default (no fallback). `npm run deploy -- --config "$FORGE_CONFIG"` resolves a relative `assets.directory` from the external config file's directory; `main` and `migrations_dir` remain checkout-relative.
+`run_worker_first: true` is required so Forge stays in control of routing and headers. Leave Wrangler's asset not-found handling at its default (no fallback). `bun run deploy -- --config "$FORGE_CONFIG"` resolves a relative `assets.directory` from the external config file's directory; `main` and `migrations_dir` remain checkout-relative.
 
 Place `theme.css`, `wordmark.svg` and `icon.png` in `theme/` for this example. `BRAND.logo` and `BRAND.favicon` are optional root filenames matching `^[a-z0-9-]+\.(svg|png)$`. Configuring either without the `THEME` binding makes Forge unavailable. Omit a key to keep its bundled SVG; Forge does not look up a custom mark before linking to it.
 
@@ -292,13 +292,13 @@ The Access form uses `:has()` and native popovers to swap Save for a confirmatio
 
 ## Upgrades, maintenance and backups
 
-- **Upgrade:** read the [changelog](../CHANGELOG.md), back up, check that your private config includes the new vars or secrets, run `npm ci`, then `npm run deploy -- --config "$FORGE_CONFIG"`. Do not reapply numbered migrations manually; Wrangler records them. Do not run purge during a mixed-version rollout or roll back to an unfenced Worker. Disable the cron trigger before a rollout from an unfenced version and re-enable it only after the rollout is complete.
+- **Upgrade:** read the [changelog](../CHANGELOG.md), back up, check that your private config includes the new vars or secrets, run `bun install --frozen-lockfile`, then `bun run deploy -- --config "$FORGE_CONFIG"`. Do not reapply numbered migrations manually; Wrangler records them. Do not run purge during a mixed-version rollout or roll back to an unfenced Worker. Disable the cron trigger before a rollout from an unfenced version and re-enable it only after the rollout is complete.
 - **Older releases:** Gate 0 users reauthorize their MCP clients; anyone previously removed must sign in again after reinstatement, and previously removed bots need new tokens. During the `0004_invites.sql` rollout window, an old Worker may answer 409 to a successful removal; reload the member list before retrying. Before applying the share-link upgrade (`0007_share_links.sql`), set `FORGE_SEAL_KEY` and retain its backup. Add the R2 lifecycle rule when upgrading to uploads.
 - **Admin UI and cron:** `0009_ui_flashes.sql` adds one-use notices and catalogue indexes; `0010_maintenance.sql` adds expiry indexes and maintenance progress. The deploy script applies both before activating the Worker. Flashes expire after two minutes; changing `FORGE_COOKIE_KEY` also makes pending sealed flashes unreadable.
 - **Generated covers:** deploy migration `0012_generated_covers.sql` before enabling `COVER_BROWSER`. Check Workers Logs for `Forge cover` on failed attempts. To pause all rendering, remove the `COVER_BROWSER` binding and redeploy; removing just the cover trigger pauses retries and backfill. Already generated covers still work. Before rolling back to an engine without cover support, remove the cover trigger and wait for the change to propagate: those Workers run daily maintenance on any trigger.
 - **Artefact tags:** `0013_artefact_tags.sql` adds a table and index. Apply the migration before activating the Worker; the previous Worker preserves tag rows on publish and simply does not display or edit them. No new bindings or configuration.
-- **Short links:** apply additive migration `0014_short_links.sql` before deploying the new Worker (`npm run deploy` applies it first). The previous Worker does not query the new tables. With `SHORT_ORIGIN` unset, routes, tools and pages are unchanged.
-- **Share-link visits:** apply `0015_share_link_visits.sql` before activating the Worker (`npm run deploy` applies it first). The migration only adds columns and a table, so the previous Worker keeps working during rollout. No new bindings or configuration. Once visits are recorded, keep purge off whenever an older Worker can run: disable the cron trigger and do not start or resume a purge during the rollout or after a rollback. An older Worker deletes share links directly, and the cascade would then remove all of a link's visits in one step.
+- **Short links:** apply additive migration `0014_short_links.sql` before deploying the new Worker (`bun run deploy` applies it first). The previous Worker does not query the new tables. With `SHORT_ORIGIN` unset, routes, tools and pages are unchanged.
+- **Share-link visits:** apply `0015_share_link_visits.sql` before activating the Worker (`bun run deploy` applies it first). The migration only adds columns and a table, so the previous Worker keeps working during rollout. No new bindings or configuration. Once visits are recorded, keep purge off whenever an older Worker can run: disable the cron trigger and do not start or resume a purge during the rollout or after a rollback. An older Worker deletes share links directly, and the cascade would then remove all of a link's visits in one step.
 - **Maintenance:** `0 3 * * *` means daily at 03:00 UTC. Check Workers Logs for `Forge maintenance` or recent Cron Events; a failed run reports task names only, and later runs retry unfinished work. Expiry removes metadata, not R2 blobs. Soft-deleted artefacts become eligible for purge after 30 days; completion depends on the backlog and artefact size. Scheduled maintenance also resumes registered admin purges. Do not rely on soft-deleted items as backups. See [architecture](architecture.md#maintenance) for the per-run rate.
-- **Backup:** record a [D1 Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/) bookmark and periodically export the database (e.g. `npx wrangler d1 export forge --remote --output "$HOME/forge-backup.sql"`; use your database name). Keep an encrypted copy of the private configuration and secrets, and independently copy the private R2 `blobs/` prefix to backup storage through the [R2 S3 API](https://developers.cloudflare.com/r2/api/s3/api/). Protect exports like production data. KV holds OAuth state; plan to start with empty KV and reauthorize clients for a restore rather than recovering inconsistent grants. Do not assume a D1 snapshot restores R2 or KV.
+- **Backup:** record a [D1 Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/) bookmark and periodically export the database (e.g. `bunx wrangler d1 export forge --remote --output "$HOME/forge-backup.sql"`; use your database name). Keep an encrypted copy of the private configuration and secrets, and independently copy the private R2 `blobs/` prefix to backup storage through the [R2 S3 API](https://developers.cloudflare.com/r2/api/s3/api/). Protect exports like production data. KV holds OAuth state; plan to start with empty KV and reauthorize clients for a restore rather than recovering inconsistent grants. Do not assume a D1 snapshot restores R2 or KV.
 - **Restore drill:** on an isolated Worker, restore D1 and the matching R2 objects, bind a fresh KV namespace, set the original seal key, register the drill callbacks and use different hostnames. Disable cron while inspecting the restored data. Verify member sign-in and representative private, public and shared files before relying on the backup. To get a consistent recovery point when possible, pause publishing and purge while taking the database and blob copies.

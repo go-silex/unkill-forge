@@ -2,7 +2,7 @@ version: 2
 
 # Cooldown only delays version updates, not security updates.
 updates:
-  - package-ecosystem: npm
+  - package-ecosystem: bun
     directory: /
     schedule:
       interval: weekly

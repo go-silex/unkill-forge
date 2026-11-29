@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Upgrade: install dependencies with `bun install --frozen-lockfile` (Bun 1.4+) and deploy with `bun run deploy -- --config "$FORGE_CONFIG"`. `bun.lock` replaces `package-lock.json`; Node.js 24+ is still required because Wrangler runs on it. For Deploy-button builds, set the deploy command to `bun run deploy`. No D1 migration, binding or config change.
+
 ## v2.12.0 — 2026-11-29
 
 - Count qualifying page views and downloads on share links without storing the share key, file path or IP address.

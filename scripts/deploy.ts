@@ -1,19 +1,19 @@
 import { spawnSync } from 'node:child_process'
 import { readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
 
 const args = process.argv.slice(2)
 if (args.length !== 0 && (args.length !== 2 || args[0] !== '--config' || !args[1])) {
-  console.error('Usage: npm run deploy -- [--config <path>]')
+  console.error('Usage: bun run deploy -- [--config <path>]')
   process.exit(2)
 }
 
-const root = fileURLToPath(new URL('..', import.meta.url))
+const root = join(import.meta.dir, '..')
 const wrangler = join(root, 'node_modules/wrangler/bin/wrangler.js')
 const copy = args[1] && join(root, `.wrangler-deploy-${process.pid}.jsonc`)
 if (copy) {
-  const external = resolve(args[1])
+  const external = resolve(args[1] ?? '')
+  // Lazy: load Wrangler's large bundle only when an external config must be copied.
   const { experimental_readRawConfig } = await import('wrangler')
   const { rawConfig } = experimental_readRawConfig({ config: external }, { useRedirectIfAvailable: false })
   const directory = rawConfig.assets?.directory
@@ -34,7 +34,8 @@ try {
     ['deploy'],
   ]) {
     const listing = command[2] === 'list'
-    const result = spawnSync(process.execPath, [wrangler, ...command, ...(copy ? ['--config', copy] : [])], {
+    // Wrangler requires Node.js.
+    const result = spawnSync('node', [wrangler, ...command, ...(copy ? ['--config', copy] : [])], {
       cwd: root,
       encoding: 'utf8',
       stdio: ['inherit', listing ? 'pipe' : 'inherit', 'inherit'],

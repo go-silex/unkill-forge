@@ -17,6 +17,8 @@ export default defineConfig({
     }),
   ],
   test: {
+    // Bun runs the tooling tests under scripts/.
+    include: ['test/**/*.test.ts'],
     coverage: {
       // Workerd does not expose the V8 coverage profiler.
       provider: 'istanbul',

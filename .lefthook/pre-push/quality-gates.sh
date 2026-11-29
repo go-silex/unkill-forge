@@ -1,6 +1,3 @@
 #!/usr/bin/env bash
-# Pre-push gate: lefthook script, runs on every push (see lefthook.yml).
-set -euo pipefail
-./node_modules/.bin/biome ci . && node scripts/check-file-length.mjs &&
-  node scripts/check-worker-scope.mjs && ./node_modules/.bin/knip --no-progress &&
-  ./node_modules/.bin/tsc --noEmit
+# Shell on purpose: hook audits read .lefthook/ as shell and check the program after exec; logic lives in the Bun gate.
+exec bun --no-env-file scripts/pre-push-quality-gates.ts

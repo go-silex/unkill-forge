@@ -1,10 +1,16 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { inCoverageScope, worktreePaths } from './source-scope.mjs'
+import { inCoverageScope, worktreePaths } from './source-scope.ts'
 
-const read = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'))
+interface Count {
+  total: number
+  covered: number
+}
+type Report = Record<string, Record<string, unknown> | undefined>
+
+const read = (path: string) => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'))
 const metrics = ['statements', 'branches', 'functions', 'lines']
-const root = join(import.meta.dirname, '..')
+const root = join(import.meta.dir, '..')
 
 function expectedFiles() {
   return [...worktreePaths()]
@@ -12,22 +18,23 @@ function expectedFiles() {
     .map((path) => join(root, path))
 }
 
-function counts(count, label) {
+function counts(value: unknown, label: string): Count {
+  const count = value as Partial<Count> | undefined
   if (
     !Number.isSafeInteger(count?.total) ||
-    count.total < 0 ||
-    !Number.isSafeInteger(count.covered) ||
-    count.covered < 0 ||
-    count.covered > count.total
+    (count?.total ?? -1) < 0 ||
+    !Number.isSafeInteger(count?.covered) ||
+    (count?.covered ?? -1) < 0 ||
+    (count?.covered ?? 0) > (count?.total ?? 0)
   ) {
     throw new Error(`${label}: missing or invalid Istanbul coverage counts`)
   }
-  return count
+  return count as Count
 }
 
 try {
-  const floors = read('../config/coverage-floors.json')
-  const { total, ...reports } = read('../coverage/coverage-summary.json')
+  const floors: Record<string, unknown> = read('../config/coverage-floors.json')
+  const { total, ...reports }: Report = read('../coverage/coverage-summary.json')
   const files = expectedFiles()
   if (!files.length) throw new Error('no first-party source files found')
   for (const path of files) {
@@ -35,14 +42,14 @@ try {
   }
   for (const metric of metrics) {
     const floor = floors[metric]
-    if (!Number.isInteger(floor) || floor < 0 || floor > 100) {
+    if (typeof floor !== 'number' || !Number.isInteger(floor) || floor < 0 || floor > 100) {
       throw new Error(`${metric}: expected an integer floor between 0 and 100`)
     }
     const count = counts(total?.[metric], metric)
     let fileTotal = 0
     let fileCovered = 0
     for (const path of files) {
-      const file = counts(reports[path][metric], `${path}: ${metric}`)
+      const file = counts(reports[path]?.[metric], `${path}: ${metric}`)
       fileTotal += file.total
       fileCovered += file.covered
     }
@@ -59,6 +66,6 @@ try {
   }
   if (!process.exitCode) console.log('check-coverage-floors: all four baseline floors met')
 } catch (error) {
-  console.error(`check-coverage-floors: ${error.message}`)
+  console.error(`check-coverage-floors: ${(error as Error).message}`)
   process.exit(1)
 }

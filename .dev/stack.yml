@@ -1,7 +1,7 @@
 # Forge v2: Cloudflare Workers with Hono, the MCP SDK, D1, R2 and KV.
 schema_version: "1.0"
-runtime: node
-package_manager: npm
+runtime: bun
+package_manager: bun
 
 backend:
   framework: hono
@@ -14,17 +14,17 @@ build:
   orchestrator: none
   formatter: biome
   formatter_config: biome.json
-  formatter_fix_cmd: "npx biome check --write"
+  formatter_fix_cmd: "bun node_modules/.bin/biome check --write"
 testing:
   unit: vitest
   e2e: none
 hooks:
   tool: lefthook
 worktree:
-  setup: npm ci
+  setup: bun install --frozen-lockfile
 lsp:
   enabled: true
-# Deployments are operator-run via npm run deploy, not driven by CI.
+# Deployments are operator-run via bun run deploy, not driven by CI.
 deploy:
   platform: none
   secrets_cmd: ""
@@ -37,12 +37,12 @@ docs:
   path: docs
   format: md
 commands:
-  install: npm ci
-  test: npm run test:node && npm run test:coverage
-  typecheck: npm run typecheck
-  lint: npm run lint
-  format: npm run format
-  quality_gates: npm run lint && npm run check:file-length && npm run check:worker-scope && npm run knip
+  install: bun install --frozen-lockfile
+  test: bun run test:scripts && bun run test:coverage
+  typecheck: bun run typecheck
+  lint: bun run lint
+  format: bun run format
+  quality_gates: bun run lint && bun run check:file-length && bun run check:worker-scope && bun run knip
 standards:
   architecture: docs/architecture.md
   contributing: CONTRIBUTING.md
