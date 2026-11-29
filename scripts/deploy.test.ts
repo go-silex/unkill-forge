@@ -1,10 +1,10 @@
-import assert from 'node:assert/strict'
+import { expect, test } from 'bun:test'
 import { spawnSync } from 'node:child_process'
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { test } from 'node:test'
 
+// Stands in for Wrangler's CLI, which deploy.ts runs with Node.js.
 const fixture = `
 const { readFileSync } = require('node:fs')
 const assert = require('node:assert/strict')
@@ -27,29 +27,31 @@ if (command === 'd1' && operation === 'list' && process.env.WRANGLER_LOG === 'lo
 if (command === 'deploy') console.log('deploy called', process.env.WRANGLER_LOG)
 `
 
-for (const [listing, allowed, withTheme] of [
+const cases: [listing: string, allowed: boolean, withTheme?: boolean][] = [
   ['✅ No migrations to apply!', true],
   ['Migrations to be applied:\n0001_schema.sql', false],
   ['Unexpected successful output', false],
   ['✅ No migrations to apply!', true, true],
-]) {
+]
+
+for (const [listing, allowed, withTheme] of cases) {
   const name = withTheme
     ? 'resolves a relative asset directory in an external JSONC config'
     : `deploy ${allowed ? 'accepts' : 'refuses'} Wrangler listing with a quiet parent: ${listing}`
   test(name, () => {
     const root = mkdtempSync(join(tmpdir(), 'forge-deploy-test-'))
     try {
-      const script = join(root, 'scripts/deploy.mjs')
+      const script = join(root, 'scripts/deploy.ts')
       const operator = join(root, 'operator')
       const config = join(operator, 'wrangler.jsonc')
       const wrangler = join(root, 'node_modules/wrangler/bin')
       mkdirSync(join(root, 'scripts'))
       mkdirSync(join(operator, 'theme'), { recursive: true })
       mkdirSync(wrangler, { recursive: true })
-      copyFileSync(new URL('./deploy.mjs', import.meta.url), script)
-      writeFileSync(join(wrangler, '../package.json'), JSON.stringify({ exports: './reader.mjs' }))
+      copyFileSync(join(import.meta.dir, 'deploy.ts'), script)
+      writeFileSync(join(wrangler, '../package.json'), JSON.stringify({ exports: './reader.js' }))
       writeFileSync(
-        join(wrangler, '../reader.mjs'),
+        join(wrangler, '../reader.js'),
         `export { experimental_readRawConfig } from ${JSON.stringify(import.meta.resolve('wrangler'))}`,
       )
       writeFileSync(join(wrangler, 'wrangler.js'), fixture)
@@ -73,14 +75,11 @@ for (const [listing, allowed, withTheme] of [
           ...(withTheme ? { FIXTURE_ASSETS: join(operator, 'theme') } : {}),
         },
       })
-      assert.equal(result.status, allowed ? 0 : 1, result.stderr)
-      assert.ok(result.stdout.includes('apply called warn'))
-      assert.ok(result.stdout.includes(listing))
-      assert.equal(result.stdout.includes('deploy called warn'), allowed)
-      assert.equal(
-        readdirSync(root).some((name) => name.startsWith('.wrangler-deploy-')),
-        false,
-      )
+      expect(result.status, result.stderr).toBe(allowed ? 0 : 1)
+      expect(result.stdout).toContain('apply called warn')
+      expect(result.stdout).toContain(listing)
+      expect(result.stdout.includes('deploy called warn')).toBe(allowed)
+      expect(readdirSync(root).some((name) => name.startsWith('.wrangler-deploy-'))).toBe(false)
     } finally {
       rmSync(root, { recursive: true, force: true })
     }

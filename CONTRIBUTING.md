@@ -1,21 +1,28 @@
 # Contributing
 
-Use Node.js 24+. From the repository root:
+Use Bun 1.4+ and Node.js 24+. From the repository root:
 
 ```sh
-npm ci
-npm run lint
-npm run check:file-length
-npm run check:worker-scope
-npm run knip
-npm run typecheck
-npm run test:node
-npm run test:coverage
+bun install --frozen-lockfile
+bun run lint
+bun run check:file-length
+bun run check:worker-scope
+bun run knip
+bun run typecheck
+bun run test:scripts
+bun run test:coverage
 ```
 
 Tests run the Worker in `workerd` with isolated D1, R2 and KV bindings, not with a remote account. Add behaviour tests under `test/` when changing a policy or request flow. Use Biome for formatting and linting; CI requires the commands above to pass. Use Conventional Commit subjects (e.g. `fix: preserve revision metadata`) and update the changelog for user-facing changes.
 
-Install local checks with `npx lefthook install`. Pre-push requires a clean
+Repository scripts and their tests (`bun test ./scripts`) are TypeScript run by Bun; the
+pre-push wrappers in `.lefthook/pre-push/` stay shell and only `exec` a Bun gate.
+Node.js stays where a tool requires it: Wrangler runs on Node.js, so the deploy script, the
+Worker scope check and `scripts/capture-worker-outputs.ts` (preloaded into Wrangler) use it,
+and Vitest runs the Worker tests in `workerd` through its Node.js pool. `bunfig.toml` keeps Bun
+as inert as Node.js: no automatic `.env` loading and no automatic package install.
+
+Install local checks with `bunx lefthook install`. Pre-push requires a clean
 worktree and checks only pushes from `HEAD`, so every check sees the same
 commit. Pre-push gates are script jobs in `.lefthook/pre-push/` so Lefthook
 does not skip them when `HEAD` has no diff against `origin/main`.
@@ -45,25 +52,36 @@ These gates catch accidental drift. Deliberate evasion by a contributor with
 write access—editing CI, gates, or policy, or crafting repo-controlled
 execution—is covered by independent review, not by the gates.
 
-The pre-install check refuses the root scripts npm can run during `npm ci`:
-`preinstall`, `install`, `postinstall`, `prepublish`, `preprepare`, `prepare`,
-`postprepare`, and `dependencies`. It also refuses `binding.gyp` (which can
-trigger an implicit install script) and the `.npmrc` options `node-options`,
-`script-shell`, and `onload-script`. CI and Lefthook invoke checks directly,
-not through npm lifecycle wrappers.
+The pre-install check refuses the root scripts Bun or npm can run during an
+install: `preinstall`, `install`, `postinstall`, `prepublish`, `preprepare`,
+`prepare`, `postprepare`, and `dependencies`. It also refuses `binding.gyp`
+(which can trigger an implicit install script), a `package.json` that is not
+strict JSON or repeats a key (Bun reads the first copy, `JSON.parse` the last),
+the `package.json` fields `workspaces` and `patchedDependencies`, and the
+`.npmrc` options `node-options`, `script-shell`, and `onload-script`.
+`bunfig.toml` must set exactly `env = false` and `[install] auto = "disable"`:
+without it Bun's installer reads settings from a checkout `.env`, and other
+options such as `preload` or `install.security.scanner` load code. The check
+runs with `--config=/dev/null` so Bun does not load `bunfig.toml` before
+checking it. CI and Lefthook invoke checks directly, not through package
+script lifecycle wrappers.
 
 Bundled first-party code must be in the length, coverage, and Knip scopes, even
 outside `src/`. JSON imports and Wrangler attachments typed as data (for example,
 text files) are exempt from source checks.
 
-`npm run check:lockfile-cooldown` checks the working copy against the merge
+`bun run check:lockfile-cooldown` checks the working copy against the merge
 base with `origin/main`. Pre-push checks the commits being pushed; set
 `COOLDOWN_BASE` if the PR targets a different branch. CI checks each PR and
-push before `npm ci`. `package-lock.json` must be a regular file and
-`npm-shrinkwrap.json` is not permitted. Changed entries must match their npm
-registry tarball and integrity and be at least three days old. A major change
-at the same install path or a relocated release on a major line absent from
-the base requires seven days instead.
+push before `bun install`. `bun.lock` must be a regular file and the binary
+`bun.lockb` is not permitted. It must be strict JSON (trailing commas allowed)
+without repeated keys, hold the root workspace only and no
+`patchedDependencies`. Changed entries must
+come from the default npm registry, match its tarball and integrity and be at
+least three days old. A major change at the same install path or a relocated
+release on a major line absent from the base requires seven days instead. A
+merge base without `bun.lock` (before the move to Bun) has every entry checked
+as new with seven days.
 
 For a deliberate age exception, add
 `"package@version": {"reason": "why", "expires": "YYYY-MM-DD"}` to

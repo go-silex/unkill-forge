@@ -1,0 +1,6 @@
+# Keep Bun's runtime as inert as Node.js: Wrangler loads its own .env files,
+# and a missing package must fail instead of installing outside bun.lock.
+env = false
+
+[install]
+auto = "disable"
