@@ -39,7 +39,7 @@ import { type AdminMessage, type AdminTranslate, adminMessages, type CopyLabels,
 import { TagChips } from '../../tag-chips'
 import { manageError } from '../access'
 import { requireBrowserSession } from '../login'
-import { localClientPath } from '../oauth'
+import { localClientPath } from '../oauth/local-client'
 import { CatalogueResults } from './catalogue-results'
 import {
   AccessBadge,

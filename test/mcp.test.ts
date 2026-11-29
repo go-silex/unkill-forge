@@ -218,6 +218,28 @@ describe('MCP discovery and bot credentials', () => {
     expect(await whoami(send, issued.access_token)).toMatchObject({ kind: 'human', role: 'admin' })
   })
 
+  it('refuses a CIMD client while its document host fails, without a last-good copy', async () => {
+    const send = runtime()
+    const idp = mockProvider()
+    const clientId = 'https://client.example/metadata.json'
+    let documentStatus = 200
+    const fetchIdp = fetch
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+      if (input !== clientId) return fetchIdp(input, init)
+      return Promise.resolve(
+        documentStatus === 200
+          ? Response.json({ ...registerBody, client_id: clientId })
+          : new Response('unavailable', { status: documentStatus }),
+      )
+    })
+    const owner = await idp.signedIn(send, admin)
+    const grant = await authorize(send, owner, false, clientId)
+    const issued = await tokens(await grant.exchange())
+    documentStatus = 503
+    const refused = await grant.refresh(issued.refresh_token)
+    expect(await refused.json()).toMatchObject({ error: 'invalid_client' })
+  })
+
   it('serves a local CIMD document and accepts a loopback callback with a dynamic port', async () => {
     const send = runtime()
     const idp = mockProvider()
@@ -359,6 +381,23 @@ describe('OAuth with DCR enabled for this runtime only', () => {
     await expectInvalidGrant(await grant.exchange())
     expect((await mcpCall(send, issued.access_token)).status).toBe(401)
     await expectInvalidGrant(await grant.refresh(issued.refresh_token))
+  })
+
+  it('registers only the supported grant types and refuses an empty grant list', async () => {
+    const send = runtime({ ALLOW_DCR: 'true' })
+    const registerWith = (fields: object) =>
+      send('/register', {
+        method: 'POST',
+        headers: jsonHeaders,
+        body: JSON.stringify({ ...registerBody, ...fields }),
+      })
+    const deviceCode = 'urn:ietf:params:oauth:grant-type:device_code'
+    const narrowed = await registerWith({ grant_types: ['authorization_code', 'refresh_token', deviceCode] })
+    expect(narrowed.status).toBe(201)
+    expect(await narrowed.json()).toMatchObject({ grant_types: ['authorization_code', 'refresh_token'] })
+    const empty = await registerWith({ grant_types: [], response_types: [] })
+    expect(empty.status).toBe(400)
+    expect(await empty.json()).toMatchObject({ error: 'invalid_client_metadata' })
   })
 
   it('records a replay only for the code the provider parsed', async () => {
