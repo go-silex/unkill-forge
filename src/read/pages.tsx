@@ -43,7 +43,7 @@ export function handoffStatus(
 ) {
   return documentResponse(
     config,
-    <html lang={config.locale}>
+    <html lang={config.locale} data-forge-scheme={config.scheme}>
       <DocumentHead config={config} title={title} />
       <body>
         <main class="forge-panel forge-panel--error">

@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { accent } from '../brand/defaults'
 import type { Locale } from './i18n'
+import type { ForcedScheme } from './scheme'
 
 const mark = z
   .string()
@@ -16,6 +17,7 @@ const brand = z.strictObject({
   label: z.string().trim().min(1).max(40).optional(),
   logo: mark,
   favicon: mark,
+  schemeChoice: z.boolean().optional(),
 })
 
 const origin = z
@@ -165,6 +167,7 @@ export type Config = {
   name: string
   locale: Locale
   timeZone: string
+  scheme?: ForcedScheme
   brand: z.output<typeof brand>
   theme?: Fetcher
   readOrigin: string
@@ -190,7 +193,7 @@ export type Runtime = {
   onRevisionCommitted?: (artefactId: string, revision: number) => void
 }
 
-type InstanceConfiguration = { default: Config; locales: Record<Locale, Config> }
+export type InstanceConfiguration = { default: Config; locales: Record<Locale, Config> }
 const cache = new WeakMap<Env, InstanceConfiguration | null>()
 const secret = z.string().min(1)
 

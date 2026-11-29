@@ -134,7 +134,7 @@ Publication does not wait for capture. The scheduled pass also discovers existin
 
 Set `LOCALE` to `en` (default) or `fr` as the fallback for Forge-authored UI. Forge first uses the visitor's explicit preference on that host, then the best supported language in the browser's `Accept-Language` header. Visitors can switch between English and French on the read landing, access cards and in Manage. The read and manage hosts each save their own preference for one year; the short host has no language switch. This does not translate published artefacts, operator branding, provider labels or member names.
 
-`FORGE_NAME` supplies the instance name in document titles, MCP and OAuth resource metadata. `BRAND` is a JSON-encoded string; keep `"{}"` for the bundled defaults, or override the six-digit hex accent, the brand block label (trimmed plain text, 1–40 characters; defaults to `FORGE_NAME`), and the non-index read landing's plain text (up to 500 characters). A label does not require a theme binding:
+`FORGE_NAME` supplies the instance name in document titles, MCP and OAuth resource metadata. `BRAND` is a JSON-encoded string; keep `"{}"` for the bundled defaults, or override the six-digit hex accent, the brand block label (trimmed plain text, 1–40 characters; defaults to `FORGE_NAME`), and the non-index read landing's plain text (up to 500 characters). A label does not require a theme binding. The optional boolean `schemeChoice` (default `false`) declares that a bound theme supports the visitor's choice of colour scheme; see [Theme](#theme).
 
 Set the optional `TIMEZONE` to an IANA time zone name (default `UTC`, for example `Europe/Paris`). Manage shows relative dates where possible; this setting applies to the absolute timestamp on hover and to older dates shown directly. Relative labels use elapsed time and do not depend on the time zone.
 
@@ -187,7 +187,7 @@ Image and font basenames start with an ASCII letter, digit, `_` or `-`; remainin
 
 ### CSS custom properties
 
-Override these properties with ordinary rules; match `@media (prefers-color-scheme: dark)` if your overrides need separate dark values.
+Override these properties with ordinary rules. The bundled root token selectors have zero specificity, so a theme's plain `:root` declarations win.
 
 | Property                                                                                | Purpose                                                             |
 | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
@@ -212,6 +212,25 @@ For example, `theme.css` can register a font and set the UI stack:
   --forge-radius: 0.25rem;
 }
 ```
+
+### Light and dark palettes
+
+The bundled theme offers System, Light and Dark in the Manage account menu. Forge sets `color-scheme` on the root and, for a forced preference, renders `data-forge-scheme="light"` or `data-forge-scheme="dark"` on `<html>`. The attribute is absent for System.
+
+An existing custom theme keeps following the device setting until you opt in. To support forced schemes, write token values with `light-dark()`, for example `:root { --forge-page: light-dark(#fafafa, #14161d); }`. Alternatively, keep your light tokens on `:root` and apply the same dark tokens in both of these cases:
+
+```css
+@media (prefers-color-scheme: dark) {
+  :root:not([data-forge-scheme="light"]) {
+    --forge-page: #14161d;
+  }
+}
+:root[data-forge-scheme="dark"] {
+  --forge-page: #14161d;
+}
+```
+
+Use the same conditions for other styles that depend on the device colour scheme. Let Forge set `color-scheme` on the root, then add `"schemeChoice": true` to the `BRAND` JSON object to enable the menu control.
 
 ### CSS classes
 

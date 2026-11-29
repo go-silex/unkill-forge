@@ -2,11 +2,21 @@ import type { Config } from '../../config'
 import type { Member } from '../../core'
 import { messages } from '../../i18n'
 import { languagePath } from '../../language'
+import { offersSchemeChoice, schemePath } from '../../scheme'
 import { avatarInitials } from './avatar'
 
 const languages = [
   ['fr', 'Français', 'FR'],
   ['en', 'English', 'EN'],
+] as const
+
+const schemes = [
+  ['system', 'M3 3h14v10H3zM7 17h6m-3-4v4'],
+  [
+    'light',
+    'M13.5 10a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0zM10 2v2m0 12v2M2 10h2m12 0h2M4.3 4.3l1.4 1.4m8.6 8.6 1.4 1.4m0-11.4-1.4 1.4m-8.6 8.6-1.4 1.4',
+  ],
+  ['dark', 'M17.5 12.2A7.3 7.3 0 0 1 7.8 2.5a7.5 7.5 0 1 0 9.7 9.7z'],
 ] as const
 
 export function AccountMenu({
@@ -70,6 +80,33 @@ export function AccountMenu({
               </a>
             )}
           </>
+        )}
+        {offersSchemeChoice(config) && (
+          <form action={schemePath} method="post">
+            <fieldset class="forge-account-menu__group">
+              <legend>{t.scheme.label}</legend>
+              {schemes.map(([value, icon]) => (
+                <button
+                  type="submit"
+                  name="scheme"
+                  value={value}
+                  aria-label={t.scheme[value]}
+                  title={t.scheme[value]}
+                  aria-pressed={(config.scheme ?? 'system') === value ? 'true' : 'false'}
+                >
+                  <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20">
+                    <path
+                      d={icon}
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.5"
+                      stroke-linecap="round"
+                    />
+                  </svg>
+                </button>
+              ))}
+            </fieldset>
+          </form>
         )}
         <form class="forge-language-switch" action={languagePath} method="post">
           <fieldset class="forge-account-menu__group">

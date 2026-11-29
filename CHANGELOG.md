@@ -3,6 +3,8 @@
 ## Unreleased
 
 - Open the Manage account menu to connect an agent, find your API tokens if available, switch languages or sign out. On wide screens, the account button stays in view as you scroll.
+- Choose System, Light or Dark for Forge pages from the Manage account menu.
+- Upgrade: custom themes keep their existing behaviour. Once your theme supports forced light and dark, set `BRAND.schemeChoice` to `true` to enable the choice.
 - Upgrade: install dependencies with `bun install --frozen-lockfile` (Bun 1.4+) and deploy with `bun run deploy -- --config "$FORGE_CONFIG"`. `bun.lock` replaces `package-lock.json`; Node.js 24+ is still required because Wrangler runs on it. For Deploy-button builds, set the deploy command to `bun run deploy`. No D1 migration, binding or config change.
 
 ## v2.12.0 — 2026-11-29

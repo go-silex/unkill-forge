@@ -87,7 +87,7 @@ export function ManageShell({
       titleElement
     )
   return (
-    <html lang={config.locale}>
+    <html lang={config.locale} data-forge-scheme={config.scheme}>
       <DocumentHead config={config} title={`${title} · ${config.name}`} />
       <body>
         <div class="forge-shell">

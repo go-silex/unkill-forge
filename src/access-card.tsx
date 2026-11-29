@@ -31,7 +31,7 @@ export function AccessCard({
   languageReturn?: string | { consentToken: string }
 }) {
   return (
-    <html lang={config.locale}>
+    <html lang={config.locale} data-forge-scheme={config.scheme}>
       <DocumentHead config={config} title={variant === 'landing' ? title : `${title} · ${config.name}`} />
       <body>
         <main class={`forge-panel forge-panel--${variant}`}>
