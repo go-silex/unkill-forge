@@ -316,7 +316,7 @@ The tray search submits a plain GET to the `/artefacts` search. Its shortcut hin
 
 The sign-in panel promotes the first configured identity provider and gives the other providers secondary buttons. Consent uses a paired form with Deny first and Allow second; the buttons stack on narrow screens.
 
-On narrow screens, opening the native drawer pushes the page down. Keep row identifiers and actions visible when hiding secondary table metadata. Dense table buttons use the compact height only when the primary pointer is fine and no coarse pointer is available.
+On narrow screens, opening the native drawer pushes the page down. Keep row identifiers and actions visible when hiding secondary table metadata. Dense table buttons use the compact height when the primary pointer is fine, `@media (pointer: fine)`. Gate a theme's own density on the primary pointer the same way: some desktop browsers also report a touch screen the machine lacks, so adding `not (any-pointer: coarse)` keeps touch sizes on those desktops. Phones and tablets have a coarse primary pointer and keep full-size targets.
 
 Personal tokens fold last use and revocation, Members folds email, provider, role, status and dates where present, and deleted artefacts fold slug, deletion time and state. At widths up to `45rem`, the built-in stylesheet displays `.forge-fold` and hides `.forge-col--folded` with `display: none`. On wider screens and without CSS, the columns are visible and the folded copies stay `hidden`. Preserve this swap when styling folds so each value is visible and exposed to assistive technology only once.
 

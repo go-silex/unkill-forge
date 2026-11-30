@@ -200,7 +200,7 @@ const style = `
   .forge-button:where(:hover) { border-color: var(--forge-accent) }
   .forge-button--primary { color: var(--forge-on-accent); background: var(--forge-accent); border-color: var(--forge-accent) }
   .forge-button--danger { color: var(--forge-danger) }
-  @media (pointer: fine) and (not (any-pointer: coarse)) { :where(.forge-table .forge-button) { min-height: 2rem; padding-block: calc(.5 * var(--forge-space)) } }
+  @media (pointer: fine) { :where(.forge-table .forge-button) { min-height: 2rem; padding-block: calc(.5 * var(--forge-space)) } }
   .forge-button--danger-solid { background: var(--forge-danger); color: var(--forge-surface); border-color: var(--forge-danger) }
   .forge-sheet { margin: auto; width: min(28rem, calc(100vw - 2rem)); padding: calc(3 * var(--forge-space)); border: 1px solid var(--forge-hairline); border-radius: calc(1.5 * var(--forge-radius)); background: var(--forge-surface); color: var(--forge-ink); font: inherit; white-space: normal; text-align: start; overflow-wrap: break-word }
   :where(.forge-sheet)::backdrop { background: color-mix(in srgb, var(--forge-ink) 45%, transparent) }
