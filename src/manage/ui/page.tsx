@@ -5,7 +5,7 @@ import type { Config, Runtime } from '../../config'
 import type { BrowserSession } from '../../core'
 import { hasPendingMembers, isAdmin } from '../../core/admin'
 import type { CatalogueAccess } from '../../core/catalogue'
-import { putUiFlash, takeUiFlash } from '../../core/ui-flash'
+import { takeUiFlash } from '../../core/ui-flash'
 import { messages } from '../../i18n'
 import { avatarInitials } from './avatar'
 import { CopyField, copyScript } from './copy'
@@ -189,37 +189,6 @@ export function Notice({
       {children}
     </div>
   )
-}
-
-// `recorded`: the action committed. A refused one changed nothing, so a failed notice keeps the 503 for a retry.
-export async function flash(
-  c: UiContext,
-  session: BrowserSession,
-  location: string,
-  message: string,
-  { secret, recorded = false }: { secret?: string; recorded?: boolean } = {},
-) {
-  const { pathname, search, hash } = new URL(location, c.env.config.manageOrigin)
-  const path = pathname + search
-  let id: string
-  try {
-    id = await putUiFlash(c.env, session, path, message, secret)
-  } catch (error) {
-    if (!recorded) throw error
-    // Report the committed action instead of a 503 that invites repeating it; never show its secret here.
-    console.error('Forge notice unavailable', error instanceof Error ? error.name : 'unknown')
-    const t = messages(c.env.config).recorded
-    return page(
-      c,
-      session,
-      t.title,
-      <Notice config={c.env.config} tone="warn">
-        <p>{t.body}</p>
-        {pageLink(path, t.list)}
-      </Notice>,
-    )
-  }
-  return c.redirect(`${path}${search ? '&' : '?'}flash-id=${id}${hash}`, 303)
 }
 
 // The badge is optional: when its query fails, the page and its one-time notice render without it.

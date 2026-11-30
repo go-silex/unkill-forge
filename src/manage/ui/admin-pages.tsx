@@ -42,12 +42,12 @@ import { requireBrowserSession } from '../login'
 import { localClientPath } from '../oauth/local-client'
 import { CatalogueResults } from './catalogue-results'
 import { CopyField } from './copy'
+import { flash } from './flash'
 import {
   AccessBadge,
   Action,
   Badge,
   Fold,
-  flash,
   Notice,
   page,
   pageLink,
@@ -125,7 +125,7 @@ type BrowserHandler = (
   actor: Member,
   t: AdminTranslate,
 ) => Promise<Response>
-// `recorded`: the action committed. Returned results default to true; refusals and reveals pass false.
+// `recorded`: the action committed. Returned results default to true; refusals and repeatable steps pass false.
 type ActionResult = { message: AdminMessage; path?: string; secret?: string; recorded?: boolean }
 
 export function browser(minimum: Role, handler: BrowserHandler) {
@@ -772,7 +772,8 @@ adminPages.post(
         return { message: 'artefactRestored', path: detailPath(input.slug) }
       }
       const { done } = await purgeArtefact(c.env, actor, input.id, input.slug)
-      return { message: done ? 'purgeDone' : 'purgePending' }
+      // A purge step resumes safely, so a failed notice keeps the 503.
+      return { message: done ? 'purgeDone' : 'purgePending', recorded: false }
     })
   }),
 )
