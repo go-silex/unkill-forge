@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Removing or demoting the last active admin is refused, with the "Member action not allowed" notice, so an instance always keeps one. Another admin can still be removed or demoted while one remains active.
+- The self-hosting guide adds a return-to-service step after a restore: end restored sessions and apply again the share-link, token, member and artefact access changes made after the recovery point before switching production hostnames.
+
 ## v2.15.0 — 2026-11-30
 
 - Themes can set the spacing of the public and Manage artefact galleries and their grid/list switch with the newly documented `.forge-gallery`, `.forge-gallery--list`, `.forge-gallery__item`, `.forge-gallery__preview`, `.forge-gallery__caption`, `.forge-gallery__detail` and `.forge-views` hooks. The markup is unchanged.
