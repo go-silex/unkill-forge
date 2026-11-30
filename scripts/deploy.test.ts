@@ -18,7 +18,8 @@ const { readFileSync } = require('node:fs')
 const assert = require('node:assert/strict')
 const args = process.argv.slice(2)
 const [command, , operation] = args
-console.log('remote command', command)
+assert.ok(args.includes('--env'), 'deploy.ts must pin the Wrangler environment')
+console.log('remote command', command, 'env', JSON.stringify(args[args.indexOf('--env') + 1]))
 const config = readFileSync(args.at(-1), 'utf8')
 assert.deepEqual(JSON.parse(config), JSON.parse(process.env.FIXTURE_EXPECTED))
 if (!process.env.FIXTURE_ASSETS) assert.equal(config, process.env.FIXTURE_CONFIG)
@@ -59,7 +60,7 @@ const privateConfig = {
   },
 }
 
-function deploy(config: string, { listing = applied, assets = false, environment = '' } = {}) {
+function deploy(config: string, { listing = applied, assets = false, environment = '', dotenv = '' } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'forge-deploy-test-'))
   try {
     const script = join(root, 'scripts/deploy.ts')
@@ -82,6 +83,8 @@ function deploy(config: string, { listing = applied, assets = false, environment
     )
     writeFileSync(join(wrangler, 'wrangler.js'), fixture)
     writeFileSync(path, config)
+    // Wrangler reads .env files from its working directory, the checkout.
+    if (dotenv) writeFileSync(join(root, '.env'), dotenv)
     const expected = Bun.JSONC.parse(config) as { assets?: object }
     if (assets) expected.assets = { ...expected.assets, directory: join(operator, 'theme') }
     const result = spawnSync(process.execPath, [script, '--config', path], {
@@ -93,7 +96,7 @@ function deploy(config: string, { listing = applied, assets = false, environment
         FIXTURE_LISTING: listing,
         WRANGLER_LOG: 'warn',
         ...(assets ? { FIXTURE_ASSETS: '1' } : {}),
-        ...(environment ? { CLOUDFLARE_ENV: environment } : {}),
+        CLOUDFLARE_ENV: environment,
       },
     })
     expect(readdirSync(root).some((name) => name.startsWith('.wrangler-deploy-'))).toBe(false)
@@ -146,7 +149,7 @@ test('checks the environment that CLOUDFLARE_ENV selects', () => {
   const config = JSON.stringify({ name: 'fixture', main: 'src/index.ts', routes: [], env: { staging } })
   const result = deploy(config, { environment: 'staging' })
   expect(result.status, result.stderr).toBe(0)
-  expect(result.stdout).toContain('deploy called warn')
+  expect(result.stdout.match(/remote command \S+ env "staging"/g)).toHaveLength(3)
 
   const equal = { vars: { ...bootstrapVars, MANAGE_ORIGIN: readOrigin } }
   const refused = deploy(JSON.stringify({ ...privateConfig, env: { staging: equal } }), {
@@ -155,6 +158,14 @@ test('checks the environment that CLOUDFLARE_ENV selects', () => {
   expect(refused.status).toBe(1)
   expect(refused.stdout).not.toContain('remote command')
   expect(refused.stderr).toContain('vars.MANAGE_ORIGIN: Read and manage origins must differ')
+})
+
+test('pins Wrangler to the checked root when CLOUDFLARE_ENV is set only in a .env file', () => {
+  const equal = { vars: { ...bootstrapVars, MANAGE_ORIGIN: readOrigin } }
+  const config = JSON.stringify({ ...privateConfig, env: { staging: equal } })
+  const result = deploy(config, { dotenv: 'CLOUDFLARE_ENV=staging\n' })
+  expect(result.status, result.stderr).toBe(0)
+  expect(result.stdout.match(/remote command \S+ env ""/g)).toHaveLength(3)
 })
 
 const refused: [name: string, config: object, problem: string][] = [
