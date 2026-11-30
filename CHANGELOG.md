@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.16.0 — 2026-11-30
 
 - Manage pages no longer fail when the pending-members badge cannot be loaded: the page, and any one-time notice such as a new token, renders without the badge, and the failure is logged without detail.
 - When an action succeeds but its one-time notice cannot be stored, Manage now says the action was recorded and links to the affected list (for example `/tokens`) instead of answering 503, so the action is not repeated. A token, invite URL or share URL created by that action is not shown: revoke it and create another if you need it, or reveal a share link again. Refused actions keep the 503.
