@@ -1,6 +1,5 @@
 // Migrations on the base are append-only because Wrangler records applied migrations by name.
 import { execFileSync } from 'node:child_process'
-import { lstatSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 
@@ -10,53 +9,60 @@ const prefix = `${migrations}/`
 const namePattern = /^(\d{4})_[a-z0-9_]+\.sql$/
 const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: 'pipe' })
 
-function migrationBlobs(rev: string) {
-  const tree = git('ls-tree', '-rz', '--format=%(objectname)%x09%(path)', rev, '--', prefix)
-  const blobs = new Map<string, string>()
+function migrationEntries(rev: string) {
+  const tree = git(
+    'ls-tree',
+    '-rtz',
+    '--format=%(objectmode) %(objectname)%x09%(path)',
+    rev,
+    '--',
+    migrations,
+  )
+  const entries = new Map<string, { mode: string; oid: string }>()
   for (const entry of tree.split('\0')) {
     if (!entry) continue
     const tab = entry.indexOf('\t')
-    blobs.set(entry.slice(tab + 1 + prefix.length), entry.slice(0, tab))
+    const path = entry.slice(tab + 1)
+    const mode = entry.slice(0, 6)
+    if (path === migrations) {
+      if (mode !== '040000') throw new Error(`${migrations} must be a directory in ${rev}`)
+      continue
+    }
+    entries.set(path.slice(prefix.length), { mode, oid: entry.slice(7, tab) })
   }
-  return blobs
+  return entries
 }
 
 try {
-  const { values } = parseArgs({ options: { base: { type: 'string' } } })
+  const { values } = parseArgs({ options: { base: { type: 'string' }, strict: { type: 'boolean' } } })
   const base = git(
     'rev-parse',
     '--verify',
     '--end-of-options',
     `${values.base ?? 'origin/main'}^{commit}`,
   ).trim()
-  const trusted = migrationBlobs(base)
-  const forked = migrationBlobs(git('merge-base', base, 'HEAD').trim())
+  const trusted = migrationEntries(base)
+  const required = values.strict ? trusted : migrationEntries(git('merge-base', base, 'HEAD').trim())
+  const current = migrationEntries('HEAD')
   const errors: string[] = []
-  const dir = join(root, migrations)
-  const stat = lstatSync(dir, { throwIfNoEntry: false })
-  if (stat && !stat.isDirectory()) throw new Error(`${migrations} must be a directory`)
-  // Padded migration numbers sort numerically in filename order.
-  const current = new Set(stat ? readdirSync(dir).sort() : [])
   const newFiles: { name: string; number: number }[] = []
 
   let last = 0
   for (const name of trusted.keys()) {
     const number = /^\d{4}(?=_)/.exec(name)
     if (number) last = Math.max(last, Number(number[0]))
-    if (!current.has(name) && forked.has(name)) errors.push(`${prefix}${name} removed or renamed`)
+    if (!current.has(name) && required.has(name)) errors.push(`${prefix}${name} removed or renamed`)
   }
 
-  for (const name of current) {
+  for (const [name, { mode, oid }] of current) {
     const path = `${prefix}${name}`
-    if (!lstatSync(join(root, path)).isFile()) {
-      errors.push(`${path} must be a regular file`)
+    if (name.includes('/') || (mode !== '100644' && mode !== '100755')) {
+      errors.push(`${path} must be a regular file directly under ${prefix}`)
       continue
     }
-    const blob = trusted.get(name)
-    if (blob !== undefined) {
-      if (git('hash-object', '--no-filters', '--', path).trim() !== blob) {
-        errors.push(`${path} changed; add a new migration instead`)
-      }
+    const previous = trusted.get(name)
+    if (previous) {
+      if (oid !== previous.oid) errors.push(`${path} changed; add a new migration instead`)
       continue
     }
     const match = namePattern.exec(name)
@@ -64,6 +70,7 @@ try {
     else errors.push(`${path} must be named NNNN_description.sql (lowercase letters, digits or underscores)`)
   }
 
+  newFiles.sort((a, b) => a.number - b.number)
   for (const [index, { name, number }] of newFiles.entries()) {
     const expected = last + index + 1
     if (number !== expected) {
