@@ -33,16 +33,28 @@ function makeRepo() {
   }
   writeFileSync(join(cwd, 'config/lockfile-cooldown-allowlist.json'), '{}')
   writeFileSync(join(cwd, 'bun.lock'), lock)
-  git('add', 'config', 'bun.lock')
+  // Track the copied scripts even if a host ignore file lists them: pre-push refuses untracked files.
+  git('add', '--force', 'config', 'bun.lock', 'scripts')
   const base = git('commit-tree', git('write-tree'), '-m', 'fixture base')
   git('update-ref', 'HEAD', base)
   return {
+    git,
     check: (...args: string[]) =>
       spawnSync(process.execPath, ['scripts/check-lockfile-cooldown.ts', '--base', base, ...args], {
         cwd,
         encoding: 'utf8',
         env,
       }),
+    // Runs the pre-push gate as Git does when `ref` is pushed to a new remote ref of the same name.
+    prePush: (ref: string) => {
+      const oid = git('rev-parse', ref)
+      const result = spawnSync(
+        process.execPath,
+        ['scripts/check-lockfile-cooldown.ts', '--base', base, '--pre-push'],
+        { cwd, encoding: 'utf8', env, input: `${ref} ${oid} ${ref} ${'0'.repeat(40)}\n` },
+      )
+      return { oid, result }
+    },
     link: (file: string) => {
       rmSync(join(cwd, file), { force: true })
       writeFileSync(join(cwd, 'lock.json'), lock)
@@ -63,3 +75,20 @@ for (const file of ['bun.lock', 'bun.lockb']) {
     }
   })
 }
+
+test('pre-push accepts an annotated tag on HEAD', () => {
+  const { git, prePush } = makeRepo()
+  git('tag', '--no-sign', '--annotate', '--message', 'fixture tag', 'v1', 'HEAD')
+  const { result } = prePush('refs/tags/v1')
+  expect(result.status, result.stdout || result.stderr).toBe(0)
+  expect(result.stdout).toContain('lockfile-cooldown: bun.lock unchanged')
+})
+
+test('pre-push refuses an annotated tag on another commit', () => {
+  const { git, prePush } = makeRepo()
+  const other = git('commit-tree', git('write-tree'), '-p', 'HEAD', '-m', 'fixture other')
+  git('tag', '--no-sign', '--annotate', '--message', 'fixture tag', 'v2', other)
+  const { oid, result } = prePush('refs/tags/v2')
+  expect(result.status, result.stdout || result.stderr).toBe(1)
+  expect(result.stderr).toContain(`pre-push checks cover HEAD only; refs/tags/v2 points to ${oid}`)
+})
