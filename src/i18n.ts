@@ -1,3 +1,4 @@
+import { enNoticeTone, enRecorded, frNoticeTone, frRecorded } from './i18n-notices'
 import { enRead, frRead } from './i18n-read'
 import { enShareVisits, frShareVisits } from './i18n-share-visits'
 import { enShort, frShort } from './i18n-short'
@@ -97,12 +98,8 @@ const en = {
   read: enRead,
   short: enShort,
   shareVisits: enShareVisits,
-  noticeTone: {
-    info: 'Information',
-    success: 'Success',
-    warn: 'Warning',
-    error: 'Error',
-  },
+  noticeTone: enNoticeTone,
+  recorded: enRecorded,
   login: {
     invalidFlow: 'Invalid login flow',
     invalidSession: 'Session no longer valid',
@@ -463,12 +460,8 @@ const fr: typeof en = {
   read: frRead,
   short: frShort,
   shareVisits: frShareVisits,
-  noticeTone: {
-    info: 'Information',
-    success: 'Succès',
-    warn: 'Avertissement',
-    error: 'Erreur',
-  },
+  noticeTone: frNoticeTone,
+  recorded: frRecorded,
   login: {
     invalidFlow: 'Demande de connexion invalide',
     invalidSession: 'La session n’est plus valide',
