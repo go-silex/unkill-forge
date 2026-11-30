@@ -4,7 +4,9 @@
 
 - Manage pages no longer fail when the pending-members badge cannot be loaded: the page, and any one-time notice such as a new token, renders without the badge, and the failure is logged without detail.
 - When an action succeeds but its one-time notice cannot be stored, Manage now says the action was recorded and links to the affected list (for example `/tokens`) instead of answering 503, so the action is not repeated. A token, invite URL or share URL created by that action is not shown: revoke it and create another if you need it, or reveal a share link again. Refused actions keep the 503.
-- Upgrade: no D1 migration, binding or config change.
+- `bun run deploy -- --config <path>` checks the external config before any remote command. It stops when a `vars` setting of the deployed section would make the Worker answer 503 (for example, equal read and manage origins, duplicate provider IDs, or a custom logo without the `THEME` binding), or when the config declares a Wrangler key the scope check refuses. Each problem names the setting and the rule, never the value. Secrets are not needed, so the first, unrouted deploy works as before.
+- `bun run deploy` now passes its target to every Wrangler command with `--env`: the environment named by `CLOUDFLARE_ENV` in the deploy process, or the root section when it is unset or empty. A `CLOUDFLARE_ENV` set only in a `.env` file no longer selects an environment; export it in the shell instead.
+- Upgrade: no D1 migration, binding or config change. A config the Worker would have rejected now stops the deploy before migrations run, and leaves the instance unchanged.
 
 ## v2.15.1 — 2026-11-30
 

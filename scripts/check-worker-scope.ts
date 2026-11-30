@@ -7,28 +7,11 @@ import { experimental_readRawConfig, unstable_readConfig } from 'wrangler'
 import { checkInstallConfig } from './check-install-config.ts'
 import { inCoverageScope, inLengthScope, matchesGlob, worktreePaths } from './source-scope.ts'
 import { readUpload, type UploadFile } from './upload-parts.ts'
+import { blockedSettings } from './wrangler-policy.ts'
 
 const root = join(import.meta.dir, '..')
 const wrangler = join(root, 'node_modules/wrangler/bin/wrangler.js')
 const configNames = ['wrangler.json', 'wrangler.jsonc', 'wrangler.toml']
-// Commands, module collection/resolution, and files injected outside the JS/TS graph.
-const blockedOptions = [
-  'alias',
-  'base_dir',
-  'build',
-  'containers',
-  'data_blobs',
-  'find_additional_modules',
-  'no_bundle',
-  'pages_build_output_dir',
-  'preserve_file_names',
-  'python_modules',
-  'rules',
-  'site',
-  'text_blobs',
-  'unsafe',
-  'wasm_modules',
-]
 const capture = new URL('./capture-worker-outputs.ts', import.meta.url)
 const digest = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex')
 const dataTypes = new Set([
@@ -71,13 +54,9 @@ try {
     if (section !== rawConfig && 'main' in section && section.main !== rawConfig.main) {
       throw new Error(`Wrangler config ${location} must use the root Worker entry`)
     }
-    const declared = blockedOptions.filter((key) => Object.hasOwn(section, key))
-    if (declared.length) {
-      throw new Error(
-        `Wrangler config ${location} declares unsupported bundling settings: ${declared.join(', ')}`,
-      )
-    }
   }
+  const [blocked] = blockedSettings(rawConfig)
+  if (blocked) throw new Error(blocked)
   const config = unstable_readConfig({})
   if (!config.main) throw new Error('Wrangler has no Worker entry point')
   temporary = mkdtempSync(join(tmpdir(), 'forge-worker-scope-'))

@@ -10,9 +10,8 @@ import {
   ListToolsRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
-import { MAX_ARTEFACT_FILES, type Runtime } from '../../config'
+import type { Runtime } from '../../config'
 import type { Member } from '../../core'
-
 import {
   checkPublishArrayLengths,
   createShareLink,
@@ -38,6 +37,7 @@ import { shareKeyMax, shareKeyMin } from '../../core/share-keys'
 import { shareLinkStats } from '../../core/share-link-stats'
 import { checkUploadCount, createUploads } from '../../core/uploads'
 import { maxStatsDays } from '../../core/visits'
+import { MAX_ARTEFACT_FILES } from '../../settings'
 import { mcpInstructions } from './instructions'
 import { shortLinkTools } from './short-links'
 import { result, tool } from './tool'

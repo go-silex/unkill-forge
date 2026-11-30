@@ -49,6 +49,8 @@ The refused keys (at the root or in a named environment) are `alias`, `base_dir`
 change module discovery or names, select a different packaging flow, or inject
 files outside the JS/TS import graph.
 Named environments must use the same Worker entry point as the root config.
+`bun run deploy -- --config <path>` refuses the same keys in an operator's
+external config before any remote command (`scripts/wrangler-policy.ts`).
 
 These gates catch accidental drift. Deliberate evasion by a contributor with
 write access—editing CI, gates, or policy, or crafting repo-controlled
