@@ -429,7 +429,8 @@ app.post(membersPath, async (c) => {
   if (data.action === 'create-invite') {
     const token = await createInvite(db, actor, data.role, now)
     if (!token) return flash(c, session, membersPath, text.inviteNotAllowed)
-    return flash(c, session, membersPath, text.inviteCreated, `${config.manageOrigin}/invite/${token}`)
+    const url = `${config.manageOrigin}/invite/${token}`
+    return flash(c, session, membersPath, text.inviteCreated, { secret: url, recorded: true })
   }
   const changed =
     data.action === 'revoke-invite'
@@ -450,7 +451,8 @@ app.post(membersPath, async (c) => {
     reinstate: text.reinstateDone,
     'revoke-invite': text.inviteRevoked,
   }
-  return flash(c, session, membersPath, changed ? notices[data.action] : text.memberNotAllowed)
+  const notice = changed ? notices[data.action] : text.memberNotAllowed
+  return flash(c, session, membersPath, notice, { recorded: changed })
 })
 
 const botsPath = '/admin/bots'
@@ -710,13 +712,13 @@ app.post(botsPath, async (c) => {
           session,
           path,
           text.credentialCreated.replace('{bot}', () => issued.ownerName),
-          issued.token,
+          { secret: issued.token, recorded: true },
         )
       : flash(c, session, path, text.credentialNotAllowed)
   }
   if (data.action === 'create') {
     const created = await createBot(db, actor, data.name, data.role, now)
-    return flash(c, session, botsPath, created ? text.botCreated : text.botNotAllowed)
+    return flash(c, session, botsPath, created ? text.botCreated : text.botNotAllowed, { recorded: created })
   }
   if (data.action !== 'revoke') {
     const changed = await changeBot(
@@ -734,13 +736,14 @@ app.post(botsPath, async (c) => {
       session,
       path,
       changed ? (data.action === 'role' ? text.roleDone : robots[data.action]) : text.botNotAllowed,
+      { recorded: changed },
     )
   }
   const revoked = await revokeApiToken(db, actor, data.id, now)
   const bot = idSchema.safeParse(c.req.query('bot')).data
   const tokenAfter = idSchema.safeParse(c.req.query('tokenAfter')).data
   const path = withQuery(botsPath, { after, bot, tokenAfter })
-  return flash(c, session, path, revoked ? text.credentialRevoked : text.botNotAllowed)
+  return flash(c, session, path, revoked ? text.credentialRevoked : text.botNotAllowed, { recorded: revoked })
 })
 
 app.route('/', adminPages)

@@ -1,3 +1,4 @@
+import { env } from 'cloudflare:test'
 import { createHash } from 'node:crypto'
 import { expect, it, vi } from 'vitest'
 import {
@@ -16,8 +17,22 @@ import { mockProvider, setupOidc } from './oidc'
 setupStorage()
 setupOidc()
 
+const { DB: db } = env as typeof env & { DB: D1Database }
 const bots = '/admin/bots'
 const tokenPattern = /<code>(fgt_[A-Za-z0-9_-]{43})<\/code>/
+
+// D1 as configured, except that statements matching `failing` lose their table when they run.
+function outage(failing: (sql: string) => boolean) {
+  return new Proxy(db, {
+    get(target, key) {
+      if (key === 'prepare')
+        return (sql: string) =>
+          target.prepare(failing(sql) ? sql.replace(/\b(members|ui_flashes)\b/g, '$1_outage') : sql)
+      const value = Reflect.get(target, key, target)
+      return typeof value === 'function' ? value.bind(target) : value
+    },
+  })
+}
 
 async function createBot(owner: Browser, name: string) {
   expect((await owner.post(bots, { action: 'create', name, role: 'publisher' })).status).toBe(303)
@@ -140,4 +155,59 @@ it('isolates simultaneous bot flashes and rejects another bot or extra query par
     expect(await whoami(send, token)).toMatchObject({ id })
     expect(await (await owner.request(url, { headers: flashNavigation })).text()).not.toMatch(tokenPattern)
   }
+})
+
+it('shows a bot token once, without the pending-members badge, when the badge query fails', async () => {
+  let failing = false
+  const send = runtime({ DB: outage((sql) => failing && sql.includes("status = 'pending') AS pending")) })
+  const owner = await mockProvider().signedIn(send, admin)
+  const id = await createBot(owner, 'Badge outage bot')
+  const url = await mint(owner, id)
+  const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+  failing = true
+  try {
+    const response = await owner.request(url, { headers: flashNavigation })
+    expect(response.status).toBe(200)
+    const token = tokenPattern.exec(await response.text())?.[1]
+    if (!token) throw new Error('Expected the one-time bot token without the badge')
+    expect(await (await owner.request(url, { headers: flashNavigation })).text()).not.toMatch(tokenPattern)
+    expect(errors).toHaveBeenCalledWith('Forge pending-members badge unavailable', expect.any(String))
+    expect(JSON.stringify(errors.mock.calls)).not.toContain(token)
+  } finally {
+    failing = false
+    errors.mockRestore()
+  }
+  const count = db.prepare('SELECT COUNT(*) AS count FROM api_tokens WHERE member_id = ?').bind(id)
+  expect(await count.first('count')).toBe(1)
+})
+
+it('reports a created token as recorded, without its secret, when its notice cannot be stored', async () => {
+  let failing = false
+  const send = runtime({ DB: outage((sql) => failing && sql.includes('INSERT INTO ui_flashes')) })
+  const owner = await mockProvider().signedIn(send, admin)
+  const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+  failing = true
+  try {
+    const response = await owner.post('/tokens', { action: 'create', name: 'Notice outage token' })
+    expect(response.status).toBe(200)
+    expect(response.headers.get('Cache-Control')).toBe('no-store')
+    const html = await response.text()
+    expect(html).toContain('Action recorded')
+    expect(html).toContain('<a class="forge-page-link" href="/tokens">')
+    expect(html).not.toContain('fgt_')
+    expect(html).not.toContain('value="create"')
+    expect(html).not.toContain('Try again')
+    expect(errors).toHaveBeenCalledWith('Forge notice unavailable', expect.any(String))
+    expect(JSON.stringify(errors.mock.calls)).not.toContain('fgt_')
+    // A refused action changes nothing, so it keeps the 503 and can simply be retried.
+    const refused = await owner.post('/tokens', { action: 'revoke', id: crypto.randomUUID() })
+    expect(refused.status).toBe(503)
+  } finally {
+    failing = false
+    errors.mockRestore()
+  }
+  const count = db
+    .prepare('SELECT COUNT(*) AS count FROM api_tokens WHERE name = ?')
+    .bind('Notice outage token')
+  expect(await count.first('count')).toBe(1)
 })

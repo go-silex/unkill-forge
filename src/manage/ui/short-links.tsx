@@ -137,7 +137,9 @@ shortLinkPages.post(
     if (!parsed.success) return manageError(c.env.config, 400, t('malformed'), { home: '/artefacts' })
     const { code, target } = parsed.data
     const link = await createShortLink(c.env, actor, { code: code || undefined, target })
-    return flash(c, session, detailPath(link.code), messages(c.env.config).short.manage.created)
+    return flash(c, session, detailPath(link.code), messages(c.env.config).short.manage.created, {
+      recorded: true,
+    })
   }),
 )
 
@@ -216,9 +218,9 @@ shortLinkPages.post(
     const input = parsed.data
     if (input.action === 'delete') {
       await deleteShortLink(c.env, actor, code, input.id)
-      return flash(c, session, linksPath, labels.deleted)
+      return flash(c, session, linksPath, labels.deleted, { recorded: true })
     }
     await updateShortLink(c.env, actor, { code, target: input.target }, input.id)
-    return flash(c, session, detailPath(code), labels.retargeted)
+    return flash(c, session, detailPath(code), labels.retargeted, { recorded: true })
   }),
 )

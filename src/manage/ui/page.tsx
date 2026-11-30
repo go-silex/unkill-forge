@@ -191,17 +191,46 @@ export function Notice({
   )
 }
 
+// `recorded`: the action committed. A refused one changed nothing, so a failed notice keeps the 503 for a retry.
 export async function flash(
   c: UiContext,
   session: BrowserSession,
   location: string,
   message: string,
-  secret?: string,
+  { secret, recorded = false }: { secret?: string; recorded?: boolean } = {},
 ) {
   const { pathname, search, hash } = new URL(location, c.env.config.manageOrigin)
   const path = pathname + search
-  const id = await putUiFlash(c.env, session, path, message, secret)
+  let id: string
+  try {
+    id = await putUiFlash(c.env, session, path, message, secret)
+  } catch (error) {
+    if (!recorded) throw error
+    // Report the committed action instead of a 503 that invites repeating it; never show its secret here.
+    console.error('Forge notice unavailable', error instanceof Error ? error.name : 'unknown')
+    const t = messages(c.env.config).recorded
+    return page(
+      c,
+      session,
+      t.title,
+      <Notice config={c.env.config} tone="warn">
+        <p>{t.body}</p>
+        {pageLink(path, t.list)}
+      </Notice>,
+    )
+  }
   return c.redirect(`${path}${search ? '&' : '?'}flash-id=${id}${hash}`, 303)
+}
+
+// The badge is optional: when its query fails, the page and its one-time notice render without it.
+async function pendingBadge(db: D1Database, member: BrowserSession['member']) {
+  if (!isAdmin(member)) return false
+  try {
+    return await hasPendingMembers(db)
+  } catch (error) {
+    console.error('Forge pending-members badge unavailable', error instanceof Error ? error.name : 'unknown')
+    return false
+  }
 }
 
 async function navigationFlash(c: UiContext, session: BrowserSession) {
@@ -236,7 +265,7 @@ export async function page(
   const { member } = session
   const [notice, pendingMembers] = await Promise.all([
     navigationFlash(c, session),
-    isAdmin(member) && hasPendingMembers(env.DB),
+    pendingBadge(env.DB, member),
   ])
   const secret = notice?.secret
   return c.html(
