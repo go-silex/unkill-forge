@@ -41,9 +41,9 @@ test.each([
     Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(`registry=${url}\r\n`, 'utf16le')]),
     'registry',
   ],
-  // Bun cannot open `[foo]` over the value `foo`, and the malformed `[` line ends its skip at the top level.
-  ['a key after a section that Bun did not open', `foo=bar\n[foo]\n[\nregistry=${url}\n`, 'registry'],
-  ['a key after a key line that starts with `[`', `foo=bar\n[foo]\n[x] y=z\nregistry=${url}\n`, 'registry'],
+  // A `[` line that is not a section header counts as top level again.
+  ['a key after a malformed `[` line', `[section]\n[\nregistry=${url}\n`, 'registry'],
+  ['a key after a key line that starts with `[`', `[section]\n[x] y=z\nregistry=${url}\n`, 'registry'],
   ['an npm code option in another letter case', '"Node-Options"=--require=./hook.js\n', 'Node-Options'],
 ])('refuses %s in .npmrc', (_, npmrc, key) => {
   const result = check({ '.npmrc': npmrc })
