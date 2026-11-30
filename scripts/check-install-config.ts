@@ -29,15 +29,15 @@ function readConfig(name: string) {
   const info = lstatSync(path, { throwIfNoEntry: false })
   if (!info) return undefined
   if (!info.isFile()) throw new Error(`${name} must be a regular file`)
-  return readFileSync(path, 'utf8')
+  return readFileSync(path)
 }
 
-// The option an `.npmrc` line sets, read as npm's `ini` parser and Bun's port of it read keys: a quoted
-// key is JSON-decoded, and an unquoted key ends at the first `;` or `#` that a backslash does not escape.
-// Lowercased, so a key that only differs in case is refused too.
-function npmrcKey(line: string) {
+// One `.npmrc` line as Bun's parser, a port of npm's `ini`, reads it: a quoted key is JSON-decoded, an
+// unquoted key ends at the first `;` or `#` that a backslash does not escape, a key without `=` holds
+// `true` and a key ending in `[]` holds an array.
+function npmrcEntry(line: string) {
   const text = line.trim()
-  if (!text || text[0] === ';' || text[0] === '#') return ''
+  if (!text || text[0] === ';' || text[0] === '#') return undefined
   const separator = text.indexOf('=')
   let key = (separator === -1 ? text : text.slice(0, separator)).trim()
   if (/^(?:".*"|'.*')$/s.test(key)) {
@@ -56,7 +56,8 @@ function npmrcKey(line: string) {
     }
     key = unescaped.trim()
   }
-  return (key.length > 2 && key.endsWith('[]') ? key.slice(0, -2) : key).toLowerCase()
+  const array = key.length > 2 && key.endsWith('[]')
+  return { key: array ? key.slice(0, -2) : key, array, valued: separator !== -1 }
 }
 
 export function checkInstallConfig() {
@@ -71,14 +72,29 @@ export function checkInstallConfig() {
   if (lstatSync(join(root, 'binding.gyp'), { throwIfNoEntry: false })) {
     throw new Error('binding.gyp can trigger an implicit install script')
   }
-  for (const line of readConfig('.npmrc')?.split(/\r?\n/) ?? []) {
-    const key = npmrcKey(line)
-    // `registry` and `@scope:registry` make Bun and npm fetch packages from another registry than npm's.
-    const registry = key === 'registry' || (key.startsWith('@') && key.endsWith(':registry'))
-    if (npmCodeOptions.has(key) || registry) throw new Error(`.npmrc declares unsupported npm option: ${key}`)
+  const npmrc = readConfig('.npmrc')
+  // Bun decodes `.npmrc` as UTF-16LE after that byte order mark, and as UTF-8 otherwise.
+  const utf16 = npmrc !== undefined && npmrc.length >= 3 && npmrc[0] === 0xff && npmrc[1] === 0xfe
+  let topLevel = true
+  for (const line of new TextDecoder(utf16 ? 'utf-16le' : 'utf-8').decode(npmrc).split(/\r?\n/)) {
+    // Keys after a section header belong to that section; Bun reads registries from top-level keys only.
+    if (/^\[[^\]]*\]\s*$/.test(line)) topLevel = false
+    const entry = npmrcEntry(line)
+    if (!entry) continue
+    const { key, array, valued } = entry
+    // Bun installs from a top-level `registry` or `@scope:registry` string. Values are not classified:
+    // Bun expands `${VAR}` in a value from the installing environment.
+    const registry =
+      topLevel &&
+      valued &&
+      !array &&
+      (key === 'registry' || (key.startsWith('@') && key.endsWith(':registry')))
+    if (npmCodeOptions.has(key.toLowerCase()) || registry) {
+      throw new Error(`.npmrc declares unsupported npm option: ${key}`)
+    }
   }
   // Run this check with `--config=/dev/null`: Bun executes a bunfig.toml preload before its entry script.
-  const bunfig = readConfig('bunfig.toml')
+  const bunfig = readConfig('bunfig.toml')?.toString()
   if (bunfig === undefined || !isDeepStrictEqual(Bun.TOML.parse(bunfig), bunConfig)) {
     throw new Error('bunfig.toml must set exactly env = false and [install] auto = "disable"')
   }

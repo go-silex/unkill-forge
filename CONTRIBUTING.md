@@ -59,9 +59,9 @@ install: `preinstall`, `install`, `postinstall`, `prepublish`, `preprepare`,
 (which can trigger an implicit install script), a `package.json` that is not
 strict JSON or repeats a key (Bun reads the first copy, `JSON.parse` the last),
 the `package.json` fields `workspaces` and `patchedDependencies`, the
-`.npmrc` options `node-options`, `script-shell`, and `onload-script`, and the
-`.npmrc` registry options `registry` and `@scope:registry` (quoted keys and
-keys in any letter case included).
+`.npmrc` options `node-options`, `script-shell`, and `onload-script`, and a
+top-level `.npmrc` `registry` or `@scope:registry` setting, read as Bun reads
+it (quoted keys, inline comments, UTF-16LE files).
 `bunfig.toml` must set exactly `env = false` and `[install] auto = "disable"`:
 without it Bun's installer reads settings from a checkout `.env`, and other
 options load code (`preload`, `install.security.scanner`) or change the

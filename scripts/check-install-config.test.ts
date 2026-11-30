@@ -11,7 +11,7 @@ afterEach(() => {
 })
 
 // Runs the check as CI does, on a checkout holding the accepted configuration plus `files`.
-function check(files: Record<string, string>) {
+function check(files: Record<string, string | Uint8Array>) {
   const cwd = mkdtempSync(join(tmpdir(), 'forge-install-config-'))
   temporary.push(cwd)
   mkdirSync(join(cwd, 'scripts'))
@@ -28,28 +28,36 @@ function check(files: Record<string, string>) {
   )
 }
 
+const url = 'https://registry.example.invalid/'
+
 test.each([
-  ['registry=https://registry.example.invalid/', 'registry'],
-  ['  @scope:registry = https://registry.example.invalid/', '@scope:registry'],
-  ['"registry"=https://registry.example.invalid/', 'registry'],
-  ["'@Scope:Registry'=https://registry.example.invalid/", '@scope:registry'],
-  ['registry ;comment=https://registry.example.invalid/', 'registry'],
-  ['"node-options"=--require=./hook.js', 'node-options'],
-])('refuses the .npmrc line %p', (line, key) => {
-  const result = check({ '.npmrc': `save-exact=true\n${line}\n` })
+  ['a registry', `save-exact=true\nregistry=${url}\n`, 'registry'],
+  ['a scoped registry', `  @scope:registry = ${url}\n`, '@scope:registry'],
+  ['a quoted key', `"registry"=${url}\n`, 'registry'],
+  ['a single-quoted key', `'@scope:registry'=${url}\n`, '@scope:registry'],
+  ['a key followed by a comment', `registry ;comment=${url}\n`, 'registry'],
+  [
+    'a UTF-16LE file',
+    Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(`registry=${url}\r\n`, 'utf16le')]),
+    'registry',
+  ],
+  ['an npm code option in another letter case', '"Node-Options"=--require=./hook.js\n', 'Node-Options'],
+])('refuses %s in .npmrc', (_, npmrc, key) => {
+  const result = check({ '.npmrc': npmrc })
   expect(result.status, result.stdout || result.stderr).toBe(1)
   expect(result.stderr).toContain(`.npmrc declares unsupported npm option: ${key}\n`)
 })
 
-test('accepts .npmrc comments and options that keep the default registry', () => {
-  const npmrc = [
-    '; registry=https://registry.example.invalid/',
-    '# @scope:registry=https://registry.example.invalid/',
-    '//registry.npmjs.org/:_authToken=fixture-token',
-    'cafile=./ca.pem',
-    'save-exact=true',
-  ]
-  const result = check({ '.npmrc': `${npmrc.join('\n')}\n` })
+// Bun keeps the default registry for each of these.
+test.each([
+  ['comments', `; registry=${url}\n# @scope:registry=${url}\n`],
+  ['credentials and other options', '//registry.npmjs.org/:_authToken=fixture-token\ncafile=./ca.pem\n'],
+  ['a key in another letter case', `REGISTRY=${url}\n`],
+  ['a key without a value', 'registry\n'],
+  ['an array', `registry[]=${url}\n`],
+  ['a key in a section after a UTF-8 byte order mark', `\uFEFF[section]\nregistry=${url}\n`],
+])('accepts %s in .npmrc', (_, npmrc) => {
+  const result = check({ '.npmrc': npmrc })
   expect(result.status, result.stdout || result.stderr).toBe(0)
 })
 
