@@ -1,7 +1,14 @@
 import { z } from 'zod'
 import type { Locale } from './i18n'
 import type { ForcedScheme } from './scheme'
-import { type Brand, checkSettings, type ProviderSettings, settings, settingsIssues } from './settings'
+import {
+  type Brand,
+  checkSettings,
+  type ProviderSettings,
+  providerSecretName,
+  settings,
+  settingsIssues,
+} from './settings'
 
 const vars = settings
   .extend({
@@ -78,12 +85,9 @@ export function instanceConfiguration(env: Env): InstanceConfiguration | null {
   } else {
     const value = parsed.data
     const errors: string[] = []
-    const keys = new Set<string>()
     const providers: Provider[] = []
     for (const provider of value.AUTH_PROVIDERS) {
-      const key = `AUTH_${provider.id.toUpperCase().replaceAll(/[^A-Z0-9]/g, '_')}_CLIENT_SECRET`
-      if (keys.has(key)) errors.push(`${key}: duplicate provider id or secret name`)
-      keys.add(key)
+      const key = providerSecretName(provider.id)
       const result = secret.safeParse(env[key])
       if (result.success) providers.push({ ...provider, clientSecret: result.data })
       else errors.push(`${key}: required non-empty provider secret`)

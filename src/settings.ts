@@ -73,7 +73,25 @@ const providersSchema = z
     ]),
   )
   .min(1)
+  .superRefine((providers, ctx) => {
+    const names = new Set<string>()
+    for (const [index, { id }] of providers.entries()) {
+      const name = providerSecretName(id)
+      if (names.has(name))
+        ctx.addIssue({
+          code: 'custom',
+          path: [index, 'id'],
+          message: `Duplicate provider ID or secret name ${name}`,
+        })
+      names.add(name)
+    }
+  })
 export type ProviderSettings = z.output<typeof providersSchema>[number]
+
+// The Worker secret that holds a provider's client secret.
+export function providerSecretName(id: string) {
+  return `AUTH_${id.toUpperCase().replaceAll(/[^A-Z0-9]/g, '_')}_CLIENT_SECRET`
+}
 
 const positiveInt = z
   .union([

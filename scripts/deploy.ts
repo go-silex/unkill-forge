@@ -17,14 +17,19 @@ const copy = args[1] && join(root, `.wrangler-deploy-${process.pid}.jsonc`)
 if (copy) {
   const external = resolve(args[1] ?? '')
   // Lazy: load Wrangler's large bundle only when an external config must be copied.
-  const { experimental_readRawConfig } = await import('wrangler')
+  const { experimental_readRawConfig, unstable_readConfig } = await import('wrangler')
   const { rawConfig } = experimental_readRawConfig({ config: external }, { useRedirectIfAvailable: false })
+  // The section Wrangler deploys: the root, or the environment CLOUDFLARE_ENV selects.
+  const { vars, assets } = unstable_readConfig(
+    { config: external },
+    { hideWarnings: true, useRedirectIfAvailable: false },
+  )
   // Check what the Worker would refuse before any remote change. Secrets are set separately and
   // are not needed here, so the first, unrouted deploy passes.
   const parsed = settings
     .extend({ THEME: z.literal(true).optional() })
     .superRefine(checkSettings)
-    .safeParse({ ...rawConfig.vars, THEME: rawConfig.assets?.binding === 'THEME' || undefined })
+    .safeParse({ ...vars, THEME: assets?.binding === 'THEME' || undefined })
   const problems = [
     ...blockedSettings(rawConfig),
     ...(parsed.success ? [] : settingsIssues(parsed.error).map((issue) => `vars.${issue}`)),

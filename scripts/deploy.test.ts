@@ -31,13 +31,14 @@ if (command === 'deploy') console.log('deploy called', process.env.WRANGLER_LOG)
 
 const applied = '✅ No migrations to apply!'
 const readOrigin = 'https://read-fixture.example'
+const github = { id: 'github', type: 'github', label: 'GitHub', clientId: 'fixture-id' }
 // Non-secret vars an operator sets before the first, unrouted deploy; secrets come later.
 const bootstrapVars = {
   FORGE_NAME: 'Fixture Forge',
   READ_ORIGIN: readOrigin,
   MANAGE_ORIGIN: 'https://manage-fixture.example',
   ADMIN_EMAILS: 'owner@example.test',
-  AUTH_PROVIDERS: JSON.stringify([{ id: 'github', type: 'github', label: 'GitHub', clientId: 'fixture-id' }]),
+  AUTH_PROVIDERS: JSON.stringify([github]),
 }
 const privateConfig = {
   name: 'fixture',
@@ -58,7 +59,7 @@ const privateConfig = {
   },
 }
 
-function deploy(config: string, { listing = applied, assets = false } = {}) {
+function deploy(config: string, { listing = applied, assets = false, environment = '' } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'forge-deploy-test-'))
   try {
     const script = join(root, 'scripts/deploy.ts')
@@ -77,7 +78,7 @@ function deploy(config: string, { listing = applied, assets = false } = {}) {
     writeFileSync(join(wrangler, '../package.json'), JSON.stringify({ exports: './reader.js' }))
     writeFileSync(
       join(wrangler, '../reader.js'),
-      `export { experimental_readRawConfig } from ${JSON.stringify(import.meta.resolve('wrangler'))}`,
+      `export { experimental_readRawConfig, unstable_readConfig } from ${JSON.stringify(import.meta.resolve('wrangler'))}`,
     )
     writeFileSync(join(wrangler, 'wrangler.js'), fixture)
     writeFileSync(path, config)
@@ -92,6 +93,7 @@ function deploy(config: string, { listing = applied, assets = false } = {}) {
         FIXTURE_LISTING: listing,
         WRANGLER_LOG: 'warn',
         ...(assets ? { FIXTURE_ASSETS: '1' } : {}),
+        ...(environment ? { CLOUDFLARE_ENV: environment } : {}),
       },
     })
     expect(readdirSync(root).some((name) => name.startsWith('.wrangler-deploy-'))).toBe(false)
@@ -139,6 +141,22 @@ test('deploys an unrouted bootstrap config before any secret is set', () => {
   expect(result.stdout).toContain('deploy called warn')
 })
 
+test('checks the environment that CLOUDFLARE_ENV selects', () => {
+  const staging = { vars: bootstrapVars }
+  const config = JSON.stringify({ name: 'fixture', main: 'src/index.ts', routes: [], env: { staging } })
+  const result = deploy(config, { environment: 'staging' })
+  expect(result.status, result.stderr).toBe(0)
+  expect(result.stdout).toContain('deploy called warn')
+
+  const equal = { vars: { ...bootstrapVars, MANAGE_ORIGIN: readOrigin } }
+  const refused = deploy(JSON.stringify({ ...privateConfig, env: { staging: equal } }), {
+    environment: 'staging',
+  })
+  expect(refused.status).toBe(1)
+  expect(refused.stdout).not.toContain('remote command')
+  expect(refused.stderr).toContain('vars.MANAGE_ORIGIN: Read and manage origins must differ')
+})
+
 const refused: [name: string, config: object, problem: string][] = [
   [
     'equal read and manage origins',
@@ -159,6 +177,11 @@ const refused: [name: string, config: object, problem: string][] = [
     'a missing Forge setting',
     { ...privateConfig, vars: { ...privateConfig.vars, FORGE_NAME: undefined } },
     'vars.FORGE_NAME: ',
+  ],
+  [
+    'duplicate provider IDs',
+    { ...privateConfig, vars: { ...privateConfig.vars, AUTH_PROVIDERS: JSON.stringify([github, github]) } },
+    'vars.AUTH_PROVIDERS.1.id: Duplicate provider ID or secret name AUTH_GITHUB_CLIENT_SECRET',
   ],
   [
     'a refused bundling key',
