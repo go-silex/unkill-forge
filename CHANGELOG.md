@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Table buttons in Manage take the compact height whenever the primary pointer is fine, including on desktops whose browser also reports a touch screen. Phones and tablets keep full-size buttons.
+- Upgrade: if your theme gates its own density on `(pointer: fine) and (not (any-pointer: coarse))`, switch it to `(pointer: fine)` so its controls follow the same rule.
+
 ## v2.15.0 — 2026-11-30
 
 - Themes can set the spacing of the public and Manage artefact galleries and their grid/list switch with the newly documented `.forge-gallery`, `.forge-gallery--list`, `.forge-gallery__item`, `.forge-gallery__preview`, `.forge-gallery__caption`, `.forge-gallery__detail` and `.forge-views` hooks. The markup is unchanged.
