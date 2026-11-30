@@ -1,6 +1,9 @@
 import { spawnSync } from 'node:child_process'
 import { readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
+import { z } from 'zod'
+import { checkSettings, settings, settingsIssues } from '../src/settings.ts'
+import { blockedSettings } from './wrangler-policy.ts'
 
 const args = process.argv.slice(2)
 if (args.length !== 0 && (args.length !== 2 || args[0] !== '--config' || !args[1])) {
@@ -16,6 +19,20 @@ if (copy) {
   // Lazy: load Wrangler's large bundle only when an external config must be copied.
   const { experimental_readRawConfig } = await import('wrangler')
   const { rawConfig } = experimental_readRawConfig({ config: external }, { useRedirectIfAvailable: false })
+  // Check what the Worker would refuse before any remote change. Secrets are set separately and
+  // are not needed here, so the first, unrouted deploy passes.
+  const parsed = settings
+    .extend({ THEME: z.literal(true).optional() })
+    .superRefine(checkSettings)
+    .safeParse({ ...rawConfig.vars, THEME: rawConfig.assets?.binding === 'THEME' || undefined })
+  const problems = [
+    ...blockedSettings(rawConfig),
+    ...(parsed.success ? [] : settingsIssues(parsed.error).map((issue) => `vars.${issue}`)),
+  ]
+  if (problems.length) {
+    for (const problem of problems) console.error(`Deployment aborted: ${problem}`)
+    process.exit(1)
+  }
   const directory = rawConfig.assets?.directory
   const contents =
     typeof directory === 'string' && directory && !isAbsolute(directory)

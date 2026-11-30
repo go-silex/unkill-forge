@@ -1,6 +1,14 @@
 import { expect, test } from 'bun:test'
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -10,16 +18,10 @@ const { readFileSync } = require('node:fs')
 const assert = require('node:assert/strict')
 const args = process.argv.slice(2)
 const [command, , operation] = args
+console.log('remote command', command)
 const config = readFileSync(args.at(-1), 'utf8')
-if (process.env.FIXTURE_ASSETS) {
-  assert.deepEqual(JSON.parse(config), {
-    name: 'fixture',
-    main: 'src/index.ts',
-    assets: { directory: process.env.FIXTURE_ASSETS, binding: 'THEME', run_worker_first: true },
-  })
-} else {
-  assert.equal(config, '{ "name": "fixture" }')
-}
+assert.deepEqual(JSON.parse(config), JSON.parse(process.env.FIXTURE_EXPECTED))
+if (!process.env.FIXTURE_ASSETS) assert.equal(config, process.env.FIXTURE_CONFIG)
 if (command === 'd1' && operation === 'apply') console.log('apply called', process.env.WRANGLER_LOG)
 if (command === 'd1' && operation === 'list' && process.env.WRANGLER_LOG === 'log') {
   console.log(process.env.FIXTURE_LISTING)
@@ -27,61 +29,155 @@ if (command === 'd1' && operation === 'list' && process.env.WRANGLER_LOG === 'lo
 if (command === 'deploy') console.log('deploy called', process.env.WRANGLER_LOG)
 `
 
-const cases: [listing: string, allowed: boolean, withTheme?: boolean][] = [
-  ['✅ No migrations to apply!', true],
+const applied = '✅ No migrations to apply!'
+const readOrigin = 'https://read-fixture.example'
+// Non-secret vars an operator sets before the first, unrouted deploy; secrets come later.
+const bootstrapVars = {
+  FORGE_NAME: 'Fixture Forge',
+  READ_ORIGIN: readOrigin,
+  MANAGE_ORIGIN: 'https://manage-fixture.example',
+  ADMIN_EMAILS: 'owner@example.test',
+  AUTH_PROVIDERS: JSON.stringify([{ id: 'github', type: 'github', label: 'GitHub', clientId: 'fixture-id' }]),
+}
+const privateConfig = {
+  name: 'fixture',
+  main: 'src/index.ts',
+  routes: [
+    { pattern: 'read-fixture.example', custom_domain: true },
+    { pattern: 'manage-fixture.example', custom_domain: true },
+    { pattern: 'short-fixture.example', custom_domain: true },
+  ],
+  vars: {
+    ...bootstrapVars,
+    LOCALE: 'fr',
+    TIMEZONE: 'Europe/Paris',
+    SHORT_ORIGIN: 'https://short-fixture.example',
+    MCP_ALLOWED_ORIGINS: 'https://client-fixture.example',
+    PUBLIC_INDEX: 'true',
+    MAX_FILES_PER_ARTEFACT: '2000',
+  },
+}
+
+function deploy(config: string, { listing = applied, assets = false } = {}) {
+  const root = mkdtempSync(join(tmpdir(), 'forge-deploy-test-'))
+  try {
+    const script = join(root, 'scripts/deploy.ts')
+    const operator = join(root, 'operator')
+    const path = join(operator, 'wrangler.jsonc')
+    const wrangler = join(root, 'node_modules/wrangler/bin')
+    mkdirSync(join(root, 'scripts'))
+    mkdirSync(join(operator, 'theme'), { recursive: true })
+    mkdirSync(wrangler, { recursive: true })
+    copyFileSync(join(import.meta.dir, 'deploy.ts'), script)
+    copyFileSync(join(import.meta.dir, 'wrangler-policy.ts'), join(root, 'scripts/wrangler-policy.ts'))
+    // deploy.ts validates settings with the Worker's own rules, imported from the checkout.
+    for (const shared of ['src', 'brand', 'node_modules/zod']) {
+      symlinkSync(join(import.meta.dir, '..', shared), join(root, shared))
+    }
+    writeFileSync(join(wrangler, '../package.json'), JSON.stringify({ exports: './reader.js' }))
+    writeFileSync(
+      join(wrangler, '../reader.js'),
+      `export { experimental_readRawConfig } from ${JSON.stringify(import.meta.resolve('wrangler'))}`,
+    )
+    writeFileSync(join(wrangler, 'wrangler.js'), fixture)
+    writeFileSync(path, config)
+    const expected = Bun.JSONC.parse(config) as { assets?: object }
+    if (assets) expected.assets = { ...expected.assets, directory: join(operator, 'theme') }
+    const result = spawnSync(process.execPath, [script, '--config', path], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        FIXTURE_CONFIG: config,
+        FIXTURE_EXPECTED: JSON.stringify(expected),
+        FIXTURE_LISTING: listing,
+        WRANGLER_LOG: 'warn',
+        ...(assets ? { FIXTURE_ASSETS: '1' } : {}),
+      },
+    })
+    expect(readdirSync(root).some((name) => name.startsWith('.wrangler-deploy-'))).toBe(false)
+    return result
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+}
+
+const listings: [listing: string, allowed: boolean][] = [
+  [applied, true],
   ['Migrations to be applied:\n0001_schema.sql', false],
   ['Unexpected successful output', false],
-  ['✅ No migrations to apply!', true, true],
 ]
 
-for (const [listing, allowed, withTheme] of cases) {
-  const name = withTheme
-    ? 'resolves a relative asset directory in an external JSONC config'
-    : `deploy ${allowed ? 'accepts' : 'refuses'} Wrangler listing with a quiet parent: ${listing}`
-  test(name, () => {
-    const root = mkdtempSync(join(tmpdir(), 'forge-deploy-test-'))
-    try {
-      const script = join(root, 'scripts/deploy.ts')
-      const operator = join(root, 'operator')
-      const config = join(operator, 'wrangler.jsonc')
-      const wrangler = join(root, 'node_modules/wrangler/bin')
-      mkdirSync(join(root, 'scripts'))
-      mkdirSync(join(operator, 'theme'), { recursive: true })
-      mkdirSync(wrangler, { recursive: true })
-      copyFileSync(join(import.meta.dir, 'deploy.ts'), script)
-      writeFileSync(join(wrangler, '../package.json'), JSON.stringify({ exports: './reader.js' }))
-      writeFileSync(
-        join(wrangler, '../reader.js'),
-        `export { experimental_readRawConfig } from ${JSON.stringify(import.meta.resolve('wrangler'))}`,
-      )
-      writeFileSync(join(wrangler, 'wrangler.js'), fixture)
-      writeFileSync(
-        config,
-        withTheme
-          ? `{
-              // Engine paths remain checkout-relative.
-              "name": "fixture",
-              "main": "src/index.ts",
-              "assets": { "directory": "theme", "binding": "THEME", "run_worker_first": true },
-            }`
-          : '{ "name": "fixture" }',
-      )
-      const result = spawnSync(process.execPath, [script, '--config', config], {
-        encoding: 'utf8',
-        env: {
-          ...process.env,
-          FIXTURE_LISTING: listing,
-          WRANGLER_LOG: 'warn',
-          ...(withTheme ? { FIXTURE_ASSETS: join(operator, 'theme') } : {}),
-        },
-      })
-      expect(result.status, result.stderr).toBe(allowed ? 0 : 1)
-      expect(result.stdout).toContain('apply called warn')
-      expect(result.stdout).toContain(listing)
-      expect(result.stdout.includes('deploy called warn')).toBe(allowed)
-      expect(readdirSync(root).some((name) => name.startsWith('.wrangler-deploy-'))).toBe(false)
-    } finally {
-      rmSync(root, { recursive: true, force: true })
-    }
+for (const [listing, allowed] of listings) {
+  test(`deploy ${allowed ? 'accepts' : 'refuses'} Wrangler listing with a quiet parent: ${listing}`, () => {
+    const result = deploy(JSON.stringify(privateConfig), { listing })
+    expect(result.status, result.stderr).toBe(allowed ? 0 : 1)
+    expect(result.stdout).toContain('apply called warn')
+    expect(result.stdout).toContain(listing)
+    expect(result.stdout.includes('deploy called warn')).toBe(allowed)
+  })
+}
+
+test('resolves a relative asset directory in an external JSONC config', () => {
+  const result = deploy(
+    `{
+      // Engine paths remain checkout-relative.
+      "name": "fixture",
+      "main": "src/index.ts",
+      "assets": { "directory": "theme", "binding": "THEME", "run_worker_first": true },
+      "vars": ${JSON.stringify({ ...bootstrapVars, BRAND: JSON.stringify({ logo: 'logo.svg' }) })},
+    }`,
+    { assets: true },
+  )
+  expect(result.status, result.stderr).toBe(0)
+  expect(result.stdout).toContain('deploy called warn')
+})
+
+test('deploys an unrouted bootstrap config before any secret is set', () => {
+  const config = JSON.stringify({ name: 'fixture', main: 'src/index.ts', routes: [], vars: bootstrapVars })
+  const result = deploy(config)
+  expect(result.status, result.stderr).toBe(0)
+  expect(result.stdout).toContain('deploy called warn')
+})
+
+const refused: [name: string, config: object, problem: string][] = [
+  [
+    'equal read and manage origins',
+    { ...privateConfig, vars: { ...privateConfig.vars, MANAGE_ORIGIN: readOrigin } },
+    'vars.MANAGE_ORIGIN: Read and manage origins must differ',
+  ],
+  [
+    'a short origin equal to the read origin',
+    { ...privateConfig, vars: { ...privateConfig.vars, SHORT_ORIGIN: readOrigin } },
+    'vars.SHORT_ORIGIN: The short origin must differ from the read and manage origins',
+  ],
+  [
+    'a custom logo without the THEME binding',
+    { ...privateConfig, vars: { ...privateConfig.vars, BRAND: JSON.stringify({ logo: 'logo.svg' }) } },
+    'vars.BRAND: Custom logo and favicon require the THEME binding',
+  ],
+  [
+    'a missing Forge setting',
+    { ...privateConfig, vars: { ...privateConfig.vars, FORGE_NAME: undefined } },
+    'vars.FORGE_NAME: ',
+  ],
+  [
+    'a refused bundling key',
+    { ...privateConfig, build: { command: 'true' } },
+    'Wrangler config root declares unsupported bundling settings: build',
+  ],
+  [
+    'a refused bundling key in a named environment',
+    { ...privateConfig, env: { staging: { alias: { zod: './fixture.js' } } } },
+    'Wrangler config staging declares unsupported bundling settings: alias',
+  ],
+]
+
+for (const [name, config, problem] of refused) {
+  test(`deploy stops before any remote command for ${name}`, () => {
+    const result = deploy(JSON.stringify(config))
+    expect(result.status).toBe(1)
+    expect(result.stdout).not.toContain('remote command')
+    expect(result.stderr).toContain(problem)
+    expect(result.stderr).not.toContain(readOrigin)
   })
 }

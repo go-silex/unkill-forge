@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `bun run deploy -- --config <path>` checks the external config before any remote command. It stops when a `vars` setting would make the Worker answer 503 (for example, equal read and manage origins, or a custom logo without the `THEME` binding) or when the config declares a Wrangler key the scope check refuses. Each problem names the setting and the rule, never the value. Secrets are not needed, so the first, unrouted deploy works as before.
+- Upgrade: no D1 migration, binding or config change. A config the Worker would have rejected now stops the deploy before migrations run, and leaves the instance unchanged.
+
 ## v2.15.1 — 2026-11-30
 
 - Table buttons in Manage take the compact height whenever the primary pointer is fine, including on desktops whose browser also reports a touch screen. Phones and tablets keep full-size buttons.

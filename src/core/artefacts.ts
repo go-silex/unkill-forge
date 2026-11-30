@@ -1,6 +1,7 @@
 import { base64url } from 'jose'
 import { z } from 'zod'
-import { MAX_ARTEFACT_FILES, type Runtime } from '../config'
+import type { Runtime } from '../config'
+import { MAX_ARTEFACT_FILES } from '../settings'
 import { isArtefactTag, replaceArtefactTags, unpackArtefactTags } from './artefact-tags'
 import { blobText, contentType, MAX_TEXT_BYTES, storeBlobs, textSlice } from './blobs'
 import type { CatalogueAccess } from './catalogue'
