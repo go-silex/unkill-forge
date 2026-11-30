@@ -62,29 +62,20 @@ export async function changeMember(
   now: number,
   expected?: 'pending' | 'active',
 ): Promise<boolean> {
+  // Bootstrap runs once per instance, so the same statement refuses to remove or demote the last active admin.
   const [result] = await db.batch([
     db
-      .prepare(`UPDATE members SET status = CASE ? WHEN 'remove' THEN 'removed' WHEN 'role' THEN status ELSE 'active' END,
-      role = COALESCE(?, role), removed_at = CASE WHEN ? = 'remove' THEN ? ELSE removed_at END
-      WHERE id = ? AND EXISTS (SELECT 1 FROM members actor WHERE actor.id = ? AND actor.status = 'active' AND actor.role = 'admin')
-      AND (? = 'role' AND status = 'active' OR ? = 'admit' AND status = 'pending'
-        OR ? = 'remove' AND status <> 'removed' OR ? = 'reinstate' AND status = 'removed')
-      AND (kind = 'human' OR COALESCE(?, role) <> 'admin')
-      AND (?12 IS NULL OR status = ?12) RETURNING id`)
-      .bind(
-        action,
-        role ?? null,
-        action,
-        now,
-        id,
-        actor,
-        action,
-        action,
-        action,
-        action,
-        role ?? null,
-        expected ?? null,
-      ),
+      .prepare(`UPDATE members SET status = CASE ?1 WHEN 'remove' THEN 'removed' WHEN 'role' THEN status ELSE 'active' END,
+      role = COALESCE(?2, role), removed_at = CASE WHEN ?1 = 'remove' THEN ?3 ELSE removed_at END
+      WHERE id = ?4 AND EXISTS (SELECT 1 FROM members actor WHERE actor.id = ?5 AND actor.status = 'active' AND actor.role = 'admin')
+      AND (?1 = 'role' AND status = 'active' OR ?1 = 'admit' AND status = 'pending'
+        OR ?1 = 'remove' AND status <> 'removed' OR ?1 = 'reinstate' AND status = 'removed')
+      AND (kind = 'human' OR COALESCE(?2, role) <> 'admin')
+      AND (?6 IS NULL OR status = ?6)
+      AND NOT (status = 'active' AND role = 'admin' AND (?1 = 'remove' OR COALESCE(?2, role) <> 'admin')
+        AND NOT EXISTS (SELECT 1 FROM members other WHERE other.id <> ?4 AND other.status = 'active' AND other.role = 'admin'))
+      RETURNING id`)
+      .bind(action, role ?? null, now, id, actor, expected ?? null),
     auditChange(db, now, actor, `member.${action}`, { id, role }),
   ])
   // D1's change count also includes credential revocations from the removal trigger.
