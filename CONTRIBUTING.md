@@ -57,11 +57,14 @@ install: `preinstall`, `install`, `postinstall`, `prepublish`, `preprepare`,
 `prepare`, `postprepare`, and `dependencies`. It also refuses `binding.gyp`
 (which can trigger an implicit install script), a `package.json` that is not
 strict JSON or repeats a key (Bun reads the first copy, `JSON.parse` the last),
-the `package.json` fields `workspaces` and `patchedDependencies`, and the
-`.npmrc` options `node-options`, `script-shell`, and `onload-script`.
+the `package.json` fields `workspaces` and `patchedDependencies`, the
+`.npmrc` options `node-options`, `script-shell`, and `onload-script`, and the
+`.npmrc` registry options `registry` and `@scope:registry` (quoted keys and
+keys in any letter case included).
 `bunfig.toml` must set exactly `env = false` and `[install] auto = "disable"`:
 without it Bun's installer reads settings from a checkout `.env`, and other
-options such as `preload` or `install.security.scanner` load code. The check
+options load code (`preload`, `install.security.scanner`) or change the
+registry (`install.registry`, `install.scopes`). The check
 runs with `--config=/dev/null` so Bun does not load `bunfig.toml` before
 checking it. CI and Lefthook invoke checks directly, not through package
 script lifecycle wrappers.
