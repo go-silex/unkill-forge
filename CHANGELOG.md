@@ -5,7 +5,7 @@
 - Table buttons in Manage take the compact height whenever the primary pointer is fine, including on desktops whose browser also reports a touch screen. Phones and tablets keep full-size buttons.
 - Upgrade: if your theme gates its own density on `(pointer: fine) and (not (any-pointer: coarse))`, switch it to `(pointer: fine)` so its controls follow the same rule.
 - Removing or demoting the last active admin is refused, with the "Member action not allowed" notice, so an instance always keeps one. Another admin can still be removed or demoted while one remains active.
-- The self-hosting guide adds a return-to-service step after a restore: end restored sessions, delete unused invites, and reconcile share links, API tokens, members, artefacts and short links with the replaced database, or revoke and reissue links and tokens when it is lost, before switching production hostnames.
+- The self-hosting guide adds a return-to-service step after a restore: end restored sessions, delete unused invites, and reconcile share links, API tokens, members, artefacts and short links with the replaced database, or, when it is lost, keep access closed until it is confirmed, before switching production hostnames.
 
 ## v2.15.0 — 2026-11-30
 
