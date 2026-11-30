@@ -42,6 +42,21 @@ jobs:
             base="origin/$DEFAULT_BRANCH"
           fi
           bun scripts/check-lockfile-cooldown.ts --base "$base" --head HEAD
+      - name: Append-only migrations
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [[ -n "$PR_BASE" ]]; then
+            base="$PR_BASE"
+          elif [[ "$GITHUB_REF_TYPE" == 'branch' && "$GITHUB_REF" == "refs/heads/$DEFAULT_BRANCH" ]]; then
+            base="${BEFORE:-HEAD^1}"
+            if [[ "$base" =~ ^0+$ ]]; then base=HEAD^1; fi
+          else
+            base="origin/$DEFAULT_BRANCH"
+          fi
+          bun scripts/check-migrations.ts --base "$base"
       - run: bun install --frozen-lockfile
       - run: bun node_modules/.bin/biome ci .
       - name: File length ratchet

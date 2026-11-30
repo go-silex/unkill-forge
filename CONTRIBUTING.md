@@ -6,6 +6,7 @@ Use Bun 1.4+ and Node.js 24+. From the repository root:
 bun install --frozen-lockfile
 bun run lint
 bun run check:file-length
+bun run check:migrations
 bun run check:worker-scope
 bun run knip
 bun run typecheck
@@ -97,7 +98,7 @@ independence on its own.
 
 ## Schema changes
 
-- Add a new numbered SQL file in `migrations/`; never change a migration that may already have been applied.
+- Add a new numbered SQL file in `migrations/`; never change a migration that may already have been applied. CI and pre-push compare `migrations/` with the base branch and refuse a changed, removed or renamed migration, or a new one that does not take the next number.
 - Keep migrations additive and compatible with the previous Worker. Deployments apply schema changes before the new Worker receives traffic. Document any degraded behaviour during that window in the upgrade guide, and exercise both versions' write assumptions when needed.
 - Always name target columns in `INSERT` statements, including test setup. Do not rely on table column order or on the absence of newly added columns.
 - Keep test data synthetic. Do not commit account or binding IDs, private configuration, secrets, operational data, or importers and migration tooling for other systems. Versioned D1 schema migrations for Forge itself belong here.

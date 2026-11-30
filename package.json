@@ -13,6 +13,7 @@
     "format": "bun node_modules/.bin/biome check --write .",
     "knip": "bun node_modules/.bin/knip --no-progress",
     "check:file-length": "bun scripts/check-file-length.ts",
+    "check:migrations": "bun scripts/check-migrations.ts",
     "check:worker-scope": "bun scripts/check-worker-scope.ts",
     "check:lockfile-cooldown": "bun scripts/check-lockfile-cooldown.ts",
     "deploy": "bun scripts/deploy.ts"
