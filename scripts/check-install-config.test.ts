@@ -29,6 +29,34 @@ function check(files: Record<string, string | Uint8Array>) {
 }
 
 const url = 'https://registry.example.invalid/'
+const manifest = (scripts: Record<string, string>) =>
+  JSON.stringify({ name: 'fixture', private: true, scripts })
+
+test('accepts a package.json with ordinary scripts and no binding.gyp', () => {
+  const result = check({ 'package.json': manifest({ test: 'vitest run', deploy: 'bun scripts/deploy.ts' }) })
+  expect(result.status, result.stdout || result.stderr).toBe(0)
+})
+
+test.each([
+  'preinstall',
+  'install',
+  'postinstall',
+  'prepublish',
+  'preprepare',
+  'prepare',
+  'postprepare',
+  'dependencies',
+])('refuses a package.json %s script', (name) => {
+  const result = check({ 'package.json': manifest({ [name]: 'node hook.js' }) })
+  expect(result.status, result.stdout || result.stderr).toBe(1)
+  expect(result.stderr).toContain(`package.json declares unsupported install scripts: ${name}\n`)
+})
+
+test('refuses a root binding.gyp', () => {
+  const result = check({ 'binding.gyp': '{"targets":[]}\n' })
+  expect(result.status, result.stdout || result.stderr).toBe(1)
+  expect(result.stderr).toContain('binding.gyp can trigger an implicit install script\n')
+})
 
 test.each([
   ['a registry', `save-exact=true\nregistry=${url}\n`, 'registry'],

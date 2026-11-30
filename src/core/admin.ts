@@ -77,6 +77,20 @@ export async function changeMember(
       RETURNING id`)
       .bind(action, role ?? null, now, id, actor, expected ?? null),
     auditChange(db, now, actor, `member.${action}`, { id, role }),
+    // Unused invites their creator could no longer issue: all of a removed member's, and a former admin's
+    // admin invites. Each revocation is audited like a manual one, with an ID shaped like crypto.randomUUID().
+    db
+      .prepare(`INSERT INTO audit_log (id, at, member_id, action, detail_json)
+      SELECT lower(printf('%s-%s-4%s-%s%s-%s', hex(randomblob(4)), hex(randomblob(2)), substr(hex(randomblob(2)), 2),
+        substr('89ab', 1 + (random() & 3), 1), substr(hex(randomblob(2)), 2), hex(randomblob(6)))),
+        ?, ?, 'invite.revoke', json_object('id', token_hash)
+      FROM invites WHERE created_by = ? AND used_at IS NULL AND EXISTS (SELECT 1 FROM members creator WHERE creator.id = invites.created_by
+        AND (creator.status = 'removed' OR invites.role = 'admin' AND creator.role <> 'admin'))`)
+      .bind(now, actor, id),
+    db
+      .prepare(`DELETE FROM invites WHERE created_by = ? AND used_at IS NULL AND EXISTS (SELECT 1 FROM members creator
+      WHERE creator.id = invites.created_by AND (creator.status = 'removed' OR invites.role = 'admin' AND creator.role <> 'admin'))`)
+      .bind(id),
   ])
   // D1's change count also includes credential revocations from the removal trigger.
   return result.results.length === 1

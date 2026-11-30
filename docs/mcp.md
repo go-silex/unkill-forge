@@ -43,6 +43,8 @@ After saving the OMP entry, run `/mcp reload` and `/mcp reauth forge` (replace `
 
 On `initialize`, the server also returns `instructions`: the publishing rules and workflow condensed for agents (explicit approval for every access change and for the audience of an update, `expectedRevision` on every `publish` and `edit_file` call, local source validation, recheck before writing, verification after writing). Server instructions are optional client guidance: OMP and Claude Code pass them to the agent, with the rules first. Claude Code releases from before the 4,096-character default cut them at 2,048 characters and drop the last workflow steps; some clients, such as Hermes as of November 2026, do not surface them at all. If your client omits or truncates them, configure the workflow separately or raise the client limit enough to receive it in full.
 
+`expectedRevision` guards an artefact's files, not its audience: Forge does not hold visibility or share links fixed while an update runs, so the admin who manages access keeps them unchanged. A client working without supervision should not publish sensitive content to an artefact whose access may change during the update, or should stop.
+
 | Tool                   | Inputs                                                                          | Use                                                                                                                                                                                                         |
 | ---------------------- | ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `whoami`               | None                                                                            | Check member, role and origins.                                                                                                                                                                             |
@@ -93,6 +95,8 @@ Open the returned URL in your browser. It is private until a publisher changes v
 ## Short links
 
 These tools and the short-link rule in `initialize` instructions are available only when `SHORT_ORIGIN` is configured. Short links are public: anyone with the code can follow it, including to a share URL. Get explicit user approval before creating, retargeting or deleting a short link. Any active member can read; writes require publisher or admin (including publisher bots).
+
+`update_short_link` and `delete_short_link` act on the link that holds `code` when the call runs.
 
 | Tool                     | Inputs                       | Result                                                       |
 | ------------------------ | ---------------------------- | ------------------------------------------------------------ |
