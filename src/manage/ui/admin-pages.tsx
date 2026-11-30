@@ -42,12 +42,12 @@ import { requireBrowserSession } from '../login'
 import { localClientPath } from '../oauth/local-client'
 import { CatalogueResults } from './catalogue-results'
 import { CopyField } from './copy'
+import { flash } from './flash'
 import {
   AccessBadge,
   Action,
   Badge,
   Fold,
-  flash,
   Notice,
   page,
   pageLink,
@@ -125,7 +125,8 @@ type BrowserHandler = (
   actor: Member,
   t: AdminTranslate,
 ) => Promise<Response>
-type ActionResult = { message: AdminMessage; path?: string; secret?: string }
+// `recorded`: the action committed. Returned results default to true; refusals and repeatable steps pass false.
+type ActionResult = { message: AdminMessage; path?: string; secret?: string; recorded?: boolean }
 
 export function browser(minimum: Role, handler: BrowserHandler) {
   return async (c: UiContext) => {
@@ -172,9 +173,10 @@ async function runAction<S extends z.ZodType>(
     if (error instanceof AccessConfirmationError)
       return flash(c, session, path, messages(c.env.config).detail.revokeCountChanged(error.activeLinks))
     if (!(error instanceof ArtefactError) || error.code === 'forbidden') throw error
-    result = { message: error.code, path: error.code === 'not_found' ? missingPath : path }
+    result = { message: error.code, path: error.code === 'not_found' ? missingPath : path, recorded: false }
   }
-  return flash(c, session, result.path ?? path, t(result.message), result.secret)
+  const { message, secret, recorded = true } = result
+  return flash(c, session, result.path ?? path, t(message), { secret, recorded })
 }
 
 function table(columns: TableColumn[], rows: Child[], t: AdminTranslate) {
@@ -653,7 +655,8 @@ adminPages.post(
           }
           case 'reveal-share': {
             const share = await getShareLink(c.env, actor, input.id, currentSlug)
-            return { message: 'shareRevealed', secret: share.url }
+            // Revealing again is safe, so a failed notice keeps the 503.
+            return { message: 'shareRevealed', secret: share.url, recorded: false }
           }
           case 'revoke-share':
             await revokeShareLink(c.env, actor, input.id, currentSlug)
@@ -769,7 +772,8 @@ adminPages.post(
         return { message: 'artefactRestored', path: detailPath(input.slug) }
       }
       const { done } = await purgeArtefact(c.env, actor, input.id, input.slug)
-      return { message: done ? 'purgeDone' : 'purgePending' }
+      // A purge step resumes safely, so a failed notice keeps the 503.
+      return { message: done ? 'purgeDone' : 'purgePending', recorded: false }
     })
   }),
 )
@@ -888,10 +892,10 @@ adminPages.post(
       const { DB: db } = c.env.env
       if (input.action === 'create') {
         const secret = await createOwnToken(db, actor.id, input.name, Date.now())
-        return secret ? { message: 'ownCredentialCreated', secret } : { message: 'conflict' }
+        return secret ? { message: 'ownCredentialCreated', secret } : { message: 'conflict', recorded: false }
       }
       const revoked = await revokeOwnToken(db, actor.id, input.id, Date.now())
-      return { message: revoked ? 'ownCredentialRevoked' : 'not_found' }
+      return { message: revoked ? 'ownCredentialRevoked' : 'not_found', recorded: revoked }
     }),
   ),
 )

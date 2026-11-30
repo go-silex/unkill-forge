@@ -5,7 +5,7 @@ import type { Config, Runtime } from '../../config'
 import type { BrowserSession } from '../../core'
 import { hasPendingMembers, isAdmin } from '../../core/admin'
 import type { CatalogueAccess } from '../../core/catalogue'
-import { putUiFlash, takeUiFlash } from '../../core/ui-flash'
+import { takeUiFlash } from '../../core/ui-flash'
 import { messages } from '../../i18n'
 import { avatarInitials } from './avatar'
 import { CopyField, copyScript } from './copy'
@@ -191,17 +191,15 @@ export function Notice({
   )
 }
 
-export async function flash(
-  c: UiContext,
-  session: BrowserSession,
-  location: string,
-  message: string,
-  secret?: string,
-) {
-  const { pathname, search, hash } = new URL(location, c.env.config.manageOrigin)
-  const path = pathname + search
-  const id = await putUiFlash(c.env, session, path, message, secret)
-  return c.redirect(`${path}${search ? '&' : '?'}flash-id=${id}${hash}`, 303)
+// The badge is optional: when its query fails, the page and its one-time notice render without it.
+async function pendingBadge(db: D1Database, member: BrowserSession['member']) {
+  if (!isAdmin(member)) return false
+  try {
+    return await hasPendingMembers(db)
+  } catch (error) {
+    console.error('Forge pending-members badge unavailable', error instanceof Error ? error.name : 'unknown')
+    return false
+  }
 }
 
 async function navigationFlash(c: UiContext, session: BrowserSession) {
@@ -236,7 +234,7 @@ export async function page(
   const { member } = session
   const [notice, pendingMembers] = await Promise.all([
     navigationFlash(c, session),
-    isAdmin(member) && hasPendingMembers(env.DB),
+    pendingBadge(env.DB, member),
   ])
   const secret = notice?.secret
   return c.html(
