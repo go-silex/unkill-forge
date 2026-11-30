@@ -11,7 +11,9 @@ export async function createInviteContext(db: D1Database, token: string, id: str
     db
       .prepare(`INSERT INTO invite_contexts (id, browser_hash, invite_hash, expires_at)
         SELECT ?, ?, token_hash, MIN(expires_at, unixepoch('subsec') * 1000 + 600000) FROM invites
-        WHERE token_hash = ? AND used_at IS NULL AND expires_at > unixepoch('subsec') * 1000`)
+        WHERE token_hash = ? AND used_at IS NULL AND expires_at > unixepoch('subsec') * 1000
+        AND EXISTS (SELECT 1 FROM members creator WHERE creator.id = invites.created_by AND creator.status = 'active'
+          AND creator.role = 'admin')`)
       .bind(id, browserHash, inviteHash),
   ])
   return result.meta.changes === 1

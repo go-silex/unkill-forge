@@ -38,54 +38,71 @@ async function unusedInvites(creator: string) {
   return results
 }
 
+async function twoAdmins() {
+  const send = runtime(noAutoJoin)
+  const idp = mockProvider()
+  const owner = await idp.signedIn(send, admin)
+  const deputy = await idp.signedIn(send, 'deputy')
+  const deputyId = await listedId(owner, members, 'deputy@example.test')
+  expect((await owner.post(members, { action: 'admit', id: deputyId, role: 'admin' })).status).toBe(303)
+  return { send, idp, owner, deputy, deputyId }
+}
+
 const stepDowns = [
   ['removes', { action: 'remove' }],
   ['demotes', { action: 'role', role: 'publisher' }],
 ] as const
 
-it.each(stepDowns)(
-  'revokes the unused invites an admin can no longer issue when another admin %s them',
-  async (_, step) => {
-    const send = runtime(noAutoJoin)
-    const idp = mockProvider()
-    const owner = await idp.signedIn(send, admin)
-    const deputy = await idp.signedIn(send, 'deputy')
-    const deputyId = await listedId(owner, members, 'deputy@example.test')
-    expect((await owner.post(members, { action: 'admit', id: deputyId, role: 'admin' })).status).toBe(303)
-    const deputyAdminInvite = await createInvite(deputy, 'admin')
-    const deputyViewerInvite = await createInvite(deputy, 'viewer')
-    const underway = await beginInvite(send, deputyAdminInvite)
-    const ownerInvite = await createInvite(owner, 'admin')
-    const issued = await unusedInvites(deputyId)
-    const revoked = step.action === 'remove' ? issued : issued.filter(({ role }) => role === 'admin')
+it.each(stepDowns)('revokes the unused invites of an admin that another admin %s', async (_, step) => {
+  const { send, idp, owner, deputy, deputyId } = await twoAdmins()
+  const deputyAdminInvite = await createInvite(deputy, 'admin')
+  const deputyViewerInvite = await createInvite(deputy, 'viewer')
+  const underway = await beginInvite(send, deputyAdminInvite)
+  const ownerInvite = await createInvite(owner, 'admin')
+  const revoked = await unusedInvites(deputyId)
+  expect(revoked).toHaveLength(2)
 
-    expect((await owner.post(members, { ...step, id: deputyId })).status).toBe(303)
+  expect((await owner.post(members, { ...step, id: deputyId })).status).toBe(303)
 
-    // A sign-in already under way through a revoked invite ends like an uninvited one.
-    expect((await underway.browser.request(await idp.issue(underway.start, 'underway'))).status).toBe(302)
-    expect(await (await underway.browser.request('/')).text()).toContain('Pending access')
-    expect((await new Browser(send).request(deputyAdminInvite)).status).toBe(404)
-    expect((await new Browser(send).request(deputyViewerInvite)).status).toBe(
-      step.action === 'remove' ? 404 : 303,
-    )
-    expect(await unusedInvites(deputyId)).toEqual(issued.filter((invite) => !revoked.includes(invite)))
+  // A sign-in already under way through a revoked invite ends like an uninvited one.
+  expect((await underway.browser.request(await idp.issue(underway.start, 'underway'))).status).toBe(302)
+  expect(await (await underway.browser.request('/')).text()).toContain('Pending access')
+  expect((await new Browser(send).request(deputyAdminInvite)).status).toBe(404)
+  expect((await new Browser(send).request(deputyViewerInvite)).status).toBe(404)
+  expect(await unusedInvites(deputyId)).toEqual([])
 
-    const invited = await beginInvite(send, ownerInvite)
-    expect((await invited.browser.request(await idp.issue(invited.start, 'invited'))).status).toBe(302)
-    expect(await (await invited.browser.request('/artefacts')).text()).toContain(
-      '<span class="forge-account__name" dir="auto">invited</span><span class="forge-account__role">admin</span>',
-    )
+  const invited = await beginInvite(send, ownerInvite)
+  expect((await invited.browser.request(await idp.issue(invited.start, 'invited'))).status).toBe(302)
+  expect(await (await invited.browser.request('/artefacts')).text()).toContain(
+    '<span class="forge-account__name" dir="auto">invited</span><span class="forge-account__role">admin</span>',
+  )
 
-    const { results: audit } = await db
-      .prepare(`SELECT member_id AS memberId, detail_json AS detail FROM audit_log WHERE action = 'invite.revoke'
+  const { results: audit } = await db
+    .prepare(`SELECT member_id AS memberId, detail_json AS detail FROM audit_log WHERE action = 'invite.revoke'
       OR action = ? ORDER BY action DESC`)
-      .bind(`member.${step.action}`)
-      .all<{ memberId: string; detail: string }>()
-    const [change, ...revocations] = audit
-    expect(JSON.parse(change?.detail ?? '{}').id).toBe(deputyId)
-    expect(revocations.map(({ memberId }) => memberId)).toEqual(revoked.map(() => change?.memberId))
-    expect(revocations.map(({ detail }) => JSON.parse(detail).id).sort()).toEqual(
-      revoked.map(({ id }) => id).sort(),
-    )
-  },
-)
+    .bind(`member.${step.action}`)
+    .all<{ memberId: string; detail: string }>()
+  const [change, ...revocations] = audit
+  expect(JSON.parse(change?.detail ?? '{}').id).toBe(deputyId)
+  expect(revocations.map(({ memberId }) => memberId)).toEqual(revoked.map(() => change?.memberId))
+  expect(revocations.map(({ detail }) => JSON.parse(detail).id).sort()).toEqual(
+    revoked.map(({ id }) => id).sort(),
+  )
+})
+
+// Invites can outlast their creator's admin role when it ended before revocation existed.
+it.each([
+  ['removed', "UPDATE members SET status = 'removed' WHERE id = ?"],
+  ['demoted', "UPDATE members SET role = 'publisher' WHERE id = ?"],
+])('admits nobody through an invite left by a %s admin', async (_, stepDown) => {
+  const { send, idp, deputy, deputyId } = await twoAdmins()
+  const left = await createInvite(deputy, 'viewer')
+  const underway = await beginInvite(send, left)
+  await db.prepare(stepDown).bind(deputyId).run()
+  expect(await unusedInvites(deputyId)).toHaveLength(1)
+
+  expect((await underway.browser.request(await idp.issue(underway.start, 'underway'))).status).toBe(302)
+  expect(await (await underway.browser.request('/')).text()).toContain('Pending access')
+  expect((await new Browser(send).request(left)).status).toBe(404)
+  expect(await unusedInvites(deputyId)).toHaveLength(1)
+})

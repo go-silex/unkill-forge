@@ -140,9 +140,9 @@ export async function admitIdentity(db: D1Database, input: Admission): Promise<M
       : [
           db
             .prepare(`UPDATE invites SET used_by = m.id, used_at = unixepoch('subsec') * 1000
-              FROM identities i JOIN members m ON m.id = i.member_id
-              WHERE token_hash = ? AND used_at IS NULL AND expires_at > unixepoch('subsec') * 1000
-              AND i.provider = ? AND i.subject = ? AND m.status = 'pending' RETURNING role`)
+              FROM identities i JOIN members m ON m.id = i.member_id, members creator
+              WHERE token_hash = ? AND used_at IS NULL AND expires_at > unixepoch('subsec') * 1000 AND creator.id = invites.created_by
+              AND creator.status = 'active' AND creator.role = 'admin' AND i.provider = ? AND i.subject = ? AND m.status = 'pending' RETURNING role`)
             .bind(input.inviteHash, provider, subject),
           // D1 runs the batch on one connection: only the immediately preceding claim may admit.
           db
