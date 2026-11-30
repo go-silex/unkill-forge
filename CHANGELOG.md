@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.15.0 — 2026-11-30
 
 - Themes can set the spacing of the public and Manage artefact galleries and their grid/list switch with the newly documented `.forge-gallery`, `.forge-gallery--list`, `.forge-gallery__item`, `.forge-gallery__preview`, `.forge-gallery__caption`, `.forge-gallery__detail` and `.forge-views` hooks. The markup is unchanged.
 
