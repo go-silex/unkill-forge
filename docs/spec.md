@@ -375,7 +375,7 @@ Each `oidc` provider declares:
 3. **Provider auto-join**: `autoJoinRole` of the provider, once its claims (and `hostedDomains` for Google) hold.
 4. Otherwise: create a member with `status = pending`. An administrator can admit them with a role.
 
-A removed member keeps `status = removed` and is never admitted again automatically; only an admin can reinstate them. Each identity is its own member: a matching email never hands an account to another provider's identity. Bots are created by admins in the UI; they have no sign-in, only API tokens.
+A removed member keeps `status = removed` and is never admitted again automatically; only an admin can reinstate them. Removing or demoting the last active admin is refused in the same statement that applies the change, so the instance always keeps one. Each identity is its own member: a matching email never hands an account to another provider's identity. Bots are created by admins in the UI; they have no sign-in, only API tokens.
 
 Removal revokes the member's sessions and API tokens and advances their D1-ordered generation in the same transaction. Sessions and OAuth approvals must match the current generation; unfinished sign-ins cannot create a session if membership was removed since the flow started. Reinstatement restores the member's role, not their credentials: they need a fresh sign-in and new OAuth approvals or API tokens.
 
