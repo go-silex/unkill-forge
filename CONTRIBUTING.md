@@ -23,7 +23,8 @@ and Vitest runs the Worker tests in `workerd` through its Node.js pool. `bunfig.
 as inert as Node.js: no automatic `.env` loading and no automatic package install.
 
 Install local checks with `bunx lefthook install`. Pre-push requires a clean
-worktree and checks only pushes from `HEAD`, so every check sees the same
+worktree and checks only pushes from `HEAD` (an annotated tag counts when it
+tags `HEAD`), so every check sees the same
 commit. Pre-push gates are script jobs in `.lefthook/pre-push/` so Lefthook
 does not skip them when `HEAD` has no diff against `origin/main`.
 Coverage floors in `config/coverage-floors.json` apply to first-party

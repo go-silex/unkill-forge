@@ -22,6 +22,15 @@ function git(...args: string[]) {
   return execFileSync('git', args, { cwd: root, encoding: 'utf8' })
 }
 
+// The commit a pushed object names: an annotated tag names a tag object, not the commit it tags.
+function commitOf(oid: string) {
+  try {
+    return git('rev-parse', '--verify', '--quiet', `${oid}^{commit}`).trim()
+  } catch {
+    return undefined
+  }
+}
+
 function read(path: string, ref?: string) {
   return ref ? git('show', `${ref}:${path}`) : readFileSync(join(root, path), 'utf8')
 }
@@ -131,10 +140,11 @@ try {
     for (const line of updates ? updates.split('\n') : []) {
       const [, oid = '', remoteRef, previous = ''] = line.trim().split(/\s+/)
       if (/^0+$/.test(oid)) continue
-      if (oid !== head) throw new Error(`pre-push checks cover HEAD only; ${remoteRef} points to ${oid}`)
+      if (commitOf(oid) !== head)
+        throw new Error(`pre-push checks cover HEAD only; ${remoteRef} points to ${oid}`)
       const defaultRef = `refs/heads/${process.env.COOLDOWN_DEFAULT_BRANCH ?? 'main'}`
       const pushBase = remoteRef === defaultRef ? (/^0+$/.test(previous) ? `${head}^1` : previous) : base
-      await check(pushBase, oid)
+      await check(pushBase, head)
     }
   } else {
     await check(base, values.head)
