@@ -77,8 +77,10 @@ export function checkInstallConfig() {
   const utf16 = npmrc !== undefined && npmrc.length >= 3 && npmrc[0] === 0xff && npmrc[1] === 0xfe
   let topLevel = true
   for (const line of new TextDecoder(utf16 ? 'utf-16le' : 'utf-8').decode(npmrc).split(/\r?\n/)) {
-    // Keys after a section header belong to that section; Bun reads registries from top-level keys only.
-    if (/^\[[^\]]*\]\s*$/.test(line)) topLevel = false
+    // Bun reads registries from top-level keys only. Keys after a section header stay out of the top level
+    // until the next `[` line. Any other `[` line may put later keys back at the top level: Bun stays there
+    // when its section headers so far named existing values, so such a line counts as top level here.
+    if (line.startsWith('[')) topLevel = !/^\[[^\]]*\]\s*$/.test(line)
     const entry = npmrcEntry(line)
     if (!entry) continue
     const { key, array, valued } = entry
