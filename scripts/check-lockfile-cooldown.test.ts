@@ -33,8 +33,8 @@ function makeRepo() {
   }
   writeFileSync(join(cwd, 'config/lockfile-cooldown-allowlist.json'), '{}')
   writeFileSync(join(cwd, 'bun.lock'), lock)
-  // Track the copied scripts too: pre-push refuses a worktree with untracked files.
-  git('add', 'config', 'bun.lock', 'scripts')
+  // Track the copied scripts even if a host ignore file lists them: pre-push refuses untracked files.
+  git('add', '--force', 'config', 'bun.lock', 'scripts')
   const base = git('commit-tree', git('write-tree'), '-m', 'fixture base')
   git('update-ref', 'HEAD', base)
   return {
