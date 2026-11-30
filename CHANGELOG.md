@@ -3,7 +3,7 @@
 ## Unreleased
 
 - Removing or demoting the last active admin is refused, with the "Member action not allowed" notice, so an instance always keeps one. Another admin can still be removed or demoted while one remains active.
-- The self-hosting guide adds a return-to-service step after a restore: end restored sessions and apply again the share-link, token, member and artefact access changes made after the recovery point before switching production hostnames.
+- The self-hosting guide adds a return-to-service step after a restore: end restored sessions, delete unused invites, and reconcile share links, API tokens, members, artefacts and short links with the replaced database, or revoke and reissue links and tokens when it is lost, before switching production hostnames.
 
 ## v2.15.0 — 2026-11-30
 
