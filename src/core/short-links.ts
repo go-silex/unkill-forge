@@ -23,6 +23,8 @@ const visitPageSize = 500
 
 const listCursor = z.tuple([z.string(), z.string()])
 const visitCursor = z.tuple([z.string().nullable(), z.int().nonnegative().nullable(), z.int(), z.int()])
+const visitSelect = `SELECT v.id AS id, l.code, v.at AS at, v.country, v.referrer_host AS referrerHost, v.bot,
+  v.browser FROM short_link_visits v JOIN short_links l ON l.id = v.short_link_id WHERE`
 
 // Binds ?4 to the share link of the new target, or null for an external target.
 const activeShare = `(?4 IS NULL OR EXISTS (SELECT 1 FROM share_links s JOIN artefacts a ON a.id = s.artefact_id
@@ -202,10 +204,12 @@ export async function listShortLinks(
   const { results } = await db
     .prepare(`SELECT ${linkColumns}
       WHERE (?1 = '' OR instr(lower(l.code), ?1) > 0 OR instr(lower(l.target_url), ?1) > 0)
-      AND (?2 IS NULL OR l.code > ?2) ORDER BY l.code LIMIT ${pageSize + 1}`)
+      AND l.code > ?2 ORDER BY l.code LIMIT ?3`)
     .bind(
       query.replace(/[A-Z]/g, (letter) => letter.toLowerCase()),
-      after?.[1] ?? null,
+      // Codes are never empty, so '' starts the index scan at the first code.
+      after?.[1] ?? '',
+      pageSize + 1,
     )
     .all<LinkRow>()
   const last = trimLookahead(results, pageSize)
@@ -249,12 +253,16 @@ export async function listShortLinkVisits(
     linkId = await db.prepare('SELECT id FROM short_links WHERE code = ?').bind(code).first<string>('id')
     if (!linkId) throw new ArtefactError('not_found', 'No short link has this code')
   }
+  const link = linkId === null ? '?1 IS NULL' : 'v.short_link_id = ?1'
+  // Seek the index at the cursor: the rest of its millisecond by visit ID, then later visits.
+  // A cursor before `since` excludes no visit that `since` keeps.
+  const resume = after !== null && after[2] >= (since ?? 0)
+  const query = resume
+    ? [visitSelect, link, 'AND v.at = ?2 AND v.id > ?3 UNION ALL', visitSelect, link, 'AND v.at > ?2']
+    : [visitSelect, link, 'AND v.at >= ?2']
   const { results } = await db
-    .prepare(`SELECT v.id, l.code, v.at, v.country, v.referrer_host AS referrerHost, v.bot, v.browser
-      FROM short_link_visits v JOIN short_links l ON l.id = v.short_link_id
-      WHERE ${linkId === null ? '?1 IS NULL' : 'v.short_link_id = ?1'} AND v.at >= ?2
-      AND (?3 IS NULL OR (v.at, v.id) > (?3, ?4)) ORDER BY v.at, v.id LIMIT ${visitPageSize + 1}`)
-    .bind(linkId, since ?? 0, after?.[2] ?? null, after?.[3] ?? null)
+    .prepare([...query, 'ORDER BY at, id LIMIT', visitPageSize + 1].join(' '))
+    .bind(linkId, ...(resume ? [after[2], after[3]] : [since ?? 0]))
     .all<{ id: number; code: string; at: number } & Omit<Visit, 'bot'> & { bot: number }>()
   const last = trimLookahead(results, visitPageSize)
   return {
