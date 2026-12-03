@@ -1,8 +1,9 @@
 # Changelog
 
-## Unreleased
+## v2.17.0 — 2026-12-03
 
 - Open the bare Forge homepage while signed in to go straight to your instance's Manage catalogue. Visitors without a session still see the public homepage.
+- Upgrade: no D1 migration, binding or configuration change.
 
 ## v2.16.0 — 2026-11-30
 
