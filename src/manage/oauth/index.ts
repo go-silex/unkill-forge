@@ -13,6 +13,7 @@ import { useApiToken } from '../../core/admin'
 import { readBoundedBody } from '../../http'
 import { messages } from '../../i18n'
 import { handleMcp } from '../mcp'
+import { omitClientAssertionMetadata, refuseClientAssertion, tokenCorsHeaders } from './client-auth'
 import { authorize } from './consent'
 import { localClientPath } from './local-client'
 
@@ -142,10 +143,12 @@ export async function oauthFetch(
     OAUTH_PROVIDER: undefined,
     onRevisionCommitted: runtime.onRevisionCommitted,
   }
-  if (request.method !== 'POST' || new URL(request.url).pathname !== '/token') {
-    return provider.fetch(request, bindings, ctx)
-  }
-  return exchangeToken(provider, request, bindings, ctx)
+  const { pathname } = new URL(request.url)
+  if (request.method === 'POST' && pathname === '/token')
+    return exchangeToken(provider, request, bindings, ctx)
+  if (request.method === 'GET' && pathname === '/.well-known/oauth-authorization-server')
+    return omitClientAssertionMetadata(await provider.fetch(request, bindings, ctx))
+  return provider.fetch(request, bindings, ctx)
 }
 
 async function oauthMember(bindings: Env, claims: z.infer<typeof grant>, grantId: string) {
@@ -172,6 +175,8 @@ async function exchangeToken(
     )
   }
   const form = await tokenForm(request, body)
+  const refused = refuseClientAssertion(request, form)
+  if (refused) return refused
   if (form && form.getAll('code').length > 1) {
     return Response.json(
       { error: 'invalid_request', error_description: 'Token request has more than one code' },
@@ -270,22 +275,5 @@ function restartAuthorization(request: Request, replaced?: Response): Response {
   return Response.json(
     { error: 'invalid_grant', error_description: 'Token issuance failed; start a new authorization' },
     { status: 400, headers },
-  )
-}
-
-function tokenCorsHeaders(request: Request): Headers {
-  // Errors generated outside the provider mirror its token-endpoint CORS policy.
-  const origin = request.headers.get('Origin')
-  return new Headers(
-    origin
-      ? {
-          'Access-Control-Allow-Origin': origin,
-          'Access-Control-Allow-Methods': '*',
-          'Access-Control-Allow-Headers': 'Authorization, *',
-          'Access-Control-Max-Age': '86400',
-          'Access-Control-Expose-Headers': 'WWW-Authenticate, Retry-After',
-          Vary: 'Origin',
-        }
-      : undefined,
   )
 }
