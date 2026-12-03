@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Forge refuses OAuth client IDs and redirect URIs on its own origins. The built-in local client ID is the only exception and keeps its existing loopback callbacks. The consent badge identifies the domain used to resolve client metadata.
 - The self-hosting guide now keeps restored Forge hostnames restricted to recovery operators while they reconcile access, and moves membership reconciliation and sign-in state cleanup before the first sign-in.
 - The OAuth token and revocation endpoint rejects JWT client assertions, and discovery no longer advertises `private_key_jwt`. Public clients using PKCE can connect as before.
 - `bun run deploy -- --config <path>` now requires `run_worker_first: true` and no not-found fallback when the selected configuration uses static assets.

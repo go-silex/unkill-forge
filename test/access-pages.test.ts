@@ -22,6 +22,9 @@ const requestData = 'private-request-value'
 const clientId = 'https://client.example.test/client.json'
 const redirectUri = 'https://client.example.test/callback'
 const clientName = '<strong>Test application</strong>'
+const short = 'https://short.forge.example'
+const forgeOrigins = [read, manage, short]
+const localClientPath = '/oauth/clients/local.json'
 
 async function errorCard(response: Response, status: number, referrer = 'same-origin') {
   expect(response.status).toBe(status)
@@ -259,10 +262,10 @@ it('shows the same pending account and local sign-out form at home and consent',
   expect(location(await viewer.request('/')).pathname).toBe('/login')
 })
 
-function authPath(id = clientId, state = requestData) {
+function authPath(id = clientId, state = requestData, callback = redirectUri) {
   return `/authorize?${new URLSearchParams({
     client_id: id,
-    redirect_uri: redirectUri,
+    redirect_uri: callback,
     response_type: 'code',
     state,
     code_challenge: 'a'.repeat(43),
@@ -272,7 +275,7 @@ function authPath(id = clientId, state = requestData) {
   })}`
 }
 
-it('renders verified consent facts, escapes the client name and retains the bound Deny form', async () => {
+it('renders consent with the metadata domain and retains the bound Deny form', async () => {
   const send = runtime()
   const idp = mockProvider()
   const owner = await idp.signedIn(send, admin)
@@ -298,7 +301,9 @@ it('renders verified consent facts, escapes the client name and retains the boun
   )
   const html = await response.text()
   expect(html).toContain('forge-facts')
-  expect(html).toContain('forge-badge--ok')
+  expect(html).toContain(
+    '<span class="forge-badge forge-badge--ok">Metadata retrieved via this domain</span>',
+  )
   expect(html).toContain('<code>client.example.test</code>')
   expect(html).toContain(`${admin} (admin)`)
   expect(html).toContain('&lt;strong&gt;Test application&lt;/strong&gt;')
@@ -320,6 +325,9 @@ it('renders verified consent facts, escapes the client name and retains the boun
   expect(resumed.headers.get('Content-Language')).toBe('fr')
   const french = await resumed.text()
   expect(french).toContain('<html lang="fr">')
+  expect(french).toContain(
+    '<span class="forge-badge forge-badge--ok">Métadonnées récupérées via ce domaine</span>',
+  )
   expect(french).not.toContain(state)
   expect(html).toMatch(
     /method="post" action="\/authorize".*name="decision" value="deny".*name="decision" value="approve"/s,
@@ -334,6 +342,93 @@ it('renders verified consent facts, escapes the client name and retains the boun
   expect(location(denied).searchParams.get('state')).toBe(state)
   expect(location(denied).searchParams.get('error')).toBe('access_denied')
   await errorCard(await owner.post('/authorize', { consent, decision: 'deny' }), 400)
+})
+
+async function expectOriginRefusal(response: Response) {
+  expect(response.headers.has('Location')).toBe(false)
+  const html = await errorCard(response, 400)
+  expect(html).toContain('Invalid authorization request')
+  expect(html).not.toContain('action="/authorize"')
+  expect(html).not.toContain('name="consent"')
+}
+
+it('refuses Forge-origin client IDs before fetching metadata for signed-in consent', async () => {
+  const send = runtime({ SHORT_ORIGIN: short })
+  const owner = await mockProvider().signedIn(send, admin)
+  const outbound = vi.fn(async () => new Response(null, { status: 503 }))
+  vi.stubGlobal('fetch', outbound)
+  const local = `${manage}${localClientPath}`
+  for (const id of [
+    ...forgeOrigins.map((origin) => `${origin}/client.json`),
+    `${local}?test=1`,
+    `${local}#test`,
+    `${manage}/oauth/clients/other.json`,
+    `${read}${localClientPath}`,
+    `${manage}/oauth/clients/Local.json`,
+    `${manage.toUpperCase()}${localClientPath}`,
+    `${manage}/oauth/clients/%6cocal.json`,
+  ]) {
+    await expectOriginRefusal(await owner.request(authPath(id)))
+    expect(outbound, id).not.toHaveBeenCalled()
+  }
+})
+
+async function replaceConsentRequest(path: string) {
+  const updated = await configuredEnv()
+    .DB.prepare('UPDATE oauth_consents SET request_url = ?')
+    .bind(new URL(path, manage).href)
+    .run()
+  expect(updated.meta.changes).toBe(1)
+}
+
+async function expectNoAuthorizationGrant() {
+  const { keys } = await configuredEnv().OAUTH_KV.list({ prefix: 'grant:' })
+  expect(keys).toEqual([])
+}
+
+it('refuses persisted Forge-origin client IDs before reparsing approval', async () => {
+  const send = runtime({ SHORT_ORIGIN: short, ALLOW_DCR: 'true' })
+  const owner = await mockProvider().signedIn(send, admin)
+  const outbound = vi.fn(async () => new Response(null, { status: 503 }))
+  vi.stubGlobal('fetch', outbound)
+  for (const origin of forgeOrigins) {
+    const consent = await registeredConsent(send, owner)
+    await replaceConsentRequest(authPath(`${origin}/client.json`))
+    await expectOriginRefusal(await owner.post('/authorize', { consent, decision: 'approve' }))
+    expect(outbound, origin).not.toHaveBeenCalled()
+    await expectNoAuthorizationGrant()
+  }
+})
+
+it.each(['CIMD', 'DCR'])('refuses Forge-origin callbacks on GET and POST consent for %s', async (kind) => {
+  const send = runtime({ SHORT_ORIGIN: short, ALLOW_DCR: 'true' })
+  const owner = await mockProvider().signedIn(send, admin)
+  const ownCallbacks = forgeOrigins.map((origin) => `${origin}/callback`)
+  const callbacks = [redirectUri, ...ownCallbacks]
+  const externalId = 'https://client.example.test/consent-client.json'
+  const id = kind === 'CIMD' ? externalId : await registerConsentClient(send, callbacks)
+  const outbound = vi.fn(async (input: RequestInfo | URL) =>
+    input === externalId
+      ? Response.json({ client_id: externalId, client_name: clientName, redirect_uris: callbacks })
+      : new Response(null, { status: 503 }),
+  )
+  vi.stubGlobal('fetch', outbound)
+  for (const callback of ownCallbacks) {
+    const allowed = await owner.request(authPath(id))
+    expect(allowed.status).toBe(200)
+    const consent = formValue(await allowed.text(), 'consent')
+    const fetchesBeforeRefusal = outbound.mock.calls.length
+    if (kind === 'CIMD') expect(fetchesBeforeRefusal).toBeGreaterThan(0)
+
+    const refused = authPath(id, requestData, callback)
+    await expectOriginRefusal(await owner.request(refused))
+    expect(outbound, callback).toHaveBeenCalledTimes(fetchesBeforeRefusal)
+
+    await replaceConsentRequest(refused)
+    await expectOriginRefusal(await owner.post('/authorize', { consent, decision: 'approve' }))
+    expect(outbound, callback).toHaveBeenCalledTimes(fetchesBeforeRefusal)
+    await expectNoAuthorizationGrant()
+  }
 })
 
 it('keeps malformed, unresolvable and unavailable authorization requests distinct', async () => {
@@ -368,14 +463,19 @@ it('keeps malformed, unresolvable and unavailable authorization requests distinc
   await errorCard(unsupported, 400)
 })
 
-async function registeredConsent(send: Handle, owner: Browser) {
+async function registerConsentClient(send: Handle, callbacks = [redirectUri]) {
   const registered = await send('/register', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ redirect_uris: [redirectUri], token_endpoint_auth_method: 'none' }),
+    body: JSON.stringify({ redirect_uris: callbacks, token_endpoint_auth_method: 'none' }),
   })
   expect(registered.status).toBe(201)
   const { client_id } = await registered.json<{ client_id: string }>()
+  return client_id
+}
+
+async function registeredConsent(send: Handle, owner: Browser) {
+  const client_id = await registerConsentClient(send)
   const response = await owner.request(authPath(client_id))
   expect(response.status).toBe(200)
   return formValue(await response.text(), 'consent')
