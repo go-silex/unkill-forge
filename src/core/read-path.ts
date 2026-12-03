@@ -1,6 +1,8 @@
 import { base64url } from 'jose'
 import { validShareKey } from './share-keys'
 
+export const publicHome = '/?public=1'
+
 // The URL path encodes each published POSIX segment independently.
 export function artefactPath(pathname: string) {
   const match = /^\/a\/([a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?)(?:\/(.*))?$/.exec(pathname)

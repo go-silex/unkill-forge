@@ -3,6 +3,7 @@ import { CardLink, ErrorCard } from '../access-card'
 import { forgePageSources } from '../brand'
 import { BrandBlock } from '../brand-block'
 import type { Config } from '../config'
+import { publicHome } from '../core/read-path'
 import { DocumentHead } from '../head'
 import { messages } from '../i18n'
 import { readHeaders } from './headers'
@@ -19,10 +20,10 @@ export function statusPage(config: Config, lead: string, status: 404 | 503, head
       config={config}
       status={status}
       lead={lead}
-      languageReturn="/"
+      languageReturn={publicHome}
       actions={
         <>
-          <CardLink href="/" primary>
+          <CardLink href={publicHome} primary>
             {t.access.home}
           </CardLink>
           <CardLink href={new URL('/artefacts', config.manageOrigin).href}>{t.signIn}</CardLink>

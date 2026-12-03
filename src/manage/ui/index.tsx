@@ -21,8 +21,9 @@ import {
 } from '../../core/admin'
 import { countInvites, createInvite, inviteKey, listInvites, revokeInvite } from '../../core/invites'
 import { adminCountLimit } from '../../core/pagination'
+import { publicHome } from '../../core/read-path'
 import { time } from '../../dates'
-import { readForm } from '../../http'
+import { isDocumentNavigation, readForm } from '../../http'
 import { messages } from '../../i18n'
 import { isUnambiguousBrowserPath, manageError, PendingAccess, SignIn } from '../access'
 import { openInvite, requireBrowserSession, returnPath } from '../login'
@@ -147,7 +148,12 @@ app.get('/invite/:token', async (c) => {
 })
 
 app.get('/', async (c) => {
-  const session = await requireBrowserSession(c.req.raw, c.env)
+  const request = c.req.raw
+  const anonymousLocation =
+    c.req.query('from') === 'read' && isDocumentNavigation(request)
+      ? `${c.env.config.readOrigin}${publicHome}`
+      : undefined
+  const session = await requireBrowserSession(request, c.env, anonymousLocation)
   if (session instanceof Response) return session
   if (session.member.status === 'active') return c.redirect('/artefacts', 303)
   return c.html(html`<!doctype html>${<PendingAccess config={c.env.config} member={session.member} />}`)
