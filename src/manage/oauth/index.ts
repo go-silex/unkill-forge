@@ -1,20 +1,20 @@
 import { OAuthError, type OAuthHelpers, OAuthProvider } from '@cloudflare/workers-oauth-provider'
 import { z } from 'zod'
 import type { Config, Env, Runtime } from '../../config'
+import { activeMember, type Member } from '../../core'
+import { useApiToken } from '../../core/admin'
 import {
-  activeMember,
   grantMember,
-  type Member,
   recordAuthorizationCodeReplay,
   redeemAuthorizationCode,
   releaseAuthorizationCode,
-} from '../../core'
-import { useApiToken } from '../../core/admin'
+} from '../../core/oauth-grants'
 import { readBoundedBody } from '../../http'
 import { messages } from '../../i18n'
 import { handleMcp } from '../mcp'
 import { omitClientAssertionMetadata, refuseClientAssertion, tokenCorsHeaders } from './client-auth'
 import { authorize } from './consent'
+import { recordRevokedGrants, UnrecordedRevocation } from './grant-revocations'
 import { tokenRequestProblem } from './origins'
 
 const grant = z.object({
@@ -180,7 +180,7 @@ async function exchangeToken(
       { status: 400, headers: tokenCorsHeaders(request) },
     )
   }
-  const kv = bindings.OAUTH_KV
+  const kv = recordRevokedGrants(bindings.OAUTH_KV, bindings.DB, form)
   bindings.redemption = redemption
   bindings.OAUTH_KV = new Proxy(kv, {
     get(target, key) {
@@ -212,6 +212,7 @@ async function exchangeToken(
       ctx,
     )
   } catch (error) {
+    if (error instanceof UnrecordedRevocation) return error.response(tokenCorsHeaders(request))
     if (!redemption.grantId) throw error
     return restartAuthorization(request)
   }

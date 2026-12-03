@@ -37,11 +37,11 @@ The daily 03:00 UTC trigger calls core with a cutoff no later than the current t
 
 - **Login flows, uploads, invite contexts and invites:** Remove up to 128 rows per table at or before recorded expiry. Upload cleanup never deletes R2 objects; a claimed PUT gets a separate one-hour streaming window.
 - **Sessions, handoffs, OAuth consents and UI flashes:** Remove up to 128 rows per table at least one day after expiry, without extending authorization. Children drain before parent sessions and invites to avoid unbounded cascades.
-- **Identity revocations:** Remove up to 128 markers at least eight days old. This covers the seven-day OAuth grant cap plus authorization-code lifetime and clock margin. Browser session revocation is recorded directly on the session.
+- **Identity and OAuth grant revocations:** Remove up to 128 markers per table at least eight days old. This covers the seven-day OAuth grant cap plus authorization-code lifetime and clock margin. Browser session revocation is recorded directly on the session.
 - **History:** Visit at most 64 artefacts and prune up to two outdated live revisions in D1 per run. Live read/restore cutoff and at-publish pruning remain in force. Keep soft-deleted manifests until restore or purge so purge can stage their hashes.
 - **Deleted artefacts:** Register up to eight artefacts soft-deleted strictly more than 30 days ago. Advance up to three purge steps, oldest attempt first, including registered admin purges that already removed their artefact rows.
 
-The schedule reserves 13 D1 calls for sweeps and 10 per purge step, capped at 45 calls, including failed attempts (each D1 batch is one call). A lone job can progress three pages per run, but queued jobs share that rate. Each step removes at most 256 rows per dependent table and processes at most 64 candidate blob hashes. Thirty days marks eligibility, not a deadline for physical deletion.
+The schedule reserves 14 D1 calls for sweeps and 10 per purge step, capped at 45 calls, including failed attempts (each D1 batch is one call). A lone job can progress three pages per run, but queued jobs share that rate. Each step removes at most 256 rows per dependent table and processes at most 64 candidate blob hashes. Thirty days marks eligibility, not a deadline for physical deletion.
 
 Share-link visits are kept while the link row exists, including after revocation. Purge drains visits in bounded steps before deleting their share links.
 

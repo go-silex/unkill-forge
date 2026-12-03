@@ -7,13 +7,14 @@ const revisionPage = 64
 const revisionsPerRun = 2
 const deletedPage = 8
 const d1CallCeiling = 45
-// Nine expiry statements plus two calls each for revision and deleted-artefact sweeps.
-const sweepD1Calls = 13
+// Ten expiry statements plus two calls each for revision and deleted-artefact sweeps.
+const sweepD1Calls = 14
 // One queue claim plus up to nine calls in the registered purge step, including lease release.
 const purgeD1Calls = 10
 const sessionCleanupGraceMs = 86_400_000
-// OAuth grants start their seven-day cap at code exchange, after consent. Allow another day
-// for the short-lived authorization code and clock skew; logout JWTs are only valid for five minutes.
+// OAuth grants start their seven-day cap at code exchange, after consent. Allow another day for the
+// short-lived authorization code and clock skew; logout JWTs are only valid for five minutes. A
+// grant keeps its original cap, so its revocation record can expire on the same schedule.
 const revocationRetentionMs = 8 * 86_400_000
 
 async function expire(db: D1Database, table: string, before: number, column = 'expires_at', guard = '') {
@@ -164,6 +165,9 @@ export async function maintain(runtime: Runtime, now: number) {
   )
   await task('identity revocations', () =>
     expire(db, 'identity_revocations', now - revocationRetentionMs, 'received_at'),
+  )
+  await task('OAuth grant revocations', () =>
+    expire(db, 'oauth_grant_revocations', now - revocationRetentionMs, 'revoked_at'),
   )
   await task('revisions', () => pruneRevisions(runtime))
   await task('deleted artefacts', () => queueDeleted(db, now - deletedRetentionMs))

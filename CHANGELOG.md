@@ -8,6 +8,8 @@
 - `bun run deploy -- --config <path>` now requires `run_worker_first: true` and no not-found fallback when the selected configuration uses static assets.
 - Resolve a relative theme asset directory in a selected Wrangler environment from the external config file's directory.
 - Short-link visit export reads only the requested page: each `list_short_link_visits` page starts its D1 index search at the cursor, including when visits share a millisecond, instead of reading the earlier pages again. `list_short_links` and `list_artefacts` pages also start at their cursor. Results, order and cursors are unchanged.
+- Revoking an OAuth refresh token (RFC 7009) now records its grant in D1 before deleting it, so the grant stays refused for refresh and MCP requests. If the record cannot be written, the revocation answers 503 and can be retried. Revoking with a refresh token that is neither the grant's current nor its previous one still answers 200 without effect. Daily maintenance removes these records after eight days.
+- Upgrade: apply D1 migration `0016_oauth_grant_revocations.sql` (`bun run deploy` applies it first). The previous Worker keeps working during rollout. No binding or configuration change.
 
 ## v2.17.0 — 2026-12-03
 
