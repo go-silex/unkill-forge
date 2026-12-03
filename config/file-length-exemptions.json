@@ -1,7 +1,7 @@
 {
   "src/brand.ts": 387,
   "src/core/artefacts.ts": 1351,
-  "src/core/index.ts": 440,
+  "src/core/index.ts": 385,
   "src/i18n.ts": 767,
   "src/manage/login/index.ts": 417,
   "src/manage/login/providers.ts": 372,

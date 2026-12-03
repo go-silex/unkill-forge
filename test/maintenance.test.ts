@@ -104,6 +104,13 @@ const expiryCases = [
       SELECT 'team', n, 'subject', ? + n - 129 FROM fixture_numbers`,
     read: 'SELECT received_at AS expiry FROM identity_revocations',
   },
+  {
+    table: 'oauth_grant_revocations',
+    cutoff: revokedCutoff,
+    insert: `INSERT INTO oauth_grant_revocations (grant_id, revoked_at)
+      SELECT n, ? + n - 129 FROM fixture_numbers`,
+    read: 'SELECT revoked_at AS expiry FROM oauth_grant_revocations',
+  },
 ]
 
 it.each(expiryCases)(
@@ -313,7 +320,7 @@ it('reserves the whole cron below 45 D1 calls with three worst-case purge steps'
       calls++
     }),
   })
-  expect(calls).toBe(43)
+  expect(calls).toBe(44)
   expect(calls).toBeLessThanOrEqual(45)
   expect(await db.prepare('SELECT count(*) AS n FROM purge_candidates').first('n')).toBe(3)
   expect(await db.prepare('SELECT count(*) AS n FROM artefacts').first('n')).toBe(0)

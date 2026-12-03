@@ -353,61 +353,6 @@ export function activeMember(db: D1Database, memberId: string): Promise<Member |
     .first<Member>()
 }
 
-export function grantMember(db: D1Database, grant: Grant, grantId: string): Promise<Member | null> {
-  return db
-    .prepare(`SELECT m.id, m.kind, m.name, m.email, m.role, m.status FROM members m
-    JOIN identities i ON m.id = i.member_id WHERE m.id = ? AND i.provider = ? AND i.subject = ? AND m.status = 'active'
-    AND m.generation = ?
-    AND NOT EXISTS (SELECT 1 FROM identity_revocations r WHERE r.provider = i.provider AND r.received_at >= ?
-      AND ((r.sid IS NULL AND r.subject = i.subject) OR (r.sid = ? AND (r.subject IS NULL OR r.subject = i.subject))))
-    AND NOT EXISTS (SELECT 1 FROM oauth_code_replays WHERE grant_id = ?)`)
-    .bind(
-      grant.memberId,
-      grant.provider,
-      grant.subject,
-      grant.generation,
-      grant.grantedAt,
-      grant.sid,
-      grantId,
-    )
-    .first<Member>()
-}
-
-function codeReplayStatement(db: D1Database, grantId: string): D1PreparedStatement {
-  return db
-    .prepare(`INSERT OR IGNORE INTO oauth_code_replays (grant_id)
-      SELECT grant_id FROM oauth_code_redemptions WHERE grant_id = ?`)
-    .bind(grantId)
-}
-
-export async function recordAuthorizationCodeReplay(db: D1Database, grantId: string): Promise<void> {
-  await codeReplayStatement(db, grantId).run()
-}
-
-export async function redeemAuthorizationCode(
-  db: D1Database,
-  grantId: string,
-  now: number,
-): Promise<boolean> {
-  const [, reservation] = await db.batch([
-    codeReplayStatement(db, grantId),
-    db
-      .prepare(`INSERT OR IGNORE INTO oauth_code_redemptions (grant_id, redeemed_at)
-        SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM oauth_code_replays WHERE grant_id = ?)`)
-      .bind(grantId, now, grantId),
-  ])
-  return reservation?.meta.changes === 1
-}
-
-export async function releaseAuthorizationCode(db: D1Database, grantId: string): Promise<boolean> {
-  const { meta } = await db
-    .prepare(`DELETE FROM oauth_code_redemptions WHERE grant_id = ?
-      AND NOT EXISTS (SELECT 1 FROM oauth_code_replays WHERE grant_id = ?)`)
-    .bind(grantId, grantId)
-    .run()
-  return meta.changes === 1
-}
-
 export async function putConsent(
   db: D1Database,
   tokenHash: string,

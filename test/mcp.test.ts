@@ -60,6 +60,28 @@ function withKvPut(
   })
 }
 
+function faultyDb(fails: (query: string) => boolean): D1Database {
+  // Selected statements reject at `run`, where D1 reports a failed write.
+  const rejecting = (statement: D1PreparedStatement): D1PreparedStatement =>
+    new Proxy(statement, {
+      get(target, key) {
+        if (key === 'bind') return (...values: unknown[]) => rejecting(target.bind(...values))
+        if (key === 'run') return () => Promise.reject(new Error('Injected D1 write failure'))
+        const value = Reflect.get(target, key)
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    })
+  return new Proxy(bindings.DB, {
+    get(target, key) {
+      if (key === 'prepare') {
+        return (query: string) => (fails(query) ? rejecting(target.prepare(query)) : target.prepare(query))
+      }
+      const value = Reflect.get(target, key)
+      return typeof value === 'function' ? value.bind(target) : value
+    },
+  })
+}
+
 async function token(send: Handle, params: Record<string, string>, origin?: string) {
   return send('/token', {
     method: 'POST',
@@ -167,6 +189,8 @@ async function authorize(
         refresh_token: refreshToken,
         resource,
       }),
+    revoke: (refreshToken: string, origin?: string) =>
+      token(send, { token: refreshToken, token_type_hint: 'refresh_token', client_id: clientId }, origin),
   }
 }
 
@@ -690,29 +714,26 @@ describe('OAuth with DCR enabled for this runtime only', () => {
     await expectInvalidGrant(await grant.refresh(issued.refresh_token))
   })
 
-  it.each(['D1 replay marker', 'missing KV grant'])(
-    'refuses late-overlap tokens using the %s even if the other check cannot detect replay',
-    async (signal) => {
+  it.each([
+    { signal: 'D1 replay marker', replayMarker: true, revocationMarker: false, kvDelete: false },
+    { signal: 'D1 grant revocation', replayMarker: false, revocationMarker: true, kvDelete: false },
+    { signal: 'missing KV grant', replayMarker: false, revocationMarker: false, kvDelete: true },
+  ])(
+    'refuses late-overlap tokens using only the $signal',
+    async ({ replayMarker, revocationMarker, kvDelete }) => {
       const reached = Promise.withResolvers<void>()
       const resume = Promise.withResolvers<void>()
       let hold = false
-      let failMarker = false
-      let markerAttempts = 0
+      let faults = false
+      let replayAttempts = 0
       let grantKey = ''
-      const db = new Proxy(bindings.DB, {
-        get(target, key) {
-          if (key === 'prepare') {
-            return (query: string) => {
-              if (failMarker && query.startsWith('INSERT OR IGNORE INTO oauth_code_replays')) {
-                markerAttempts += 1
-                throw new Error('Injected replay marker write failure')
-              }
-              return target.prepare(query)
-            }
-          }
-          const value = Reflect.get(target, key)
-          return typeof value === 'function' ? value.bind(target) : value
-        },
+      const db = faultyDb((query) => {
+        if (!faults) return false
+        if (query.startsWith('INSERT OR IGNORE INTO oauth_code_replays')) {
+          replayAttempts += 1
+          return !replayMarker
+        }
+        return !revocationMarker && query.startsWith('INSERT OR IGNORE INTO oauth_grant_revocations')
       })
       const send = withKvPut(
         async (key, write) => {
@@ -728,7 +749,7 @@ describe('OAuth with DCR enabled for this runtime only', () => {
         {
           db,
           delete: async (key) => {
-            if (signal === 'D1 replay marker' && key === grantKey) return
+            if (!kvDelete && key === grantKey) return
             await bindings.OAUTH_KV.delete(key)
           },
         },
@@ -744,21 +765,19 @@ describe('OAuth with DCR enabled for this runtime only', () => {
             throw new Error('First exchange issued tokens before the second exchange started')
           }),
         ])
-        failMarker = signal === 'missing KV grant'
+        faults = true
         const replay = await grant.exchange()
         expect(replay.status).toBe(400)
         expect(await replay.json()).toMatchObject({
           error: 'invalid_grant',
           error_description: 'Authorization code already used',
         })
-        if (failMarker) {
-          expect(markerAttempts).toBe(3)
-          expect(await bindings.OAUTH_KV.get(grantKey)).toBeNull()
-        } else {
-          expect(await bindings.OAUTH_KV.get(grantKey)).not.toBeNull()
-        }
+        // A failed replay marker write is attempted three times.
+        expect(replayAttempts).toBe(replayMarker ? 1 : 3)
+        if (kvDelete) expect(await bindings.OAUTH_KV.get(grantKey)).toBeNull()
+        else expect(await bindings.OAUTH_KV.get(grantKey)).not.toBeNull()
       } finally {
-        failMarker = false
+        faults = false
         resume.resolve()
       }
       const issued = await tokens(await first)
@@ -766,6 +785,76 @@ describe('OAuth with DCR enabled for this runtime only', () => {
       await expectInvalidGrant(await grant.refresh(issued.refresh_token))
     },
   )
+
+  it('records a refresh-token revocation in D1 before the KV grant is deleted and refuses the grant from D1', async () => {
+    let grantKey = ''
+    let grantId = ''
+    let recordedBeforeDeletion: boolean | undefined
+    const send = withKvPut((_key, write) => write(), {
+      delete: async (key) => {
+        if (key === grantKey) {
+          const row = await bindings.DB.prepare('SELECT 1 FROM oauth_grant_revocations WHERE grant_id = ?')
+            .bind(grantId)
+            .first()
+          recordedBeforeDeletion ??= row !== null
+        }
+        await bindings.OAUTH_KV.delete(key)
+      },
+    })
+    const b = await mockProvider().signedIn(send, 'oauth-revoked')
+    const grant = await authorize(send, b, false)
+    const issued = await tokens(await grant.refresh((await tokens(await grant.exchange())).refresh_token))
+    const [userId = '', id = ''] = issued.access_token.split(':')
+    grantId = id
+    grantKey = `grant:${userId}:${grantId}`
+    // Save the grant's KV records to restore them after the revocation.
+    const saved = new Map<string, string>()
+    const tokenKeys = await bindings.OAUTH_KV.list({ prefix: `token:${userId}:${grantId}:` })
+    for (const key of [grantKey, ...tokenKeys.keys.map(({ name }) => name)]) {
+      const value = await bindings.OAUTH_KV.get(key)
+      if (value !== null) saved.set(key, value)
+    }
+    expect([...saved.keys()]).toContain(grantKey)
+
+    expect((await grant.revoke(issued.refresh_token)).status).toBe(200)
+    expect(recordedBeforeDeletion).toBe(true)
+    expect(await bindings.OAUTH_KV.get(grantKey)).toBeNull()
+    expect((await mcpCall(send, issued.access_token)).status).toBe(401)
+    await expectInvalidGrant(await grant.refresh(issued.refresh_token))
+
+    await Promise.all(Array.from(saved, ([key, value]) => bindings.OAUTH_KV.put(key, value)))
+    expect((await mcpCall(send, issued.access_token)).status).toBe(401)
+    await expectInvalidGrant(await grant.refresh(issued.refresh_token))
+
+    // The same KV records work without the D1 revocation, so the refusals above come from D1.
+    await Promise.all(Array.from(saved, ([key, value]) => bindings.OAUTH_KV.put(key, value)))
+    await bindings.DB.prepare('DELETE FROM oauth_grant_revocations WHERE grant_id = ?').bind(grantId).run()
+    expect(await whoami(send, issued.access_token)).toMatchObject({ name: 'oauth-revoked' })
+    await tokens(await grant.refresh(issued.refresh_token))
+  })
+
+  it('answers 503 and keeps the grant when a refresh-token revocation cannot be recorded', async () => {
+    let fail = false
+    const send = withKvPut((_key, write) => write(), {
+      db: faultyDb((query) => fail && query.startsWith('INSERT OR IGNORE INTO oauth_grant_revocations')),
+    })
+    const b = await mockProvider().signedIn(send, 'oauth-revoke-retry')
+    const grant = await authorize(send, b, false)
+    const issued = await tokens(await grant.exchange())
+    const [userId = '', grantId = ''] = issued.access_token.split(':')
+    const grantKey = `grant:${userId}:${grantId}`
+    fail = true
+    const origin = 'https://revocation-client.example'
+    const failed = await grant.revoke(issued.refresh_token, origin)
+    expect(failed.status).toBe(503)
+    expect(failed.headers.get('Access-Control-Allow-Origin')).toBe(origin)
+    expect(await failed.json()).toMatchObject({ error: 'temporarily_unavailable' })
+    expect(await bindings.OAUTH_KV.get(grantKey)).not.toBeNull()
+    fail = false
+    expect((await grant.revoke(issued.refresh_token)).status).toBe(200)
+    expect(await bindings.OAUTH_KV.get(grantKey)).toBeNull()
+    await expectInvalidGrant(await grant.refresh(issued.refresh_token))
+  })
 
   it('revokes the consent session and its grants for a logout carrying both sub and sid', async () => {
     const send = runtime({ ALLOW_DCR: 'true' })
