@@ -190,20 +190,27 @@ describe('MCP discovery and bot credentials', () => {
     expect(await resourceMetadata.json()).toMatchObject({ resource, authorization_servers: [manage] })
     const authorizationMetadata = await send('/.well-known/oauth-authorization-server')
     expect(authorizationMetadata.status).toBe(200)
-    const metadata = await authorizationMetadata.json()
+    const metadata = await authorizationMetadata.json<{ token_endpoint_auth_methods_supported: string[] }>()
     expect(metadata).toMatchObject({
       issuer: manage,
       authorization_endpoint: `${manage}/authorize`,
       token_endpoint: `${manage}/token`,
+      revocation_endpoint: `${manage}/token`,
       code_challenge_methods_supported: expect.arrayContaining(['S256']),
-      token_endpoint_auth_methods_supported: expect.arrayContaining(['none']),
+      token_endpoint_auth_methods_supported: expect.arrayContaining([
+        'none',
+        'client_secret_basic',
+        'client_secret_post',
+      ]),
       client_id_metadata_document_supported: true,
     })
+    expect(metadata.token_endpoint_auth_methods_supported).toHaveLength(3)
+    expect(metadata).not.toHaveProperty('token_endpoint_auth_signing_alg_values_supported')
     expect(metadata).not.toHaveProperty('registration_endpoint')
     expect((await register(send)).status).toBe(404)
   })
 
-  it('exchanges a CIMD client code and uses MCP with DCR disabled', async () => {
+  it('exchanges, refreshes and revokes tokens for a public CIMD client with DCR disabled', async () => {
     const send = runtime()
     const idp = mockProvider()
     const clientId = 'https://client.example/metadata.json'
@@ -215,7 +222,20 @@ describe('MCP discovery and bot credentials', () => {
     const owner = await idp.signedIn(send, admin)
     const grant = await authorize(send, owner, false, clientId)
     const issued = await tokens(await grant.exchange())
-    expect(await whoami(send, issued.access_token)).toMatchObject({ kind: 'human', role: 'admin' })
+    const person = await whoami(send, issued.access_token)
+    expect(person).toMatchObject({ kind: 'human', role: 'admin' })
+    const rotated = await tokens(await grant.refresh(issued.refresh_token))
+    expect(rotated.refresh_token).not.toBe(issued.refresh_token)
+    expect(await whoami(send, rotated.access_token)).toEqual(person)
+
+    const revoked = await token(send, {
+      client_id: clientId,
+      token: rotated.refresh_token,
+      token_type_hint: 'refresh_token',
+    })
+    expect(revoked.status).toBe(200)
+    expect((await mcpCall(send, rotated.access_token)).status).toBe(401)
+    await expectInvalidGrant(await grant.refresh(rotated.refresh_token))
   })
 
   it('refuses a CIMD client while its document host fails, without a last-good copy', async () => {
@@ -368,6 +388,59 @@ describe('MCP discovery and bot credentials', () => {
     expect((await owner.post('/admin/members', { action: 'reinstate', id: memberId })).status).toBe(303)
     expect((await mcpCall(send, second)).status).toBe(401)
     expect((await whoami(send, await mint('Token after reinstatement'))).id).toBe(memberId)
+  })
+})
+
+const placeholder = 'test'
+
+describe.each<{ operation: string; params: Record<string, string> }>([
+  {
+    operation: 'code exchange',
+    params: {
+      grant_type: 'authorization_code',
+      code: placeholder,
+      redirect_uri: redirectUri,
+      code_verifier: placeholder,
+      resource,
+    },
+  },
+  {
+    operation: 'refresh',
+    params: { grant_type: 'refresh_token', refresh_token: placeholder, resource },
+  },
+  {
+    operation: 'revocation',
+    params: { token: placeholder, token_type_hint: 'refresh_token' },
+  },
+])('OAuth $operation', ({ params }) => {
+  it.each<{ variant: string; fields: Record<string, string> }>([
+    {
+      variant: 'both assertion fields',
+      fields: { client_assertion: placeholder, client_assertion_type: placeholder },
+    },
+    { variant: 'assertion only', fields: { client_assertion: placeholder } },
+    { variant: 'type only', fields: { client_assertion_type: placeholder } },
+    { variant: 'empty assertion only', fields: { client_assertion: '' } },
+    { variant: 'empty type only', fields: { client_assertion_type: '' } },
+  ])('rejects $variant before fetching or writing to KV', async ({ fields }) => {
+    const put = vi.fn(async (_key: string, write: () => Promise<void>) => write())
+    const outboundFetch = vi.fn(async () => new Response(null, { status: 503 }))
+    vi.stubGlobal('fetch', outboundFetch)
+    const keysBefore = (await bindings.OAUTH_KV.list()).keys.length
+    const origin = new URL(redirectUri).origin
+    const response = await token(
+      withKvPut(put),
+      { ...params, ...fields, client_id: 'https://client.example/metadata.json' },
+      origin,
+    )
+
+    expect(response.status).toBe(400)
+    expect(await response.json()).toMatchObject({ error: 'invalid_client' })
+    expect(response.headers.get('Access-Control-Allow-Origin')).toBe(origin)
+    expect(response.headers.get('Vary')).toContain('Origin')
+    expect(outboundFetch).not.toHaveBeenCalled()
+    expect(put).not.toHaveBeenCalled()
+    expect((await bindings.OAUTH_KV.list()).keys).toHaveLength(keysBefore)
   })
 })
 

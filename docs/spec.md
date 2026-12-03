@@ -266,6 +266,7 @@ Endpoint `https://<manage>/mcp`: Streamable HTTP, stateless, JSON responses. Two
 
 - OAuth 2.1 with PKCE (S256); the endpoint answers `401` with RFC 9728 resource metadata.
 - Clients identify by Client ID Metadata Document (fetched with `global_fetch_strictly_public`), advertised together with `none` client authentication so Claude uses it. Forge turns off the provider's last-good copy: a document is reused only for its HTTP cache lifetime (at most seven days), after which a failing host refuses the client. Dynamic Client Registration stays off unless Gate 0 shows that a required client cannot use CIMD; when enabled, a registration keeps only the grant types Forge supports.
+- CIMD clients use `none`. Registered clients can also use `client_secret_basic` or `client_secret_post`. The token endpoint, also used for revocation, does not accept `private_key_jwt` client authentication.
 - Redirect URIs match exactly, except loopback hosts, which match on any port.
 - Authorization runs on the manage host: the person signs in (§10) and approves the consent page. Consent is always shown, with the verified client identity (the CIMD URL host, or "unverified client" otherwise) and the redirect host. Loopback redirects get an explicit warning. Approval consumes a single-use form token bound to the login session and authorization request.
 - The Forge-hosted local CIMD describes a generic local application, not a verified identity. Consent labels it unverified and displays the redirect's loopback port.

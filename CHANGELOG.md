@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The OAuth token and revocation endpoint rejects JWT client assertions, and discovery no longer advertises `private_key_jwt`. Public clients using PKCE can connect as before.
+
 ## v2.17.0 — 2026-12-03
 
 - Open the bare Forge homepage while signed in to go straight to your instance's Manage catalogue. Visitors without a session still see the public homepage.
