@@ -9,7 +9,7 @@ import { galleryPreviewSlugs } from '../core/gallery-previews'
 import { galleryQueryLimit, gallerySearch } from '../core/gallery-search'
 import { handoffChallenge, readBoundSession, redeemHandoff, validHandoffState } from '../core/handoffs'
 import { randomSecret } from '../core/index'
-import { artefactPath, maxReadReturnLength, readReturnPath, sharePath } from '../core/read-path'
+import { artefactPath, maxReadReturnLength, publicHome, readReturnPath, sharePath } from '../core/read-path'
 import { time } from '../dates'
 import { Gallery, GalleryViews, galleryView } from '../gallery'
 import { DocumentHead } from '../head'
@@ -27,6 +27,7 @@ const readSessionCookie = '__Host-forge'
 const callback = '/_forge/session'
 // Form encoding can triple the bounded return value; leave room for the fixed handoff fields.
 const handoffBodyLimit = 32 * 1024
+const homeViewPaths = { path: '/', emptyPath: publicHome }
 
 function redirect(location: string, status = 302, cookies: string[] = []) {
   const headers = readHeaders()
@@ -48,7 +49,7 @@ async function home(runtime: Runtime, url: URL, head: boolean, ctx: ExecutionCon
         variant="landing"
         title={name}
         lead={brand.landingText}
-        languageReturn="/"
+        languageReturn={publicHome}
         actions={
           <CardLink href={signIn} primary>
             {t.signIn}
@@ -59,7 +60,6 @@ async function home(runtime: Runtime, url: URL, head: boolean, ctx: ExecutionCon
     )
   }
   const params = url.searchParams
-
   const { query: q, matches: matchesQuery } = gallerySearch(params)
   const view = galleryView(params.get('view'))
   const entries = await publicArtefacts(runtime, ctx)
@@ -79,7 +79,7 @@ async function home(runtime: Runtime, url: URL, head: boolean, ctx: ExecutionCon
     : entries
   const viewParams = new URLSearchParams(q ? { q } : undefined)
   if (tag) viewParams.set('tag', tag)
-  const clear = view === 'list' ? '/?view=list' : '/'
+  const clear = view === 'list' ? '/?view=list' : publicHome
   const languageQuery = viewParams.toString()
   if (tag && !publicTags.has(tag)) viewParams.delete('tag')
   const languageReturn = languageQuery ? `/?${languageQuery}${view === 'list' ? '&view=list' : ''}` : clear
@@ -139,7 +139,7 @@ async function home(runtime: Runtime, url: URL, head: boolean, ctx: ExecutionCon
               <p class="forge-public-count">
                 {t.read.documents(entries.length, filtered ? matches.length : undefined)}
               </p>
-              <GalleryViews path="/" params={viewParams} view={view} labels={t.views} />
+              <GalleryViews {...homeViewPaths} params={viewParams} view={view} labels={t.views} />
             </div>
             {entries.length === 0 ? (
               <p class="forge-empty">{t.read.noArtefacts}</p>

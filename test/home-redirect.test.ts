@@ -1,6 +1,8 @@
 import { env } from 'cloudflare:test'
 import { expect, it, vi } from 'vitest'
 import {
+  Browser,
+  formValue,
   type Handle,
   issuer,
   location,
@@ -17,6 +19,7 @@ setupStorage()
 setupOidc()
 
 const directNavigation = { ...navigation, 'Sec-Fetch-Site': 'none' }
+const sameOriginNavigation = { ...navigation, 'Sec-Fetch-Site': 'same-origin' }
 const { DB: db } = env as typeof env & { DB: D1Database }
 const publicIndex = { PUBLIC_INDEX: 'true' }
 
@@ -88,7 +91,6 @@ it('returns an anonymous browser to the public landing card without signing it i
   const html = await publicPage(await send(fallback, { headers: directNavigation }))
   expect(html).toContain('<main class="forge-panel forge-panel--landing">')
   expect(html).toContain(`href="${manage}/artefacts">Sign in</a>`)
-  expect(html).not.toContain('public=1')
   expect(idp.requests).toBe(0)
 })
 
@@ -150,4 +152,55 @@ it('serves bare HEAD, fetches and prefetches directly and preserves public searc
   const searchedHtml = await publicPage(search)
   expect(searchedHtml).toContain('Public field guide')
   expect(searchedHtml).not.toContain('Public release notes')
+})
+
+it('keeps Clear and view switches on the public gallery during document navigation', async () => {
+  await seedCatalogue()
+  const send = runtime(publicIndex)
+  async function follow(html: string, label: 'Clear' | 'List' | 'Grid') {
+    const href = html.match(new RegExp(`<a\\b[^>]*\\bhref="([^"]+)"[^>]*>${label}</a>`))?.[1]
+    if (!href) throw new Error(`Missing ${label} link`)
+    const target = new URL(href.replaceAll('&amp;', '&'), read)
+    expect(target.origin).toBe(read)
+    return publicPage(await send(target, { headers: sameOriginNavigation }))
+  }
+
+  const search = await send(`${read}/?q=field+guide`, { headers: sameOriginNavigation })
+  const searched = await publicPage(search)
+  expect(searched).toContain('Public field guide')
+  expect(searched).not.toContain('Public release notes')
+  const cleared = await follow(searched, 'Clear')
+  expect(cleared).toContain('class="forge-gallery"')
+  expect(cleared).toContain('Public field guide')
+  expect(cleared).toContain('Public release notes')
+
+  const list = await follow(cleared, 'List')
+  expect(list).toContain('class="forge-gallery forge-gallery--list"')
+  const grid = await follow(list, 'Grid')
+  expect(grid).toContain('class="forge-gallery"')
+  expect(grid).toContain('Public field guide')
+  expect(grid).toContain('Public release notes')
+})
+
+it('stays on the public gallery when changing its language', async () => {
+  await seedCatalogue()
+  const browser = new Browser(runtime(publicIndex))
+  const home = `${read}/?public=1`
+  const html = await publicPage(await browser.request(home, { headers: sameOriginNavigation }))
+  expect(html).toContain('<html lang="en">')
+  const changed = await browser.post(
+    `${read}/_forge/language`,
+    { language: 'fr', return: formValue(html, 'return') },
+    read,
+  )
+  expect(changed.status).toBe(303)
+  expect(changed.headers.get('Cache-Control')).toMatch(/\bno-store\b/)
+  const href = changed.headers.get('Location')
+  if (!href) throw new Error('Missing language return redirect')
+  const target = new URL(href, read)
+  expect(target.origin).toBe(read)
+  const localized = await publicPage(await browser.request(target, { headers: sameOriginNavigation }))
+  expect(localized).toContain('<html lang="fr">')
+  expect(localized).toContain('Public field guide')
+  expect(localized).toContain('Public release notes')
 })

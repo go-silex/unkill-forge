@@ -2522,7 +2522,7 @@ it.each(['en', 'fr'] as const)(
       '<ul class="forge-gallery forge-gallery--list" role="list" aria-label="Artefacts">',
     )
     expect(publicList).toContain(
-      `<a href="/">${grid}</a><a href="/?view=list" aria-current="page">${list}</a>`,
+      `<a href="/?public=1">${grid}</a><a href="/?view=list" aria-current="page">${list}</a>`,
     )
     const css = await send('/style.css')
     expect(await css.text()).toContain('--forge-accent:#123a6f')

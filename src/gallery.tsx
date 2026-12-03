@@ -12,11 +12,13 @@ export function galleryView(value: string | null | undefined): GalleryView {
 
 export function GalleryViews({
   path,
+  emptyPath = path,
   params,
   view,
   labels,
 }: {
   path: string
+  emptyPath?: string
   params?: URLSearchParams
   view: GalleryView
   labels: Record<GalleryView | 'label', string>
@@ -28,8 +30,9 @@ export function GalleryViews({
         query.delete('view')
         if (choice === 'list') query.set('view', 'list')
         const search = query.toString()
+        const href = search ? `${path}?${search}` : emptyPath
         return (
-          <a href={search ? `${path}?${search}` : path} aria-current={choice === view ? 'page' : undefined}>
+          <a href={href} aria-current={choice === view ? 'page' : undefined}>
             {labels[choice]}
           </a>
         )
