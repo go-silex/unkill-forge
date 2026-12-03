@@ -15,7 +15,7 @@ import { messages } from '../../i18n'
 import { handleMcp } from '../mcp'
 import { omitClientAssertionMetadata, refuseClientAssertion, tokenCorsHeaders } from './client-auth'
 import { authorize } from './consent'
-import { localClientPath } from './local-client'
+import { tokenRequestProblem } from './origins'
 
 const grant = z.object({
   memberId: z.uuid(),
@@ -127,12 +127,7 @@ export async function oauthFetch(
         fetch(req, bindings) {
           if (new URL(req.url).pathname !== '/authorize')
             return new Response(messages(config).notFound, { status: 404 })
-          return authorize(
-            req,
-            { config, env: bindings },
-            bindings.OAUTH_PROVIDER as OAuthHelpers,
-            config.manageOrigin + localClientPath,
-          )
+          return authorize(req, { config, env: bindings }, bindings.OAUTH_PROVIDER as OAuthHelpers)
         },
       },
     })
@@ -145,7 +140,7 @@ export async function oauthFetch(
   }
   const { pathname } = new URL(request.url)
   if (request.method === 'POST' && pathname === '/token')
-    return exchangeToken(provider, request, bindings, ctx)
+    return exchangeToken(provider, request, bindings, config, ctx)
   if (request.method === 'GET' && pathname === '/.well-known/oauth-authorization-server')
     return omitClientAssertionMetadata(await provider.fetch(request, bindings, ctx))
   return provider.fetch(request, bindings, ctx)
@@ -164,6 +159,7 @@ async function exchangeToken(
   provider: OAuthProvider<OAuthEnv>,
   request: Request,
   bindings: OAuthEnv,
+  config: Config,
   ctx: ExecutionContext,
 ): Promise<Response> {
   const redemption: Redemption = { retryableGrantWriteFailed: false }
@@ -177,9 +173,10 @@ async function exchangeToken(
   const form = await tokenForm(request, body)
   const refused = refuseClientAssertion(request, form)
   if (refused) return refused
-  if (form && form.getAll('code').length > 1) {
+  const problem = form && tokenRequestProblem(request, form, config)
+  if (problem) {
     return Response.json(
-      { error: 'invalid_request', error_description: 'Token request has more than one code' },
+      { error: 'invalid_request', error_description: problem },
       { status: 400, headers: tokenCorsHeaders(request) },
     )
   }

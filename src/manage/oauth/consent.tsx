@@ -13,6 +13,7 @@ import { manageAccessResponse, manageError, PendingAccess } from '../access'
 import { requireBrowserSession } from '../login'
 import { manageHeaders } from '../origin'
 import { Badge } from '../ui/page'
+import { isLocalClient, parseAuthorizationRequest } from './origins'
 
 const consentTokenPattern = /^[A-Za-z0-9_-]{43}$/
 
@@ -36,7 +37,6 @@ export async function authorize(
   request: Request,
   runtime: Runtime,
   helpers: OAuthHelpers,
-  localClientId: string,
 ): Promise<Response> {
   const common = messages(runtime.config)
   const text = common.consent
@@ -56,7 +56,7 @@ export async function authorize(
   } = runtime
   try {
     if (request.method === 'GET') {
-      const authRequest = await helpers.parseAuthRequest(request)
+      const authRequest = await parseAuthorizationRequest(request, helpers, config)
       if (
         authRequest.codeChallengeMethod !== 'S256' ||
         !/^[A-Za-z0-9_-]{43}$/.test(authRequest.codeChallenge ?? '')
@@ -66,7 +66,7 @@ export async function authorize(
         )
       }
       const consent = await helpers.describeConsent(authRequest)
-      const local = authRequest.clientId === localClientId
+      const local = isLocalClient(authRequest.clientId, config)
       const redirect = new URL(authRequest.redirectUri)
       const token = randomSecret()
       await putConsent(DB, await hashSecret(token), session.idHash, request.url, Date.now())
@@ -85,7 +85,7 @@ export async function authorize(
               text.domain,
               consent.clientDomain && !local ? (
                 <>
-                  <code>{consent.clientDomain}</code> <Badge variant="ok">{text.verified}</Badge>
+                  <code>{consent.clientDomain}</code> <Badge variant="ok">{text.metadataFetched}</Badge>
                 </>
               ) : (
                 <Badge variant="warn">{local ? text.unverifiedLocal : text.unverified}</Badge>
@@ -141,7 +141,7 @@ export async function authorize(
     const stored = await consumeConsent(DB, await hashSecret(token), session.idHash, Date.now())
     if (!stored) return manageError(config, 400, text.expiredConsent, { home: '/artefacts' })
     // Reconstruct from the request bound at render time, never from editable form fields.
-    const authRequest = await helpers.parseAuthRequest(new Request(stored))
+    const authRequest = await parseAuthorizationRequest(new Request(stored), helpers, config)
     if (decision === 'deny')
       return Response.redirect(authorizationErrorRedirect(authRequest, 'access_denied'), 303)
     const grantedAt = Date.now()

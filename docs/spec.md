@@ -266,10 +266,11 @@ Endpoint `https://<manage>/mcp`: Streamable HTTP, stateless, JSON responses. Two
 
 - OAuth 2.1 with PKCE (S256); the endpoint answers `401` with RFC 9728 resource metadata.
 - Clients identify by Client ID Metadata Document (fetched with `global_fetch_strictly_public`), advertised together with `none` client authentication so Claude uses it. Forge turns off the provider's last-good copy: a document is reused only for its HTTP cache lifetime (at most seven days), after which a failing host refuses the client. Dynamic Client Registration stays off unless Gate 0 shows that a required client cannot use CIMD; when enabled, a registration keeps only the grant types Forge supports.
+- OAuth client IDs and redirect URIs on Forge's read, manage and configured short origins are refused. The exact client ID of Forge's built-in local CIMD is the only client ID exception; its callbacks remain loopback-only.
 - CIMD clients use `none`. Registered clients can also use `client_secret_basic` or `client_secret_post`. The token endpoint, also used for revocation, does not accept `private_key_jwt` client authentication.
 - Redirect URIs match exactly, except loopback hosts, which match on any port.
-- Authorization runs on the manage host: the person signs in (§10) and approves the consent page. Consent is always shown, with the verified client identity (the CIMD URL host, or "unverified client" otherwise) and the redirect host. Loopback redirects get an explicit warning. Approval consumes a single-use form token bound to the login session and authorization request.
-- The Forge-hosted local CIMD describes a generic local application, not a verified identity. Consent labels it unverified and displays the redirect's loopback port.
+- Authorization runs on the manage host: the person signs in (§10) and approves the consent page. Consent shows the CIMD domain, if any, and the redirect host. The domain badge indicates where metadata lookup starts, not the client's identity. Approval consumes a single-use form token bound to the login session and authorization request.
+- Consent labels clients without a CIMD and the generic local client as unverified. Loopback redirects show the port and an explicit warning.
 - Access tokens are bound to `/mcp` and last up to one hour, shortened near the seven-day absolute grant end. Refresh tokens rotate; the cap starts at the code exchange.
 - Authorization codes are single-use. Every exchange, refresh and MCP request rechecks active membership, the member's generation at approval, and subject or session revocations at or after the grant was approved (§10).
 

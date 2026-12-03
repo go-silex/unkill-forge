@@ -431,6 +431,53 @@ describe('MCP discovery and bot credentials', () => {
   })
 })
 
+const short = 'https://short.forge.example'
+
+it.each([read, manage, short])('refuses Forge-origin token request identifiers at %s', async (origin) => {
+  const send = runtime({ SHORT_ORIGIN: short })
+  const outbound = vi.fn(async () => new Response(null, { status: 503 }))
+  vi.stubGlobal('fetch', outbound)
+  const clientId = `${origin}/client.json`
+  const basic = btoa(`${encodeURIComponent(clientId)}:test-only`)
+  const idError = { error: 'invalid_request', error_description: 'Client ID origin is not allowed' }
+  const request = {
+    grant_type: 'authorization_code',
+    code: 'unused-test-code',
+    code_verifier: 'a'.repeat(43),
+    resource,
+  }
+  for (const [source, fields, headers, expected] of [
+    ['body client ID', { client_id: clientId }, undefined, idError],
+    ['Basic client ID', {}, { Authorization: `Basic ${basic}` }, idError],
+    [
+      'redirect URI',
+      { client_id: 'https://client.example/client.json', redirect_uri: `${origin}/callback` },
+      undefined,
+      { error: 'invalid_request', error_description: 'Redirect URI origin is not allowed' },
+    ],
+    [
+      'client assertion and Forge-origin client ID',
+      { client_id: clientId, client_assertion: '' },
+      undefined,
+      { error: 'invalid_client', error_description: 'Client assertions are not supported' },
+    ],
+  ] as const) {
+    const response = await send('/token', {
+      method: 'POST',
+      headers,
+      body: new URLSearchParams({ redirect_uri: redirectUri, ...request, ...fields }),
+    })
+    expect(response.status, source).toBe(400)
+    const error = await response.json()
+    // Distinguish the Forge policy from an ordinary provider rejection of these inert fixtures.
+    expect(error, source).toMatchObject(expected)
+    expect(error, source).not.toHaveProperty('access_token')
+    expect(error, source).not.toHaveProperty('refresh_token')
+    expect(outbound, source).not.toHaveBeenCalled()
+  }
+  expect((await bindings.OAUTH_KV.list({ prefix: 'token:' })).keys).toEqual([])
+})
+
 const placeholder = 'test'
 
 describe.each<{ operation: string; params: Record<string, string> }>([
