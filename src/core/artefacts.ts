@@ -182,9 +182,10 @@ export async function listArtefacts(
     AND (?4 IS NULL OR EXISTS (SELECT 1 FROM artefact_tags WHERE artefact_id = artefacts.id AND tag = ?4))
     AND (?1 = '' OR instr(lower(slug), lower(?1)) > 0 OR instr(lower(${searchTitle}), lower(?1)) > 0
       OR EXISTS (SELECT 1 FROM artefact_tags WHERE artefact_id = artefacts.id AND instr(tag, lower(?1)) > 0))
-    AND (?2 IS NULL OR updated_at < ?2 OR (updated_at = ?2 AND id > ?3))
+    AND updated_at <= ?2 AND (updated_at < ?2 OR id > ?3)
     ORDER BY updated_at DESC, id LIMIT 51`)
-    .bind(literal, after?.[0] ?? null, after?.[1] ?? null, tag ?? null)
+    // Without a cursor, the index scan starts at the most recently updated artefact.
+    .bind(literal, after?.[0] ?? Number.MAX_SAFE_INTEGER, after?.[1] ?? '', tag ?? null)
     .all<
       Pick<Artefact, 'id' | 'slug' | 'title' | 'visibility' | 'revision' | 'updatedAt'> & {
         tagList: string | null

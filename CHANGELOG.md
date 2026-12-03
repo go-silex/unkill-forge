@@ -3,6 +3,10 @@
 ## Unreleased
 
 - The self-hosting guide now keeps restored Forge hostnames restricted to recovery operators while they reconcile access, and moves membership reconciliation and sign-in state cleanup before the first sign-in.
+- The OAuth token and revocation endpoint rejects JWT client assertions, and discovery no longer advertises `private_key_jwt`. Public clients using PKCE can connect as before.
+- `bun run deploy -- --config <path>` now requires `run_worker_first: true` and no not-found fallback when the selected configuration uses static assets.
+- Resolve a relative theme asset directory in a selected Wrangler environment from the external config file's directory.
+- Short-link visit export reads only the requested page: each `list_short_link_visits` page starts its D1 index search at the cursor, including when visits share a millisecond, instead of reading the earlier pages again. `list_short_links` and `list_artefacts` pages also start at their cursor. Results, order and cursors are unchanged.
 
 ## v2.17.0 — 2026-12-03
 
