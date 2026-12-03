@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Open the bare Forge homepage while signed in to go straight to your instance's Manage catalogue. Visitors without a session still see the public homepage.
+
 ## v2.16.0 — 2026-11-30
 
 - Manage pages no longer fail when the pending-members badge cannot be loaded: the page, and any one-time notice such as a new token, renders without the badge, and the failure is logged without detail.

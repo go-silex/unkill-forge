@@ -388,6 +388,7 @@ export async function loginRoute(req: Request, runtime: Runtime): Promise<Respon
 export async function requireBrowserSession(
   req: Request,
   runtime: Runtime,
+  anonymousLocation?: string,
 ): Promise<BrowserSession | Response> {
   const session = readOpaqueCookie(req, sessionCookie)
   const now = Date.now()
@@ -399,19 +400,17 @@ export async function requireBrowserSession(
     return respond(
       302,
       null,
-      `/login?${new URLSearchParams({ return: path })}`,
+      anonymousLocation ?? `/login?${new URLSearchParams({ return: path })}`,
       session ? writeCookie(sessionCookie, '', 0) : undefined,
     )
   }
   if (sessionIsFresh(provider, current, now)) return current
-  const text = messages(runtime.config).login
-  if (!isDocumentNavigation(req)) {
-    return respond(401, text.revalidationRequired)
-  }
+  if (!isDocumentNavigation(req)) return respond(401, messages(runtime.config).login.revalidationRequired)
   try {
     return await start(req, runtime, provider, path, current)
   } catch (error) {
-    if (error instanceof ProviderUnavailable) return loginError(runtime, 503, text.providerUnavailable)
+    if (error instanceof ProviderUnavailable)
+      return loginError(runtime, 503, messages(runtime.config).login.providerUnavailable)
     throw error
   }
 }

@@ -12,6 +12,7 @@ import { coverCron, generateCovers, generatePublishedCover } from './core/genera
 import { maintain } from './core/maintenance'
 import { renderCover } from './cover-renderer'
 import { galleryPreview } from './gallery-preview'
+import { isDocumentNavigation } from './http'
 import { messages } from './i18n'
 import { languagePath, setLanguage, visitorLocale } from './language'
 import { manageError } from './manage/access'
@@ -71,6 +72,17 @@ export default {
       return shortHost(request, url, runtime, ctx)
     }
     if (url.origin === config.readOrigin) {
+      // Only Manage can see its host-only session cookie.
+      if (
+        url.pathname === '/' &&
+        !url.search &&
+        isDocumentNavigation(request) &&
+        !request.headers.has('Sec-Purpose')
+      ) {
+        const headers = readHeaders()
+        headers.set('Location', `${config.manageOrigin}/?from=read`)
+        return new Response(null, { status: 302, headers })
+      }
       if (url.pathname.startsWith(previewPrefix)) return galleryPreview(request, url, runtime, 'public')
       if (url.pathname === languagePath) return setLanguage(request, url.origin, readHeaders())
       const asset = brandAsset(request.method, url.pathname, config)
