@@ -166,7 +166,7 @@ Without a theme, Forge-authored pages use Forge's bundled light and dark styles,
 
 `run_worker_first: true` is required so Forge stays in control of routing and headers. Leave `not_found_handling` unset or set it to `none` (no fallback). `bun run deploy -- --config "$FORGE_CONFIG"` refuses any other asset routing or not-found setting in the configuration used for the deploy, before running remote commands.
 
-The deploy command resolves a relative `assets.directory` from the external config file's directory; `main` and `migrations_dir` remain checkout-relative.
+The deploy command resolves the selected configuration's relative `assets.directory` from the external config file's directory, whether the setting is inherited or declared in the selected environment. `main` and `migrations_dir` remain checkout-relative.
 
 Place `theme.css`, `wordmark.svg` and `icon.png` in `theme/` for this example. `BRAND.logo` and `BRAND.favicon` are optional root filenames matching `^[a-z0-9-]+\.(svg|png)$`. Configuring either without the `THEME` binding makes Forge unavailable. Omit a key to keep its bundled SVG; Forge does not look up a custom mark before linking to it.
 

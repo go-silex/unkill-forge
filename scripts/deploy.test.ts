@@ -60,7 +60,10 @@ const privateConfig = {
   },
 }
 
-function deploy(config: string, { listing = applied, assets = false, environment = '', dotenv = '' } = {}) {
+function deploy(
+  config: string,
+  { listing = applied, assetSection = '', environment = '', dotenv = '' } = {},
+) {
   const root = mkdtempSync(join(tmpdir(), 'forge-deploy-test-'))
   try {
     const script = join(root, 'scripts/deploy.ts')
@@ -85,8 +88,13 @@ function deploy(config: string, { listing = applied, assets = false, environment
     writeFileSync(path, config)
     // Wrangler reads .env files from its working directory, the checkout.
     if (dotenv) writeFileSync(join(root, '.env'), dotenv)
-    const expected = Bun.JSONC.parse(config) as { assets?: object }
-    if (assets) expected.assets = { ...expected.assets, directory: join(operator, 'theme') }
+    type AssetSection = { assets?: { directory: string } }
+    const expected = Bun.JSONC.parse(config) as AssetSection & { env?: Record<string, AssetSection> }
+    if (assetSection) {
+      const assets = (assetSection === 'root' ? expected : expected.env?.[assetSection])?.assets
+      if (!assets) throw new Error('Missing fixture asset section')
+      assets.directory = join(operator, 'theme')
+    }
     const result = spawnSync(process.execPath, [script, '--config', path], {
       encoding: 'utf8',
       env: {
@@ -95,7 +103,7 @@ function deploy(config: string, { listing = applied, assets = false, environment
         FIXTURE_EXPECTED: JSON.stringify(expected),
         FIXTURE_LISTING: listing,
         WRANGLER_LOG: 'warn',
-        ...(assets ? { FIXTURE_ASSETS: '1' } : {}),
+        ...(assetSection ? { FIXTURE_ASSETS: '1' } : {}),
         CLOUDFLARE_ENV: environment,
       },
     })
@@ -131,7 +139,7 @@ test('resolves a relative asset directory in an external JSONC config', () => {
       "assets": { "directory": "theme", "binding": "THEME", "run_worker_first": true },
       "vars": ${JSON.stringify({ ...bootstrapVars, BRAND: JSON.stringify({ logo: 'logo.svg' }) })},
     }`,
-    { assets: true },
+    { assetSection: 'root' },
   )
   expect(result.status, result.stderr).toBe(0)
   expect(result.stdout).toContain('deploy called warn')
@@ -176,7 +184,7 @@ test('checks inherited theme assets when the selected environment has no overrid
   expect(result.stderr.trim()).toBe(`Deployment aborted: ${workerFirstRule}`)
 })
 
-test('accepts a Worker-first theme with no fallback in the selected environment', () => {
+test('accepts a Worker-first theme and resolves the selected environment’s relative asset directory', () => {
   const config = {
     ...privateConfig,
     assets: { directory: 'theme', run_worker_first: false },
@@ -187,7 +195,7 @@ test('accepts a Worker-first theme with no fallback in the selected environment'
       },
     },
   }
-  const result = deploy(JSON.stringify(config), { environment: 'staging', assets: true })
+  const result = deploy(JSON.stringify(config), { environment: 'staging', assetSection: 'staging' })
   expect(result.status, result.stderr).toBe(0)
   expect(result.stdout).toContain('remote command deploy env "staging"')
 })

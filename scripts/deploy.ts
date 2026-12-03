@@ -52,14 +52,13 @@ if (copy) {
     for (const problem of problems) console.error(`Deployment aborted: ${problem}`)
     process.exit(1)
   }
-  const directory = rawConfig.assets?.directory
-  const contents =
-    typeof directory === 'string' && directory && !isAbsolute(directory)
-      ? JSON.stringify({
-          ...rawConfig,
-          assets: { ...rawConfig.assets, directory: resolve(dirname(external), directory) },
-        })
-      : readFileSync(external)
+  let contents: string | Buffer
+  if (configuredAssets?.directory && !isAbsolute(configuredAssets.directory)) {
+    configuredAssets.directory = resolve(dirname(external), configuredAssets.directory)
+    contents = JSON.stringify(rawConfig)
+  } else {
+    contents = readFileSync(external)
+  }
   writeFileSync(copy, contents, { mode: 0o600, flag: 'wx' })
 }
 
