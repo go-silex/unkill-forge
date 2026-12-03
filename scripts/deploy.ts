@@ -22,20 +22,32 @@ if (copy) {
   // Lazy: load Wrangler's large bundle only when an external config must be copied.
   const { experimental_readRawConfig, unstable_readConfig } = await import('wrangler')
   const { rawConfig } = experimental_readRawConfig({ config: external }, { useRedirectIfAvailable: false })
-  const { vars, assets } = unstable_readConfig(
-    { config: external, env: target },
-    { hideWarnings: true, useRedirectIfAvailable: false },
-  )
-  // Check what the Worker would refuse before any remote change. Secrets are set separately and
-  // are not needed here, so the first, unrouted deploy passes.
-  const parsed = settings
-    .extend({ THEME: z.literal(true).optional() })
-    .superRefine(checkSettings)
-    .safeParse({ ...vars, THEME: assets?.binding === 'THEME' || undefined })
-  const problems = [
-    ...blockedSettings(rawConfig),
-    ...(parsed.success ? [] : settingsIssues(parsed.error).map((issue) => `vars.${issue}`)),
-  ]
+  // Wrangler inherits the whole root assets section unless the selected environment overrides it.
+  // Check these settings before Wrangler's schema diagnostics can print their values.
+  const configuredAssets = (target ? rawConfig.env?.[target]?.assets : undefined) ?? rawConfig.assets
+  const problems: string[] = []
+  if (configuredAssets) {
+    if (configuredAssets.run_worker_first !== true) {
+      problems.push('assets.run_worker_first: Must be true')
+    }
+    if (configuredAssets.not_found_handling !== undefined && configuredAssets.not_found_handling !== 'none') {
+      problems.push('assets.not_found_handling: Must be omitted or set to "none"')
+    }
+  }
+  if (!problems.length) {
+    const { vars, assets } = unstable_readConfig(
+      { config: external, env: target },
+      { hideWarnings: true, useRedirectIfAvailable: false },
+    )
+    // Check what the Worker would refuse before any remote change. Secrets are set separately and
+    // are not needed here, so the first, unrouted deploy passes.
+    const parsed = settings
+      .extend({ THEME: z.literal(true).optional() })
+      .superRefine(checkSettings)
+      .safeParse({ ...vars, THEME: assets?.binding === 'THEME' || undefined })
+    problems.push(...blockedSettings(rawConfig))
+    if (!parsed.success) problems.push(...settingsIssues(parsed.error).map((issue) => `vars.${issue}`))
+  }
   if (problems.length) {
     for (const problem of problems) console.error(`Deployment aborted: ${problem}`)
     process.exit(1)

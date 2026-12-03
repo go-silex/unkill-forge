@@ -137,6 +137,61 @@ test('resolves a relative asset directory in an external JSONC config', () => {
   expect(result.stdout).toContain('deploy called warn')
 })
 
+const workerFirstRule = 'assets.run_worker_first: Must be true'
+const notFoundRule = 'assets.not_found_handling: Must be omitted or set to "none"'
+const refusedAssets: [name: string, settings: object, rule: string][] = [
+  ['omitted Worker-first routing', {}, workerFirstRule],
+  ['disabled Worker-first routing', { run_worker_first: false }, workerFirstRule],
+  ['pattern-based Worker-first routing', { run_worker_first: ['/example/*'] }, workerFirstRule],
+  ['invalid Worker-first routing', { run_worker_first: 'fixture-routing' }, workerFirstRule],
+  ['SPA fallback', { run_worker_first: true, not_found_handling: 'single-page-application' }, notFoundRule],
+  ['404 page fallback', { run_worker_first: true, not_found_handling: '404-page' }, notFoundRule],
+  ['unknown fallback', { run_worker_first: true, not_found_handling: 'fixture-fallback' }, notFoundRule],
+]
+
+for (const environment of ['', 'staging']) {
+  for (const [name, settings, rule] of refusedAssets) {
+    test(`deploy refuses ${name} in the ${environment || 'root'} config before any remote command`, () => {
+      const assets = { directory: 'theme', ...settings }
+      const config = environment
+        ? { ...privateConfig, env: { staging: { vars: bootstrapVars, assets } } }
+        : { ...privateConfig, assets }
+      const result = deploy(JSON.stringify(config), { environment })
+      expect(result.status).toBe(1)
+      expect(result.stdout).not.toContain('remote command')
+      expect(result.stderr.trim()).toBe(`Deployment aborted: ${rule}`)
+    })
+  }
+}
+
+test('checks inherited theme assets when the selected environment has no override', () => {
+  const config = {
+    ...privateConfig,
+    assets: { directory: 'theme', run_worker_first: false },
+    env: { staging: { vars: bootstrapVars } },
+  }
+  const result = deploy(JSON.stringify(config), { environment: 'staging' })
+  expect(result.status).toBe(1)
+  expect(result.stdout).not.toContain('remote command')
+  expect(result.stderr.trim()).toBe(`Deployment aborted: ${workerFirstRule}`)
+})
+
+test('accepts a Worker-first theme with no fallback in the selected environment', () => {
+  const config = {
+    ...privateConfig,
+    assets: { directory: 'theme', run_worker_first: false },
+    env: {
+      staging: {
+        vars: bootstrapVars,
+        assets: { directory: 'theme', binding: 'THEME', run_worker_first: true, not_found_handling: 'none' },
+      },
+    },
+  }
+  const result = deploy(JSON.stringify(config), { environment: 'staging', assets: true })
+  expect(result.status, result.stderr).toBe(0)
+  expect(result.stdout).toContain('remote command deploy env "staging"')
+})
+
 test('deploys an unrouted bootstrap config before any secret is set', () => {
   const config = JSON.stringify({ name: 'fixture', main: 'src/index.ts', routes: [], vars: bootstrapVars })
   const result = deploy(config)
