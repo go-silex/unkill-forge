@@ -3,6 +3,8 @@
 ## Unreleased
 
 - The OAuth token and revocation endpoint rejects JWT client assertions, and discovery no longer advertises `private_key_jwt`. Public clients using PKCE can connect as before.
+- `bun run deploy -- --config <path>` now requires `run_worker_first: true` and no not-found fallback when the selected configuration uses static assets.
+- Resolve a relative theme asset directory in a selected Wrangler environment from the external config file's directory.
 
 ## v2.17.0 — 2026-12-03
 
