@@ -333,11 +333,71 @@ The Access form uses `:has()` and native popovers to swap Save for a confirmatio
 - **Share-link visits:** apply `0015_share_link_visits.sql` before activating the Worker (`bun run deploy` applies it first). The migration only adds columns and a table, so the previous Worker keeps working during rollout. No new bindings or configuration. Once visits are recorded, keep purge off whenever an older Worker can run: disable the cron trigger and do not start or resume a purge during the rollout or after a rollback. An older Worker deletes share links directly, and the cascade would then remove all of a link's visits in one step.
 - **Maintenance:** `0 3 * * *` means daily at 03:00 UTC. Check Workers Logs for `Forge maintenance` or recent Cron Events; a failed run reports task names only, and later runs retry unfinished work. Expiry removes metadata, not R2 blobs. Soft-deleted artefacts become eligible for purge after 30 days; completion depends on the backlog and artefact size. Scheduled maintenance also resumes registered admin purges. Do not rely on soft-deleted items as backups. See [architecture](architecture.md#maintenance) for the per-run rate.
 - **Backup:** record a [D1 Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/) bookmark and periodically export the database (e.g. `bunx wrangler d1 export forge --remote --output "$HOME/forge-backup.sql"`; use your database name). Keep an encrypted copy of the private configuration and secrets, and independently copy the private R2 `blobs/` prefix to backup storage through the [R2 S3 API](https://developers.cloudflare.com/r2/api/s3/api/). Protect exports like production data. KV holds OAuth state; plan to start with empty KV and reauthorize clients for a restore rather than recovering inconsistent grants. Do not assume a D1 snapshot restores R2 or KV.
-- **Restore drill:** on an isolated Worker, restore D1 and the matching R2 objects, bind a fresh KV namespace, set the original seal key, register the drill callbacks and use different hostnames. Disable cron while inspecting the restored data. Verify member sign-in and representative private, public and shared files before relying on the backup. To get a consistent recovery point when possible, pause publishing and purge while taking the database and blob copies.
-- **Return to service:** a restored database holds the access state of its recovery point, so later revocations, removals, role and visibility changes are missing from it. Keep cron disabled and production hostnames off the restored instance until these steps are done. Run each query with `bunx wrangler d1 execute <database> --remote --config <config> --command "…"`. Wrangler does not pause before running it, so first run `bunx wrangler d1 info <database> --config <config>` with the same arguments and check the database ID.
-  1. On the restored database, end every session and delete every unused invite: `UPDATE sessions SET revoked_at = unixepoch('subsec') * 1000 WHERE revoked_at IS NULL` and `DELETE FROM invites WHERE used_at IS NULL`. Members sign in again and reauthorize their OAuth clients, as the fresh KV already requires; reissue the invites still needed.
-  2. Sign in on the drill hostnames as an admin who keeps access, and make every admin who keeps access active: approve, reinstate or promote them in Manage. When no restored admin can sign in, run `UPDATE members SET status = 'active', role = 'admin' WHERE id = '<member ID>'`, with the ID from `SELECT member_id FROM identities WHERE provider = '<provider>' AND subject = '<subject>'`; someone who joined after the recovery point has no row until they sign in once. Forge refuses to remove or demote the last active admin, so do this before the removals below.
-  3. If the database you replace is still readable and no longer receives writes, its state is final: reconcile against it by ID, not by audit timestamps, which do not follow commit order exactly. Revoke in the restored database every share link and API token that is not active in the replaced one: compare `SELECT id FROM share_links WHERE revoked_at IS NULL` in both databases, likewise for `api_tokens`, then run `UPDATE share_links SET revoked_at = unixepoch('subsec') * 1000 WHERE id IN (…)` with the IDs active only in the restored one, likewise for `api_tokens`. Compare members with `SELECT m.id, m.kind, m.status, m.role, i.provider, i.subject FROM members m LEFT JOIN identities i ON i.member_id = m.id`, matching people by provider and subject (anyone who joined after the recovery point has a new member ID) and robots by ID, then in Manage remove or demote everyone with less access in the replaced database. Someone removed there who has no row in the restored database joined after the recovery point: copy both rows, with `INSERT INTO members (id, kind, name, email, role, status, created_at, removed_at)` and status `removed`, then `INSERT INTO identities (provider, subject, member_id, email, email_verified, last_login_at)`, so provider auto-join does not admit them again. Compare `SELECT id, slug, visibility, deleted_at FROM artefacts`: make private with the MCP `set_visibility` tool, which leaves share links as reconciled (in Manage, Private revokes every link and Shared creates one when none exists), and delete, or delete and purge, each artefact deleted or missing there. Compare `SELECT code, target_url, share_link_id FROM short_links` and retarget or delete those that differ. Do not recreate share links to match; issue new ones only where they are still needed. The replaced database's `audit_log` explains each difference.
-  4. Otherwise, when the replaced database is lost or only an export survives (an export misses the changes made after it was taken), keep access closed until someone who knows the current state confirms it: revoke every share link and API token (`UPDATE share_links SET revoked_at = unixepoch('subsec') * 1000 WHERE revoked_at IS NULL`, likewise for `api_tokens`), make every artefact private (`UPDATE artefacts SET visibility = 'private' WHERE visibility = 'public'`), and remove `autoJoinRole` from your providers so new sign-ins wait for approval. Then remove every member and robot whose membership nobody confirms, demote those whose role nobody confirms, and delete every short link nobody confirms. Make public again, and issue links and tokens for, only what is confirmed.
+- **Restore drill:** on an isolated Worker, restore D1 and the matching R2 objects, bind a fresh KV namespace, set the original seal key, register the drill callbacks and use different hostnames. Follow the [return-to-service procedure](#return-to-service) before testing sign-in or serving restored files. Leave production hostnames unchanged for a drill. To get a consistent recovery point when possible, pause publishing and purge while taking the database and blob copies.
 
-  A new seal key or an empty KV namespace does not revoke share links or API tokens: Forge checks both against D1.
+### Return to service
+
+The identity provider authenticates the person; the restored D1 database supplies their Forge status and role until you reconcile it. A provider can still authenticate someone you have removed from Forge.
+
+1. **Restrict access before routing traffic.** Keep cron disabled and production hostnames off the restored Worker. Either leave it without public routes while you work in D1, or put the drill hostnames behind Cloudflare Access before attaching them. Allow only the named recovery operators on the entire Manage hostname, including sign-in and callbacks, with no bypass. Keep the read and optional short hostnames unrouted or operator-only too. Leave `workers_dev` and preview URLs disabled. Before any Forge sign-in, verify the restriction covers every route to the restored Worker. Keep it in place through step 5.
+
+2. **Reset temporary state in restored D1.** Run each SQL statement with `bunx wrangler d1 execute <database> --remote --config <config> --command "…"`. Before querying or changing either database, run `bunx wrangler d1 info <database> --config <config>` with the same account, config and environment and check the database ID. Replace `<…>` in the SQL examples with the intended values, using SQL literals for data.
+
+   ```sql
+   UPDATE sessions SET revoked_at = unixepoch('subsec') * 1000 WHERE revoked_at IS NULL;
+   DELETE FROM oauth_consents;
+   DELETE FROM handoffs;
+   DELETE FROM ui_flashes;
+   DELETE FROM login_flows;
+   DELETE FROM invite_contexts;
+   DELETE FROM invites WHERE used_at IS NULL;
+   DELETE FROM uploads;
+   ```
+
+   Deleting `login_flows` also clears `login_flow_metadata`. Members will sign in again and reauthorize OAuth clients against the fresh KV namespace. Restart unfinished uploads and reissue only the invites still needed.
+
+3. **Reconcile membership in D1 before the first human sign-in.** List members and their identity mappings:
+
+   ```sql
+   SELECT m.id, m.kind, m.name, m.email, m.status, m.role, m.created_at, m.removed_at,
+          i.provider, i.subject, i.email AS identity_email, i.email_verified, i.last_login_at
+   FROM members m LEFT JOIN identities i ON i.member_id = m.id;
+   ```
+
+   - **Replaced database readable:** stop writes to it first. Compare current rows, not audit timestamps, which do not follow commit order exactly. Match humans by provider and subject, never by email, and robots by member ID. Apply the replaced database's status and role using the **restored** member ID; mark restored members absent from the replaced database as `removed`. For a member present only in the replaced database, copy the member row and, for humans, its identity row. Copy `removed` members too, so their identities stay removed. Do not copy credentials.
+   - **Replaced database lost or only an export survives:** an export may miss later changes. Remove `autoJoinRole` from all recovery providers so new sign-ins wait for approval. Mark humans and robots whose membership is not confirmed as `removed`, and reduce confirmed members with an unconfirmed role to `viewer`. Alternatively, keep the restored instance closed while you obtain confirmation. Do not open it on the basis of the export alone.
+
+   In either case, establish at least one confirmed active human admin who is a designated recovery operator **before** removing, demoting or setting any active admin to `pending`. Verify that operator's provider and subject. If the confirmed operator is missing, copy their current member and identity rows from the replaced database, or, if it is lost, add the rows only with an independently verified provider and subject. Do not rely on bootstrap or ask someone to sign in to create the rows. If you cannot establish a confirmed admin this way, stop and keep access closed.
+
+   Update existing members one at a time by ID. Use `active`, `pending` or `removed` for status and `viewer`, `publisher` or `admin` for role; never make a robot an admin. For each change, check that the returned row matches the approved state. The SQL guard leaves the last active human admin unchanged if the requested change would take away their active admin status.
+
+   ```sql
+   UPDATE members
+   SET status = '<status>', role = '<role>',
+       removed_at = CASE WHEN '<status>' = 'removed' AND status <> 'removed'
+         THEN unixepoch('subsec') * 1000 ELSE removed_at END
+   WHERE id = '<member ID>'
+     AND NOT (kind = 'human' AND status = 'active' AND role = 'admin'
+       AND ('<status>' <> 'active' OR '<role>' <> 'admin')
+       AND NOT EXISTS (SELECT 1 FROM members AS other
+         WHERE other.id <> '<member ID>'
+           AND other.kind = 'human' AND other.status = 'active' AND other.role = 'admin'))
+   RETURNING id, status, role;
+   ```
+
+   For missing rows, use the confirmed values. Supply `NULL` for absent email or removal timestamps, and insert an identity only for a human, with the same member ID. For an operator added without a source row, use the recovery time in Unix milliseconds for `created_at` and `0` for `last_login_at` until the first sign-in. Set `email_verified` to `1` only for an email verified by the provider, otherwise `0`. Check the rows before continuing; stop on a conflicting ID or identity.
+
+   ```sql
+   INSERT INTO members (id, kind, name, email, role, status, created_at, removed_at)
+   VALUES ('<member ID>', '<kind>', '<name>', <email or NULL>, '<role>', '<status>', <created_at>, <removed_at or NULL>);
+   INSERT INTO identities (provider, subject, member_id, email, email_verified, last_login_at)
+   VALUES ('<provider>', '<subject>', '<member ID>', <email or NULL>, <email_verified>, <last_login_at>);
+   ```
+
+4. **Reconcile links, tokens and artefacts while access is restricted.** Finish the SQL work before signing in. If the Worker was unrouted, attach the drill hostnames only under the restriction in step 1. Then a confirmed recovery admin can sign in to finish the Manage steps.
+   - **Replaced database readable:** compare `SELECT id FROM share_links WHERE revoked_at IS NULL` in both databases, and do the same for `api_tokens`. Revoke IDs active only in the restored database with `UPDATE share_links SET revoked_at = unixepoch('subsec') * 1000 WHERE id IN ('<restored-only ID>')`, substituting `api_tokens` for tokens. Compare `SELECT id, slug, visibility, deleted_at FROM artefacts`; make artefacts private where needed with `UPDATE artefacts SET visibility = 'private' WHERE id = '<artefact ID>' AND visibility = 'public'`. This leaves share links as reconciled. In Manage, delete, or delete and purge, artefacts deleted or missing in the replaced database. Compare `SELECT code, target_url, share_link_id FROM short_links` and retarget or delete those that differ. Do not recreate share links to match; issue new ones only where still needed. Use the replaced database's `audit_log` to investigate differences.
+   - **Replaced database lost:** revoke every share link and API token with `UPDATE share_links SET revoked_at = unixepoch('subsec') * 1000 WHERE revoked_at IS NULL`, substituting `api_tokens` for tokens. Make all artefacts private with `UPDATE artefacts SET visibility = 'private' WHERE visibility = 'public'`, and in Manage delete every short link nobody confirms. Make public again, and issue links and tokens for, only what is confirmed.
+
+   A new seal key or an empty KV namespace does not revoke share links or API tokens: Forge checks both against D1.
+
+5. **Verify before opening access.** Verify that a confirmed admin can sign in and that representative private, public and shared files have the intended access. For a drill, leave the restriction in place. For a return to service, switch production hostnames only after reconciliation and verification, then restore the normal access policy and re-enable cron.

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The self-hosting guide now keeps restored Forge hostnames restricted to recovery operators while they reconcile access, and moves membership reconciliation and sign-in state cleanup before the first sign-in.
+
 ## v2.17.0 — 2026-12-03
 
 - Open the bare Forge homepage while signed in to go straight to your instance's Manage catalogue. Visitors without a session still see the public homepage.
