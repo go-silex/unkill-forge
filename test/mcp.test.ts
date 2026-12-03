@@ -45,17 +45,17 @@ const bindings = env as typeof env & { DB: D1Database; OAUTH_KV: KVNamespace }
 
 function withKvPut(
   intercept: (key: string, write: () => Promise<void>) => Promise<void>,
-  faults: { delete?: KVNamespace['delete']; db?: D1Database } = {},
+  options: { allowDcr?: boolean; delete?: KVNamespace['delete']; db?: D1Database } = {},
 ) {
   const kv = bindings.OAUTH_KV
   return runtime({
-    ALLOW_DCR: String(true),
-    DB: faults.db ?? bindings.DB,
+    ALLOW_DCR: String(options.allowDcr ?? true),
+    DB: options.db ?? bindings.DB,
     OAUTH_KV: {
       get: kv.get.bind(kv),
       list: kv.list.bind(kv),
-      delete: faults.delete ?? kv.delete.bind(kv),
-      put: (key, value, options) => intercept(key, () => kv.put(key, value, options)),
+      delete: options.delete ?? kv.delete.bind(kv),
+      put: (key, value, writeOptions) => intercept(key, () => kv.put(key, value, writeOptions)),
     } as KVNamespace,
   })
 }
@@ -211,28 +211,68 @@ describe('MCP discovery and bot credentials', () => {
   })
 
   it('exchanges, refreshes and revokes tokens for a public CIMD client with DCR disabled', async () => {
-    const send = runtime()
+    const put = vi.fn((_key: string, write: () => Promise<void>) => write())
+    const remove = vi.fn(bindings.OAUTH_KV.delete.bind(bindings.OAUTH_KV))
+    const send = withKvPut(put, { allowDcr: false, delete: remove })
     const idp = mockProvider()
     const clientId = 'https://client.example/metadata.json'
     const fetchIdp = fetch
-    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
-      if (input === clientId) return Promise.resolve(Response.json({ ...registerBody, client_id: clientId }))
+    const outboundFetch = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      if (input === clientId) {
+        return Promise.resolve(
+          Response.json(
+            { ...registerBody, client_id: clientId },
+            { headers: { 'Cache-Control': 'no-store' } },
+          ),
+        )
+      }
       return fetchIdp(input, init)
     })
+    vi.stubGlobal('fetch', outboundFetch)
+
+    async function expectAssertionRejected(params: Record<string, string>) {
+      const assertion = 'not-a-credential'
+      const keysBefore = (await bindings.OAUTH_KV.list()).keys.length
+      outboundFetch.mockClear()
+      put.mockClear()
+      remove.mockClear()
+      const response = await token(send, {
+        ...params,
+        client_assertion: assertion,
+        client_assertion_type: 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer',
+      })
+      expect(response.status).toBe(400)
+      expect(await response.json()).toMatchObject({ error: 'invalid_client' })
+      expect(outboundFetch).not.toHaveBeenCalled()
+      expect(put).not.toHaveBeenCalled()
+      expect(remove).not.toHaveBeenCalled()
+      expect((await bindings.OAUTH_KV.list()).keys).toHaveLength(keysBefore)
+    }
+
     const owner = await idp.signedIn(send, admin)
     const grant = await authorize(send, owner, false, clientId)
+    await expectAssertionRejected(grant.params)
     const issued = await tokens(await grant.exchange())
     const person = await whoami(send, issued.access_token)
     expect(person).toMatchObject({ kind: 'human', role: 'admin' })
-    const rotated = await tokens(await grant.refresh(issued.refresh_token))
+    const refresh = {
+      grant_type: 'refresh_token',
+      client_id: clientId,
+      refresh_token: issued.refresh_token,
+      resource,
+    }
+    await expectAssertionRejected(refresh)
+    const rotated = await tokens(await token(send, refresh))
     expect(rotated.refresh_token).not.toBe(issued.refresh_token)
-    expect(await whoami(send, rotated.access_token)).toEqual(person)
 
-    const revoked = await token(send, {
+    const revocation = {
       client_id: clientId,
       token: rotated.refresh_token,
       token_type_hint: 'refresh_token',
-    })
+    }
+    await expectAssertionRejected(revocation)
+    expect(await whoami(send, rotated.access_token)).toEqual(person)
+    const revoked = await token(send, revocation)
     expect(revoked.status).toBe(200)
     expect((await mcpCall(send, rotated.access_token)).status).toBe(401)
     await expectInvalidGrant(await grant.refresh(rotated.refresh_token))
