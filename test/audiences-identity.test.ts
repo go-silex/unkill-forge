@@ -72,7 +72,8 @@ it('keeps normalized roles and updates live sessions, OAuth grants and tokens on
   await db.prepare("UPDATE members SET role = 'viewer' WHERE id = ?").bind(legacy.id).run()
   const oldRoleSession = await browserSession('legacy')
   expect(oldRoleSession.member).toMatchObject({ role: 'member', affiliation: 'internal' })
-  const token = await createOwnToken(db, legacy.id, 'Former viewer', Date.now())
+  const issuer = { id: legacy.id, generation: oldRoleSession.generation }
+  const token = await createOwnToken(db, issuer, 'Former viewer', Date.now())
   if (!token) throw new Error('Expected an internal member token')
   expect(await useApiToken(db, token, Date.now())).toMatchObject({ memberId: legacy.id })
   const grant = {
@@ -95,7 +96,7 @@ it('keeps normalized roles and updates live sessions, OAuth grants and tokens on
   expect(await storedRole(legacy.id)).toBe('viewer')
   expect(await useApiToken(db, token, now)).toBeNull()
   await expect(listOwnTokens(db, legacy.id)).rejects.toMatchObject({ code: 'forbidden' })
-  expect(await createOwnToken(db, legacy.id, 'Denied', now)).toBeNull()
+  expect(await createOwnToken(db, issuer, 'Denied', now)).toBeNull()
   expect((await readSession(db, oldRoleSession.idHash, now))?.member.affiliation).toBe('external')
   expect(await grantMember(db, grant, 'test-grant')).toMatchObject({
     role: 'member',
@@ -116,7 +117,7 @@ it('keeps normalized roles and updates live sessions, OAuth grants and tokens on
   ).toBe(true)
   expect(await storedRole(legacy.id)).toBe('publisher')
   expect(await useApiToken(db, token, now)).toBeNull()
-  const next = await createOwnToken(db, legacy.id, 'New token', now)
+  const next = await createOwnToken(db, issuer, 'New token', now)
   if (!next) throw new Error('Expected a new internal token')
   const page = await listOwnTokens(db, legacy.id)
   const active = page.tokens.find(({ revokedAt }) => revokedAt === null)
@@ -124,6 +125,62 @@ it('keeps normalized roles and updates live sessions, OAuth grants and tokens on
   if (!active) throw new Error('Expected the new token in its owner’s list')
   expect(await revokeOwnToken(db, legacy.id, active.id, now)).toBe(true)
   expect(await useApiToken(db, next, now)).toBeNull()
+})
+
+it.each([
+  { githubProviders: [provider], preserved: true, source: 'configured GitHub' },
+  { githubProviders: ['another-provider'], preserved: false, source: 'unconfigured' },
+])(
+  'handles existing credentials on manual promotion of a $source identity',
+  async ({ githubProviders, preserved }) => {
+    const owner = await signIn('owner')
+    const member = await signIn('member', null, true)
+    const session = await browserSession('member')
+    const issuer = { id: member.id, generation: session.generation }
+    const now = Date.now()
+    const token = await createOwnToken(db, issuer, 'Before promotion', now)
+    if (!token) throw new Error('Expected an internal member token')
+    const grant = {
+      memberId: member.id,
+      provider,
+      subject: 'member',
+      sid: null,
+      grantedAt: now,
+      generation: session.generation,
+    }
+    expect(
+      await changeMember(db, owner.id, member.id, 'role', 'admin', now, 'active', undefined, githubProviders),
+    ).toBe(true)
+    expect(await storedRole(member.id)).toBe('admin')
+    const retainedSession = await readSession(db, session.idHash, now)
+    const retainedToken = await useApiToken(db, token, now)
+    const retainedGrant = await grantMember(db, grant, 'test-grant')
+    if (preserved) {
+      expect(retainedSession?.member.role).toBe('admin')
+      expect(retainedToken).toMatchObject({ memberId: member.id, generation: session.generation })
+      expect(retainedGrant?.role).toBe('admin')
+    } else {
+      expect(retainedSession).toBeNull()
+      expect(retainedToken).toBeNull()
+      expect(retainedGrant).toBeNull()
+      expect(await createOwnToken(db, issuer, 'Stale token mint', now)).toBeNull()
+    }
+  },
+)
+
+it('keeps already-admin credentials when submitting the same role again', async () => {
+  const owner = await signIn('owner')
+  const session = await browserSession('owner')
+  const issuer = { id: owner.id, generation: session.generation }
+  const now = Date.now()
+  const token = await createOwnToken(db, issuer, 'Admin token', now)
+  if (!token) throw new Error('Expected an admin token')
+  await changeMember(db, owner.id, owner.id, 'role', 'admin', now)
+  expect((await readSession(db, session.idHash, now))?.member.role).toBe('admin')
+  expect(await useApiToken(db, token, now)).toMatchObject({
+    memberId: owner.id,
+    generation: session.generation,
+  })
 })
 
 it('admits with semantic role and affiliation, and refuses external admins and bots', async () => {
@@ -159,8 +216,8 @@ it('admits with semantic role and affiliation, and refuses external admins and b
     false,
   )
   expect(await storedRole(bot.id)).toBe('publisher')
-  expect(await createApiToken(db, pending.id, bot.id, 'Denied', now)).toBeNull()
-  const botToken = await createApiToken(db, owner.id, bot.id, 'Bot token', now)
+  expect(await createApiToken(db, { id: pending.id, generation: 0 }, bot.id, 'Denied', now)).toBeNull()
+  const botToken = await createApiToken(db, { id: owner.id, generation: 0 }, bot.id, 'Bot token', now)
   if (!botToken) throw new Error('Expected an admin-issued bot token')
   expect(await useApiToken(db, botToken.token, now)).toMatchObject({ memberId: bot.id })
 })

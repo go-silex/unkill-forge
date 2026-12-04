@@ -1,6 +1,7 @@
 import { base64url } from 'jose'
 import type { Provider } from '../config'
 import { auditChange } from './audit'
+import { denyExternalAdmin } from './external-admin'
 import { applyProviderMembership, type ProviderMembership } from './provider-membership'
 
 export { auditChange } from './audit'
@@ -141,7 +142,10 @@ export async function revalidateSession(
 ): Promise<'revalidated' | 'claim-denied' | 'stale'> {
   const { idHash, provider, subject, sid, now, flowCreatedAt } = session
   const proof = crypto.randomUUID()
+  const denial = session.affiliation === 'external' ? denyExternalAdmin(db, provider, subject, now) : []
+  // Order provider state by verified callbacks, not by when the browser started a flow.
   const results = await db.batch([
+    ...denial,
     db
       .prepare(`UPDATE sessions SET sid = COALESCE(?, sid), validated_at = ?
       WHERE id_hash = ? AND provider = ? AND subject = ? AND expires_at > ? AND revoked_at IS NULL AND validated_at <= ?
@@ -157,9 +161,9 @@ export async function revalidateSession(
         provider,
         subject,
         now,
-        flowCreatedAt,
+        now,
         +session.accessRequests,
-        flowCreatedAt,
+        now,
         session.affiliation,
         provider,
         flowCreatedAt,
@@ -177,18 +181,9 @@ export async function revalidateSession(
         'UPDATE identities SET last_login_at = ? WHERE member_id = (SELECT member_id FROM audit_log WHERE id = ?)',
       )
       .bind(now, proof),
-    ...(session.affiliation === 'external'
-      ? [
-          db
-            .prepare(`SELECT 1 FROM sessions s JOIN members m ON m.id = s.member_id
-            WHERE s.id_hash = ? AND s.expires_at > ? AND s.revoked_at IS NULL AND m.role = 'admin'
-              AND m.status = 'active' AND m.generation = s.generation`)
-            .bind(idHash, now),
-        ]
-      : []),
   ])
-  if (results[0].meta.changes === 1) return 'revalidated'
-  return session.affiliation === 'external' && results.at(-1)?.results.length ? 'claim-denied' : 'stale'
+  if (denial.length && results[0].meta.changes === 1) return 'claim-denied'
+  return results[denial.length].meta.changes === 1 ? 'revalidated' : 'stale'
 }
 
 export async function revokeSession(db: D1Database, idHash: string, now: number): Promise<void> {

@@ -7,13 +7,23 @@ type InviteAttempt = {
   sid: string | null
   flowGeneration: number
   flowCreatedAt: number
+  checkedAt: number
   affiliation: 'internal' | 'external' | null
   newMemberId: string
 }
 
 export function claimInvite(db: D1Database, attempt: InviteAttempt) {
-  const { inviteHash, provider, subject, sid, flowGeneration, flowCreatedAt, affiliation, newMemberId } =
-    attempt
+  const {
+    inviteHash,
+    provider,
+    subject,
+    sid,
+    flowGeneration,
+    flowCreatedAt,
+    checkedAt,
+    affiliation,
+    newMemberId,
+  } = attempt
   const claimId = crypto.randomUUID()
   // Only the claim in this batch writes this audit marker; a consumed invite can never be reused.
   const claimed = 'EXISTS (SELECT 1 FROM audit_log WHERE id = ?2)'
@@ -22,7 +32,7 @@ export function claimInvite(db: D1Database, attempt: InviteAttempt) {
       .prepare(`UPDATE invites SET used_by = m.id, used_at = unixepoch('subsec') * 1000
         FROM identities i JOIN members m ON m.id = i.member_id
         WHERE token_hash = ?1 AND ${activeInviteSql('invites')}
-          AND i.provider = ?2 AND i.subject = ?3 AND m.generation <= ?4 AND i.last_login_at <= ?5
+          AND i.provider = ?2 AND i.subject = ?3 AND m.generation <= ?4 AND i.last_login_at <= ?9
           AND (m.role <> 'admin' OR (m.id <> ?6 AND ?7 IS NOT 'external'))
           AND NOT EXISTS (SELECT 1 FROM identity_revocations r WHERE r.provider = ?2 AND r.received_at >= ?5
             AND ((r.sid IS NULL AND r.subject = ?3) OR (r.sid = ?8 AND (r.subject IS NULL OR r.subject = ?3))))
@@ -31,7 +41,17 @@ export function claimInvite(db: D1Database, attempt: InviteAttempt) {
             AND (invites.group_manager = 0 OR COALESCE(?7, invites.affiliation) = invites.affiliation)
             OR (m.status = 'active' AND COALESCE(?7, m.affiliation) = invites.affiliation
               AND ${inviteHasGroupsSql('invites')}))`)
-      .bind(inviteHash, provider, subject, flowGeneration, flowCreatedAt, newMemberId, affiliation, sid),
+      .bind(
+        inviteHash,
+        provider,
+        subject,
+        flowGeneration,
+        flowCreatedAt,
+        newMemberId,
+        affiliation,
+        sid,
+        checkedAt,
+      ),
     db
       .prepare(`INSERT INTO audit_log (id, at, member_id, action, detail_json)
         SELECT ?2, used_at, used_by, 'invite.consume',

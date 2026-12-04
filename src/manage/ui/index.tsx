@@ -399,6 +399,13 @@ app.post(membersPath, async (c) => {
     const url = `${config.manageOrigin}/invite/${token}`
     return flash(c, session, membersPath, text.inviteCreated, { secret: url, recorded: true })
   }
+  let githubProviders: string[] | undefined
+  if ('role' in data && data.role === 'admin') {
+    githubProviders = []
+    for (const provider of config.providers) {
+      if (provider.type === 'github') githubProviders.push(provider.id)
+    }
+  }
   const changed =
     data.action === 'revoke-invite'
       ? await revokeInvite(db, actor, data.id, now)
@@ -411,6 +418,7 @@ app.post(membersPath, async (c) => {
           now,
           data.action === 'remove' ? data.expect : undefined,
           'affiliation' in data ? data.affiliation : undefined,
+          githubProviders,
         )
   if (changed && data.id === actor) {
     // The old admin page can no longer consume this session's flash.
@@ -665,7 +673,13 @@ app.post(botsPath, async (c) => {
   const after = idSchema.safeParse(c.req.query('after')).data
   const now = Date.now()
   if (data.action === 'token') {
-    const issued = await createApiToken(db, actor, data.id, data.name, now)
+    const issued = await createApiToken(
+      db,
+      { id: actor, generation: session.generation },
+      data.id,
+      data.name,
+      now,
+    )
     const path = withQuery(botsPath, { after, bot: data.id })
     return issued
       ? flash(

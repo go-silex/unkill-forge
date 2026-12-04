@@ -875,7 +875,8 @@ adminPages.post(
     runAction(c, session, t, tokensPath, tokenAction, async (input) => {
       const { DB: db } = c.env.env
       if (input.action === 'create') {
-        const secret = await createOwnToken(db, actor.id, input.name, Date.now())
+        const issuer = { id: actor.id, generation: session.generation }
+        const secret = await createOwnToken(db, issuer, input.name, Date.now())
         return secret ? { message: 'ownCredentialCreated', secret } : { message: 'conflict', recorded: false }
       }
       const revoked = await revokeOwnToken(db, actor.id, input.id, Date.now())

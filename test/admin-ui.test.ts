@@ -373,7 +373,9 @@ it('shows a personal token exactly once, stores its hash, records use and enforc
   await idp.signedIn(send, 'viewer')
   const viewer = await listedId(owner, members, 'viewer@example.test')
   await post(owner, members, { action: 'affiliation', id: viewer, affiliation: 'external' })
-  expect(await createOwnToken(db, viewer, 'Denied direct issuance', Date.now())).toBeNull()
+  expect(
+    await createOwnToken(db, { id: viewer, generation: 0 }, 'Denied direct issuance', Date.now()),
+  ).toBeNull()
   expect(await db.prepare('SELECT id FROM api_tokens WHERE member_id = ?').bind(viewer).first()).toBeNull()
   const member = await listedId(owner, members, 'publisher@example.test')
   const token = await issueToken(publisher, 'Terminal token')

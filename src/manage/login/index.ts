@@ -164,16 +164,6 @@ async function callback(
   const db = runtime.env.DB
   const flow = await consumeFlow(db, { stateHash, browserHash, provider: provider.id, now })
   if (!flow) return loginError(runtime, 400, text.invalidFlow)
-  const denyIdentity = async (subject: string) => {
-    await recordRevocation(db, {
-      provider: provider.id,
-      jti: `revalidation:${randomSecret()}`,
-      subject,
-      sid: null,
-      now: Date.now(),
-    })
-    return loginError(runtime, 401, text.loginRequired, writeCookie(sessionCookie, '', 0))
-  }
 
   let previous: BrowserSession | null = null
   if (flow.sessionHash !== null) {
@@ -218,8 +208,17 @@ async function callback(
     }
     if (error instanceof IdentityDenied || error instanceof SessionDenied) {
       if (!previous) return loginError(runtime, 401, text.loginRefused)
-      if (error instanceof IdentityDenied) return denyIdentity(previous.subject)
-      await revokeSession(db, previous.idHash, Date.now())
+      if (error instanceof IdentityDenied) {
+        await recordRevocation(db, {
+          provider: provider.id,
+          jti: `revalidation:${randomSecret()}`,
+          subject: previous.subject,
+          sid: null,
+          now: Date.now(),
+        })
+      } else {
+        await revokeSession(db, previous.idHash, Date.now())
+      }
       return loginError(runtime, 401, text.loginRequired, writeCookie(sessionCookie, '', 0))
     }
     if (error instanceof InvalidProviderResponse) return loginError(runtime, 401, text.loginRefused)
@@ -241,7 +240,8 @@ async function callback(
       affiliation: identity.affiliation,
       groups: identity.groups,
     })
-    if (outcome === 'claim-denied') return denyIdentity(previous.subject)
+    if (outcome === 'claim-denied')
+      return loginError(runtime, 401, text.loginRequired, writeCookie(sessionCookie, '', 0))
     if (outcome === 'stale') {
       const current = await readSession(db, previous.idHash, Date.now())
       if (current?.member.status === 'pending' && !accessRequests) {
@@ -249,7 +249,7 @@ async function callback(
         return loginError(runtime, 403, text.loginRefused, writeCookie(sessionCookie, '', 0))
       }
       if (current) {
-        if (current.validatedAt >= flow.createdAt) return respond(302, null, path)
+        if (current.validatedAt >= validatedAt) return respond(302, null, path)
         return loginError(runtime, 401, text.invalidSession)
       }
       return loginError(runtime, 401, text.invalidSession, writeCookie(sessionCookie, '', 0))

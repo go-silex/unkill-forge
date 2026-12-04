@@ -7,6 +7,7 @@ import {
   Browser,
   location,
   mcpCall,
+  navigation,
   oidcTestSecret,
   provider,
   runtime,
@@ -82,9 +83,19 @@ it('replaces only this provider’s synced memberships from UserInfo at each fre
   await DB.batch([add.bind('manual', memberId, adminId, start), add.bind('unlisted', memberId, null, start)])
 
   vi.setSystemTime(start + freshness)
-  const refreshed = await idp.revalidate(browser, subject, {
-    userinfo: { teams: ['replacement', 'other', 'outside', 'unknown'] },
-  })
+  const first = location(await browser.request('/artefacts', { headers: navigation }))
+  const second = location(await browser.request('/artefacts', { headers: navigation }))
+  vi.setSystemTime(start + freshness + 100)
+  expect(
+    (await browser.request(await idp.issue(first, subject, { userinfo: { teams: ['initial'] } }))).status,
+  ).toBe(302)
+  expect(await memberships(memberId)).toEqual(['initial', 'manual', 'unlisted'])
+  vi.setSystemTime(start + freshness + 200)
+  const refreshed = await browser.request(
+    await idp.issue(second, subject, {
+      userinfo: { teams: ['replacement', 'other', 'outside', 'unknown'] },
+    }),
+  )
   expect(refreshed.status).toBe(302)
   expect(await memberships(memberId)).toEqual(['manual', 'replacement', 'unlisted'])
 
@@ -135,23 +146,77 @@ it('applies an external affiliation on revalidation and cleans up internal group
   expect(management).toBeNull()
 })
 
-it('refuses to revalidate or sign in an existing admin declared external', async () => {
-  const start = freezeTime()
+it.each(['sign-in', 'revalidation'] as const)(
+  'durably revokes an admin’s credentials on an external %s claim',
+  async (path) => {
+    const start = freezeTime()
+    const send = runtime({ AUTH_PROVIDERS: JSON.stringify([groupsConfig]) })
+    const idp = mockProvider()
+    const owner = await idp.signedIn(send, admin)
+    expect((await owner.request(membersPath)).status).toBe(200)
+    const apiToken = await apiAccess(owner)
+    const grant = await oauthAccess(send, owner)
+    vi.setSystemTime(start + freshness)
+    const external = { userinfo: { workforce: false } }
+    const refused =
+      path === 'revalidation'
+        ? await idp.revalidate(owner, admin, external)
+        : await idp.login(new Browser(send), admin, external)
+    expect(refused.status).toBe(401)
+    expect(location(await owner.request('/')).pathname).toBe('/login')
+    expect((await mcpCall(send, grant)).status).toBe(401)
+    expect((await mcpCall(send, apiToken)).status).toBe(401)
+
+    vi.setSystemTime(start + freshness + 1_000)
+    const restored = await idp.signedIn(send, admin, { userinfo: { workforce: true } })
+    expect((await restored.request(membersPath)).status).toBe(200)
+    expect((await mcpCall(send, apiToken)).status).toBe(401)
+    expect((await mcpCall(send, grant)).status).toBe(401)
+  },
+)
+
+it('requires a new login after manually admitting an external OIDC applicant as admin', async () => {
+  const send = runtime({ AUTH_PROVIDERS: JSON.stringify([{ ...groupsConfig, autoJoin: false }]) })
+  const idp = mockProvider()
+  const owner = await idp.signedIn(send, admin)
+  const subject = 'pending-admin'
+  const external = { userinfo: { workforce: false } }
+  const applicant = await idp.signedIn(send, subject, external)
+  expect(
+    (
+      await owner.post(membersPath, {
+        action: 'admit',
+        id: await membershipId(subject),
+        role: 'admin',
+        affiliation: 'internal',
+      })
+    ).status,
+  ).toBe(303)
+  expect(location(await applicant.request('/')).pathname).toBe('/login')
+  expect((await idp.login(applicant, subject, external)).status).toBe(401)
+  expect(applicant.cookie(sessionCookie)).toBeUndefined()
+})
+
+it('retires old OIDC credentials on manual promotion and accepts a fresh non-external proof', async () => {
   const send = runtime({ AUTH_PROVIDERS: JSON.stringify([groupsConfig]) })
   const idp = mockProvider()
   const owner = await idp.signedIn(send, admin)
-  expect((await owner.request(membersPath)).status).toBe(200)
-  const grant = await oauthAccess(send, owner)
-  vi.setSystemTime(start + freshness)
-  const external = { userinfo: { workforce: false } }
-  expect((await idp.revalidate(owner, admin, external)).status).toBe(401)
-  expect(owner.cookie(sessionCookie)).toBeUndefined()
-  expect((await mcpCall(send, grant)).status).toBe(401)
-  expect((await idp.login(new Browser(send), admin, external)).status).toBe(401)
+  const subject = 'promoted-admin'
+  const candidate = await idp.signedIn(send, subject, { userinfo: { workforce: true } })
+  const id = await membershipId(subject)
+  const apiToken = await apiAccess(candidate)
+  const grant = await oauthAccess(send, candidate)
+  const previousFlow = await idp.begin(candidate)
 
-  vi.setSystemTime(start + freshness + 1_000)
-  const restored = await idp.signedIn(send, admin, { userinfo: { workforce: true } })
-  expect((await restored.request(membersPath)).status).toBe(200)
+  expect((await owner.post(membersPath, { action: 'role', id, role: 'admin' })).status).toBe(303)
+  expect((await candidate.request(await idp.issue(previousFlow, subject))).status).toBe(401)
+  expect(location(await candidate.request('/')).pathname).toBe('/login')
+  expect((await mcpCall(send, apiToken)).status).toBe(401)
+  expect((await mcpCall(send, grant)).status).toBe(401)
+
+  const fresh = await idp.signedIn(send, subject, { userinfo: { workforce: true } })
+  expect((await fresh.request(membersPath)).status).toBe(200)
+  expect(await whoami(send, await apiAccess(fresh))).toMatchObject({ id, role: 'admin' })
 })
 
 it('revokes the subject across sessions and prior OAuth grants for an oversized verified groups claim (C6)', async () => {

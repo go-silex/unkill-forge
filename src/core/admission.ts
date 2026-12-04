@@ -1,3 +1,4 @@
+import { denyExternalAdmin } from './external-admin'
 import type { Member } from './index'
 import { claimInvite } from './invite-admission'
 import { applyProviderMembership, type ProviderMembership } from './provider-membership'
@@ -32,6 +33,7 @@ export async function startIdentitySession(db: D1Database, input: Admission): Pr
     affiliation !== 'external' &&
     !!(emailVerified && email && input.adminEmails.includes(email.toLowerCase()))
   const queries = [
+    ...(affiliation === 'external' ? denyExternalAdmin(db, provider, subject, now) : []),
     db
       .prepare(`WITH candidate AS (
         SELECT ? AND NOT EXISTS (SELECT 1 FROM audit_log WHERE action = 'member.bootstrap')
@@ -62,7 +64,7 @@ export async function startIdentitySession(db: D1Database, input: Admission): Pr
     db
       .prepare(`INSERT INTO identities (provider, subject, member_id, email, email_verified, last_login_at)
       SELECT ?, ?, id, ?, ?, ? FROM members WHERE id = ?`)
-      .bind(provider, subject, email, +emailVerified, flowCreatedAt, id),
+      .bind(provider, subject, email, +emailVerified, now, id),
     ...(bootstrap
       ? [
           db
@@ -81,6 +83,7 @@ export async function startIdentitySession(db: D1Database, input: Admission): Pr
           sid,
           flowGeneration,
           flowCreatedAt,
+          checkedAt: now,
           affiliation,
           newMemberId: id,
         })),
@@ -111,7 +114,7 @@ export async function startIdentitySession(db: D1Database, input: Admission): Pr
         input.expiresAt,
         provider,
         subject,
-        flowCreatedAt,
+        now,
         flowGeneration,
         +accessRequests,
         affiliation,

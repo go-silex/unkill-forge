@@ -91,6 +91,8 @@ In the Google example, people in `example.com` are automatically admitted as int
 
 Use only providers and claims you trust to define publishing rights. All internal members can publish HTML on the shared read origin, where scripts act with the reader's access. See [browser origins and bearer links](security.md#browser-origins-and-bearer-links) and the [sign-in spec](spec.md#10-sign-in-and-accounts).
 
+Manually admitting or promoting a member with an OIDC identity to Admin ends their sessions and revokes their API tokens and OAuth grants. They must sign in again to use the role. If an `internal` rule incorrectly declares an admin external, Forge refuses that sign-in or revalidation and revokes the admin's existing credentials without changing their role. Correct the rule, sign in again, and issue new API tokens or reconnect OAuth clients as needed.
+
 If the button did not already create the Worker, deploy it with no routes first:
 
 ```sh
