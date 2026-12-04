@@ -2,7 +2,8 @@ import type { Grant, Member } from './index'
 
 export function grantMember(db: D1Database, grant: Grant, grantId: string): Promise<Member | null> {
   return db
-    .prepare(`SELECT m.id, m.kind, m.name, m.email, m.role, m.status FROM members m
+    .prepare(`SELECT m.id, m.kind, m.name, m.email, CASE WHEN m.role = 'admin' THEN 'admin' ELSE 'member' END AS role,
+    m.affiliation, m.status FROM members m
     JOIN identities i ON m.id = i.member_id WHERE m.id = ? AND i.provider = ? AND i.subject = ? AND m.status = 'active'
     AND m.generation = ?
     AND NOT EXISTS (SELECT 1 FROM identity_revocations r WHERE r.provider = i.provider AND r.received_at >= ?

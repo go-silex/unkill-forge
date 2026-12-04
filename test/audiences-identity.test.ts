@@ -1,0 +1,202 @@
+import { env } from 'cloudflare:test'
+import { expect, it } from 'vitest'
+import { configuration, type Runtime } from '../src/config'
+import { activeMember, admitIdentity, createSession, hashSecret, readSession } from '../src/core'
+import {
+  changeMember,
+  createApiToken,
+  createBot,
+  createOwnToken,
+  listMembers,
+  listOwnTokens,
+  revokeOwnToken,
+  useApiToken,
+} from '../src/core/admin'
+import { createInvite, listInvites } from '../src/core/invites'
+import { grantMember } from '../src/core/oauth-grants'
+import { putUiFlash, takeUiFlash } from '../src/core/ui-flash'
+import { configuredEnv, setupStorage } from './http'
+
+setupStorage()
+const { DB: db } = env as typeof env & { DB: D1Database }
+const provider = 'team'
+
+function signIn(subject: string, inviteHash: string | null = null, autoJoinRole?: 'viewer' | 'publisher') {
+  return admitIdentity(db, {
+    provider,
+    subject,
+    name: subject,
+    email: `${subject}@example.com`,
+    emailVerified: true,
+    adminEmails: ['owner@example.com'],
+    autoJoinRole,
+    inviteHash,
+    now: Date.now(),
+  })
+}
+
+async function storedRole(id: string) {
+  return db.prepare('SELECT role FROM members WHERE id = ?').bind(id).first('role')
+}
+
+async function browserSession(memberId: string, subject: string) {
+  const now = Date.now()
+  const idHash = crypto.randomUUID()
+  const started = await createSession(db, {
+    idHash,
+    memberId,
+    provider,
+    subject,
+    sid: null,
+    authTime: now,
+    createdAt: now,
+    validatedAt: now,
+    expiresAt: now + 60_000,
+    flowCreatedAt: now,
+    flowGeneration: 0,
+  })
+  const session = started && (await readSession(db, idHash, now))
+  if (!session) throw new Error('Expected an active session')
+  return session
+}
+
+it('keeps normalized roles and updates live sessions, OAuth grants and tokens on a change of affiliation', async () => {
+  const owner = await signIn('owner')
+  const legacy = await signIn('legacy', null, 'viewer')
+  expect(await storedRole(legacy.id)).toBe('publisher')
+  await db.prepare("UPDATE members SET role = 'viewer' WHERE id = ?").bind(legacy.id).run()
+  const oldRoleSession = await browserSession(legacy.id, 'legacy')
+  expect(oldRoleSession.member).toMatchObject({ role: 'member', affiliation: 'internal' })
+  const token = await createOwnToken(db, legacy.id, 'Former viewer', Date.now())
+  if (!token) throw new Error('Expected an internal member token')
+  expect(await useApiToken(db, token, Date.now())).toMatchObject({ memberId: legacy.id })
+  const grant = {
+    memberId: legacy.id,
+    provider,
+    subject: 'legacy',
+    sid: null,
+    grantedAt: Date.now(),
+    generation: 0,
+  }
+  expect(await grantMember(db, grant, 'test-grant')).toMatchObject({
+    role: 'member',
+    affiliation: 'internal',
+  })
+
+  const now = Date.now()
+  expect(
+    await changeMember(db, owner.id, legacy.id, 'affiliation', undefined, now, 'active', 'external'),
+  ).toBe(true)
+  expect(await storedRole(legacy.id)).toBe('viewer')
+  expect(await useApiToken(db, token, now)).toBeNull()
+  await expect(listOwnTokens(db, legacy.id)).rejects.toMatchObject({ code: 'forbidden' })
+  expect(await createOwnToken(db, legacy.id, 'Denied', now)).toBeNull()
+  expect((await readSession(db, oldRoleSession.idHash, now))?.member.affiliation).toBe('external')
+  expect(await grantMember(db, grant, 'test-grant')).toMatchObject({
+    role: 'member',
+    affiliation: 'external',
+  })
+  expect(
+    await db
+      .prepare("SELECT detail_json FROM audit_log WHERE action = 'member.affiliation'")
+      .first('detail_json'),
+  ).toBe(JSON.stringify({ id: legacy.id, affiliation: 'external' }))
+  expect(await changeMember(db, owner.id, legacy.id, 'role', 'admin', now)).toBe(false)
+  expect(
+    await changeMember(db, owner.id, owner.id, 'affiliation', undefined, now, 'active', 'external'),
+  ).toBe(false)
+
+  expect(
+    await changeMember(db, owner.id, legacy.id, 'affiliation', undefined, now, 'active', 'internal'),
+  ).toBe(true)
+  expect(await storedRole(legacy.id)).toBe('publisher')
+  expect(await useApiToken(db, token, now)).toBeNull()
+  const next = await createOwnToken(db, legacy.id, 'New token', now)
+  if (!next) throw new Error('Expected a new internal token')
+  const page = await listOwnTokens(db, legacy.id)
+  const active = page.tokens.find(({ revokedAt }) => revokedAt === null)
+  expect(page.tokens.find(({ name }) => name === 'Former viewer')?.revokedAt).toEqual(expect.any(Number))
+  if (!active) throw new Error('Expected the new token in its owner’s list')
+  expect(await revokeOwnToken(db, legacy.id, active.id, now)).toBe(true)
+  expect(await useApiToken(db, next, now)).toBeNull()
+})
+
+it('admits with semantic role and affiliation, and refuses external admins and bots', async () => {
+  const owner = await signIn('owner')
+  const pending = await signIn('pending')
+  const now = Date.now()
+  expect(await changeMember(db, owner.id, pending.id, 'admit', 'admin', now, 'pending', 'external')).toBe(
+    false,
+  )
+  expect(await changeMember(db, owner.id, pending.id, 'admit', 'member', now, 'pending', 'external')).toBe(
+    true,
+  )
+  expect(await activeMember(db, pending.id)).toMatchObject({ role: 'member', affiliation: 'external' })
+  expect(await createInvite(db, owner.id, 'admin', 'external', now)).toBeNull()
+  const invite = await createInvite(db, owner.id, 'member', 'external', now)
+  if (!invite) throw new Error('Expected an invite for an external member')
+  const inviteHash = await hashSecret(invite)
+  expect((await listInvites(db, owner.id)).invites).toMatchObject([
+    { id: inviteHash, role: 'member', affiliation: 'external' },
+  ])
+  const admitted = await signIn('guest', inviteHash, 'publisher')
+  expect(admitted).toMatchObject({ role: 'member', affiliation: 'external', status: 'active' })
+  expect(await storedRole(admitted.id)).toBe('viewer')
+  expect((await signIn('another-guest', inviteHash)).status).toBe('pending')
+
+  expect(await createBot(db, owner.id, 'Test bot', now)).toBe(true)
+  const {
+    members: [bot],
+  } = await listMembers(db, owner.id, { kind: 'bot' })
+  expect(bot).toMatchObject({ role: 'member', affiliation: 'internal' })
+  if (!bot) throw new Error('Expected the new bot')
+  expect(await changeMember(db, owner.id, bot.id, 'affiliation', undefined, now, 'active', 'external')).toBe(
+    false,
+  )
+  expect(await storedRole(bot.id)).toBe('publisher')
+  expect(await createApiToken(db, pending.id, bot.id, 'Denied', now)).toBeNull()
+  const botToken = await createApiToken(db, owner.id, bot.id, 'Bot token', now)
+  if (!botToken) throw new Error('Expected an admin-issued bot token')
+  expect(await useApiToken(db, botToken.token, now)).toMatchObject({ memberId: bot.id })
+})
+
+it('does not reveal a sealed artefact flash to a different artefact or after the actor loses live access', async () => {
+  const owner = await signIn('owner')
+  const member = await signIn('manager', null, 'publisher')
+  await db.prepare("UPDATE members SET role = 'viewer' WHERE id = ?").bind(member.id).run()
+  const session = await browserSession(member.id, 'manager')
+  const runtimeEnv = configuredEnv({ DB: db })
+  const config = configuration(runtimeEnv)
+  if (!config) throw new Error('Expected test configuration')
+  const core: Runtime = { env: runtimeEnv, config }
+  await db
+    .prepare(`INSERT INTO artefacts
+      (id, slug, title, visibility, current_revision, created_by, created_at, updated_at, internal_access)
+      VALUES ('artefact', 'sample', 'Sample', 'private', 1, ?, 1, 1, 'manager')`)
+    .bind(owner.id)
+    .run()
+  const path = '/artefacts/sample'
+  const notice = await putUiFlash(core, session, path, 'Title updated')
+  expect(await takeUiFlash(core, session, notice, path, 'artefact')).toEqual({ message: 'Title updated' })
+  const secret = crypto.randomUUID()
+  const id = await putUiFlash(core, session, path, 'Share created', secret, 'artefact')
+  expect(await takeUiFlash(core, session, id, path, 'replacement')).toBeNull()
+  expect(await takeUiFlash(core, session, id, path)).toBeNull()
+  await db.prepare("UPDATE artefacts SET internal_access = 'editor' WHERE id = 'artefact'").run()
+  expect(await takeUiFlash(core, session, id, path, 'artefact')).toBeNull()
+  await db.prepare("UPDATE artefacts SET internal_access = 'manager' WHERE id = 'artefact'").run()
+  expect(await takeUiFlash(core, session, id, path, 'artefact')).toEqual({
+    message: 'Share created',
+    secret,
+  })
+  expect(await takeUiFlash(core, session, id, path, 'artefact')).toBeNull()
+
+  const internalNotice = await putUiFlash(core, session, '/tokens', 'Token created', crypto.randomUUID())
+  expect(
+    await changeMember(db, owner.id, member.id, 'affiliation', undefined, Date.now(), 'active', 'external'),
+  ).toBe(true)
+  expect(await takeUiFlash(core, session, internalNotice, '/tokens')).toBeNull()
+  const externalSession = await readSession(db, session.idHash, Date.now())
+  if (!externalSession) throw new Error('Expected affiliation change to retain the session')
+  expect(await takeUiFlash(core, externalSession, internalNotice, '/tokens')).toBeNull()
+})

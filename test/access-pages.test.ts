@@ -305,7 +305,7 @@ it('renders consent with the metadata domain and retains the bound Deny form', a
     '<span class="forge-badge forge-badge--ok">Metadata retrieved via this domain</span>',
   )
   expect(html).toContain('<code>client.example.test</code>')
-  expect(html).toContain(`${admin} (admin)`)
+  expect(html).toContain(`${admin} (Admin)`)
   expect(html).toContain('&lt;strong&gt;Test application&lt;/strong&gt;')
   expect(html).not.toContain(clientName)
   expect(html).not.toContain(requestData)

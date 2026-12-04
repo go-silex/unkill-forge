@@ -8,7 +8,7 @@ import { Gallery, type GalleryView } from '../../gallery'
 import type { AdminTranslate } from '../../i18n'
 import { TagChips } from '../../tag-chips'
 import { catalogueScrollScript } from './catalogue-scroll'
-import { AccessBadge, Fold, Table } from './page'
+import { AudienceBadges, Fold, Table } from './page'
 
 export function CatalogueResults({
   artefacts,
@@ -33,7 +33,7 @@ export function CatalogueResults({
     title: entry.title.trim() || entry.slug,
     preview: previews.has(entry.slug) ? `${previewPrefix}${entry.slug}` : undefined,
     updated: time(config, entry.updatedAt),
-    badge: <AccessBadge access={entry.access} label={t(entry.access)} />,
+    badge: <AudienceBadges config={config} scope={entry.visibility} shared={entry.shared} t={t} />,
   }))
   return (
     <div data-catalogue-feed={view}>

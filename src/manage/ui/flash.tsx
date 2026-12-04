@@ -5,6 +5,7 @@ import { Notice, page, pageLink, type UiContext } from './page'
 
 type FlashOptions = {
   secret?: string
+  artefactId?: string
   // The action committed. A refused one changed nothing, so a failed notice keeps the 503 for a retry.
   recorded?: boolean
   // The list a recorded action links to when its notice fails; defaults to `location`.
@@ -16,13 +17,13 @@ export async function flash(
   session: BrowserSession,
   location: string,
   message: string,
-  { secret, recorded = false, list }: FlashOptions = {},
+  { secret, artefactId, recorded = false, list }: FlashOptions = {},
 ) {
   const { pathname, search, hash } = new URL(location, c.env.config.manageOrigin)
   const path = pathname + search
   let id: string
   try {
-    id = await putUiFlash(c.env, session, path, message, secret)
+    id = await putUiFlash(c.env, session, path, message, secret, artefactId)
   } catch (error) {
     if (!recorded) throw error
     // Report the committed action instead of a 503 that invites repeating it; never show its secret here.

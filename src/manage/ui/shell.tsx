@@ -14,8 +14,8 @@ const navGroups = [
   [
     'content',
     [
-      ['/artefacts', 'artefacts', 'viewer'],
-      ['/links', 'short', 'viewer'],
+      ['/artefacts', 'artefacts', 'member'],
+      ['/links', 'short', 'internal'],
     ],
   ],
   [
@@ -23,13 +23,12 @@ const navGroups = [
     [
       ['/admin/members', 'members', 'admin'],
       ['/admin/bots', 'bots', 'admin'],
+      ['/admin/owners', 'owners', 'admin'],
       ['/admin/deleted', 'deleted', 'admin'],
       ['/admin/redirects', 'redirects', 'admin'],
     ],
   ],
 ] as const
-
-const roleRank = { viewer: 0, publisher: 1, admin: 2 }
 
 export function ManageShell({
   config,
@@ -57,8 +56,10 @@ export function ManageShell({
       <nav class="forge-nav" aria-label={t.navigation}>
         {navGroups.map(([group, links]) => {
           const visible = links.filter(
-            ([, label, role]) =>
-              roleRank[member.role] >= roleRank[role] && (label !== 'short' || config.shortOrigin),
+            ([, label, minimum]) =>
+              (minimum === 'member' ||
+                (minimum === 'internal' ? member.affiliation === 'internal' : member.role === 'admin')) &&
+              (label !== 'short' || config.shortOrigin),
           )
           return (
             visible.length > 0 && (
@@ -70,7 +71,7 @@ export function ManageShell({
                     href={href}
                     aria-current={path === href || path.startsWith(`${href}/`) ? 'page' : undefined}
                   >
-                    <NavIcon name={label} class="forge-nav__icon" />
+                    <NavIcon name={label === 'owners' ? 'members' : label} class="forge-nav__icon" />
                     {label === 'short' ? t.short.manage.title : t[label]}
                     {label === 'members' && pendingMembers && (
                       <span class="forge-nav__pending" role="img" aria-label={t.tray.pendingMembers} />

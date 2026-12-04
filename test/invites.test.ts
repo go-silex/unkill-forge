@@ -1,5 +1,6 @@
 import { env } from 'cloudflare:test'
 import { expect, it, vi } from 'vitest'
+import type { Affiliation, Role } from '../src/core'
 import {
   admin,
   Browser,
@@ -36,8 +37,8 @@ it('keeps Gate 0 login flow inserts and deletes compatible after migration', asy
   expect((await DB.prepare('SELECT COUNT(*) AS count FROM login_flow_metadata').first())?.count).toBe(0)
 })
 
-async function createInvite(owner: Browser, role: string) {
-  const response = await owner.post(members, { action: 'create-invite', role })
+async function createInvite(owner: Browser, role: Role, affiliation: Affiliation = 'internal') {
+  const response = await owner.post(members, { action: 'create-invite', role, affiliation })
   expect(response.status).toBe(303)
   expect(response.headers.get('Cache-Control')).toBe('no-store')
   const destination = location(response)
@@ -96,9 +97,9 @@ it('keeps invite contexts separate across tabs and ignores them in ordinary or o
   const idp = mockProvider()
   const owner = await idp.signedIn(send, admin)
   const browser = new Browser(send)
-  const viewerTab = await openInvite(browser, await createInvite(owner, 'viewer'))
+  const externalTab = await openInvite(browser, await createInvite(owner, 'member', 'external'))
   const adminTab = await openInvite(browser, await createInvite(owner, 'admin'))
-  expect(viewerTab.href).not.toBe(adminTab.href)
+  expect(externalTab.href).not.toBe(adminTab.href)
 
   expect((await idp.login(browser, 'ordinary-tab')).status).toBe(302)
   expect(await (await browser.request('/')).text()).toContain('Pending access')
@@ -107,24 +108,24 @@ it('keeps invite contexts separate across tabs and ignores them in ordinary or o
   expect((await otherBrowser.request(await idp.issue(copied, 'copied-context'))).status).toBe(302)
   expect(await (await otherBrowser.request('/')).text()).toContain('Pending access')
 
-  const expectAccount = async (name: string, role: string) => {
+  const expectAccount = async (name: string, membership: string) => {
     expect(await (await browser.request('/artefacts')).text()).toContain(
-      `<span class="forge-account__name" dir="auto">${name}</span><span class="forge-account__role">${role}</span>`,
+      `<span class="forge-account__name" dir="auto">${name}</span><span class="forge-account__role">${membership}</span>`,
     )
   }
-  const viewerStart = location(await browser.request(viewerTab.href))
+  const externalStart = location(await browser.request(externalTab.href))
   const adminStart = location(await browser.request(adminTab.href))
-  expect((await browser.request(await idp.issue(viewerStart, 'viewer-tab'))).status).toBe(302)
-  await expectAccount('viewer-tab', 'viewer')
+  expect((await browser.request(await idp.issue(externalStart, 'external-tab'))).status).toBe(302)
+  await expectAccount('external-tab', 'Member · External')
   expect((await browser.request(await idp.issue(adminStart, 'admin-tab'))).status).toBe(302)
-  await expectAccount('admin-tab', 'admin')
+  await expectAccount('admin-tab', 'Admin · Internal')
 })
 
 it('admits only one of two concurrent invite callbacks and shows the URL only at creation', async () => {
   const send = runtime(noAutoJoin)
   const idp = mockProvider()
   const owner = await idp.signedIn(send, admin)
-  const link = await createInvite(owner, 'publisher')
+  const link = await createInvite(owner, 'member')
   const inviteToken = link.split('/').at(-1)
   const list = await (await owner.request(members)).text()
   expect(list).toContain('revoke-invite')
@@ -154,7 +155,7 @@ it('admits only one of two concurrent invite callbacks and shows the URL only at
   expect(homes.map((home) => home.status).sort()).toEqual([200, 303])
   const winner = homes[0].status === 303 ? first : second
   expect(await (await winner.request('/artefacts')).text()).toContain(
-    `<span class="forge-account__name" dir="auto">${winner === first ? 'first' : 'second'}-invitee</span><span class="forge-account__role">publisher</span>`,
+    `<span class="forge-account__name" dir="auto">${winner === first ? 'first' : 'second'}-invitee</span><span class="forge-account__role">Member · Internal</span>`,
   )
   expect(await homes.find((home) => home.status === 200)?.text()).toContain('Pending access')
   const used = await send(link)
@@ -205,7 +206,7 @@ it('lists and claims invites using D1 time and can revoke an expired unused invi
   const send = runtime()
   const idp = mockProvider()
   const owner = await idp.signedIn(send, admin)
-  const link = await createInvite(owner, 'publisher')
+  const link = await createInvite(owner, 'member')
   const id = await listedId(owner, members, 'revoke-invite')
   const browser = new Browser(send)
   const callback = await idp.issue(await beginInvite(browser, link), 'expired-invitee')
@@ -238,7 +239,7 @@ it('lists and claims invites using D1 time and can revoke an expired unused invi
     clock.mockRestore()
   }
   expect(await (await browser.request('/artefacts')).text()).toContain(
-    '<span class="forge-account__name" dir="auto">expired-invitee</span><span class="forge-account__role">viewer</span>',
+    '<span class="forge-account__name" dir="auto">expired-invitee</span><span class="forge-account__role">Member · Internal</span>',
   )
   expect((await owner.post(members, { action: 'revoke-invite', id })).status).toBe(303)
   const conflict = await owner.post(members, { action: 'revoke-invite', id })
@@ -286,7 +287,7 @@ it('restricts invite creation and revocation to same-origin admins and audits a 
   const idp = mockProvider()
   const owner = await idp.signedIn(send, admin)
   const viewer = await idp.signedIn(send, 'viewer')
-  const create = { action: 'create-invite', role: 'viewer' }
+  const create = { action: 'create-invite', role: 'member', affiliation: 'internal' }
   expect((await viewer.request(members)).status).toBe(403)
   expect((await viewer.post(members, create)).status).toBe(403)
   expect((await owner.post(members, create, read)).status).toBe(403)
@@ -294,7 +295,7 @@ it('restricts invite creation and revocation to same-origin admins and audits a 
   const oversized = await owner.post(members, { ...create, padding: 'a'.repeat(40_000) })
   expect(oversized.status).toBe(400)
 
-  const link = await createInvite(owner, 'publisher')
+  const link = await createInvite(owner, 'member')
   const id = await listedId(owner, members, 'revoke-invite')
   const revoke = { action: 'revoke-invite', id }
   expect((await viewer.post(members, revoke)).status).toBe(403)
@@ -310,7 +311,7 @@ it('restricts invite creation and revocation to same-origin admins and audits a 
   expect((await send(link)).status).toBe(404)
   expect((await browser.request(callback)).status).toBe(302)
   expect(await (await browser.request('/artefacts')).text()).toContain(
-    '<span class="forge-account__name" dir="auto">revoked-invitee</span><span class="forge-account__role">viewer</span>',
+    '<span class="forge-account__name" dir="auto">revoked-invitee</span><span class="forge-account__role">Member · Internal</span>',
   )
   const audit = (
     await DB.prepare("SELECT action FROM audit_log WHERE action LIKE 'invite.%' ORDER BY action").all()

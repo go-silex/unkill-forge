@@ -48,9 +48,9 @@ async function rpc(send: Handle, token: string, method: string, params: object) 
   return envelope.result
 }
 
-async function bot(send: Handle, role: 'viewer' | 'publisher' = 'publisher', name = `Artefact ${role}`) {
+async function bot(send: Handle, name = 'Artefact robot') {
   const owner = await mockProvider().signedIn(send, admin)
-  expect((await owner.post('/admin/bots', { action: 'create', name, role })).status).toBe(303)
+  expect((await owner.post('/admin/bots', { action: 'create', name })).status).toBe(303)
   const id = await createdBotId(name)
   const response = await owner.post('/admin/bots', { action: 'token', id, name: 'Artefact token' })
   expect(response.status).toBe(303)
@@ -87,7 +87,8 @@ it('gets tags from the same snapshot as the head when a publish races the detail
       if (property !== 'prepare') return Reflect.get(target, property)
       return (sql: string) => {
         const statement = target.prepare(sql)
-        if (!sql.includes('current_revision AS revision') || !sql.includes('WHERE slug = ?')) return statement
+        if (!sql.includes('current_revision AS revision') || !/\bWHERE (?:a\.)?slug = \?/.test(sql))
+          return statement
         return {
           bind: (...args: unknown[]) => ({
             async first() {
@@ -198,15 +199,20 @@ it('publishes sorted unique tags atomically, preserves omitted tags, and clears 
   expect(results).toHaveLength(3)
 })
 
-it('allows publishers but not viewers to set and clear live tags without making a revision', async () => {
+it('allows editors but not readers to set and clear live tags without making a revision', async () => {
   const send = runtime()
-  const { call, id: publisherId } = await bot(send)
-  const viewer = await bot(send, 'viewer')
+  const { call: own } = await bot(send)
+  const { call, id: editorId } = await bot(send, 'Editor robot')
   const slug = 'metadata-only'
   const input = { slug, mode: 'replace', files: [file('index.html')] }
-  await call('publish', input)
-  expect(await viewer.call('set_artefact_tags', { slug, tags: ['refused'] })).toMatchObject({
+  expect(await own('publish', { ...input, audience: { internalAccess: 'reader' } })).toMatchObject({
+    revision: 1,
+  })
+  expect(await call('set_artefact_tags', { slug, tags: ['refused'] })).toMatchObject({
     error: 'forbidden',
+  })
+  expect(await own('set_audience', { slug, internalAccess: 'editor' })).toMatchObject({
+    internalAccess: 'editor',
   })
   for (const tags of [
     ['Upper'],
@@ -225,7 +231,7 @@ it('allows publishers but not viewers to set and clear live tags without making 
   expect(await call('set_artefact_tags', { slug, tags: [maxTag, '1', maxTag] })).toEqual({
     tags: ['1', maxTag],
   })
-  expect(await viewer.call('get_artefact', { slug })).toMatchObject({ revision: 1, tags: ['1', maxTag] })
+  expect(await own('get_artefact', { slug })).toMatchObject({ revision: 1, tags: ['1', maxTag] })
   expect(await call('set_artefact_tags', { slug, tags: [] })).toEqual({ tags: [] })
   expect(await call('get_artefact', { slug })).toMatchObject({ revision: 1, tags: [] })
   const { results } = await db
@@ -235,8 +241,8 @@ it('allows publishers but not viewers to set and clear live tags without making 
     .all<{ memberId: string; detail: string }>()
   expect(results.map(({ memberId, detail }) => [memberId, JSON.parse(detail)])).toEqual(
     expect.arrayContaining([
-      [publisherId, { tags: ['1', maxTag] }],
-      [publisherId, { tags: [] }],
+      [editorId, { tags: ['1', maxTag] }],
+      [editorId, { tags: [] }],
     ]),
   )
   expect(results).toHaveLength(2)
@@ -281,7 +287,7 @@ it('combines literal tag text search with exact tag filtering', async () => {
 
 it('publishes from a bot token, discovers tool hints, and reads UTF-8 and base64 content', async () => {
   const send = runtime()
-  const { token, call } = await bot(send)
+  const { id, token, call } = await bot(send)
   expect(await rpc(send, token, 'tools/list', {})).toMatchObject({
     tools: expect.arrayContaining(
       ['list_artefacts', 'get_artefact', 'read_file'].map((name) => ({
@@ -305,6 +311,16 @@ it('publishes from a bot token, discovers tool hints, and reads UTF-8 and base64
       ],
     }),
   ).toEqual({ revision: 1, url })
+  expect(await call('whoami')).toMatchObject({
+    member: { id, kind: 'bot', role: 'member', affiliation: 'internal' },
+  })
+  expect(
+    await call('set_redirects', {
+      add: [{ fromPrefix: '/a/bot-alias/', toPrefix: '/a/demo/' }],
+      remove: [],
+    }),
+  ).toMatchObject({ error: 'forbidden' })
+  expect((await send(`${read}/a/bot-alias/`)).status).toBe(404)
   expect(await call('get_artefact', { slug })).toMatchObject({
     revision: 1,
     url,
@@ -561,7 +577,9 @@ it('refuses to apply an in-flight text edit to a replacement artefact at the sam
   } finally {
     resume.resolve()
   }
-  expect(await editing).toMatchObject({ error: 'conflict', currentRevision: 1 })
+  const refused = await editing
+  expect(refused).toMatchObject({ error: 'conflict' })
+  expect(refused).not.toHaveProperty('currentRevision')
   expect(await call('read_file', { slug, path: 'index.html' })).toMatchObject({
     revision: 1,
     text: 'replacement',
@@ -593,29 +611,6 @@ it('applies 10,000 literal replacements and stops counting at the first excess m
   expect(await call('read_file', { slug, path: edit.path })).toMatchObject({
     revision: 3,
     text: 'a'.repeat(10_500),
-  })
-})
-
-it('allows viewer reads but refuses every write', async () => {
-  const send = runtime()
-  const publisher = await bot(send)
-  const viewer = await bot(send, 'viewer')
-  const slug = 'private-page'
-  const publish = { slug, mode: 'merge', files: [file('index.html')] }
-  expect(await publisher.call('publish', publish)).toMatchObject({ revision: 1 })
-  expect(await viewer.call('read_file', { slug, path: 'index.html' })).toMatchObject({ text: 'hello' })
-  expect(await viewer.call('publish', publish)).toMatchObject({ error: 'forbidden' })
-  expect(
-    await viewer.call('edit_file', {
-      slug,
-      path: 'index.html',
-      oldText: 'hello',
-      newText: 'bye',
-      expectedRevision: 1,
-    }),
-  ).toMatchObject({ error: 'forbidden' })
-  expect(await viewer.call('set_visibility', { slug, visibility: 'public' })).toMatchObject({
-    error: 'forbidden',
   })
 })
 
@@ -1185,17 +1180,13 @@ it('claims an upload atomically, refuses replay, and serves no cross-origin allo
   })
 })
 
-it('refuses a demoted, removed, or reinstated issuer even with the original capability', async () => {
+it('refuses a removed or reinstated issuer even with the original capability', async () => {
   const send = runtime()
   const { id, owner, call } = await bot(send)
   const { url } = await uploadUrl(call, 'upload-revocation')
-  const members = '/admin/members'
-  expect((await owner.post(members, { id, action: 'role', role: 'viewer' })).status).toBe(303)
+  expect((await owner.post('/admin/bots', { id, action: 'remove', expect: 'active' })).status).toBe(303)
   expect((await putUpload(send, url)).status).toBe(404)
-  expect((await owner.post(members, { id, action: 'role', role: 'publisher' })).status).toBe(303)
-  expect((await owner.post(members, { id, action: 'remove' })).status).toBe(303)
-  expect((await putUpload(send, url)).status).toBe(404)
-  expect((await owner.post(members, { id, action: 'reinstate', role: 'publisher' })).status).toBe(303)
+  expect((await owner.post('/admin/bots', { id, action: 'reinstate' })).status).toBe(303)
   expect((await putUpload(send, url)).status).toBe(404)
   expect(await bucket.head(`blobs/${uploadHash}`)).toBeNull()
 })
@@ -1230,9 +1221,8 @@ it('refuses to issue uploads if the credential generation changes while reading 
     }),
   ])
   try {
-    const members = '/admin/members'
-    expect((await owner.post(members, { id, action: 'remove' })).status).toBe(303)
-    expect((await owner.post(members, { id, action: 'reinstate', role: 'publisher' })).status).toBe(303)
+    expect((await owner.post('/admin/bots', { id, action: 'remove', expect: 'active' })).status).toBe(303)
+    expect((await owner.post('/admin/bots', { id, action: 'reinstate' })).status).toBe(303)
   } finally {
     resume.resolve()
   }
@@ -1380,7 +1370,7 @@ it('does not store a matching hash prefix followed by a trailing chunk', async (
 it('binds uploads to member, slug and path and consumes only on a committing publish', async () => {
   const send = runtime()
   const { call } = await bot(send)
-  const other = await bot(send, 'publisher', 'Other publisher')
+  const other = await bot(send, 'Other robot')
   const slug = 'upload-publish'
   expect(
     await call('publish', { slug, mode: 'replace', files: [file('index.html', '<h1>head</h1>')] }),
@@ -1511,17 +1501,25 @@ it('refuses expired capabilities and stored IDs after their respective deadlines
   })
 })
 
-it('rejects oversized upload requests and forbids viewers from minting capabilities', async () => {
+it('rejects oversized upload requests and forbids readers from minting capabilities for the artefact', async () => {
   const send = runtime({ MAX_UPLOAD_BYTES: '4', MAX_BLOB_WRITES_PER_CALL: '1' })
   const { call } = await bot(send)
-  const viewer = await bot(send, 'viewer')
+  const reader = await bot(send, 'Reader robot')
   const slug = 'upload-limits'
   expect(await call('create_uploads', { slug, files: [textUpload] })).toMatchObject({ error: 'too_large' })
   const small = { ...textUpload, size: 4 }
   expect(await call('create_uploads', { slug, files: [small, { ...small, path: 'second' }] })).toMatchObject({
     error: 'too_large',
   })
-  expect(await viewer.call('create_uploads', { slug, files: [small] })).toMatchObject({ error: 'forbidden' })
+  expect(
+    await call('publish', {
+      slug,
+      mode: 'replace',
+      files: [file('index.html')],
+      audience: { internalAccess: 'reader' },
+    }),
+  ).toMatchObject({ revision: 1 })
+  expect(await reader.call('create_uploads', { slug, files: [small] })).toMatchObject({ error: 'forbidden' })
 })
 
 it('publishes an already-referenced hash without a PUT and verifies the declared size', async () => {
@@ -2011,10 +2009,10 @@ it('returns the same 404 for invalid, cross-artefact, deleted and revoked share 
   expect((await send(`${read}/a/${slug}/`, { headers })).status).toBe(304)
 })
 
-it('restricts share management to publishers, reveals keys only on create or get, and audits without keys', async () => {
+it('restricts share management to managers, reveals keys only on create or get, and audits without keys', async () => {
   const send = runtime()
   const publisher = await bot(send)
-  const viewer = await bot(send, 'viewer')
+  const viewer = await bot(send, 'Editor robot')
   const slug = 'share-manage'
   await publisher.call('publish', { slug, mode: 'replace', files: [file('index.html')] })
   for (const key of ['publisher-imported-key', 17]) {
@@ -2073,7 +2071,7 @@ async function coreAdmin() {
   const env = configuredEnv()
   const config = configuration(env)
   const member = await db
-    .prepare('SELECT id, kind, name, email, role, status FROM members WHERE email = ?')
+    .prepare('SELECT id, kind, name, email, role, affiliation, status FROM members WHERE email = ?')
     .bind(`${admin}@example.test`)
     .first<Member>()
   if (!config || !member) throw new Error('Expected an authenticated admin and valid test configuration')
@@ -2237,10 +2235,15 @@ it('matches the longest configured prefix, but a live slug wins even with no fil
 it('soft-deletes canonical and share URLs, reserves the slug, and restores access only for admins', async () => {
   const send = runtime()
   const { call } = await bot(send)
-  const viewer = await bot(send, 'viewer')
+  const viewer = await bot(send, 'Reader robot')
   const { member, core } = await coreAdmin()
   const slug = 'delete-me'
-  const input = { slug, mode: 'replace', files: [file('index.html')] }
+  const input = {
+    slug,
+    mode: 'replace',
+    files: [file('index.html')],
+    audience: { internalAccess: 'reader' },
+  }
   await call('publish', input)
   await call('set_visibility', { slug, visibility: 'public' })
   const { url } = await call('create_share_link', { slug })
@@ -2259,7 +2262,7 @@ it('soft-deletes canonical and share URLs, reserves the slug, and restores acces
     expect(await response.text()).toBe(unavailable)
   }
   expect(await call('publish', input)).toMatchObject({ error: 'conflict', currentRevision: 1 })
-  await expect(restoreDeletedArtefact(core, { ...member, role: 'publisher' }, slug)).rejects.toMatchObject({
+  await expect(restoreDeletedArtefact(core, { ...member, role: 'member' }, slug)).rejects.toMatchObject({
     code: 'forbidden',
   })
   await restoreDeletedArtefact(core, member, slug)
@@ -2355,7 +2358,7 @@ it('authorizes and audits bounded purge steps for historical share links and red
         .all()
     ).results
 
-  await expect(purgeArtefact(core, { ...member, role: 'publisher' }, id, slug)).rejects.toMatchObject({
+  await expect(purgeArtefact(core, { ...member, role: 'member' }, id, slug)).rejects.toMatchObject({
     code: 'forbidden',
   })
   await expect(purgeArtefact(core, member, id, 'different-slug')).rejects.toMatchObject({ code: 'conflict' })
@@ -2546,10 +2549,10 @@ it('does not issue an alreadyStored receipt after purge removes the file referen
   const slug = 'source-of-dedup'
   await call('publish', { slug, mode: 'replace', files: [file('index.html')] })
   const id = await artefactId(slug)
-  await call('delete_artefact', { slug })
   const racing = runtime({
     DB: watchBatches(async (sql) => {
       if (!sql.some((text) => text.includes('INSERT INTO uploads'))) return
+      expect(await call('delete_artefact', { slug })).toEqual({})
       expect(await purgeArtefact(core, member, id)).toEqual({ done: true })
       expect(await bucket.head(`blobs/${uploadHash}`)).toBeNull()
     }),
@@ -2821,9 +2824,13 @@ it('rejects creating a slug reserved by set_redirects after the publish prefligh
       return bucket.put(key, bytes, options)
     },
   })
-  expect(
-    await call('publish', { slug, mode: 'replace', files: [file('index.html', 'unique')] }, racing),
-  ).toMatchObject({ error: 'conflict', currentRevision: 0 })
+  const result = await call(
+    'publish',
+    { slug, mode: 'replace', files: [file('index.html', 'unique')] },
+    racing,
+  )
+  expect(result).toMatchObject({ error: 'conflict' })
+  expect(result).not.toHaveProperty('currentRevision')
   expect(await call('get_artefact', { slug })).toMatchObject({ error: 'not_found' })
 })
 

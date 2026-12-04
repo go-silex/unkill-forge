@@ -1,16 +1,24 @@
-import { ArtefactError, checkMember, requireAdmin } from './artefacts'
-import { activeMember, auditChange, hashSecret, type Member, type Role, randomSecret } from './index'
+import { type MemberRequirement, requireMember } from './artefact-access'
+import { ArtefactError } from './artefact-error'
+import {
+  type Affiliation,
+  activeMember,
+  auditChange,
+  hashSecret,
+  type Member,
+  type Role,
+  randomSecret,
+} from './index'
 import { adminCountLimit, adminPageSize, trimLookahead } from './pagination'
 
 export function isAdmin(member: Member): boolean {
-  return member.status === 'active' && member.role === 'admin'
+  return member.status === 'active' && member.role === 'admin' && member.affiliation === 'internal'
 }
 
-export async function uiActor(db: D1Database, actor: string, minimum: Role): Promise<Member> {
+async function uiActor(db: D1Database, actor: string, minimum: MemberRequirement): Promise<Member> {
   const member = await activeMember(db, actor)
   if (!member) throw new ArtefactError('forbidden', 'An active member is required')
-  if (minimum === 'admin') requireAdmin(member)
-  else checkMember(member, minimum === 'publisher')
+  requireMember(member, minimum)
   return member
 }
 
@@ -21,10 +29,11 @@ export async function listMembers(
 ) {
   await uiActor(db, actor, 'admin')
   const { results: members } = await db
-    .prepare(`SELECT m.id, m.kind, m.name, COALESCE(i.email, m.email) AS email, m.role, m.status, i.provider,
+    .prepare(`SELECT m.id, m.kind, m.name, COALESCE(i.email, m.email) AS email,
+      CASE WHEN m.role = 'admin' THEN 'admin' ELSE 'member' END AS role, m.affiliation, m.status, i.provider,
       m.created_at AS createdAt, m.removed_at AS removedAt
     FROM (
-      SELECT id, kind, name, email, role, status, created_at, removed_at FROM members
+      SELECT id, kind, name, email, role, affiliation, status, created_at, removed_at FROM members
       WHERE id > ? AND kind = ? AND (? IS NULL OR status = ?) ORDER BY id LIMIT ?
     ) m LEFT JOIN identities i ON i.member_id = m.id
     ORDER BY m.id`)
@@ -53,30 +62,54 @@ export async function hasPendingMembers(db: D1Database): Promise<boolean> {
   return row?.pending === 1
 }
 
+type MemberChange = 'admit' | 'role' | 'affiliation' | 'remove' | 'reinstate'
+
 export async function changeMember(
   db: D1Database,
   actor: string,
   id: string,
-  action: 'admit' | 'role' | 'remove' | 'reinstate',
+  action: MemberChange,
   role: Role | undefined,
   now: number,
   expected?: 'pending' | 'active',
+  affiliation?: Affiliation,
+): Promise<boolean> {
+  return applyMemberChange(db, actor, id, action, now, 'human', expected, role, affiliation)
+}
+
+async function applyMemberChange(
+  db: D1Database,
+  actor: string,
+  id: string,
+  action: MemberChange,
+  now: number,
+  kind: Member['kind'],
+  expected?: 'pending' | 'active',
+  role?: Role,
+  affiliation?: Affiliation,
 ): Promise<boolean> {
   // Bootstrap runs once per instance, so the same statement refuses to remove or demote the last active admin.
   const [result] = await db.batch([
     db
-      .prepare(`UPDATE members SET status = CASE ?1 WHEN 'remove' THEN 'removed' WHEN 'role' THEN status ELSE 'active' END,
-      role = COALESCE(?2, role), removed_at = CASE WHEN ?1 = 'remove' THEN ?3 ELSE removed_at END
-      WHERE id = ?4 AND EXISTS (SELECT 1 FROM members actor WHERE actor.id = ?5 AND actor.status = 'active' AND actor.role = 'admin')
-      AND (?1 = 'role' AND status = 'active' OR ?1 = 'admit' AND status = 'pending'
+      .prepare(`UPDATE members SET
+      status = CASE ?1 WHEN 'remove' THEN 'removed' WHEN 'admit' THEN 'active' WHEN 'reinstate' THEN 'active' ELSE status END,
+      role = CASE WHEN ?1 = 'remove' THEN role WHEN ?2 = 'admin' OR (?2 IS NULL AND role = 'admin') THEN 'admin'
+        WHEN COALESCE(?7, affiliation) = 'external' THEN 'viewer' ELSE 'publisher' END,
+      affiliation = COALESCE(?7, affiliation), removed_at = CASE WHEN ?1 = 'remove' THEN ?3 ELSE removed_at END
+      WHERE id = ?4 AND kind = ?8 AND EXISTS (SELECT 1 FROM members actor WHERE actor.id = ?5
+        AND actor.status = 'active' AND actor.role = 'admin' AND actor.affiliation = 'internal')
+      AND (?1 = 'role' AND status = 'active' AND ?2 IS NOT NULL
+        OR ?1 = 'affiliation' AND status = 'active' AND ?7 <> affiliation
+        OR ?1 = 'admit' AND status = 'pending' AND ?2 IS NOT NULL AND ?7 IS NOT NULL
         OR ?1 = 'remove' AND status <> 'removed' OR ?1 = 'reinstate' AND status = 'removed')
-      AND (kind = 'human' OR COALESCE(?2, role) <> 'admin')
+      AND NOT (COALESCE(?2, role) = 'admin' AND COALESCE(?7, affiliation) = 'external')
       AND (?6 IS NULL OR status = ?6)
-      AND NOT (status = 'active' AND role = 'admin' AND (?1 = 'remove' OR COALESCE(?2, role) <> 'admin')
-        AND NOT EXISTS (SELECT 1 FROM members other WHERE other.id <> ?4 AND other.status = 'active' AND other.role = 'admin'))
+      AND NOT (status = 'active' AND role = 'admin' AND (?1 = 'remove' OR ?2 IS 'member')
+        AND NOT EXISTS (SELECT 1 FROM members other WHERE other.id <> ?4 AND other.status = 'active'
+          AND other.role = 'admin'))
       RETURNING id`)
-      .bind(action, role ?? null, now, id, actor, expected ?? null),
-    auditChange(db, now, actor, `member.${action}`, { id, role }),
+      .bind(action, role ?? null, now, id, actor, expected ?? null, affiliation ?? null, kind),
+    auditChange(db, now, actor, `member.${action}`, { id, role, affiliation }),
     // An invite stays valid only while its creator is an active admin (the claim and invite entry check this too):
     // delete the creator's unused invites once that ends, auditing each like a manual revocation, with an ID
     // shaped like crypto.randomUUID().
@@ -93,24 +126,19 @@ export async function changeMember(
         WHERE creator.id = invites.created_by AND creator.status = 'active' AND creator.role = 'admin')`)
       .bind(id),
   ])
-  // D1's change count also includes credential revocations from the removal trigger.
+  // D1's change count also includes credential revocations from member triggers.
   return result.results.length === 1
 }
 
-export async function createBot(
-  db: D1Database,
-  actor: string,
-  name: string,
-  role: 'publisher' | 'viewer',
-  now: number,
-): Promise<boolean> {
+export async function createBot(db: D1Database, actor: string, name: string, now: number): Promise<boolean> {
   const id = crypto.randomUUID()
   const [result] = await db.batch([
     db
-      .prepare(`INSERT INTO members (id, kind, name, role, status, created_at, created_by)
-      SELECT ?, 'bot', ?, ?, 'active', ?, ? FROM members actor WHERE actor.id = ? AND actor.status = 'active' AND actor.role = 'admin'`)
-      .bind(id, name, role, now, actor, actor),
-    auditChange(db, now, actor, 'bot.create', { id, role }),
+      .prepare(`INSERT INTO members (id, kind, name, role, affiliation, status, created_at, created_by)
+      SELECT ?, 'bot', ?, 'publisher', 'internal', 'active', ?, ? FROM members actor
+      WHERE actor.id = ? AND actor.status = 'active' AND actor.role = 'admin' AND actor.affiliation = 'internal'`)
+      .bind(id, name, now, actor, actor),
+    auditChange(db, now, actor, 'bot.create', { id, role: 'member', affiliation: 'internal' }),
   ])
   return result.meta.changes === 1
 }
@@ -153,31 +181,20 @@ async function tokenPage(db: D1Database, memberId: string, after: string, limit:
 }
 
 export type BotDetails = {
-  bot: Pick<Member, 'id' | 'name' | 'role' | 'status'> & { createdAt: number }
+  bot: Pick<Member, 'id' | 'name' | 'role' | 'affiliation' | 'status'> & { createdAt: number }
   tokens: TokenSummary[]
   nextCursor: string | undefined
-}
-
-function findBot(db: D1Database, id: string) {
-  return db
-    .prepare(
-      "SELECT id, name, role, status, created_at AS createdAt FROM members WHERE id = ? AND kind = 'bot'",
-    )
-    .bind(id)
-    .first<BotDetails['bot']>()
 }
 
 export async function changeBot(
   db: D1Database,
   actor: string,
   id: string,
-  action: 'role' | 'remove' | 'reinstate',
-  role: 'viewer' | 'publisher' | undefined,
+  action: 'remove' | 'reinstate',
   now: number,
   expected?: 'active',
 ) {
-  // Member kind is immutable; changeMember rechecks actor privilege and target state at write time.
-  return (await findBot(db, id)) !== null && changeMember(db, actor, id, action, role, now, expected)
+  return applyMemberChange(db, actor, id, action, now, 'bot', expected)
 }
 
 export async function getBotDetails(
@@ -187,14 +204,18 @@ export async function getBotDetails(
   after = '',
 ): Promise<BotDetails | null> {
   await uiActor(db, actor, 'admin')
-  const bot = await findBot(db, memberId)
+  const bot = await db
+    .prepare(`SELECT id, name, CASE WHEN role = 'admin' THEN 'admin' ELSE 'member' END AS role,
+      affiliation, status, created_at AS createdAt FROM members WHERE id = ? AND kind = 'bot'`)
+    .bind(memberId)
+    .first<BotDetails['bot']>()
   if (!bot) return null
   const tokens = await tokenPage(db, memberId, after, adminPageSize + 1)
   return { bot, tokens, nextCursor: trimLookahead(tokens, adminPageSize)?.id }
 }
 
 export async function listOwnTokens(db: D1Database, actor: string, after = '') {
-  await uiActor(db, actor, 'publisher')
+  await uiActor(db, actor, 'internal')
   const tokens = await tokenPage(db, actor, after, 51)
   return { tokens, nextCursor: trimLookahead(tokens, 50)?.id }
 }
@@ -229,8 +250,8 @@ async function createToken(
       .prepare(`INSERT INTO api_tokens (id, member_id, name, prefix, token_hash, created_at)
       SELECT ?1, target.id, ?2, ?3, ?4, ?5 FROM members target JOIN members actor ON actor.id = ?6
       WHERE target.id = ?7 AND target.status = 'active' AND actor.status = 'active'
-      AND (?8 = 1 AND target.id = actor.id AND actor.role IN ('admin','publisher')
-        OR ?8 = 0 AND target.kind = 'bot' AND actor.role = 'admin')
+      AND target.affiliation = 'internal' AND actor.affiliation = 'internal'
+      AND (?8 = 1 AND target.id = actor.id OR ?8 = 0 AND target.kind = 'bot' AND actor.role = 'admin')
       RETURNING CASE WHEN ?8 = 0 THEN (SELECT name FROM members WHERE id = ?7) END AS ownerName`)
       .bind(id, name, token.slice(0, 12), await hashSecret(token), now, actor, memberId, Number(own)),
     auditChange(db, now, actor, 'token.create', { id, memberId }),
@@ -257,9 +278,9 @@ async function revokeToken(db: D1Database, actor: string, id: string, now: numbe
     db
       .prepare(`UPDATE api_tokens SET revoked_at = ?1 WHERE id = ?2 AND revoked_at IS NULL
       AND EXISTS (SELECT 1 FROM members actor JOIN members target ON target.id = api_tokens.member_id
-        WHERE actor.id = ?3 AND actor.status = 'active'
-        AND (?4 = 1 AND target.id = actor.id AND actor.role IN ('admin','publisher')
-          OR ?4 = 0 AND target.kind = 'bot' AND actor.role = 'admin'))`)
+        WHERE actor.id = ?3 AND actor.status = 'active' AND actor.affiliation = 'internal'
+        AND target.affiliation = 'internal'
+        AND (?4 = 1 AND target.id = actor.id OR ?4 = 0 AND target.kind = 'bot' AND actor.role = 'admin'))`)
       .bind(now, id, actor, Number(own)),
     auditChange(db, now, actor, 'token.revoke', { id }),
   ])
@@ -270,7 +291,7 @@ export async function useApiToken(db: D1Database, token: string, now: number) {
   if (!/^fgt_[A-Za-z0-9_-]{43}$/.test(token)) return null
   return db
     .prepare(`UPDATE api_tokens SET last_used_at = ? WHERE token_hash = ? AND revoked_at IS NULL
-    AND member_id IN (SELECT id FROM members WHERE status = 'active' AND (kind = 'bot' OR role <> 'viewer'))
+    AND member_id IN (SELECT id FROM members WHERE status = 'active' AND affiliation = 'internal')
     RETURNING member_id AS memberId, (SELECT generation FROM members WHERE id = member_id) AS generation`)
     .bind(now, await hashSecret(token))
     .first<{ memberId: string; generation: number }>()

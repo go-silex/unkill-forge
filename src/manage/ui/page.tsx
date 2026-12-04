@@ -4,9 +4,10 @@ import type { Child } from 'hono/jsx'
 import type { Config, Runtime } from '../../config'
 import type { BrowserSession } from '../../core'
 import { hasPendingMembers, isAdmin } from '../../core/admin'
-import type { CatalogueAccess } from '../../core/catalogue'
+import type { CatalogueAccess, CatalogueEntry } from '../../core/catalogue'
 import { takeUiFlash } from '../../core/ui-flash'
-import { messages } from '../../i18n'
+import { type AdminTranslate, messages } from '../../i18n'
+import { artefactLabels } from './artefact-labels'
 import { avatarInitials } from './avatar'
 import { CopyField, copyScript } from './copy'
 import { searchScript } from './search-script'
@@ -122,8 +123,28 @@ export function Badge({
   return <span class={`forge-badge forge-badge--${variant}`}>{children}</span>
 }
 
-export function AccessBadge({ access, label }: { access: CatalogueAccess; label: string }) {
-  return <Badge variant={access}>{label}</Badge>
+export function AudienceBadges({
+  config,
+  scope,
+  shared,
+  t,
+}: {
+  config: Config
+  scope: CatalogueEntry['visibility']
+  shared?: boolean
+  t: AdminTranslate
+}) {
+  return (
+    <>
+      <Badge variant={scope}>{scope === 'internal' ? artefactLabels(config).internal : t(scope)}</Badge>
+      {shared && (
+        <>
+          {' '}
+          <Badge variant="shared">{t('shared')}</Badge>
+        </>
+      )}
+    </>
+  )
 }
 
 export function Avatar({ name }: { name: string }) {
@@ -202,7 +223,7 @@ async function pendingBadge(db: D1Database, member: BrowserSession['member']) {
   }
 }
 
-async function navigationFlash(c: UiContext, session: BrowserSession) {
+async function navigationFlash(c: UiContext, session: BrowserSession, artefactId?: string) {
   const request = c.req.raw
   if (
     request.method !== 'GET' ||
@@ -219,7 +240,13 @@ async function navigationFlash(c: UiContext, session: BrowserSession) {
   const id = query[index].slice('flash-id='.length)
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id)) return null
   query.splice(index, 1)
-  return takeUiFlash(c.env, session, id, query.length ? `${pathname}?${query.join('&')}` : pathname)
+  return takeUiFlash(
+    c.env,
+    session,
+    id,
+    query.length ? `${pathname}?${query.join('&')}` : pathname,
+    artefactId,
+  )
 }
 
 export async function page(
@@ -227,13 +254,17 @@ export async function page(
   session: BrowserSession,
   title: string,
   children: Child,
-  options?: PageHead & { beforeTitle?: Child },
+  {
+    beforeTitle,
+    flashArtefactId,
+    ...head
+  }: PageHead & { beforeTitle?: Child; flashArtefactId?: string } = {},
 ) {
   const { config, env } = c.env
   const t = messages(config)
   const { member } = session
   const [notice, pendingMembers] = await Promise.all([
-    navigationFlash(c, session),
+    navigationFlash(c, session, flashArtefactId),
     pendingBadge(env.DB, member),
   ])
   const secret = notice?.secret
@@ -245,7 +276,8 @@ export async function page(
         member={member}
         path={c.req.path}
         pendingMembers={pendingMembers}
-        {...options}
+        beforeTitle={beforeTitle}
+        {...head}
       >
         {notice && (
           <aside

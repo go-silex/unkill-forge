@@ -4,7 +4,7 @@ import type { Child } from 'hono/jsx'
 import { z } from 'zod'
 import { AccessCard, CardLink } from '../../access-card'
 import type { Config, Runtime } from '../../config'
-import type { Member, Role } from '../../core'
+import type { Member } from '../../core'
 import {
   type BotDetails as BotDetailsData,
   botCredentialSummaryLimit,
@@ -29,6 +29,7 @@ import { isUnambiguousBrowserPath, manageError, PendingAccess, SignIn } from '..
 import { openInvite, requireBrowserSession, returnPath } from '../login'
 import { adminPages } from './admin-pages'
 import { flash } from './flash'
+import { AdmissionFields, MemberActions, membersPath } from './member-actions'
 import { Action, Avatar, Badge, Fold, page, pageLink, Table, type UiContext } from './page'
 import { shareLinkPages } from './share-link-visits'
 import { shortLinkPages } from './short-links'
@@ -56,59 +57,26 @@ app.notFound((c) => {
     ? manageError(config, 404, t.access.notFoundLead)
     : c.text(t.notFound, 404)
 })
-const roleSchema = z.enum(['viewer', 'publisher', 'admin'])
+const roleSchema = z.enum(['member', 'admin'])
+const affiliationSchema = z.enum(['internal', 'external'])
 const idSchema = z.uuid()
 const labelSchema = z.string().trim().min(1).max(120)
 const memberAction = z.discriminatedUnion('action', [
-  z.object({ action: z.enum(['admit', 'role']), id: idSchema, role: roleSchema }),
+  z.object({ action: z.literal('admit'), id: idSchema, role: roleSchema, affiliation: affiliationSchema }),
+  z.object({ action: z.literal('role'), id: idSchema, role: roleSchema }),
+  z.object({ action: z.literal('affiliation'), id: idSchema, affiliation: affiliationSchema }),
   z.object({ action: z.literal('remove'), id: idSchema, expect: z.enum(['pending', 'active']).optional() }),
   z.object({ action: z.literal('reinstate'), id: idSchema }),
-  z.object({ action: z.literal('create-invite'), role: roleSchema }),
+  z.object({ action: z.literal('create-invite'), role: roleSchema, affiliation: affiliationSchema }),
   z.object({ action: z.literal('revoke-invite'), id: z.string().regex(inviteKey) }),
 ])
 const botAction = z.discriminatedUnion('action', [
-  z.strictObject({ action: z.literal('create'), name: labelSchema, role: z.enum(['viewer', 'publisher']) }),
+  z.strictObject({ action: z.literal('create'), name: labelSchema }),
   z.strictObject({ action: z.literal('token'), id: idSchema, name: labelSchema }),
   z.strictObject({ action: z.literal('revoke'), id: idSchema }),
-  z.strictObject({
-    action: z.literal('role'),
-    id: idSchema,
-    role: z.enum(['viewer', 'publisher']),
-    expect: z.literal('active').optional(),
-  }),
   z.strictObject({ action: z.literal('remove'), id: idSchema, expect: z.literal('active').optional() }),
   z.strictObject({ action: z.literal('reinstate'), id: idSchema }),
 ])
-
-function RoleSelect({
-  config,
-  human = false,
-  value = 'viewer',
-}: {
-  config: Config
-  human?: boolean
-  value?: Role
-}) {
-  const { legacy: text, roles } = messages(config)
-  return (
-    <label>
-      {text.role}
-      <select name="role">
-        <option value="viewer" selected={value === 'viewer'}>
-          {roles.viewer}
-        </option>
-        <option value="publisher" selected={value === 'publisher'}>
-          {roles.publisher}
-        </option>
-        {human && (
-          <option value="admin" selected={value === 'admin'}>
-            {roles.admin}
-          </option>
-        )}
-      </select>
-    </label>
-  )
-}
 
 app.get('/login', (c) => {
   const { config } = c.env
@@ -168,8 +136,6 @@ async function memberAdmin(c: UiContext) {
   return { session, config, db: env.DB, common, text: common.legacy, actor: session.member.id }
 }
 
-const membersPath = '/admin/members'
-
 function MemberSection({
   id,
   title,
@@ -202,6 +168,7 @@ app.get(membersPath, async (c) => {
   const { session, config, db, common, text, actor } = admin
   const {
     membership: copy,
+    affiliations,
     roles,
     confirmation: { cancel },
   } = common
@@ -234,7 +201,8 @@ app.get(membersPath, async (c) => {
       text.member,
       { folded: text.email },
       { folded: text.provider },
-      ...(!awaiting ? [{ folded: text.role }] : []),
+      { folded: text.role },
+      { folded: copy.affiliation },
       ...(current ? [{ folded: text.status }] : []),
       { folded: dateLabel },
       actionColumn,
@@ -245,8 +213,6 @@ app.get(membersPath, async (c) => {
           const self = actor === member.id
           const date = time(config, status === 'removed' ? member.removedAt : member.createdAt)
           const badge = current ? <Badge variant="ok">{text.active}</Badge> : null
-          const label = awaiting ? copy.approve : text.changeRole
-          const removeLabel = awaiting ? copy.refuse : text.remove
           return (
             <tr key={member.id}>
               <td>
@@ -262,60 +228,18 @@ app.get(membersPath, async (c) => {
                   </span>
                 )}
                 {member.provider && <Fold label={text.provider}>{member.provider}</Fold>}
-                {!awaiting && <Fold label={text.role}>{roles[member.role]}</Fold>}
+                <Fold label={text.role}>{roles[member.role]}</Fold>
+                <Fold label={copy.affiliation}>{affiliations[member.affiliation]}</Fold>
                 {current && <Fold>{badge}</Fold>}
                 <Fold label={dateLabel}>{date}</Fold>
               </td>
               <td class="forge-col--folded forge-member-email-cell">{member.email ?? '—'}</td>
               <td class="forge-col--folded">{member.provider ?? '—'}</td>
-              {!awaiting && <td class="forge-col--folded">{roles[member.role]}</td>}
+              <td class="forge-col--folded">{roles[member.role]}</td>
+              <td class="forge-col--folded">{affiliations[member.affiliation]}</td>
               {current && <td class="forge-col--folded">{badge}</td>}
               <td class="forge-col--folded">{date}</td>
-              <td>
-                {!self && (
-                  <div class="forge-row-actions">
-                    {status === 'removed' ? (
-                      <Action
-                        path={membersPath}
-                        action="reinstate"
-                        label={text.reinstate}
-                        fields={{ id: member.id }}
-                      />
-                    ) : (
-                      <>
-                        <Action
-                          path={membersPath}
-                          action={awaiting ? 'admit' : 'role'}
-                          label={label}
-                          fields={{ id: member.id }}
-                          sheet={{
-                            title: awaiting
-                              ? copy.approveTitle(member.name)
-                              : copy.changeRoleTitle(member.name),
-                            label,
-                            cancel,
-                          }}
-                        >
-                          <RoleSelect config={config} human value={awaiting ? 'viewer' : member.role} />
-                        </Action>
-                        <Action
-                          path={membersPath}
-                          action="remove"
-                          label={removeLabel}
-                          fields={{ id: member.id, expect: awaiting ? 'pending' : 'active' }}
-                          variant="danger"
-                          confirm={{
-                            title: awaiting ? copy.refuseTitle(member.name) : copy.removeTitle(member.name),
-                            body: awaiting ? copy.refuseBody : copy.removeBody,
-                            label: removeLabel,
-                            cancel,
-                          }}
-                        />
-                      </>
-                    )}
-                  </div>
-                )}
-              </td>
+              <td>{!self && <MemberActions config={config} member={member} />}</td>
             </tr>
           )
         })}
@@ -354,7 +278,15 @@ app.get(membersPath, async (c) => {
         next={next('inviteAfter', nextInvite, 'invites', text.nextInvites)}
       >
         {invites.length > 0 ? (
-          <Table columns={[text.role, { folded: copy.created }, { folded: text.expires }, actionColumn]}>
+          <Table
+            columns={[
+              text.role,
+              { folded: copy.affiliation },
+              { folded: copy.created },
+              { folded: text.expires },
+              actionColumn,
+            ]}
+          >
             {invites.map((invite) => {
               const { creatorName } = invite
               const created = (
@@ -368,9 +300,11 @@ app.get(membersPath, async (c) => {
                 <tr key={invite.id}>
                   <td>
                     <span>{roles[invite.role]}</span> <Badge variant="ok">{copy.valid}</Badge>
+                    <Fold label={copy.affiliation}>{affiliations[invite.affiliation]}</Fold>
                     <Fold label={copy.created}>{created}</Fold>
                     <Fold label={text.expires}>{expires}</Fold>
                   </td>
+                  <td class="forge-col--folded">{affiliations[invite.affiliation]}</td>
                   <td class="forge-col--folded">{created}</td>
                   <td class="forge-col--folded">{expires}</td>
                   <td>
@@ -405,7 +339,6 @@ app.get(membersPath, async (c) => {
       >
         {humanRows(removed.members, 'removed')}
       </MemberSection>
-      <p class="forge-member-legend">{copy.legend(roles.viewer, roles.publisher, roles.admin)}</p>
     </>,
     {
       lead: copy.lead,
@@ -417,7 +350,7 @@ app.get(membersPath, async (c) => {
           label={copy.invite}
           sheet={{ title: copy.invite, label: text.createInvite, cancel }}
         >
-          <RoleSelect config={config} human />
+          <AdmissionFields config={config} />
         </Action>
       ),
     },
@@ -427,14 +360,21 @@ app.get(membersPath, async (c) => {
 app.post(membersPath, async (c) => {
   const admin = await memberAdmin(c)
   if (admin instanceof Response) return admin
-  const { session, config, db, text, actor } = admin
+  const {
+    session,
+    config,
+    db,
+    text,
+    actor,
+    common: { membership },
+  } = admin
   const fields = await readForm(c.req.raw)
   const form = memberAction.safeParse(fields ? Object.fromEntries(fields) : null)
   if (!form.success) return manageError(config, 400, text.invalidMemberAction, { home: '/artefacts' })
   const { data } = form
   const now = Date.now()
   if (data.action === 'create-invite') {
-    const token = await createInvite(db, actor, data.role, now)
+    const token = await createInvite(db, actor, data.role, data.affiliation, now)
     if (!token) return flash(c, session, membersPath, text.inviteNotAllowed)
     const url = `${config.manageOrigin}/invite/${token}`
     return flash(c, session, membersPath, text.inviteCreated, { secret: url, recorded: true })
@@ -450,10 +390,17 @@ app.post(membersPath, async (c) => {
           'role' in data ? data.role : undefined,
           now,
           data.action === 'remove' ? data.expect : undefined,
+          'affiliation' in data ? data.affiliation : undefined,
         )
+  if (changed && data.id === actor) {
+    // The old admin page can no longer consume this session's flash.
+    if (data.action === 'remove') return c.redirect('/', 303)
+    if (data.action === 'role' && data.role === 'member') return c.redirect('/artefacts', 303)
+  }
   const notices = {
     admit: text.admitDone,
     role: text.roleDone,
+    affiliation: membership.affiliationDone,
     remove: data.action === 'remove' && data.expect === 'pending' ? text.refuseDone : text.removeDone,
     reinstate: text.reinstateDone,
     'revoke-invite': text.inviteRevoked,
@@ -480,7 +427,7 @@ function BotDetails({
   after?: string
   tokenAfter?: string
 }) {
-  const { admin, confirmation, legacy, robots, roles } = messages(config)
+  const { admin, affiliations, confirmation, legacy, robots, roles } = messages(config)
   const path = withQuery(botsPath, { after, bot: bot.id, tokenAfter })
   return (
     <aside class="forge-admin-panel" id="bot-tokens" aria-labelledby="robot-name">
@@ -489,8 +436,8 @@ function BotDetails({
         <h2 id="robot-name">{bot.name}</h2>
       </div>
       <p>
-        {roles[bot.role]} · <BotStatus config={config} status={bot.status} /> · {admin.created}{' '}
-        {time(config, bot.createdAt)}
+        {roles.member} · {affiliations.internal} · <BotStatus config={config} status={bot.status} /> ·{' '}
+        {admin.created} {time(config, bot.createdAt)}
       </p>
       <h3>{robots.credentials}</h3>
       {tokens.length ? (
@@ -550,34 +497,19 @@ function BotDetails({
           <h3>{robots.settings}</h3>
           <div class="forge-row-actions">
             {bot.status === 'active' ? (
-              <>
-                <Action
-                  path={path}
-                  action="role"
-                  label={legacy.changeRole}
-                  fields={{ id: bot.id, expect: 'active' }}
-                  sheet={{
-                    title: robots.changeRoleTitle(bot.name),
-                    label: legacy.changeRole,
-                    cancel: confirmation.cancel,
-                  }}
-                >
-                  <RoleSelect config={config} value={bot.role} />
-                </Action>
-                <Action
-                  path={path}
-                  action="remove"
-                  label={robots.deactivate}
-                  variant="danger"
-                  fields={{ id: bot.id, expect: 'active' }}
-                  confirm={{
-                    title: robots.deactivateTitle(bot.name),
-                    body: robots.deactivateBody,
-                    label: robots.deactivate,
-                    cancel: confirmation.cancel,
-                  }}
-                />
-              </>
+              <Action
+                path={path}
+                action="remove"
+                label={robots.deactivate}
+                variant="danger"
+                fields={{ id: bot.id, expect: 'active' }}
+                confirm={{
+                  title: robots.deactivateTitle(bot.name),
+                  body: robots.deactivateBody,
+                  label: robots.deactivate,
+                  cancel: confirmation.cancel,
+                }}
+              />
             ) : (
               <Action path={path} action="reinstate" label={robots.reactivate} fields={{ id: bot.id }} />
             )}
@@ -611,6 +543,7 @@ app.get(botsPath, async (c) => {
           columns={[
             text.botName,
             { folded: text.role },
+            { folded: common.membership.affiliation },
             { folded: common.admin.status },
             robots.activeCredentials,
             { folded: common.admin.lastUsed },
@@ -643,11 +576,13 @@ app.get(botsPath, async (c) => {
                   >
                     {bot.name}
                   </a>
-                  <Fold label={text.role}>{common.roles[bot.role]}</Fold>
+                  <Fold label={text.role}>{common.roles.member}</Fold>
+                  <Fold label={common.membership.affiliation}>{common.affiliations.internal}</Fold>
                   <Fold>{status}</Fold>
                   <Fold label={common.admin.lastUsed}>{lastUse}</Fold>
                 </td>
-                <td class="forge-col--folded">{common.roles[bot.role]}</td>
+                <td class="forge-col--folded">{common.roles.member}</td>
+                <td class="forge-col--folded">{common.affiliations.internal}</td>
                 <td class="forge-col--folded">{status}</td>
                 <td>{capped ? `${Math.min(active, adminCountLimit)}+` : active}</td>
                 <td class="forge-col--folded">{lastUse}</td>
@@ -687,7 +622,6 @@ app.get(botsPath, async (c) => {
           <label>
             {text.botName} <input name="name" required maxlength={120} />
           </label>
-          <RoleSelect config={config} />
         </Action>
       ),
     },
@@ -724,7 +658,7 @@ app.post(botsPath, async (c) => {
       : flash(c, session, path, text.credentialNotAllowed)
   }
   if (data.action === 'create') {
-    const created = await createBot(db, actor, data.name, data.role, now)
+    const created = await createBot(db, actor, data.name, now)
     return flash(c, session, botsPath, created ? text.botCreated : text.botNotAllowed, { recorded: created })
   }
   if (data.action !== 'revoke') {
@@ -733,18 +667,11 @@ app.post(botsPath, async (c) => {
       actor,
       data.id,
       data.action,
-      'role' in data ? data.role : undefined,
       now,
       'expect' in data ? data.expect : undefined,
     )
     const path = withQuery(botsPath, { after, bot: data.id })
-    return flash(
-      c,
-      session,
-      path,
-      changed ? (data.action === 'role' ? text.roleDone : robots[data.action]) : text.botNotAllowed,
-      { recorded: changed },
-    )
+    return flash(c, session, path, changed ? robots[data.action] : text.botNotAllowed, { recorded: changed })
   }
   const revoked = await revokeApiToken(db, actor, data.id, now)
   const bot = idSchema.safeParse(c.req.query('bot')).data

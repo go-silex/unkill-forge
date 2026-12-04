@@ -1,6 +1,6 @@
 import { ErrorCode, McpError, type Tool } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
-import { ArtefactError } from '../../core/artefacts'
+import { ArtefactError } from '../../core/artefact-error'
 
 export function result(value: Record<string, unknown>, isError = false) {
   return {

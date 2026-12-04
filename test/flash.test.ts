@@ -35,7 +35,7 @@ function outage(failing: (sql: string) => boolean) {
 }
 
 async function createBot(owner: Browser, name: string) {
-  expect((await owner.post(bots, { action: 'create', name, role: 'publisher' })).status).toBe(303)
+  expect((await owner.post(bots, { action: 'create', name })).status).toBe(303)
   return createdBotId(name)
 }
 

@@ -1,5 +1,7 @@
 import type { Runtime } from '../config'
-import { ArtefactError, checkSlug, requireAdmin } from './artefacts'
+import { requireMember } from './artefact-access'
+import { ArtefactError } from './artefact-error'
+import { checkSlug } from './artefacts'
 import { auditChange, type Member } from './index'
 
 // Bound each relational cleanup and each R2 delete independently of artefact size.
@@ -38,7 +40,7 @@ function purgeJob(db: D1Database, id: string) {
 
 /** Drive an explicit purge by stable artefact ID until `done`. A live artefact must be deleted first. */
 export async function purgeArtefact(runtime: Runtime, member: Member, id: string, expectedSlug?: string) {
-  requireAdmin(member)
+  requireMember(member, 'admin')
   if (expectedSlug !== undefined) checkSlug(expectedSlug)
   const { DB: db } = runtime.env
   const [, , job] = await db.batch<PurgeJob>([

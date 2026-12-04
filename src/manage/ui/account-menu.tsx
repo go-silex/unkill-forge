@@ -32,7 +32,7 @@ export function AccountMenu({
 }) {
   const t = messages(config)
   const id = `forge-account-menu-${place}`
-  const role = t.roles[member.role]
+  const membership = `${t.roles[member.role]} · ${t.affiliations[member.affiliation]}`
   return (
     <div class="forge-account">
       <button type="button" class="forge-account__trigger" popovertarget={id}>
@@ -43,7 +43,7 @@ export function AccountMenu({
           <span class="forge-account__name" dir="auto">
             {member.name}
           </span>
-          <span class="forge-account__role">{role}</span>
+          <span class="forge-account__role">{membership}</span>
         </span>
         <svg class="forge-account__chevron" aria-hidden="true" width="16" height="16" viewBox="0 0 16 16">
           <path d="m5 6 3-3 3 3m-6 4 3 3 3-3" fill="none" stroke="currentColor" />
@@ -59,7 +59,7 @@ export function AccountMenu({
               {member.email}
             </span>
           )}
-          <span class="forge-account__role">{role}</span>
+          <span class="forge-account__role">{membership}</span>
         </div>
         {member.status === 'active' && (
           <>
@@ -70,7 +70,7 @@ export function AccountMenu({
             >
               {t.connect}
             </a>
-            {member.role !== 'viewer' && (
+            {member.affiliation === 'internal' && (
               <a
                 class="forge-account-menu__item"
                 href="/tokens"

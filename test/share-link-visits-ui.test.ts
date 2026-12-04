@@ -1,14 +1,13 @@
 import { expect, it } from 'vitest'
 import { configuration } from '../src/config'
 import type { Member } from '../src/core'
-import { createShareLink, deleteArtefact, publish, revokeShareLink } from '../src/core/artefacts'
+import { createShareLink, deleteArtefact, publish, revokeShareLink, setAudience } from '../src/core/artefacts'
 import {
   admin,
   type Browser,
   configuredEnv,
   flashNavigation,
   type Handle,
-  listedId,
   navigation,
   runtime,
   setupStorage,
@@ -20,7 +19,6 @@ setupOidc()
 
 const slug = 'release-report'
 const detail = `/artefacts/${slug}`
-const members = '/admin/members'
 const label = 'Release preview'
 const content = '<h1>Release report</h1>'
 const statsPath = (id: string) => `${detail}/share-links/${id}`
@@ -32,7 +30,7 @@ async function fixture(locale: 'en' | 'fr' = 'en') {
   const env = configuredEnv({ LOCALE: locale })
   const config = configuration(env)
   const member = await env.DB.prepare(
-    'SELECT id, kind, name, email, role, status FROM members WHERE email = ?',
+    'SELECT id, kind, name, email, role, affiliation, status FROM members WHERE email = ?',
   )
     .bind(`${admin}@example.test`)
     .first<Member>()
@@ -76,23 +74,22 @@ async function visit(send: Handle, url: string, country: string, host: string, b
   expect(await response.text()).toBe(content)
 }
 
-it('shows publishers link totals, the last visit and the statistics link without the key', async () => {
-  const { send, idp, owner, link, key } = await fixture()
-  const publisher = await idp.signedIn(send, 'publisher')
-  const id = await listedId(owner, members, 'publisher@example.test')
-  expect((await owner.post(members, { action: 'role', id, role: 'publisher' })).status).toBe(303)
-  const before = await html(publisher, detail, { key })
+it('shows managers link totals, the last visit and the statistics link without the key', async () => {
+  const { send, idp, core, member, link, key } = await fixture()
+  await setAudience(core, member, slug, { internalAccess: 'manager' })
+  const manager = await idp.signedIn(send, 'manager')
+  const before = await html(manager, detail, { key })
   expect(before).toContain('Visits: 0 · Non-bot visits: 0')
   expect(before).toContain('No visits yet.')
 
   await visit(send, link.url, 'FR', 'recent.example')
   await visit(send, link.url, 'DE', 'older.example', true)
-  const after = await html(publisher, detail, { key })
+  const after = await html(manager, detail, { key })
   expect(after).toContain(label)
   expect(after).toContain('Visits: 2 · Non-bot visits: 1')
   expect(after).toMatch(/First visit <time\b[^>]*>[^<]+<\/time>.*Last visit <time\b/s)
   expect(after).toContain(`href="${statsPath(link.id)}">Statistics</a>`)
-  expect(await html(publisher, statsPath(link.id), { key })).toContain('Visit statistics')
+  expect(await html(manager, statsPath(link.id), { key })).toContain('Visit statistics')
 })
 
 it('shows lifetime totals and windowed breakdowns without exposing the key or raw referrer', async () => {
@@ -131,11 +128,12 @@ it('shows lifetime totals and windowed breakdowns without exposing the key or ra
   await html(owner, `${path}?days=14`, { status: 400, key })
 })
 
-it('does not expose link statistics to viewers', async () => {
+it('does not expose link statistics to editors', async () => {
   const { send, idp, link, key } = await fixture()
-  const viewer = await idp.signedIn(send, 'viewer')
-  expect(await html(viewer, detail, { key })).not.toContain(statsPath(link.id))
-  await html(viewer, statsPath(link.id), { status: 403, key })
+  const editor = await idp.signedIn(send, 'editor')
+  expect(await html(editor, detail, { key })).not.toContain(statsPath(link.id))
+  const denied = await html(editor, statsPath(link.id), { status: 404, key })
+  expect(await html(editor, statsPath(crypto.randomUUID()), { status: 404, key })).toBe(denied)
 })
 
 it('returns not found for unknown links, revoked links and deleted artefacts', async () => {

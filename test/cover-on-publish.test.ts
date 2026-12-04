@@ -47,7 +47,7 @@ async function fixture() {
   const withoutBrowser = runtime(overrides)
   const owner = await mockProvider().signedIn(send, admin)
   const name = 'Cover publisher'
-  expect((await owner.post('/admin/bots', { action: 'create', name, role: 'publisher' })).status).toBe(303)
+  expect((await owner.post('/admin/bots', { action: 'create', name })).status).toBe(303)
   const id = await createdBotId(name)
   const tokenResponse = await owner.post('/admin/bots', { action: 'token', id, name: 'Cover tests' })
   expect(tokenResponse.status).toBe(303)

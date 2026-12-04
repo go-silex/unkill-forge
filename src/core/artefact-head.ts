@@ -1,0 +1,143 @@
+import { base64url } from 'jose'
+import type { z } from 'zod'
+import {
+  type ArtefactAccess,
+  accessRankSql,
+  activeInternalSql,
+  requireArtefactAccess,
+  requireMember,
+} from './artefact-access'
+import { ArtefactError } from './artefact-error'
+import { isArtefactTag } from './artefact-tags'
+import type { Member } from './index'
+
+export type Visibility = 'private' | 'public'
+export type ArtefactFile = { path: string; size: number; type: string; sha256: string }
+
+export type ArtefactHead = {
+  id: string
+  revision: number
+  deletedAt: number | null
+  rank: number
+  canTransfer: number
+}
+
+export function decodeCursor<S extends z.ZodType>(cursor: string, schema: S): z.output<S> {
+  try {
+    // Forge's longest cursor is a file tuple containing a path of at most 512 UTF-16 code units.
+    if (cursor.length > 4096) throw new Error('Cursor length exceeds limit')
+    return schema.parse(JSON.parse(new TextDecoder().decode(base64url.decode(cursor))))
+  } catch {
+    throw new ArtefactError('invalid_input', 'Invalid cursor; use the cursor returned by Forge')
+  }
+}
+
+export function checkSlug(slug: string) {
+  if (!/^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/.test(slug)) {
+    throw new ArtefactError(
+      'invalid_input',
+      'Invalid slug; use 1–64 lowercase letters, digits or internal hyphens',
+    )
+  }
+}
+
+export function checkTag(tag: string) {
+  if (!isArtefactTag(tag))
+    throw new ArtefactError(
+      'invalid_input',
+      'Invalid tag; use 1–32 lowercase letters, digits or internal hyphens',
+    )
+}
+
+export function normaliseTags(tags: string[]) {
+  const unique = new Set<string>()
+  for (const tag of tags) {
+    if (unique.has(tag)) continue
+    checkTag(tag)
+    unique.add(tag)
+    if (unique.size > 10) throw new ArtefactError('invalid_input', 'An artefact can have at most 10 tags')
+  }
+  return [...unique].sort()
+}
+
+export function checkPath(path: string) {
+  if (
+    !/^.{1,512}$/su.test(path) ||
+    !path.isWellFormed() ||
+    /[\\\p{Cc}]/u.test(path) ||
+    path.split('/').some((segment) => !segment || segment.startsWith('.'))
+  ) {
+    throw new ArtefactError(
+      'invalid_input',
+      'Invalid path; use a relative POSIX path without hidden or empty segments',
+    )
+  }
+}
+
+export function conflict(currentRevision: number) {
+  return new ArtefactError('conflict', 'The artefact head has changed', { currentRevision })
+}
+
+export function checkRevision(expected: number | undefined, current: number) {
+  if (expected !== undefined && expected !== current) throw conflict(current)
+}
+
+// Expressions are fixed query aliases and parameter slots, never request input.
+export function liveAdminSql(memberId: string) {
+  return `EXISTS (SELECT 1 FROM members artefact_admin WHERE artefact_admin.id = ${memberId}
+    AND artefact_admin.status = 'active' AND artefact_admin.affiliation = 'internal' AND artefact_admin.role = 'admin')`
+}
+
+export function canTransferSql(artefact: string, memberId: string) {
+  return `((${artefact}.owner_id = ${memberId} AND ${activeInternalSql(memberId)}) OR ${liveAdminSql(memberId)})`
+}
+
+export function head(db: D1Database, slug: string, memberId: string) {
+  return db
+    .prepare(`SELECT id, current_revision AS revision, deleted_at AS deletedAt,
+      CASE WHEN a.deleted_at IS NULL THEN ${accessRankSql('a', '?2')} ELSE 0 END AS rank,
+      CASE WHEN a.deleted_at IS NOT NULL THEN ${canTransferSql('a', '?2')} ELSE 0 END AS canTransfer
+      FROM artefacts a WHERE slug = ?1`)
+    .bind(slug, memberId)
+    .first<ArtefactHead>()
+}
+
+export function checkArtefactId(artefact: { id: string }, expectedId?: string) {
+  if (expectedId !== undefined && artefact.id !== expectedId)
+    throw new ArtefactError('conflict', 'The slug now belongs to a different artefact')
+}
+
+export async function liveHead(
+  db: D1Database,
+  member: Member,
+  slug: string,
+  minimum: ArtefactAccess,
+  expectedId?: string,
+) {
+  requireMember(member)
+  checkSlug(slug)
+  const artefact = await head(db, slug, member.id)
+  if (!artefact || artefact.deletedAt !== null) throw new ArtefactError('not_found', 'Artefact not found')
+  requireArtefactAccess(artefact.rank, minimum)
+  checkArtefactId(artefact, expectedId)
+  return artefact
+}
+
+export async function findFile(db: D1Database, id: string, revision: number, path: string) {
+  const file = await db
+    .prepare(`SELECT path, size, content_type AS type, sha256 FROM files
+    WHERE artefact_id = ? AND revision = ? AND path = ?`)
+    .bind(id, revision, path)
+    .first<ArtefactFile>()
+  // Files reference their revision, so a hit proves that the revision exists too.
+  if (!file) throw new ArtefactError('not_found', 'File not found at that revision')
+  return file
+}
+
+export function tooLarge(field: string, limit: number) {
+  return new ArtefactError('too_large', `${field} exceeds the configured limit of ${limit}`)
+}
+
+export function diagnostic(error: unknown) {
+  return error instanceof Error ? `${error.message} ${error.cause}` : ''
+}

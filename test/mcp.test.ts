@@ -278,7 +278,7 @@ describe('MCP discovery and bot credentials', () => {
     await expectAssertionRejected(grant.params)
     const issued = await tokens(await grant.exchange())
     const person = await whoami(send, issued.access_token)
-    expect(person).toMatchObject({ kind: 'human', role: 'admin' })
+    expect(person).toMatchObject({ kind: 'human', role: 'admin', affiliation: 'internal' })
     const refresh = {
       grant_type: 'refresh_token',
       client_id: clientId,
@@ -404,8 +404,8 @@ describe('MCP discovery and bot credentials', () => {
     const send = runtime()
     const owner = await mockProvider().signedIn(send, admin)
     const path = '/admin/bots'
-    const name = 'Gate 0 Publisher Bot'
-    expect((await owner.post(path, { action: 'create', name, role: 'publisher' })).status).toBe(303)
+    const name = 'Gate 0 Robot'
+    expect((await owner.post(path, { action: 'create', name })).status).toBe(303)
     const memberId = await createdBotId(name)
 
     async function mint(label: string) {
@@ -425,7 +425,13 @@ describe('MCP discovery and bot credentials', () => {
     const first = await mint('First token')
     const second = await mint('Second token')
     expect(second).not.toBe(first)
-    expect(await whoami(send, first)).toEqual({ id: memberId, name, kind: 'bot', role: 'publisher' })
+    expect(await whoami(send, first)).toEqual({
+      id: memberId,
+      name,
+      kind: 'bot',
+      role: 'member',
+      affiliation: 'internal',
+    })
     const browserStream = await send('/mcp', { headers: { authorization: `Bearer ${first}` } })
     expect(browserStream.status).toBe(405)
     expect(browserStream.headers.get('allow')).toBe('POST, DELETE')
@@ -447,9 +453,9 @@ describe('MCP discovery and bot credentials', () => {
     expect((await mcpCall(send, first)).status).toBe(401)
     expect((await whoami(send, second)).id).toBe(memberId)
 
-    expect((await owner.post('/admin/members', { action: 'remove', id: memberId })).status).toBe(303)
+    expect((await owner.post(focusedPath, { action: 'remove', id: memberId })).status).toBe(303)
     expect((await mcpCall(send, second)).status).toBe(401)
-    expect((await owner.post('/admin/members', { action: 'reinstate', id: memberId })).status).toBe(303)
+    expect((await owner.post(focusedPath, { action: 'reinstate', id: memberId })).status).toBe(303)
     expect((await mcpCall(send, second)).status).toBe(401)
     expect((await whoami(send, await mint('Token after reinstatement'))).id).toBe(memberId)
   })
@@ -883,7 +889,12 @@ describe('OAuth with DCR enabled for this runtime only', () => {
     const grant = await authorize(send, b, true)
     const issued = await tokens(await grant.exchange())
     const person = await whoami(send, issued.access_token)
-    expect(person).toMatchObject({ name: 'oauth-removed', kind: 'human', role: 'viewer' })
+    expect(person).toMatchObject({
+      name: 'oauth-removed',
+      kind: 'human',
+      role: 'member',
+      affiliation: 'internal',
+    })
     const rotated = await tokens(await grant.refresh(issued.refresh_token))
     expect(rotated.access_token).not.toBe(issued.access_token)
     expect(rotated.refresh_token).not.toBe(issued.refresh_token)
@@ -964,7 +975,7 @@ describe('OAuth with DCR enabled for this runtime only', () => {
     const b = await idp.signedIn(send, subject)
     const activeGrant = await authorize(send, b, false)
     const issued = await tokens(await activeGrant.exchange())
-    expect(await whoami(send, issued.access_token)).toMatchObject({ name: subject, role: 'viewer' })
+    expect(await whoami(send, issued.access_token)).toMatchObject({ name: subject, role: 'member' })
     const pendingGrant = await authorize(send, b, false)
 
     expect((await idp.backchannel(send, 'oauth-sub-revocation', { sub: subject })).status).toBe(200)

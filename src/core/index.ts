@@ -1,13 +1,18 @@
 import { base64url } from 'jose'
 import type { Provider } from '../config'
+import { auditChange } from './audit'
 
-export type Role = 'viewer' | 'publisher' | 'admin'
+export { auditChange } from './audit'
+
+export type Role = 'member' | 'admin'
+export type Affiliation = 'internal' | 'external'
 export type Member = {
   id: string
   kind: 'human' | 'bot'
   name: string
   email: string | null
   role: Role
+  affiliation: Affiliation
   status: 'pending' | 'active' | 'removed'
 }
 type FlowKey = { stateHash: string; browserHash: string; provider: string }
@@ -142,16 +147,22 @@ export async function admitIdentity(db: D1Database, input: Admission): Promise<M
             .prepare(`UPDATE invites SET used_by = m.id, used_at = unixepoch('subsec') * 1000
               FROM identities i JOIN members m ON m.id = i.member_id, members creator
               WHERE token_hash = ? AND used_at IS NULL AND expires_at > unixepoch('subsec') * 1000 AND creator.id = invites.created_by
-              AND creator.status = 'active' AND creator.role = 'admin' AND i.provider = ? AND i.subject = ? AND m.status = 'pending' RETURNING role`)
+              AND creator.status = 'active' AND creator.role = 'admin' AND creator.affiliation = 'internal'
+              AND i.provider = ? AND i.subject = ? AND m.status = 'pending' RETURNING role`)
             .bind(input.inviteHash, provider, subject),
           // D1 runs the batch on one connection: only the immediately preceding claim may admit.
           db
-            .prepare(`UPDATE members SET status = 'active', role = (SELECT role FROM invites WHERE token_hash = ?)
-              WHERE id = (SELECT used_by FROM invites WHERE token_hash = ?) AND changes() = 1`)
-            .bind(input.inviteHash, input.inviteHash),
+            .prepare(`UPDATE members SET (status, role, affiliation) = (
+                SELECT 'active', CASE WHEN role = 'admin' THEN 'admin'
+                  WHEN affiliation = 'external' THEN 'viewer' ELSE 'publisher' END, affiliation
+                FROM invites WHERE token_hash = ?1)
+              WHERE id = (SELECT used_by FROM invites WHERE token_hash = ?1) AND changes() = 1`)
+            .bind(input.inviteHash),
           db
             .prepare(`INSERT INTO audit_log (id, at, member_id, action, detail_json)
-              SELECT ?, used_at, used_by, 'invite.consume', json_object('id', token_hash, 'role', role)
+              SELECT ?, used_at, used_by, 'invite.consume',
+                json_object('id', token_hash, 'role', CASE WHEN role = 'admin' THEN 'admin' ELSE 'member' END,
+                  'affiliation', affiliation)
               FROM invites WHERE token_hash = ? AND changes() = 1`)
             .bind(crypto.randomUUID(), input.inviteHash),
         ]),
@@ -159,15 +170,18 @@ export async function admitIdentity(db: D1Database, input: Admission): Promise<M
       ? []
       : [
           db
-            .prepare("UPDATE members SET role = ?, status = 'active' WHERE id = ? AND status = 'pending'")
-            .bind(input.autoJoinRole, id),
+            .prepare(
+              "UPDATE members SET role = 'publisher', status = 'active' WHERE id = ? AND status = 'pending'",
+            )
+            .bind(id),
         ]),
     db
       .prepare(`UPDATE identities SET email = ?, email_verified = ?, last_login_at = ?
       WHERE provider = ? AND subject = ? AND member_id IN (SELECT id FROM members WHERE status <> 'removed')`)
       .bind(email, emailVerified ? 1 : 0, now, provider, subject),
     db
-      .prepare(`SELECT m.id, m.kind, m.name, m.email, m.role, m.status
+      .prepare(`SELECT m.id, m.kind, m.name, m.email, CASE WHEN m.role = 'admin' THEN 'admin' ELSE 'member' END AS role,
+      m.affiliation, m.status
       FROM identities i JOIN members m ON m.id = i.member_id WHERE i.provider = ? AND i.subject = ?`)
       .bind(provider, subject),
   ]
@@ -237,7 +251,8 @@ export async function readSession(
   const row = await db
     .prepare(`SELECT s.id_hash AS idHash, s.provider, s.subject, sid, validated_at AS validatedAt, expires_at AS expiresAt,
     COALESCE(CASE WHEN i.email_verified = 1 THEN i.email END, s.subject) AS loginHint,
-    m.id, m.kind, m.name, m.email, m.role, m.status, m.generation
+    m.id, m.kind, m.name, m.email, CASE WHEN m.role = 'admin' THEN 'admin' ELSE 'member' END AS role,
+    m.affiliation, m.status, m.generation
     FROM sessions s JOIN members m ON s.member_id = m.id
     LEFT JOIN identities i ON i.member_id = m.id AND i.provider = s.provider AND i.subject = s.subject
     WHERE s.id_hash = ? AND s.expires_at > ? AND s.revoked_at IS NULL AND m.status <> 'removed'
@@ -245,8 +260,8 @@ export async function readSession(
     .bind(idHash, now)
     .first<Omit<BrowserSession, 'member'> & Member>()
   if (!row) return null
-  const { id, kind, name, email, role, status, ...session } = row
-  return { ...session, member: { id, kind, name, email, role, status } }
+  const { id, kind, name, email, role, affiliation, status, ...session } = row
+  return { ...session, member: { id, kind, name, email, role, affiliation, status } }
 }
 
 export function sessionIsFresh(provider: Provider, session: BrowserSession, now: number) {
@@ -324,31 +339,10 @@ export async function recordRevocation(
   return result.meta.changes === 1
 }
 
-// This must immediately follow the mutation it audits in the same batch. A function `at` is read after `prepare()`.
-export function auditChange(
-  db: D1Database,
-  at: number | (() => number),
-  memberId: string | null,
-  action: string,
-  detail: object,
-  artefactId: string | null = null,
-): D1PreparedStatement {
-  return db
-    .prepare(`INSERT INTO audit_log (id, at, member_id, action, artefact_id, detail_json)
-    SELECT ?, ?, ?, ?, ?, ? WHERE changes() = 1`)
-    .bind(
-      crypto.randomUUID(),
-      typeof at === 'number' ? at : at(),
-      memberId,
-      action,
-      artefactId,
-      JSON.stringify(detail),
-    )
-}
-
 export function activeMember(db: D1Database, memberId: string): Promise<Member | null> {
   return db
-    .prepare("SELECT id, kind, name, email, role, status FROM members WHERE id = ? AND status = 'active'")
+    .prepare(`SELECT id, kind, name, email, CASE WHEN role = 'admin' THEN 'admin' ELSE 'member' END AS role,
+      affiliation, status FROM members WHERE id = ? AND status = 'active'`)
     .bind(memberId)
     .first<Member>()
 }

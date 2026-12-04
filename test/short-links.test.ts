@@ -47,10 +47,9 @@ async function rpc(send: Handle, token: string, method: string, params: object) 
   return (await response.json<{ result: Record<string, unknown> }>()).result
 }
 
-async function bot(send: Handle, role: 'viewer' | 'publisher' = 'publisher') {
+async function bot(send: Handle, name = 'Short publisher') {
   const owner = await mockProvider().signedIn(send, admin)
-  const name = `Short ${role}`
-  expect((await owner.post('/admin/bots', { action: 'create', name, role })).status).toBe(303)
+  expect((await owner.post('/admin/bots', { action: 'create', name })).status).toBe(303)
   const id = await createdBotId(name)
   const created = await owner.post('/admin/bots', { action: 'token', id, name: 'Short token' })
   const page = await owner.request(location(created), { headers: flashNavigation })
@@ -217,6 +216,24 @@ it('resolves share targets without storing keys and expires them with the share 
   expect(JSON.stringify(await db.prepare('SELECT * FROM audit_log').all())).not.toContain(key)
   expect(audit?.artefactId).toEqual(expect.any(String))
   expect((await visit(send, '/deck?ref=mail')).headers.get('location')).toBe(`${share.url}?ref=mail`)
+  const colleague = await bot(send, 'Short colleague')
+  expect((await colleague.call('list_short_links')).shortLinks).toEqual([])
+  expect((await colleague.call('list_short_link_visits')).visits).toEqual([])
+  expect(await colleague.call('list_short_link_visits', { code: 'deck' })).toMatchObject({
+    error: 'not_found',
+  })
+  expect(await colleague.call('get_short_link_stats', { code: 'deck' })).toMatchObject({ error: 'not_found' })
+  expect(await colleague.call('delete_short_link', { code: 'deck' })).toMatchObject({ error: 'not_found' })
+  expect(
+    await colleague.call('update_short_link', { code: 'deck', target: 'https://example.com/' }),
+  ).toMatchObject({ error: 'not_found' })
+  expect(await colleague.call('create_short_link', { target: share.url })).toMatchObject({
+    error: 'forbidden',
+  })
+  await colleague.call('create_short_link', { target: 'https://example.com/', code: 'external' })
+  expect(await colleague.call('update_short_link', { code: 'external', target: share.url })).toMatchObject({
+    error: 'forbidden',
+  })
 
   await call('rename_artefact', { slug: 'deck', newSlug: 'deck-v2' })
   expect((await visit(send, '/deck')).headers.get('location')).toBe(`${read}/s/deck-v2/${key}/`)
@@ -235,6 +252,7 @@ it('resolves share targets without storing keys and expires them with the share 
     slug: 'deck-v2',
     active: false,
   })
+  expect(await colleague.call('get_short_link_stats', { code: 'deck' })).toMatchObject({ error: 'not_found' })
   expect(await call('create_short_link', { target: share.url })).toMatchObject({ error: 'not_found' })
   expect(await call('update_short_link', { code: 'old-slug', target: share.url })).toMatchObject({
     error: 'not_found',
@@ -249,7 +267,9 @@ it('resolves share targets without storing keys and expires them with the share 
     active: false,
   })
   expect((await visit(send, '/deck', {}, 'FR')).status).toBe(410)
-  expect(await call('update_short_link', { code: 'deck', target: 'https://example.com/' })).toMatchObject({
+  expect(
+    await colleague.call('update_short_link', { code: 'deck', target: 'https://example.com/' }),
+  ).toMatchObject({
     target: { type: 'url' },
   })
 })
@@ -264,10 +284,11 @@ it('recognizes share URLs when the read origin ends with a dot', async () => {
     expect((await call('create_short_link', { target })).target.shareLinkId).toBe(share.id)
 })
 
-it('validates codes and targets and enforces roles', async () => {
+it('validates codes and targets and lets a former viewer manage short links', async () => {
   const send = withShort()
   const publisher = await bot(send)
-  const viewer = await bot(send, 'viewer')
+  const viewer = await bot(send, 'Internal legacy viewer')
+  await db.prepare("UPDATE members SET role = 'viewer' WHERE id = ?").bind(viewer.id).run()
   const generated = await publisher.call('create_short_link', { target: 'https://example.com/a' })
   expect(generated.code).toMatch(/^[A-Za-z0-9]{7}$/)
   expect(
@@ -320,7 +341,7 @@ it('validates codes and targets and enforces roles', async () => {
     ['update_short_link', { code: generated.code, target: 'https://example.com/' }],
     ['delete_short_link', { code: generated.code }],
   ] as const)
-    expect(await viewer.call(name, args)).toMatchObject({ error: 'forbidden' })
+    expect(await viewer.call(name, args)).not.toHaveProperty('error')
 })
 
 it('pages short links and visits with cursors bound to their filters', async () => {

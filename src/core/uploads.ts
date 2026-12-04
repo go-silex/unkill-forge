@@ -1,11 +1,74 @@
 import type { Runtime } from '../config'
-import { ArtefactError, checkMember, checkPath, checkSlug } from './artefacts'
-import { contentType, hexChecksum, putBlob, referencedBlobs } from './blobs'
+import { accessRankSql, requireArtefactAccess, requireMember } from './artefact-access'
+import { ArtefactError } from './artefact-error'
+import { checkPath, checkSlug } from './artefacts'
+import { contentType } from './blobs'
 import { auditChange, hashSecret, type Member, randomSecret } from './index'
+import { storeUpload } from './upload-storage'
 
 const putLifetime = 15 * 60_000
 const receivingLifetime = 60 * 60_000
 const publishLifetime = 60 * 60_000
+
+const issuer = "m.status = 'active' AND m.affiliation = 'internal'"
+const liveSlugRank = [
+  '(SELECT',
+  accessRankSql('a', 'm.id'),
+  'FROM artefacts a WHERE a.slug = ?1 AND a.deleted_at IS NULL)',
+].join(' ')
+const validPutIssuer = [
+  'EXISTS (SELECT 1 FROM members m WHERE m.id = uploads.member_id',
+  'AND m.generation = uploads.member_generation AND',
+  issuer,
+  ')',
+].join(' ')
+// Keep the hash index probe ahead of the live artefact and audience checks.
+const retainedSource = (actor: '?2' | '?4', retention: '?3' | '?6') =>
+  [
+    'AND a.deleted_at IS NULL AND f.revision > a.current_revision -',
+    retention,
+    'AND',
+    accessRankSql('a', actor),
+    '>= 1',
+  ].join(' ')
+const readableSource = [
+  'SELECT j.value AS sha256, (SELECT f.size FROM files f JOIN artefacts a ON a.id = f.artefact_id',
+  'WHERE f.sha256 = j.value',
+  retainedSource('?2', '?3'),
+  'LIMIT 1) AS size FROM json_each(?1) j',
+].join(' ')
+const issueUploads = [
+  `INSERT INTO uploads (token_hash, upload_id, member_id, slug, path, sha256, size,
+    content_type, state, expires_at, created_at, member_generation)
+  SELECT j.value ->> 0, j.value ->> 1, m.id, ?1, j.value ->> 2, j.value ->> 3, j.value ->> 4,
+    j.value ->> 5, CASE WHEN j.value ->> 6 = 'stored' AND NOT EXISTS (
+      SELECT 1 FROM files f JOIN artefacts a ON a.id = f.artefact_id
+      WHERE f.sha256 = (j.value ->> 3) AND f.size = (j.value ->> 4)`,
+  retainedSource('?4', '?6'),
+  `) THEN NULL ELSE j.value ->> 6 END, j.value ->> 7, ?2, m.generation
+  FROM members m CROSS JOIN json_each(?3) j WHERE m.id = ?4 AND m.generation = ?5 AND`,
+  issuer,
+  'AND COALESCE(',
+  liveSlugRank,
+  ', 2) >= 2',
+].join(' ')
+
+async function checkIssuer(db: D1Database, member: Member & { generation: number }, slug: string) {
+  const rank = await db
+    .prepare(
+      [
+        'SELECT COALESCE(',
+        liveSlugRank,
+        ', 2) AS rank FROM members m WHERE m.id = ?2',
+        'AND m.generation = ?3 AND',
+        issuer,
+      ].join(' '),
+    )
+    .bind(slug, member.id, member.generation)
+    .first<number>('rank')
+  if (rank === null) throw new ArtefactError('forbidden', 'An active internal member is required')
+  requireArtefactAccess(rank, 'editor', true)
+}
 
 type UploadRequest = { path: string; size: number; sha256: string; contentType?: string }
 type UploadReceipt = { path: string; uploadId: string } & ({ url: string } | { alreadyStored: true })
@@ -21,7 +84,7 @@ export async function createUploads(
   member: Member & { generation: number },
   { slug, files }: { slug: string; files: UploadRequest[] },
 ) {
-  checkMember(member, true)
+  requireMember(member, 'internal')
   checkSlug(slug)
   checkUploadCount({ files }, config.maxBlobWritesPerCall)
   const paths = new Set<string>()
@@ -38,7 +101,16 @@ export async function createUploads(
     paths.add(file.path)
     hashes.add(file.sha256)
   }
-  const referenced = await referencedBlobs(db, [...hashes])
+  await checkIssuer(db, member, slug)
+  const referenced = new Map<string, number>()
+  const digests = [...hashes]
+  for (let start = 0; start < digests.length; start += 256) {
+    const { results } = await db
+      .prepare(readableSource)
+      .bind(JSON.stringify(digests.slice(start, start + 256)), member.id, config.revisionRetention)
+      .all<{ sha256: string; size: number | null }>()
+    for (const { sha256, size } of results) if (size !== null) referenced.set(sha256, size)
+  }
   for (const file of files) {
     const size = referenced.get(file.sha256)
     if (size !== undefined && size !== file.size)
@@ -74,17 +146,7 @@ export async function createUploads(
   for (let start = 0; start < rows.length; start += 24) {
     const chunk = JSON.stringify(rows.slice(start, start + 24))
     statements.push(
-      db
-        .prepare(`INSERT INTO uploads (token_hash, upload_id, member_id, slug, path, sha256, size,
-        content_type, state, expires_at, created_at, member_generation)
-        SELECT value ->> 0, value ->> 1, m.id, ?1, value ->> 2, value ->> 3, value ->> 4,
-          value ->> 5,
-          CASE WHEN value ->> 6 = 'stored' AND NOT EXISTS (
-            SELECT 1 FROM files WHERE sha256 = value ->> 3
-          ) THEN NULL ELSE value ->> 6 END,
-          value ->> 7, ?2, m.generation FROM members m CROSS JOIN json_each(?3)
-        WHERE m.id = ?4 AND m.generation = ?5 AND m.status = 'active' AND m.role IN ('publisher', 'admin')`)
-        .bind(slug, now, chunk, member.id, member.generation),
+      db.prepare(issueUploads).bind(slug, now, chunk, member.id, member.generation, config.revisionRetention),
       db
         .prepare(`INSERT INTO audit_log (id, at, member_id, action, detail_json)
         SELECT value ->> 8, ?1, ?2, 'upload.issue',
@@ -93,9 +155,13 @@ export async function createUploads(
         .bind(now, member.id, slug, chunk),
     )
   }
+  if (statements.length === 0) return { files: receipts }
   try {
     const [issued] = await db.batch(statements)
-    if (!issued.meta.changes) throw new ArtefactError('forbidden', 'An active publisher or admin is required')
+    if (!issued.meta.changes) {
+      await checkIssuer(db, member, slug)
+      throw new ArtefactError('conflict', 'The slug is unavailable')
+    }
     return { files: receipts }
   } catch (error) {
     if (
@@ -119,79 +185,6 @@ type ClaimedUpload = {
   epoch: number
 }
 
-async function pumpUpload(
-  reader: ReadableStreamDefaultReader<Uint8Array>,
-  writer: WritableStreamDefaultWriter,
-  size: number,
-) {
-  let remaining = size
-  let tail: Uint8Array | undefined
-  try {
-    for (;;) {
-      const { done, value } = await reader.read()
-      if (done) break
-      if (value.byteLength > remaining) {
-        remaining = -1
-        break
-      }
-      if (value.byteLength === 0) continue
-      remaining -= value.byteLength
-      // Do not let R2 see the complete body until EOF rules out any trailing bytes.
-      if (remaining === 0) tail = value
-      else await writer.write(value)
-    }
-    if (remaining !== 0) {
-      await writer.abort().catch(() => {})
-      return 400
-    }
-    if (tail) await writer.write(tail)
-    await writer.close()
-    return 204
-  } catch (error) {
-    await writer.abort(error).catch(() => {})
-    return 503
-  }
-}
-
-async function storeUpload(bucket: R2Bucket, upload: ClaimedUpload, body: ReadableStream<Uint8Array> | null) {
-  const existing = await bucket.head(`blobs/${upload.sha256}`)
-  const checksum = existing?.checksums.sha256
-  if (existing && (!checksum || existing.size !== upload.size || hexChecksum(checksum) !== upload.sha256)) {
-    return 409
-  }
-  // On deduplication, verify this PUT without touching the incumbent.
-  const temporaryKey = existing ? `upload-verification/${upload.uploadId}` : null
-  const fixed = body && new FixedLengthStream(upload.size)
-  const reader = body?.getReader()
-  const writer = fixed?.writable.getWriter()
-  const piping = reader && writer ? pumpUpload(reader, writer, upload.size) : null
-  try {
-    let failure: unknown
-    let put: R2Object | null = null
-    try {
-      const bytes = fixed?.readable ?? new Uint8Array()
-      put = temporaryKey
-        ? await bucket.put(temporaryKey, bytes, { sha256: upload.sha256 })
-        : await putBlob(bucket, upload.sha256, bytes, upload.sha256)
-    } catch (error) {
-      failure = error
-    }
-    if (!put && reader && writer) await Promise.allSettled([reader.cancel(), writer.abort()])
-    const status = (await piping) ?? 204
-    if (failure) {
-      if (status === 400) return 400
-      return failure instanceof Error && /10037|bad.?digest|checksum/i.test(failure.message) ? 422 : 503
-    }
-    if (!put) return 409
-    if (status !== 204) return status
-    return put.size === upload.size ? 204 : 400
-  } finally {
-    reader?.releaseLock()
-    writer?.releaseLock()
-    if (temporaryKey) await bucket.delete(temporaryKey)
-  }
-}
-
 export async function receiveUpload(
   runtime: Runtime,
   token: string,
@@ -203,12 +196,15 @@ export async function receiveUpload(
   const hash = await hashSecret(token)
   const claimedAt = Date.now()
   const upload = await db
-    .prepare(`UPDATE uploads SET state = 'receiving', expires_at = ?1
-      WHERE token_hash = ?2 AND state = 'pending' AND expires_at > ?3
-      AND EXISTS (SELECT 1 FROM members WHERE id = uploads.member_id AND status = 'active'
-        AND role IN ('publisher', 'admin') AND generation = uploads.member_generation)
-      RETURNING upload_id AS uploadId, member_id AS memberId, slug, path, size, sha256,
-        (SELECT epoch FROM blob_purge_epoch WHERE singleton = 1) AS epoch`)
+    .prepare(
+      [
+        `UPDATE uploads SET state = 'receiving', expires_at = ?1
+      WHERE token_hash = ?2 AND state = 'pending' AND expires_at > ?3 AND`,
+        validPutIssuer,
+        `RETURNING upload_id AS uploadId, member_id AS memberId, slug, path, size, sha256,
+        (SELECT epoch FROM blob_purge_epoch WHERE singleton = 1) AS epoch`,
+      ].join(' '),
+    )
     .bind(claimedAt + receivingLifetime, hash, claimedAt)
     .first<ClaimedUpload>()
   if (!upload) return 404
@@ -232,10 +228,15 @@ export async function receiveUpload(
     const { memberId, slug, path, size, sha256 } = upload
     const [stored] = await db.batch([
       db
-        .prepare(`UPDATE uploads SET state = 'stored', expires_at = ? WHERE token_hash = ? AND state = 'receiving'
+        .prepare(
+          [
+            `UPDATE uploads SET state = 'stored', expires_at = ? WHERE token_hash = ? AND state = 'receiving'
           AND expires_at > ?
           AND (SELECT epoch FROM blob_purge_epoch WHERE singleton = 1) = ?
-          AND NOT EXISTS (SELECT 1 FROM blob_purge_claims WHERE sha256 = uploads.sha256)`)
+          AND NOT EXISTS (SELECT 1 FROM blob_purge_claims WHERE sha256 = uploads.sha256) AND`,
+            validPutIssuer,
+          ].join(' '),
+        )
         .bind(now + publishLifetime, hash, now, upload.epoch),
       auditChange(db, now, memberId, 'upload.store', { slug, path, size, sha256 }),
       db.prepare(failureSql).bind(hash),

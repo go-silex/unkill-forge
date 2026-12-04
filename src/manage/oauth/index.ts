@@ -104,7 +104,7 @@ export async function oauthFetch(
             : oauth.success && oauth.data.grantId
               ? await oauthMember(bindings, oauth.data, oauth.data.grantId)
               : null
-          if (!member || !credential) {
+          if (!member || !credential || (external.success && member.affiliation !== 'internal')) {
             const metadata = `${config.manageOrigin}/.well-known/oauth-protected-resource/mcp`
             return new Response(null, {
               status: 401,

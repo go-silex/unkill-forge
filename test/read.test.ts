@@ -31,7 +31,7 @@ const members = '/admin/members'
 
 async function publisher(send: Handle, owner: Browser) {
   const name = 'Read test publisher'
-  expect((await owner.post('/admin/bots', { action: 'create', name, role: 'publisher' })).status).toBe(303)
+  expect((await owner.post('/admin/bots', { action: 'create', name })).status).toBe(303)
   const id = await createdBotId(name)
   const tokenResponse = await owner.post('/admin/bots', { action: 'token', id, name: 'Read tests' })
   expect(tokenResponse.status).toBe(303)
@@ -620,7 +620,10 @@ it('serves current raster previews without exposing private artefacts or active 
     })
   const viewer = await idp.signedIn(send, 'preview-viewer')
   const viewerId = await listedId(owner, members, 'preview-viewer@example.test')
-  expect((await owner.post(members, { action: 'admit', id: viewerId, role: 'viewer' })).status).toBe(303)
+  expect(
+    (await owner.post(members, { action: 'admit', id: viewerId, role: 'member', affiliation: 'internal' }))
+      .status,
+  ).toBe(303)
   const pending = await idp.signedIn(send, 'preview-pending')
 
   const src = (markup: string, slug: string) => new RegExp(`<img[^>]+src="([^"]+/${slug})"`).exec(markup)?.[1]
@@ -679,7 +682,7 @@ it('serves current raster previews without exposing private artefacts or active 
   expect((await owner.request(privateImage, image)).status).toBe(404)
 })
 
-it('distinguishes anonymous, pending, viewer, publisher and removed canonical readers', async () => {
+it('distinguishes anonymous, pending, internal, external and removed canonical readers', async () => {
   const { send, idp, owner } = await fixture(
     runtime({ AUTH_PROVIDERS: JSON.stringify([{ ...provider, autoJoinRole: undefined }]) }),
   )
@@ -700,14 +703,21 @@ it('distinguishes anonymous, pending, viewer, publisher and removed canonical re
   expect(pendingMissing.status).toBe(200)
   expect(await pendingMissing.text()).toContain('Pending access')
 
-  for (const role of ['viewer', 'publisher']) {
-    const identity = `${role}-reader`
+  for (const affiliation of ['internal', 'external']) {
+    const identity = `${affiliation}-reader`
     const manageBrowser = await idp.signedIn(send, identity)
     const id = await listedId(owner, members, `${identity}@example.test`)
-    expect((await owner.post(members, { action: 'admit', id, role })).status).toBe(303)
+    expect((await owner.post(members, { action: 'admit', id, role: 'member', affiliation })).status).toBe(303)
     const readBrowser = new Browser(send)
     await acquire(readBrowser, manageBrowser)
-    expect(await (await readBrowser.request(privateUrl)).text()).toBe('<h1>Private</h1>')
+    const response = await readBrowser.request(privateUrl)
+    if (affiliation === 'internal') expect(await response.text()).toBe('<h1>Private</h1>')
+    else {
+      expect(response.status).toBe(404)
+      const missing = await readBrowser.request(`${read}/a/absent/`)
+      expect(missing.status).toBe(404)
+      expect(await response.text()).toBe(await missing.text())
+    }
     expect((await readBrowser.request(`${privateUrl}missing`)).status).toBe(404)
     expect(await (await readBrowser.request(publicUrl)).text()).toBe('<h1>Public</h1>')
     expect((await owner.post(members, { action: 'remove', id })).status).toBe(303)

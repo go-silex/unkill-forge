@@ -14,7 +14,8 @@ const viewer: Member = {
   kind: 'human',
   name: 'Viewer',
   email: 'viewer@example.test',
-  role: 'viewer',
+  role: 'member',
+  affiliation: 'internal',
   status: 'active',
 }
 // A page that scanned again from the start would read at least one more page of rows than the first.
@@ -170,7 +171,7 @@ it('starts short-link and artefact list pages at their cursor', async () => {
   expect(codes).toEqual(linkOrder.map(({ code }) => code))
   expectFlat(links.reads, 4)
 
-  const artefacts = measured('ORDER BY updated_at DESC, id LIMIT')
+  const artefacts = measured('ORDER BY a.updated_at DESC, a.id LIMIT')
   const slugs: string[] = []
   do {
     const page = await listArtefacts(artefacts.core, viewer, '', cursor)

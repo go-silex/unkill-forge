@@ -1,7 +1,13 @@
 import { expect, it } from 'vitest'
 import { configuration } from '../src/config'
 import type { Member } from '../src/core'
-import { deleteArtefact, getArtefact, listDeletedArtefacts, publish } from '../src/core/artefacts'
+import {
+  createShareLink,
+  deleteArtefact,
+  getArtefact,
+  listDeletedArtefacts,
+  publish,
+} from '../src/core/artefacts'
 import { purgeArtefact } from '../src/core/purge'
 import {
   admin,
@@ -27,7 +33,7 @@ async function fixture() {
   const env = configuredEnv()
   const config = configuration(env)
   const member = await env.DB.prepare(
-    'SELECT id, kind, name, email, role, status FROM members WHERE email = ?',
+    'SELECT id, kind, name, email, role, affiliation, status FROM members WHERE email = ?',
   )
     .bind(`${admin}@example.test`)
     .first<Member>()
@@ -63,10 +69,11 @@ function edition(title: string) {
   return { slug, title, mode: 'replace' as const, files: [{ path: 'index.html', content: title }] }
 }
 
-it('refuses cached access, visibility, revision restore, share creation, rename and delete on a replacement', async () => {
+it('refuses cached audience, revision restore, share management, rename and delete on a replacement', async () => {
   const { owner, member, core } = await fixture()
   await publish(core, member, edition('Original first edition'))
   await publish(core, member, edition('Original second edition'))
+  await createShareLink(core, member, { slug })
   const original = await html(owner, detail)
   const revisionForm = actionForm(original, 'restore-revision')
   const artefactId = formValue(revisionForm, 'artefactId')
@@ -77,15 +84,15 @@ it('refuses cached access, visibility, revision restore, share creation, rename 
   await publish(core, member, edition('Replacement second edition'))
 
   const actions = [
-    ['access', { access: 'shared' }],
-    ['visibility', { visibility: 'public' }],
+    ['access', { visibility: 'public', internalAccess: 'none' }],
     ['restore-revision', { revision: formValue(revisionForm, 'revision') }],
     ['create-share', { label: 'Stale link' }],
+    ['revoke-all', { confirmedCount: '1' }],
     ['rename', { slug: 'renamed-by-stale-form' }],
     ['delete', {}],
   ] as const
   for (const [action, values] of actions) {
-    const formId = formValue(actionForm(original, action === 'visibility' ? 'access' : action), 'artefactId')
+    const formId = formValue(actionForm(original, action), 'artefactId')
     expect(formId).toBe(artefactId)
     await expectConflict(owner, detail, { action, ...values, artefactId: formId })
   }

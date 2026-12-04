@@ -187,7 +187,6 @@ const style = `
   :where(.forge-member-section .forge-table td) { overflow-wrap: anywhere }
   .forge-member-identity { display: flex; align-items: center; flex-wrap: wrap; gap: var(--forge-space) }
   :where(.forge-member-identity) > strong { min-inline-size: 0 }
-  .forge-member-legend { color: var(--forge-muted); font-size: var(--forge-text-small) }
   .forge-action { display: inline-flex; max-width: 100%; flex-wrap: wrap; align-items: end; gap: var(--forge-space); margin-block: calc(.5 * var(--forge-space)) }
   :where(.forge-card-actions) > .forge-action { display: grid; align-items: stretch; margin-block: 0 }
   :where(.forge-admin-panel) > .forge-action { display: grid; justify-items: stretch }
