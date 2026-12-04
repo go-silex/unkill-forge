@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.17.2 — 2026-12-04
 
 - OAuth authorization URLs can be up to 16 KiB. When pending forms reach capacity, Forge asks you to retry authorization later without affecting forms already open.
 - Upgrade: no D1 migration, binding or configuration change.
