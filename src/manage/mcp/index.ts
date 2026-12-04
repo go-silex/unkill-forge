@@ -1,18 +1,9 @@
-import { Server } from '@modelcontextprotocol/sdk/server/index.js'
-import { readRequestBody } from '@modelcontextprotocol/sdk/server/requestBody.js'
-import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
-import { isJsonContentType } from '@modelcontextprotocol/sdk/shared/mediaType.js'
-import {
-  CallToolRequestSchema,
-  ErrorCode,
-  isInitializeRequest,
-  LATEST_PROTOCOL_VERSION,
-  ListToolsRequestSchema,
-} from '@modelcontextprotocol/sdk/types.js'
+import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
 import type { Runtime } from '../../config'
 import type { Member } from '../../core'
-import { internalAccessValues } from '../../core/artefact-access'
+import { artefactAccessValues, internalAccessValues } from '../../core/artefact-access'
+import { maxGroupGrants } from '../../core/artefact-grants'
 import {
   checkPublishArrayLengths,
   createShareLink,
@@ -40,14 +31,23 @@ import { checkUploadCount, createUploads } from '../../core/uploads'
 import { maxStatsDays } from '../../core/visits'
 import { MAX_ARTEFACT_FILES } from '../../settings'
 import { catalogueTools } from './catalogue'
-import { mcpInstructions } from './instructions'
 import { shortLinkTools } from './short-links'
 import { result, tool } from './tool'
+import { prepareMcpRequest, serveMcp } from './transport'
 
 const slug = z.string().describe('1–64 lowercase letters, digits or internal hyphens')
 const tag = z.string().describe('1–32 lowercase letters, digits or internal hyphens')
 const tags = z.array(tag).describe('Up to 10 distinct tags; duplicates are ignored and [] clears them')
-const internalAccess = z.enum(internalAccessValues)
+const audienceFields = {
+  internalAccess: z.enum(internalAccessValues).optional(),
+  groups: z
+    .array(z.strictObject({ group: slug.max(64), access: z.enum(artefactAccessValues) }))
+    .max(maxGroupGrants)
+    .optional()
+    .describe(
+      'Replace all group grants by group slug; omit to keep them or pass [] to clear them. External groups are Reader only.',
+    ),
+}
 const path = z.string().describe('Relative POSIX file path; no hidden or empty segments')
 const cursor = z.string().optional().describe('Cursor from the previous page')
 const revision = z.int().positive()
@@ -84,57 +84,6 @@ const externalTools = {
   list_revisions: true,
 }
 
-function requestError(status: number, code: ErrorCode, message: string, error: string) {
-  return Response.json({ jsonrpc: '2.0', id: null, error: { code, message, data: { error } } }, { status })
-}
-
-// This only budgets allocations; JSON.parse still validates syntax.
-// Count container openings, primitive starts, and strings that are not object keys.
-function exceedsJsonBudget(text: string) {
-  let depth = 0
-  let values = 0
-  let string = false
-  let afterString = false
-  let primitive = false
-  for (let i = 0; i < text.length; i++) {
-    const char = text[i]
-    if (string) {
-      if (char === '\\') i++
-      else if (char === '"') {
-        string = false
-        afterString = true
-      }
-      continue
-    }
-    if (char === ' ' || char === '\t' || char === '\r' || char === '\n') {
-      primitive = false
-      continue
-    }
-    if (afterString) {
-      if (char !== ':') values++
-      afterString = false
-    }
-    if (char === '"' || char === '{' || char === '[') {
-      if (char === '"') string = true
-      else {
-        values++
-        if (++depth > 32) return true
-      }
-      primitive = false
-    } else if (char === '}' || char === ']') {
-      depth--
-      primitive = false
-    } else if (char === ':' || char === ',') {
-      primitive = false
-    } else if (!primitive) {
-      values++
-      primitive = true
-    }
-    if (values > 64_000) return true
-  }
-  return values + Number(afterString) > 64_000
-}
-
 export async function handleMcp(
   request: Request,
   runtime: Runtime,
@@ -142,50 +91,9 @@ export async function handleMcp(
   ctx: ExecutionContext,
 ): Promise<Response> {
   const { config } = runtime
-  let parsedBody: unknown
-  const accept = request.headers.get('accept')
-  // Keep the SDK's HTTP header checks ahead of body parsing.
-  if (
-    request.method === 'POST' &&
-    accept?.includes('application/json') &&
-    accept.includes('text/event-stream') &&
-    isJsonContentType(request.headers.get('content-type'))
-  ) {
-    const maxBody = Math.ceil((config.maxInlineBytes * 4) / 3) + 512 * 1024
-    try {
-      const body = await readRequestBody(request, maxBody)
-      if (body.tooLarge) {
-        return requestError(413, ErrorCode.InvalidRequest, `MCP body exceeds ${maxBody} bytes`, 'too_large')
-      }
-      if (exceedsJsonBudget(body.text)) {
-        return requestError(
-          413,
-          ErrorCode.InvalidRequest,
-          'MCP body has too many JSON values or nesting levels',
-          'too_large',
-        )
-      }
-      parsedBody = JSON.parse(body.text)
-    } catch {
-      return requestError(400, ErrorCode.ParseError, 'Invalid JSON', 'parse_error')
-    }
-    if (Array.isArray(parsedBody)) {
-      return requestError(
-        400,
-        ErrorCode.InvalidRequest,
-        'MCP does not accept JSON-RPC batches',
-        'invalid_request',
-      )
-    }
-    if (isInitializeRequest(parsedBody) && parsedBody.params.protocolVersion < '2025-06-18') {
-      parsedBody.params.protocolVersion = LATEST_PROTOCOL_VERSION
-    }
-  }
-
-  const server = new Server(
-    { name: config.name, version: '0.0.0' },
-    { capabilities: { tools: {} }, instructions: mcpInstructions(config.shortOrigin !== undefined) },
-  )
+  const prepared = await prepareMcpRequest(request, config)
+  if (prepared instanceof Response) return prepared
+  const { server } = prepared
   const tools = [
     tool(
       'whoami',
@@ -204,7 +112,7 @@ export async function handleMcp(
     ...catalogueTools(runtime, member, cursor, tag),
     tool(
       'get_artefact',
-      'Inspect the head, owner, your access, tags, files and entry URL. Managers also see the audience and keyless share-link metadata. Keep the revision for conditional writes.',
+      'Inspect the head, owner, your access, tags, files and entry URL. Managers also see internal access, group grants and keyless share-link metadata. Keep the revision for conditional writes.',
       z.strictObject({ slug, cursor }),
       (input) => getArtefact(runtime, member, input.slug, input.cursor, ctx),
       true,
@@ -224,12 +132,12 @@ export async function handleMcp(
     ),
     tool(
       'publish',
-      'Create or publish a revision with inline content or stored upload IDs. New artefacts are private with internal Editor access unless an audience is supplied. Merge keeps omitted paths; replace drops them. Use expectedRevision to protect the head. Report the entry URL and revision.',
+      'Create or publish a revision with inline content or stored upload IDs. New artefacts are private with internal Editor access and no group grants by default. Only Managers may change an existing audience in the revision commit; visibility and share links are unchanged. Merge keeps omitted paths; replace drops them. Use expectedRevision to protect the head. Report the entry URL and revision.',
       z.strictObject({
         slug,
         title: z.string().max(200).optional(),
         tags: tags.optional().describe('Omit to preserve tags; [] clears them; up to 10 distinct tags'),
-        audience: z.strictObject({ internalAccess: internalAccess.optional() }).optional(),
+        audience: z.strictObject(audienceFields).optional(),
         files: z.array(z.union([inlineFile, uploadFile])).max(MAX_ARTEFACT_FILES),
         mode: z.enum(['merge', 'replace']),
         delete: z.array(path).max(MAX_ARTEFACT_FILES).optional(),
@@ -276,11 +184,11 @@ export async function handleMcp(
     ),
     tool(
       'set_audience',
-      'Change internal access without publishing a revision. Requires Manager access. Omitted values are unchanged. This does not change visibility or share links.',
-      z.strictObject({ slug, internalAccess: internalAccess.optional() }),
-      async ({ slug, internalAccess }) => {
-        const audience = await setAudience(runtime, member, slug, { internalAccess })
-        return { internalAccess: audience.internalAccess }
+      'Change internal access or replace group grants without publishing a revision. Requires Manager access. Omitted values are unchanged. Share links and visibility are unchanged. Returns the resulting internal access and grants.',
+      z.strictObject({ slug, ...audienceFields }),
+      async ({ slug, internalAccess, groups }) => {
+        const audience = await setAudience(runtime, member, slug, { internalAccess, groups })
+        return { internalAccess: audience.internalAccess, groups: audience.groups }
       },
     ),
     tool(
@@ -384,11 +292,5 @@ export async function handleMcp(
     }
     return entry.call(params.arguments)
   })
-  const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true })
-  await server.connect(transport)
-  try {
-    return await transport.handleRequest(request, { parsedBody })
-  } finally {
-    await server.close()
-  }
+  return serveMcp(request, prepared)
 }

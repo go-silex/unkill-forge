@@ -114,7 +114,7 @@ const style = `
   :where(.forge-facts) .forge-badge { max-inline-size: 100%; white-space: normal }
   .forge-badge:where(:not(:empty))::before { content: ''; inline-size: .42em; block-size: .42em; border-radius: 50%; background: currentColor }
   .forge-badge--private { color: var(--forge-muted) }
-  .forge-badge--shared, .forge-badge--current { color: var(--forge-link) }
+  .forge-badge--groups, .forge-badge--shared, .forge-badge--current { color: var(--forge-link) }
   .forge-badge--public { color: var(--forge-ink) }
   .forge-badge--ok { color: light-dark(#226446, #9ae6ba) }
   .forge-badge--warn { color: light-dark(#845415, #ffd092) }
@@ -192,7 +192,7 @@ const style = `
   :where(.forge-admin-panel) > .forge-action { display: grid; justify-items: stretch }
   :where(.forge-admin-panel > .forge-action) > .forge-button { justify-self: start }
   :where(.forge-action label) { display: flex; flex-direction: column; gap: calc(.5 * var(--forge-space)); min-width: 0; font-size: var(--forge-text-small) }
-  :where(input:not([type="hidden"]), select, .forge-button) { min-height: var(--forge-control-height); max-width: 100%; padding: var(--forge-space) calc(1.5 * var(--forge-space)); border: 1px solid var(--forge-hairline); border-radius: var(--forge-radius); font: inherit; color: var(--forge-ink); background: var(--forge-surface) }
+  :where(input:not([type="hidden"]), select, textarea, .forge-button) { min-height: var(--forge-control-height); max-width: 100%; padding: var(--forge-space) calc(1.5 * var(--forge-space)); border: 1px solid var(--forge-hairline); border-radius: var(--forge-radius); font: inherit; color: var(--forge-ink); background: var(--forge-surface) }
   :where(.forge-action label:has(input[type="checkbox"])) { flex-direction: row; align-items: center; min-height: var(--forge-control-height) }
   :where(input[type="checkbox"]) { min-height: auto; accent-color: var(--forge-accent) }
   .forge-button { display: inline-flex; align-items: center; text-decoration: none; cursor: pointer }
@@ -263,6 +263,9 @@ const style = `
   :where(.forge-panel-card) > h2 { margin-block: 0 var(--forge-space) }
   :where(.forge-panel-card) > p { margin-block: var(--forge-space); color: var(--forge-muted) }
   :where(.forge-panel-card .forge-action) > label { flex: 1 0 100% }
+  :where(.forge-panel-card) textarea { resize: vertical; font-family: monospace }
+  .forge-audience-help { flex-basis: 100%; margin: 0; color: var(--forge-muted); font-size: var(--forge-text-small) }
+  .forge-group-grants { padding-inline-start: 1.25em; overflow-wrap: anywhere }
   :where(.forge-share-links) > li { padding-block: var(--forge-space); border-block-start: 1px solid var(--forge-hairline) }
   .forge-access__options { display: grid; gap: var(--forge-space); min-inline-size: 0; flex: 1 0 100%; border: 0; padding: 0; margin: 0 }
   :where(.forge-access__options) > label { display: flex; flex-direction: row; align-items: start; gap: var(--forge-space); min-block-size: var(--forge-control-height); padding: var(--forge-space); border: 1px solid var(--forge-hairline); border-radius: var(--forge-radius); cursor: pointer }

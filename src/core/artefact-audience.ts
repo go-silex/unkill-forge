@@ -3,15 +3,24 @@ import {
   accessRankSql,
   activeInternalSql,
   type InternalAccess,
-  internalAccessValues,
   requireArtefactAccess,
   requireMember,
 } from './artefact-access'
 import { ArtefactError } from './artefact-error'
 import {
+  type Audience,
+  auditAudience,
+  checkGrantWrite,
+  groupGrantsSql,
+  parseGroupGrants,
+  prepareAudience,
+  replaceGroupGrants,
+} from './artefact-grants'
+import {
   canTransferSql,
   checkArtefactId,
   checkSlug,
+  diagnostic,
   liveAdminSql,
   liveHead,
   type Visibility,
@@ -25,70 +34,74 @@ import {
 import { auditChange, type Member } from './index'
 import { trimLookahead } from './pagination'
 
-export type Audience = { internalAccess?: InternalAccess }
-type AudienceChange = Audience & { visibility?: Visibility }
+type AudienceChange = Audience & { visibility?: Visibility; grantSnapshot?: string }
 
-export function validateAudience({ internalAccess, visibility }: AudienceChange) {
-  if (internalAccess !== undefined && !internalAccessValues.includes(internalAccess))
-    throw new ArtefactError('invalid_input', 'Invalid internal access')
-  if (visibility !== undefined && visibility !== 'private' && visibility !== 'public')
-    throw new ArtefactError('invalid_input', 'Invalid visibility')
-}
-
-const auditAudienceSql = `INSERT INTO audit_log (id, at, member_id, action, artefact_id, detail_json)
-  SELECT ?1, ?2, ?3, 'artefact.audience', a.id,
-    json_object('before', json_object('internalAccess', a.internal_access), 'after', json_object('internalAccess', ?4))
-  FROM artefacts a WHERE a.id = ?5 AND a.slug = ?6 AND a.deleted_at IS NULL AND a.internal_access <> ?4
-  AND `.concat(accessRankSql('a', '?3'), ' = 3')
-
-export function auditAudience(
-  db: D1Database,
-  now: number,
-  actorId: string,
-  id: string,
-  slug: string,
-  access: InternalAccess,
-) {
-  return db.prepare(auditAudienceSql).bind(crypto.randomUUID(), now, actorId, access, id, slug)
-}
-
-const updateAudienceSql = `UPDATE artefacts AS a SET internal_access = COALESCE(?1, a.internal_access),
-  visibility = COALESCE(?2, a.visibility), updated_at = CASE
-    WHEN a.internal_access <> ?1 OR a.visibility <> ?2 THEN MAX(?3, a.updated_at) ELSE a.updated_at END
-  WHERE a.id = ?4 AND a.slug = ?5 AND a.deleted_at IS NULL AND `.concat(
+// Check authority and any displayed grant identities before changes. A Manager can
+// remove their own grant, and a stale form must not grant access to a reused slug.
+const updateAudienceSql = `UPDATE artefacts AS a
+  SET internal_access = CASE WHEN a.slug = ?5 AND a.deleted_at IS NULL AND `.concat(
   accessRankSql('a', '?6'),
-  ` = 3
-  RETURNING internal_access AS internalAccess, visibility`,
+  ' = 3 AND (?8 IS NULL OR ',
+  groupGrantsSql('a', 'snapshot'),
+  ` = ?8) THEN COALESCE(?1, a.internal_access) END,
+    visibility = COALESCE(?2, a.visibility),
+    updated_at = CASE WHEN a.internal_access <> ?1 OR a.visibility <> ?2
+      OR (?7 IS NOT NULL AND `,
+  groupGrantsSql('a'),
+  ` <> ?7) THEN MAX(?3, a.updated_at) ELSE a.updated_at END
+  WHERE a.id = ?4`,
+)
+const audienceStateSql = 'SELECT a.internal_access AS internalAccess, a.visibility, '.concat(
+  groupGrantsSql('a'),
+  ' AS groupsJson FROM artefacts a WHERE a.id = ?',
 )
 const auditVisibilitySql = `INSERT INTO audit_log (id, at, member_id, action, artefact_id, detail_json)
   SELECT ?1, ?2, ?3, 'artefact.visibility', a.id, json_object('visibility', ?4)
-  FROM artefacts a WHERE a.id = ?5 AND a.slug = ?6 AND a.deleted_at IS NULL AND a.visibility <> ?4
-  AND `.concat(accessRankSql('a', '?3'), ' = 3')
+  FROM artefacts a WHERE a.id = ?5 AND a.slug = ?6 AND a.deleted_at IS NULL AND a.visibility <> ?4`
 
 export async function setAudience(
   { env: { DB: db } }: Runtime,
   member: Member,
   slug: string,
-  { internalAccess, visibility }: AudienceChange,
+  input: AudienceChange,
   expectedId?: string,
 ) {
-  validateAudience({ internalAccess, visibility })
+  const audience = prepareAudience(input)
+  const { internalAccess, visibility, groupsJson } = audience
   const { id } = await liveHead(db, member, slug, 'manager', expectedId)
   const now = Date.now()
-  const batch = []
-  if (internalAccess !== undefined) batch.push(auditAudience(db, now, member.id, id, slug, internalAccess))
-  if (visibility !== undefined)
-    batch.push(db.prepare(auditVisibilitySql).bind(crypto.randomUUID(), now, member.id, visibility, id, slug))
-  batch.push(
-    db.prepare(updateAudienceSql).bind(internalAccess ?? null, visibility ?? null, now, id, slug, member.id),
+  const write = { id, actorId: member.id, now }
+  const statements = []
+  if (internalAccess !== null || groupsJson !== null) statements.push(auditAudience(db, write, audience))
+  if (visibility !== null)
+    statements.push(
+      db.prepare(auditVisibilitySql).bind(crypto.randomUUID(), now, member.id, visibility, id, slug),
+    )
+  statements.push(
+    db
+      .prepare(updateAudienceSql)
+      .bind(internalAccess, visibility, now, id, slug, member.id, groupsJson, input.grantSnapshot ?? null),
+    ...(groupsJson === null ? [] : replaceGroupGrants(db, write, groupsJson)),
+    db.prepare(audienceStateSql).bind(id),
   )
-  const updated = (await db.batch<{ internalAccess: InternalAccess; visibility: Visibility }>(batch)).at(-1)
-    ?.results[0]
-  if (!updated) {
-    await liveHead(db, member, slug, 'manager', id)
-    throw new ArtefactError('conflict', 'Artefact changed')
+  try {
+    const updated = (
+      await db.batch<{ internalAccess: InternalAccess; visibility: Visibility; groupsJson: string }>(
+        statements,
+      )
+    ).at(-1)?.results[0]
+    if (updated)
+      return {
+        visibility: updated.visibility,
+        internalAccess: updated.internalAccess,
+        groups: parseGroupGrants(updated.groupsJson),
+      }
+  } catch (error) {
+    checkGrantWrite(error)
+    if (!/NOT NULL constraint failed: artefacts\.internal_access\b/.test(diagnostic(error))) throw error
   }
-  return updated
+  await liveHead(db, member, slug, 'manager', id)
+  throw new ArtefactError('conflict', 'Artefact changed')
 }
 
 export async function setVisibility(

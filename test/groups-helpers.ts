@@ -41,12 +41,13 @@ export function identity(subject: string): IdentityClaims {
   return { token: claims, userinfo: claims }
 }
 
-export async function groupFixture(): Promise<GroupFixture> {
+export async function groupFixture(overrides: Parameters<typeof runtime>[0] = {}): Promise<GroupFixture> {
   const send = runtime({
     ADMIN_EMAILS: identity(admin).userinfo.email,
     AUTH_PROVIDERS: JSON.stringify([
       { ...provider, hostedDomains: ['example.com'], autoJoinRole: undefined },
     ]),
+    ...overrides,
   })
   const idp = mockProvider()
   const owner = await idp.signedIn(send, admin, identity(admin))

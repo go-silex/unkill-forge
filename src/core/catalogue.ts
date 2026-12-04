@@ -3,13 +3,14 @@ import { z } from 'zod'
 import type { Runtime } from '../config'
 import { accessRankSql, type InternalAccess, requireMember } from './artefact-access'
 import { ArtefactError } from './artefact-error'
+import { type AudiencePreset, audiencePreset, hasGroupGrantsSql } from './artefact-grants'
 import { isArtefactTag, unpackArtefactTags } from './artefact-tags'
 import { gallerySearch } from './gallery-search'
 import type { Member } from './index'
 import { adminPageSize, trimLookahead } from './pagination'
 import { cacheRevisionEntries, computeRevisionEntry, entryUrl, type RevisionEntry } from './revision-entry'
 
-const cursorAccess = z.enum(['private', 'internal', 'shared', 'public']).nullable()
+const cursorAccess = z.enum(['private', 'internal', 'groups', 'shared', 'public']).nullable()
 const cursorTag = z.string().optional()
 const recentCursor = z.tuple([z.string(), cursorAccess, z.literal('recent'), z.int(), z.string(), cursorTag])
 const searchCursor = z.tuple([z.string(), cursorAccess, z.literal('slug-scan'), z.string(), cursorTag])
@@ -17,10 +18,15 @@ const prefixCursor = z.tuple([z.string(), cursorAccess, z.enum(['slug', 'title']
 const cursorSchema = z.union([recentCursor, searchCursor, prefixCursor])
 const searchBatchSize = 100
 // Pin the active-link index so a share probe never walks an artefact's revocation history.
-const shared = `EXISTS (SELECT 1 FROM share_links INDEXED BY share_links_active_artefact
-  WHERE artefact_id = a.id AND revoked_at IS NULL)`
+export function hasActiveShareLinksSql(alias: string): string {
+  return `EXISTS (SELECT 1 FROM share_links INDEXED BY share_links_active_artefact
+    WHERE artefact_id = ${alias}.id AND revoked_at IS NULL)`
+}
+const shared = hasActiveShareLinksSql('a')
+const hasGroups = hasGroupGrantsSql('a')
+const groupsColumn = `CASE a.visibility WHEN 'private' THEN ${hasGroups} ELSE 0 END AS hasGroups`
 const columns = [
-  'id, slug, title, visibility, internal_access AS internalAccess,',
+  `id, slug, title, visibility, internal_access AS internalAccess, ${groupsColumn},`,
   shared,
   `AS shared,
   (SELECT group_concat(tag, ',' ORDER BY tag) FROM artefact_tags WHERE artefact_id = a.id) AS tagList,
@@ -31,8 +37,9 @@ const eligible = [
   'deleted_at IS NULL AND',
   readable,
   `AND (?5 IS NULL OR EXISTS (SELECT 1 FROM artefact_tags WHERE artefact_id = a.id AND tag = ?5))
-  AND CASE ?7 WHEN 'private' THEN a.internal_access = 'none'
-    WHEN 'internal' THEN a.internal_access <> 'none' WHEN 'shared' THEN`,
+  AND CASE ?7 WHEN 'private' THEN a.internal_access = 'none' AND NOT ${hasGroups}
+    WHEN 'internal' THEN a.internal_access <> 'none' AND NOT ${hasGroups}
+    WHEN 'groups' THEN ${hasGroups} WHEN 'shared' THEN`,
   shared,
   'ELSE 1 END',
 ].join(' ')
@@ -51,8 +58,7 @@ const searchCandidates = [
   candidate,
   'AND visibility = ?4 ORDER BY term LIMIT ?6',
 ].join(' ')
-type Visibility = 'private' | 'internal' | 'public'
-export type CatalogueAccess = Visibility | 'shared'
+export type CatalogueAccess = AudiencePreset | 'shared'
 type Row = {
   id: string
   slug: string
@@ -60,20 +66,16 @@ type Row = {
   tagList: string | null
   visibility: 'private' | 'public'
   internalAccess: InternalAccess
+  hasGroups: number
   shared: number
   revision: number
   updatedAt: number
 }
 export type CatalogueEntry = Pick<Row, 'id' | 'slug' | 'title' | 'revision' | 'updatedAt'> & {
-  visibility: Visibility
+  visibility: AudiencePreset
   shared: boolean
   tags: string[]
 }
-const visibilityOf = ({
-  visibility,
-  internalAccess,
-}: Pick<Row, 'visibility' | 'internalAccess'>): Visibility =>
-  visibility === 'public' ? 'public' : internalAccess === 'none' ? 'private' : 'internal'
 const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
 
 export const catalogueCountLimit = 1_000
@@ -84,22 +86,22 @@ export async function catalogueCounts({ env: { DB: db } }: Runtime, member: Memb
   const { results } = await db
     .prepare(
       [
-        `SELECT visibility, internalAccess, shared, COUNT(*) AS total FROM (
-        SELECT visibility, internal_access AS internalAccess,`,
+        `SELECT visibility, internalAccess, hasGroups, shared, COUNT(*) AS total FROM (
+        SELECT visibility, internal_access AS internalAccess, ${groupsColumn},`,
         shared,
         `AS shared
         FROM artefacts a INDEXED BY artefacts_catalogue_recent
         WHERE deleted_at IS NULL AND`,
         readable,
         `LIMIT ?2
-      ) GROUP BY visibility, internalAccess, shared`,
+      ) GROUP BY visibility, internalAccess, hasGroups, shared`,
       ].join(' '),
     )
     .bind(member.id, catalogueCountLimit + 1)
-    .all<Pick<Row, 'visibility' | 'internalAccess' | 'shared'> & { total: number }>()
-  const counts = { all: 0, private: 0, internal: 0, shared: 0, public: 0 }
+    .all<Pick<Row, 'visibility' | 'internalAccess' | 'hasGroups' | 'shared'> & { total: number }>()
+  const counts = { all: 0, private: 0, internal: 0, groups: 0, shared: 0, public: 0 }
   for (const row of results) {
-    counts[visibilityOf(row)] += row.total
+    counts[audiencePreset(row)] += row.total
     if (row.shared) counts.shared += row.total
     counts.all += row.total
   }
@@ -177,12 +179,11 @@ export async function searchArtefacts(
   const scopes =
     access === 'public'
       ? ['public']
-      : access === 'private' || access === 'internal'
+      : access === 'private' || access === 'internal' || access === 'groups'
         ? ['private']
         : ['private', 'public']
   const artefacts: CatalogueEntry[] = []
   const collect = (row: Row) => {
-    const visibility = visibilityOf(row)
     const tags = unpackArtefactTags(row.tagList)
     if (!matches({ slug: row.slug, title: row.title, tags })) return
     artefacts.push({
@@ -190,7 +191,7 @@ export async function searchArtefacts(
       slug: row.slug,
       title: row.title,
       tags,
-      visibility,
+      visibility: audiencePreset(row),
       shared: row.shared === 1,
       revision: row.revision,
       updatedAt: row.updatedAt,
