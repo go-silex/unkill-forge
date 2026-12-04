@@ -474,12 +474,221 @@ async function registerConsentClient(send: Handle, callbacks = [redirectUri]) {
   return client_id
 }
 
-async function registeredConsent(send: Handle, owner: Browser) {
-  const client_id = await registerConsentClient(send)
-  const response = await owner.request(authPath(client_id))
+async function consentFrom(response: Response) {
   expect(response.status).toBe(200)
   return formValue(await response.text(), 'consent')
 }
+
+async function registeredConsent(send: Handle, owner: Browser) {
+  return consentFrom(await owner.request(authPath(await registerConsentClient(send))))
+}
+
+const capacityCopy = {
+  en: 'Too many pending authorizations. Try authorizing again later.',
+  fr: 'Trop d’autorisations en attente. Réessayez plus tard.',
+}
+
+async function expectConsentRefusal(response: Response, status: 400 | 503, locale: string, copy: string) {
+  expect(response.headers.has('Location')).toBe(false)
+  expect(response.headers.get('Content-Language')).toBe(locale)
+  const html = await errorCard(response, status)
+  expect(html).toContain(`<html lang="${locale}">`)
+  expect(html).toContain(copy)
+  expect(html).toContain('action="/_forge/language"')
+  expect(html).not.toContain('action="/authorize"')
+  expect(html).not.toContain('/authorize?')
+  expect(html).not.toContain('name="consent"')
+  expect(html).not.toContain('name="decision"')
+  return html
+}
+
+function consentCount() {
+  return configuredEnv().DB.prepare('SELECT count(*) FROM oauth_consents').first<number>('count(*)')
+}
+
+async function expectDenied(browser: Browser, consent: string) {
+  const response = await browser.post('/authorize', { consent, decision: 'deny' })
+  expect(response.status).toBe(303)
+  const target = location(response)
+  expect(target.origin + target.pathname).toBe(redirectUri)
+  expect(target.searchParams.get('state')).toBe(requestData)
+  expect(target.searchParams.get('error')).toBe('access_denied')
+}
+
+it('allows a complete authorization URL of exactly 16 KiB and rejects one byte more locally', async () => {
+  const send = runtime()
+  const owner = await mockProvider().signedIn(send, admin)
+  const outbound = vi.fn(async () =>
+    Response.json({ client_id: clientId, client_name: clientName, redirect_uris: [redirectUri] }),
+  )
+  vi.stubGlobal('fetch', outbound)
+
+  const url = new URL(authPath(), manage)
+  url.searchParams.set('sizing', 'é')
+  const encoder = new TextEncoder()
+  const atLimit = new URL(url.href + 'a'.repeat(16_384 - encoder.encode(url.href).byteLength))
+  const overLimit = new URL(`${atLimit.href}a`)
+  expect(atLimit.search).toContain('sizing=%C3%A9')
+  expect(encoder.encode(atLimit.href).byteLength).toBe(16_384)
+  expect(encoder.encode(overLimit.href).byteLength).toBe(16_385)
+  for (const [locale, copy] of [
+    ['en', 'Authorization URL exceeds 16 KiB'],
+    ['fr', 'L’URL d’autorisation dépasse 16 Kio'],
+  ] as const) {
+    const response = await owner.request(overLimit, { headers: { 'Accept-Language': locale } })
+    const html = await expectConsentRefusal(response, 400, locale, copy)
+    expect(html).not.toContain('sizing=')
+    expect(html).not.toContain(clientId)
+    expect(html).not.toContain(redirectUri)
+  }
+  expect(outbound).not.toHaveBeenCalled()
+  expect(await consentCount()).toBe(0)
+
+  await consentFrom(await owner.request(atLimit))
+  expect(outbound).toHaveBeenCalled()
+  expect(await consentCount()).toBe(1)
+})
+
+it('shares eight pending authorizations across a member’s sessions without affecting another member', async () => {
+  const send = runtime({ ALLOW_DCR: 'true' })
+  const idp = mockProvider()
+  const owner = await idp.signedIn(send, admin)
+  const otherSession = await idp.signedIn(send, admin)
+  const viewer = await idp.signedIn(send, 'viewer')
+  const path = authPath(await registerConsentClient(send))
+  const held = await consentFrom(await owner.request(path))
+  const switchable = await consentFrom(await otherSession.request(path))
+  for (let i = 0; i < 3; i++) {
+    await consentFrom(await owner.request(path))
+    await consentFrom(await otherSession.request(path))
+  }
+  await expectConsentRefusal(await owner.request(path), 503, 'en', capacityCopy.en)
+  await expectConsentRefusal(
+    await otherSession.request(path, { headers: { 'Accept-Language': 'fr' } }),
+    503,
+    'fr',
+    capacityCopy.fr,
+  )
+  await consentFrom(await viewer.request(path))
+
+  const changed = await otherSession.request('/_forge/language', {
+    method: 'POST',
+    headers: { Origin: manage, Referer: `${manage}/` },
+    body: new URLSearchParams({ language: 'fr', consent: switchable }),
+  })
+  expect(changed.status).toBe(303)
+  expect(changed.headers.get('Location')).toBe(path)
+  const resumed = await otherSession.request(location(changed))
+  expect(resumed.headers.get('Content-Language')).toBe('fr')
+  expect(await consentFrom(resumed)).not.toBe(switchable)
+  await errorCard(await otherSession.post('/authorize', { consent: switchable, decision: 'deny' }), 400)
+  await expectConsentRefusal(await owner.request(path), 503, 'en', capacityCopy.en)
+
+  await errorCard(await otherSession.post('/authorize', { consent: held, decision: 'deny' }), 400)
+  await expectDenied(owner, held)
+  await consentFrom(await otherSession.request(path))
+})
+
+it('prunes at most 16 oldest expired rows per request before readmitting consent', async () => {
+  const send = runtime({ ALLOW_DCR: 'true' })
+  const owner = await mockProvider().signedIn(send, admin)
+  const id = await registerConsentClient(send)
+  const path = authPath(id)
+  const expiring = authPath(id, `${requestData}-expiring`)
+  await consentFrom(await owner.request(expiring))
+  for (let i = 0; i < 7; i++) await consentFrom(await owner.request(path))
+  await expectConsentRefusal(await owner.request(path), 503, 'en', capacityCopy.en)
+
+  const db = configuredEnv().DB
+  await db.batch([
+    db
+      .prepare('UPDATE oauth_consents SET expires_at = 1 WHERE request_url = ?')
+      .bind(new URL(expiring, manage).href),
+    db
+      .prepare(`
+        WITH RECURSIVE numbers(n) AS (VALUES (0) UNION ALL SELECT n + 1 FROM numbers WHERE n < 16)
+        INSERT INTO oauth_consents (token_hash, session_hash, request_url, expires_at)
+        SELECT CASE n WHEN 1 THEN 'expired-z' WHEN 16 THEN 'expired-a' ELSE 'expired-' || n END, id_hash, ?,
+          CASE WHEN n = 0 THEN 4 WHEN n IN (1, 16) THEN 3 ELSE 2 END
+        FROM numbers CROSS JOIN sessions WHERE subject = ? ORDER BY n
+      `)
+      .bind(new URL(path, manage).href, admin),
+  ])
+  expect(await consentCount()).toBe(25)
+
+  await expectConsentRefusal(await owner.request(path), 503, 'en', capacityCopy.en)
+  const { results } = await db
+    .prepare('SELECT token_hash FROM oauth_consents WHERE expires_at <= 4 ORDER BY rowid')
+    .all<{ token_hash: string }>()
+  // The newer row was inserted first; at the tied cutoff, rowid rather than token order decides.
+  expect(results.map(({ token_hash }) => token_hash)).toEqual(['expired-0', 'expired-a'])
+  expect(await consentCount()).toBe(9)
+
+  await consentFrom(await owner.request(path))
+  expect(await consentCount()).toBe(8)
+})
+
+it('admits only one of two simultaneous authorizations into the final global slot', async () => {
+  const send = runtime({ ALLOW_DCR: 'true' })
+  const idp = mockProvider()
+  const owner = await idp.signedIn(send, admin)
+  const viewer = await idp.signedIn(send, 'viewer')
+  const path = authPath(await registerConsentClient(send))
+  const held = await consentFrom(await owner.request(path))
+  const db = configuredEnv().DB
+  const now = Date.now()
+  await db.batch([
+    db.prepare(`
+      WITH RECURSIVE numbers(n) AS (VALUES (1) UNION ALL SELECT n + 1 FROM numbers WHERE n < 32)
+      INSERT INTO members (id, kind, name, role, status, created_at)
+      SELECT 'consent-fixture-' || n, 'human', 'Fixture', 'viewer', 'active', 0 FROM numbers
+    `),
+    db.prepare(`
+      INSERT INTO identities (provider, subject, member_id, email_verified, last_login_at)
+      SELECT 'team', id, id, 1, 0 FROM members WHERE id LIKE 'consent-fixture-%'
+    `),
+    db
+      .prepare(`
+        INSERT INTO sessions (id_hash, member_id, provider, subject, auth_time, created_at, validated_at,
+          expires_at, generation)
+        SELECT subject, member_id, provider, subject, ?, ?, ?, ?, 0
+        FROM identities WHERE subject LIKE 'consent-fixture-%'
+      `)
+      .bind(now, now, now, now + 60_000),
+    db
+      .prepare(`
+        WITH RECURSIVE slots(n) AS (VALUES (1) UNION ALL SELECT n + 1 FROM slots WHERE n < 8)
+        INSERT INTO oauth_consents (token_hash, session_hash, request_url, expires_at)
+        SELECT id_hash || '-' || n, id_hash, ?, ?
+        FROM sessions CROSS JOIN slots WHERE subject LIKE 'consent-fixture-%'
+          AND (subject <> 'consent-fixture-32' OR n <= 6)
+      `)
+      .bind(new URL(path, manage).href, now + 60_000),
+  ])
+  expect(await consentCount()).toBe(255)
+
+  const responses = await Promise.all([owner.request(path), viewer.request(path)])
+  expect(responses.map(({ status }) => status).sort()).toEqual([200, 503])
+  for (const response of responses) {
+    if (response.status === 503) await expectConsentRefusal(response, 503, 'en', capacityCopy.en)
+    else await consentFrom(response)
+  }
+  expect(await consentCount()).toBe(256)
+  await expectDenied(owner, held)
+  expect(await consentCount()).toBe(255)
+
+  await db
+    .prepare(`
+      INSERT INTO oauth_consents (token_hash, session_hash, request_url, expires_at)
+      VALUES ('consent-fixture-32-7', 'consent-fixture-32', ?, ?),
+        ('consent-fixture-32-8', 'consent-fixture-32', ?, ?)
+    `)
+    .bind(new URL(path, manage).href, now + 60_000, new URL(path, manage).href, now + 60_000)
+    .run()
+  expect(await consentCount()).toBe(257)
+  await expectConsentRefusal(await owner.request(path), 503, 'en', capacityCopy.en)
+  expect(await consentCount()).toBe(257)
+})
 
 it('requires a fresh login if the session is revoked while consuming approval', async () => {
   const send = runtime({ ALLOW_DCR: 'true' })

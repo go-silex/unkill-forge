@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer'
 import {
   AuthorizationError,
   authorizationErrorRedirect,
@@ -6,7 +7,8 @@ import {
 } from '@cloudflare/workers-oauth-provider'
 import { AccessCard } from '../../access-card'
 import type { Runtime } from '../../config'
-import { consumeConsent, type Grant, hashSecret, putConsent, randomSecret, readSession } from '../../core'
+import { type Grant, hashSecret, randomSecret, readSession } from '../../core'
+import { consumeConsent, putConsent } from '../../core/consent-storage'
 import { readForm } from '../../http'
 import { messages } from '../../i18n'
 import { manageAccessResponse, manageError, PendingAccess } from '../access'
@@ -16,6 +18,7 @@ import { Badge } from '../ui/page'
 import { isLocalClient, parseAuthorizationRequest } from './origins'
 
 const consentTokenPattern = /^[A-Za-z0-9_-]{43}$/
+const authorizeUrlLimit = 16 * 1024
 
 export async function resumeConsent(
   request: Request,
@@ -46,6 +49,8 @@ export async function authorize(
       headers: { Allow: 'GET, POST', 'Content-Type': 'text/plain;charset=UTF-8' },
     })
   }
+  if (request.method === 'GET' && Buffer.byteLength(request.url, 'utf8') > authorizeUrlLimit)
+    return manageError(runtime.config, 400, text.urlTooLong, { home: '/artefacts' })
   const session = await requireBrowserSession(request, runtime)
   if (session instanceof Response) return session
   if (session.member.status !== 'active')
@@ -69,7 +74,8 @@ export async function authorize(
       const local = isLocalClient(authRequest.clientId, config)
       const redirect = new URL(authRequest.redirectUri)
       const token = randomSecret()
-      await putConsent(DB, await hashSecret(token), session.idHash, request.url, Date.now())
+      if (!(await putConsent(DB, await hashSecret(token), session, request.url, Date.now())))
+        return manageError(config, 503, text.capacity, { home: '/artefacts' })
       const page = (
         <AccessCard
           config={config}

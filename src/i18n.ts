@@ -129,6 +129,8 @@ const en = {
     expiredConsent: 'Expired or already used consent',
     signInAgain: 'Sign in again',
     invalidRequest: 'Invalid authorization request',
+    urlTooLong: 'Authorization URL exceeds 16 KiB',
+    capacity: 'Too many pending authorizations. Try authorizing again later.',
     metadataUnavailable: 'Client metadata unavailable',
   },
   membership: {
@@ -491,6 +493,8 @@ const fr: typeof en = {
     expiredConsent: 'Consentement expiré ou déjà utilisé',
     signInAgain: 'Reconnectez-vous',
     invalidRequest: 'Demande d’autorisation invalide',
+    urlTooLong: 'L’URL d’autorisation dépasse 16 Kio',
+    capacity: 'Trop d’autorisations en attente. Réessayez plus tard.',
     metadataUnavailable: 'Métadonnées du client indisponibles',
   },
   membership: {

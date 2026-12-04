@@ -41,6 +41,8 @@ The daily 03:00 UTC trigger calls core with a cutoff no later than the current t
 - **History:** Visit at most 64 artefacts and prune up to two outdated live revisions in D1 per run. Live read/restore cutoff and at-publish pruning remain in force. Keep soft-deleted manifests until restore or purge so purge can stage their hashes.
 - **Deleted artefacts:** Register up to eight artefacts soft-deleted strictly more than 30 days ago. Advance up to three purge steps, oldest attempt first, including registered admin purges that already removed their artefact rows.
 
+Issuing a consent form removes up to 16 of the oldest expired consent rows before checking capacity for the new form in the same transaction.
+
 The schedule reserves 14 D1 calls for sweeps and 10 per purge step, capped at 45 calls, including failed attempts (each D1 batch is one call). A lone job can progress three pages per run, but queued jobs share that rate. Each step removes at most 256 rows per dependent table and processes at most 64 candidate blob hashes. Thirty days marks eligibility, not a deadline for physical deletion.
 
 Share-link visits are kept while the link row exists, including after revocation. Purge drains visits in bounded steps before deleting their share links.

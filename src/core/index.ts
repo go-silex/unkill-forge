@@ -352,34 +352,3 @@ export function activeMember(db: D1Database, memberId: string): Promise<Member |
     .bind(memberId)
     .first<Member>()
 }
-
-export async function putConsent(
-  db: D1Database,
-  tokenHash: string,
-  sessionHash: string,
-  request: string,
-  now: number,
-): Promise<void> {
-  await db.batch([
-    db.prepare('DELETE FROM oauth_consents WHERE expires_at <= ?').bind(now),
-    db
-      .prepare(
-        'INSERT INTO oauth_consents (token_hash, session_hash, request_url, expires_at) VALUES (?, ?, ?, ?)',
-      )
-      .bind(tokenHash, sessionHash, request, now + 300_000),
-  ])
-}
-
-export function consumeConsent(
-  db: D1Database,
-  tokenHash: string,
-  sessionHash: string,
-  now: number,
-): Promise<string | null> {
-  return db
-    .prepare(
-      'DELETE FROM oauth_consents WHERE token_hash = ? AND session_hash = ? AND expires_at > ? RETURNING request_url',
-    )
-    .bind(tokenHash, sessionHash, now)
-    .first<string>('request_url')
-}
