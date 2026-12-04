@@ -59,6 +59,7 @@ it('filters and counts only readable artefacts with sharing independent of their
     all: 3,
     private: 1,
     internal: 1,
+    groups: 0,
     public: 1,
     shared: 3,
   })
@@ -66,6 +67,7 @@ it('filters and counts only readable artefacts with sharing independent of their
     all: 2,
     private: 0,
     internal: 1,
+    groups: 0,
     public: 1,
     shared: 2,
   })
@@ -96,6 +98,7 @@ it('filters and counts only readable artefacts with sharing independent of their
     all: 1,
     private: 0,
     internal: 0,
+    groups: 0,
     public: 1,
     shared: 1,
   })

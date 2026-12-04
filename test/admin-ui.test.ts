@@ -9,6 +9,7 @@ import { deletedRetentionMs } from '../src/core/artefacts'
 import { catalogueCountLimit } from '../src/core/catalogue'
 import { absoluteTime, time } from '../src/dates'
 import { Action, Avatar } from '../src/manage/ui/page'
+import { createGroup } from './groups-helpers'
 import {
   admin,
   Browser,
@@ -1073,6 +1074,7 @@ it('filters shared artefacts independently of their audience and counts only rea
     [undefined, false, 'All', 2],
     ['private', false, 'Private', 0],
     ['internal', false, 'Internal', 1],
+    ['groups', false, 'Groups', 0],
     ['shared', true, 'Shared', 2],
     ['public', false, 'Public', 1],
   ])
@@ -1323,22 +1325,32 @@ it('finds sparse matches beyond the first candidate window without a continuatio
   expect(page).not.toContain('cursor=')
 })
 
-it('offers a continuation after a full scan budget without matches', async () => {
+it('offers a Groups continuation after a full scan budget without matches', async () => {
   const send = runtime()
   const owner = await mockProvider().signedIn(send, admin)
   await publish(send, await issueToken(owner, 'Sparse catalogue fixture'), 'weekly-report', 'Weekly report')
+  const { groupId } = await createGroup(owner, 'sparse-catalogue', 'Sparse catalogue')
   await db
     .prepare(`WITH RECURSIVE numbers(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM numbers WHERE n < ?)
     INSERT INTO artefacts (id, slug, title, visibility, current_revision, created_by, created_at, updated_at)
     SELECT printf('10000000-0000-4000-8000-%012d', n), printf('memo-%04d', n), 'Memo',
-    CASE WHEN n % 2 = 0 THEN 'private' ELSE 'public' END,
+    'private',
     current_revision, created_by, created_at, updated_at FROM artefacts, numbers WHERE slug = 'weekly-report'`)
     .bind(catalogueCountLimit)
     .run()
-  const first = await html(owner, '/artefacts?q=report&view=list')
+  await db
+    .prepare(`INSERT INTO artefact_grants (artefact_id, group_id, access, granted_by, granted_at)
+    SELECT id, ?, 'reader', created_by, created_at FROM artefacts`)
+    .bind(groupId)
+    .run()
+  const first = await html(owner, '/artefacts?q=report&view=list&visibility=groups')
   expect(first).not.toContain('href="/artefacts/weekly-report"')
   const next = /href="([^"]*cursor=[^"]+)"/.exec(first)?.[1]?.replaceAll('&amp;', '&')
   if (!next) throw new Error('Expected catalogue continuation')
+  const nextUrl = new URL(next, manage)
+  expect(nextUrl.searchParams.get('visibility')).toBe('groups')
+  nextUrl.searchParams.set('visibility', 'shared')
+  await html(owner, nextUrl, 400)
   const second = await html(owner, next)
   expect(second).toContain('href="/artefacts/weekly-report"')
   expect(second).not.toContain('cursor=')
@@ -1460,7 +1472,7 @@ it('uses bounded index seeks for missing and sparse matches in a large catalogue
   expect(oversized).not.toContain('forge-filters__count')
   expect(
     [...oversized.matchAll(/<a class="forge-filters__link"[^>]*>([^<]+)<\/a>/g)].map(([, label]) => label),
-  ).toEqual(['All', 'Private', 'Internal', 'Shared', 'Public'])
+  ).toEqual(['All', 'Private', 'Internal', 'Groups', 'Shared', 'Public'])
   const emptyReads = totalReads
   const emptySearchReads = searchReads
   expect(emptySearchReads).toBeGreaterThan(0)

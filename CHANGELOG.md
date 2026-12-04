@@ -11,11 +11,13 @@
 - Admins can create manual groups, choose their managers and add members of the group's affiliation. Group managers can see and remove members in their own groups without using the member directory.
 - Single-use invitation links can add new or existing members to manual groups. Changing affiliation or removing a member ends incompatible group access and invalidates affected invitations.
 - Internal members can discover groups in Manage and through `list_groups` in MCP.
+- Artefact Managers can grant groups Reader, Editor or Manager access in Manage and MCP. External groups can only read. Set grants on the first publish or change them without making a revision; share links are unchanged.
+- The catalogue shows and filters Private, Internal, Groups and Public audiences. Shared marks artefacts with an active share link independently of their audience.
 - OIDC providers can declare internal or external affiliation for sign-in and invitations, opt in to automatic admission, and refuse uninvited people instead of opening access requests.
 - Admins can declare provider-synced groups in Manage and inspect their read-only member lists.
 - OIDC sign-in and browser revalidation apply provider-declared affiliation and update synced group memberships, with changes recorded in the audit log.
 - Changing an OIDC member to Admin in Manage revokes their previous credentials and requires a fresh sign-in. A verified external declaration refuses access for an admin and durably revokes their credentials.
-- Upgrade: apply `0017` and `0018` before activating the corresponding Workers. Provider rules add no schema migration or bindings. Remove `autoJoinRole` before deploying: validation now names `autoJoin`. Do not enable it for former viewer admission without a trusted `internal` rule. Wait for rollout to complete before using group invitations or provider rules. Revoke outstanding group invitations before rolling back below `0018`; do not roll back below `0017` once audiences protect access, or to a Worker that stops syncing while that sync protects access. See the [upgrade guide](docs/self-hosting.md#upgrades-maintenance-and-backups).
+- Upgrade: apply `0017`, `0018` and `0019` before activating the corresponding Workers. Provider rules add no schema migration or bindings. Remove `autoJoinRole` before deploying: validation now names `autoJoin`. Do not enable it for former viewer admission without a trusted `internal` rule. Wait for rollout before using group invitations, grants or provider rules. Do not roll back while relying on group grants, restricted audiences or provider sync; revoke outstanding group invitations before rolling back below `0018`. See the [upgrade guide](docs/self-hosting.md#upgrades-maintenance-and-backups).
 
 ## v2.17.3 — 2026-12-04
 

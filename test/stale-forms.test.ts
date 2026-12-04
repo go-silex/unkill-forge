@@ -9,6 +9,7 @@ import {
   publish,
 } from '../src/core/artefacts'
 import { purgeArtefact } from '../src/core/purge'
+import { createGroup } from './groups-helpers'
 import {
   admin,
   type Browser,
@@ -71,6 +72,7 @@ function edition(title: string) {
 
 it('refuses cached audience, revision restore, share management, rename and delete on a replacement', async () => {
   const { owner, member, core } = await fixture()
+  await createGroup(owner, 'stale-grant', 'Stale grant')
   await publish(core, member, edition('Original first edition'))
   await publish(core, member, edition('Original second edition'))
   await createShareLink(core, member, { slug })
@@ -84,7 +86,15 @@ it('refuses cached audience, revision restore, share management, rename and dele
   await publish(core, member, edition('Replacement second edition'))
 
   const actions = [
-    ['access', { visibility: 'public', internalAccess: 'none' }],
+    [
+      'access',
+      {
+        visibility: 'public',
+        internalAccess: 'none',
+        groups: 'stale-grant reader',
+        grantSnapshot: formValue(actionForm(original, 'access'), 'grantSnapshot'),
+      },
+    ],
     ['restore-revision', { revision: formValue(revisionForm, 'revision') }],
     ['create-share', { label: 'Stale link' }],
     ['revoke-all', { confirmedCount: '1' }],
@@ -100,6 +110,7 @@ it('refuses cached audience, revision restore, share management, rename and dele
     title: 'Replacement second edition',
     revision: 2,
     visibility: 'private',
+    audience: { internalAccess: 'editor', groups: [] },
     shareLinks: [],
   })
 })

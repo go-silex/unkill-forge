@@ -4,7 +4,6 @@
   "src/i18n.ts": 767,
   "src/manage/login/index.ts": 417,
   "src/manage/login/providers.ts": 372,
-  "src/manage/mcp/index.ts": 400,
   "src/manage/ui/admin-pages.tsx": 1158,
   "src/manage/ui/index.tsx": 772
 }

@@ -1,10 +1,11 @@
 import type { Config } from '../../config'
 import { internalAccessValues } from '../../core/artefact-access'
+import { maxGroupGrants } from '../../core/artefact-grants'
 import { type ArtefactDetails, deletedRetentionMs } from '../../core/artefacts'
 import { shareKeyMax } from '../../core/share-keys'
 import { time } from '../../dates'
 import { type AdminTranslate, messages } from '../../i18n'
-import { artefactLabels } from './artefact-labels'
+import { artefactLabels, audienceLabel } from './artefact-labels'
 import { Action } from './page'
 
 type SettingsProps = { config: Config; artefact: ArtefactDetails; path: string; t: AdminTranslate }
@@ -124,17 +125,17 @@ function ShareLinks({ config, artefact, path, t, customKeys }: SettingsProps & {
 export function AccessSettings({ config, artefact, path, t }: SettingsProps) {
   const { detail: labels } = messages(config)
   const copy = artefactLabels(config)
-  const scope = artefact.scope === 'internal' ? copy.internal : t(artefact.scope)
+  const { grantSnapshot } = artefact
   return (
     <section class="forge-panel-card">
       <h2>{labels.access}</h2>
-      <p>{scope}</p>
-      {artefact.access === 'manager' ? (
+      <p>{audienceLabel(config, t, artefact.scope)}</p>
+      {grantSnapshot !== null ? (
         <Action
           action="access"
           label={labels.save}
           variant="primary"
-          fields={{ artefactId: artefact.id }}
+          fields={{ artefactId: artefact.id, grantSnapshot }}
           path={path}
         >
           <label>
@@ -159,11 +160,33 @@ export function AccessSettings({ config, artefact, path, t }: SettingsProps) {
             </select>
           </label>
           <p id="forge-visibility-help">{copy.visibilityHelp}</p>
+          <label>
+            {copy.groupGrants}
+            <textarea name="groups" rows={6} spellcheck={false} aria-describedby="forge-group-grants-help">
+              {artefact.groups.map(({ group, access }) => `${group} ${access}`).join('\n')}
+            </textarea>
+          </label>
+          <p id="forge-group-grants-help" class="forge-audience-help">
+            {copy.groupGrantsHelp(maxGroupGrants)} {copy.groupGrantsExample} <code>partner-team reader</code>.{' '}
+            <a href="/groups">{copy.browseGroups}</a>.
+          </p>
         </Action>
       ) : (
-        <p>
-          {copy.internalAccess}: {copy.levels[artefact.internalAccess]}
-        </p>
+        <>
+          <p>
+            {copy.internalAccess}: {copy.levels[artefact.internalAccess]}
+          </p>
+          <p>{artefact.groups.length ? copy.groupGrants : copy.noGroupGrants}</p>
+          {artefact.groups.length > 0 && (
+            <ul class="forge-group-grants">
+              {artefact.groups.map(({ group, access }) => (
+                <li key={group}>
+                  <code>{group}</code> · {copy.levels[access]}
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
       )}
     </section>
   )

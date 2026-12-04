@@ -1,9 +1,10 @@
 import { ArtefactError } from './artefact-error'
 import type { Member } from './index'
 
-export const internalAccessValues = ['none', 'reader', 'editor', 'manager'] as const
+export const artefactAccessValues = ['reader', 'editor', 'manager'] as const
+export const internalAccessValues = ['none', ...artefactAccessValues] as const
 export type InternalAccess = (typeof internalAccessValues)[number]
-export type ArtefactAccess = Exclude<InternalAccess, 'none'>
+export type ArtefactAccess = (typeof artefactAccessValues)[number]
 export type MemberRequirement = 'member' | 'internal' | 'admin'
 
 const ranks = { reader: 1, editor: 2, manager: 3 } as const satisfies Record<ArtefactAccess, number>
@@ -23,15 +24,25 @@ export function requireMember(member: Member, minimum: MemberRequirement = 'memb
   }
 }
 
+function rankSql(access: string) {
+  return `CASE ${access} WHEN 'manager' THEN 3 WHEN 'editor' THEN 2 WHEN 'reader' THEN 1 ELSE 0 END`
+}
+
 // Inputs are fixed query aliases and SQL expressions, not request data. Callers select only live artefacts.
 export function accessRankSql(artefact: string, memberId: string): string {
-  return `COALESCE((SELECT max(
+  return `COALESCE((SELECT CASE
+    WHEN access_member.affiliation = 'internal'
+      AND (access_member.role = 'admin' OR ${artefact}.owner_id = access_member.id
+        OR ${artefact}.internal_access = 'manager') THEN 3
+    ELSE max(
       CASE WHEN ${artefact}.visibility = 'public' THEN 1 ELSE 0 END,
-      CASE WHEN access_member.affiliation <> 'internal' THEN 0
-        WHEN access_member.role = 'admin' OR ${artefact}.owner_id = access_member.id THEN 3
-        ELSE CASE ${artefact}.internal_access WHEN 'manager' THEN 3 WHEN 'editor' THEN 2 WHEN 'reader' THEN 1 ELSE 0 END
-      END
-    ) FROM members access_member WHERE access_member.id = ${memberId} AND access_member.status = 'active'), 0)`
+      CASE WHEN access_member.affiliation = 'internal' THEN ${rankSql(`${artefact}.internal_access`)} ELSE 0 END,
+      COALESCE((SELECT MAX(CASE WHEN access_member.affiliation = 'external' THEN 1 ELSE ${rankSql('ag.access')} END)
+        FROM artefact_grants ag
+        CROSS JOIN group_members gm ON gm.group_id = ag.group_id AND gm.member_id = access_member.id
+        JOIN groups g ON g.id = ag.group_id AND g.affiliation = access_member.affiliation
+        WHERE ag.artefact_id = ${artefact}.id), 0)
+    ) END FROM members access_member WHERE access_member.id = ${memberId} AND access_member.status = 'active'), 0)`
 }
 
 export function activeInternalSql(memberId: string): string {

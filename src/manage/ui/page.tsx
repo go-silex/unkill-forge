@@ -5,7 +5,7 @@ import type { Config, Runtime } from '../../config'
 import type { BrowserSession } from '../../core'
 import type { CatalogueAccess, CatalogueEntry } from '../../core/catalogue'
 import { type AdminTranslate, messages } from '../../i18n'
-import { artefactLabels } from './artefact-labels'
+import { audienceLabel } from './artefact-labels'
 import { avatarInitials } from './avatar'
 import { CopyField, copyScript } from './copy'
 import { managedGroupsLink, navigationFlash, pendingBadge } from './page-navigation'
@@ -130,12 +130,12 @@ export function AudienceBadges({
 }: {
   config: Config
   scope: CatalogueEntry['visibility']
-  shared?: boolean
+  shared: boolean
   t: AdminTranslate
 }) {
   return (
     <>
-      <Badge variant={scope}>{scope === 'internal' ? artefactLabels(config).internal : t(scope)}</Badge>
+      <Badge variant={scope}>{audienceLabel(config, t, scope)}</Badge>
       {shared && (
         <>
           {' '}
