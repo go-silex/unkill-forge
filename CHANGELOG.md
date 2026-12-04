@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.17.1 — 2026-12-04
 
 - Forge refuses OAuth client IDs and redirect URIs on its own origins. The built-in local client ID is the only exception and keeps its existing loopback callbacks. The consent badge identifies the domain used to resolve client metadata.
 - The self-hosting guide now keeps restored Forge hostnames restricted to recovery operators while they reconcile access, and moves membership reconciliation and sign-in state cleanup before the first sign-in.
