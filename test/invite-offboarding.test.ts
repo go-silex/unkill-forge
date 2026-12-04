@@ -9,7 +9,7 @@ setupStorage()
 setupOidc()
 const { DB: db } = env as typeof env & Pick<Env, 'DB'>
 const members = '/admin/members'
-const noAutoJoin = { AUTH_PROVIDERS: JSON.stringify([{ ...provider, autoJoinRole: undefined }]) }
+const noAutoJoin = { AUTH_PROVIDERS: JSON.stringify([{ ...provider, autoJoin: false }]) }
 
 async function createInvite(creator: Browser, role: Role, affiliation: Affiliation = 'internal') {
   const response = await creator.post(members, { action: 'create-invite', role, affiliation })

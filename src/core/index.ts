@@ -1,7 +1,7 @@
 import { base64url } from 'jose'
 import type { Provider } from '../config'
 import { auditChange } from './audit'
-import { claimInvite } from './invite-admission'
+import { applyProviderMembership, type ProviderMembership } from './provider-membership'
 
 export { auditChange } from './audit'
 
@@ -105,123 +105,6 @@ export async function consumeFlow(
   return flow.results[0] ?? null
 }
 
-type Admission = {
-  provider: string
-  subject: string
-  name: string
-  email: string | null
-  emailVerified: boolean
-  adminEmails: readonly string[]
-  autoJoinRole?: 'viewer' | 'publisher'
-  inviteHash: string | null
-  flowGeneration: number
-  now: number
-}
-
-export async function admitIdentity(db: D1Database, input: Admission): Promise<Member> {
-  const { provider, subject, name, email, emailVerified, now } = input
-  const id = crypto.randomUUID()
-  const bootstrap = !!(emailVerified && email && input.adminEmails.includes(email.toLowerCase()))
-  const queries = [
-    db
-      .prepare(`WITH candidate AS (
-      SELECT ? AND NOT EXISTS (SELECT 1 FROM audit_log WHERE action = 'member.bootstrap')
-        AND NOT EXISTS (SELECT 1 FROM members WHERE role = 'admin' AND status = 'active') AS bootstrap
-    )
-    INSERT INTO members (id, kind, name, email, role, status, created_at)
-    SELECT ?, 'human', ?, ?, CASE WHEN bootstrap THEN 'admin' ELSE 'viewer' END,
-      CASE WHEN bootstrap THEN 'active' ELSE 'pending' END, ?
-    FROM candidate WHERE NOT EXISTS (SELECT 1 FROM identities WHERE provider = ? AND subject = ?)`)
-      .bind(bootstrap ? 1 : 0, id, name, email, now, provider, subject),
-    db
-      .prepare(`INSERT INTO identities (provider, subject, member_id, email, email_verified, last_login_at)
-      SELECT ?, ?, id, ?, ?, ? FROM members WHERE id = ?`)
-      .bind(provider, subject, email, emailVerified ? 1 : 0, now, id),
-    db
-      .prepare(`INSERT INTO audit_log (id, at, member_id, action, detail_json)
-      SELECT ?, ?, id, CASE WHEN role = 'admin' THEN 'member.bootstrap' ELSE 'member.join' END, ?
-      FROM members WHERE id = ?`)
-      .bind(crypto.randomUUID(), now, JSON.stringify({ provider }), id),
-    ...(input.inviteHash === null
-      ? []
-      : claimInvite(db, input.inviteHash, provider, subject, input.flowGeneration)),
-    ...(input.autoJoinRole === undefined
-      ? []
-      : [
-          db
-            .prepare(
-              "UPDATE members SET role = 'publisher', status = 'active' WHERE id = ? AND status = 'pending'",
-            )
-            .bind(id),
-        ]),
-    db
-      .prepare(`UPDATE identities SET email = ?, email_verified = ?, last_login_at = ?
-      WHERE provider = ? AND subject = ? AND member_id IN (SELECT id FROM members WHERE status <> 'removed')`)
-      .bind(email, emailVerified ? 1 : 0, now, provider, subject),
-    db
-      .prepare(`SELECT m.id, m.kind, m.name, m.email, CASE WHEN m.role = 'admin' THEN 'admin' ELSE 'member' END AS role,
-      m.affiliation, m.status
-      FROM identities i JOIN members m ON m.id = i.member_id WHERE i.provider = ? AND i.subject = ?`)
-      .bind(provider, subject),
-  ]
-  const member = (await db.batch<Member>(queries)).at(-1)?.results[0]
-  if (!member) throw new Error('Identity admission did not produce a member')
-  return member
-}
-
-export async function createSession(
-  db: D1Database,
-  session: Omit<BrowserSession, 'member' | 'generation' | 'loginHint'> & {
-    authTime: number
-    createdAt: number
-    memberId: string
-    flowCreatedAt: number
-    flowGeneration: number
-  },
-): Promise<boolean> {
-  const {
-    idHash,
-    memberId,
-    provider,
-    subject,
-    sid,
-    authTime,
-    createdAt,
-    validatedAt,
-    expiresAt,
-    flowCreatedAt,
-    flowGeneration,
-  } = session
-  // The flow records a global watermark, but the session stores its member's exact generation.
-  const [result] = await db.batch([
-    db
-      .prepare(`INSERT INTO sessions (id_hash, member_id, provider, subject, sid, auth_time, created_at, validated_at, expires_at, generation)
-      SELECT ?, m.id, ?, ?, ?, ?, ?, ?, ?, m.generation FROM members m
-      WHERE m.id = ? AND m.status <> 'removed' AND m.generation <= ? AND NOT EXISTS (
-        SELECT 1 FROM identity_revocations r WHERE r.provider = ? AND r.received_at >= ?
-        AND ((r.sid IS NULL AND r.subject = ?) OR (r.sid = ? AND (r.subject IS NULL OR r.subject = ?))))`)
-      .bind(
-        idHash,
-        provider,
-        subject,
-        sid,
-        authTime,
-        createdAt,
-        validatedAt,
-        expiresAt,
-        memberId,
-        flowGeneration,
-        provider,
-        flowCreatedAt,
-        subject,
-        sid,
-        subject,
-      ),
-    auditChange(db, createdAt, memberId, 'session.start', { provider }),
-  ])
-  return result.meta.changes === 1
-}
-
 export async function readSession(
   db: D1Database,
   idHash: string,
@@ -253,16 +136,18 @@ export function sessionIsFresh(provider: Provider, session: BrowserSession, now:
 
 export async function revalidateSession(
   db: D1Database,
-  session: Pick<BrowserSession, 'idHash' | 'provider' | 'subject' | 'sid'> & {
-    now: number
-    flowCreatedAt: number
-  },
-): Promise<boolean> {
+  session: Pick<BrowserSession, 'idHash' | 'provider' | 'subject' | 'sid'> &
+    ProviderMembership & { now: number; flowCreatedAt: number; accessRequests: boolean },
+): Promise<'revalidated' | 'claim-denied' | 'stale'> {
   const { idHash, provider, subject, sid, now, flowCreatedAt } = session
-  const [result] = await db.batch([
+  const proof = crypto.randomUUID()
+  const results = await db.batch([
     db
       .prepare(`UPDATE sessions SET sid = COALESCE(?, sid), validated_at = ?
       WHERE id_hash = ? AND provider = ? AND subject = ? AND expires_at > ? AND revoked_at IS NULL AND validated_at <= ?
+      AND EXISTS (SELECT 1 FROM members m JOIN identities i ON i.member_id = m.id WHERE m.id = sessions.member_id
+        AND (m.status = 'active' OR (? AND m.status = 'pending')) AND m.generation = sessions.generation
+        AND i.last_login_at <= ? AND (m.role <> 'admin' OR ? IS NOT 'external'))
       AND NOT EXISTS (SELECT 1 FROM identity_revocations r WHERE r.provider = ? AND r.received_at >= ?
         AND ((r.sid IS NULL AND r.subject = ?) OR (r.sid = ? AND (r.subject IS NULL OR r.subject = ?))))`)
       .bind(
@@ -273,6 +158,9 @@ export async function revalidateSession(
         subject,
         now,
         flowCreatedAt,
+        +session.accessRequests,
+        flowCreatedAt,
+        session.affiliation,
         provider,
         flowCreatedAt,
         subject,
@@ -282,9 +170,25 @@ export async function revalidateSession(
     db
       .prepare(`INSERT INTO audit_log (id, at, member_id, action, detail_json)
       SELECT ?, ?, member_id, 'session.revalidate', '{}' FROM sessions WHERE id_hash = ? AND changes() = 1`)
-      .bind(crypto.randomUUID(), now, idHash),
+      .bind(proof, now, idHash),
+    ...applyProviderMembership(db, proof, provider, session, now),
+    db
+      .prepare(
+        'UPDATE identities SET last_login_at = ? WHERE member_id = (SELECT member_id FROM audit_log WHERE id = ?)',
+      )
+      .bind(now, proof),
+    ...(session.affiliation === 'external'
+      ? [
+          db
+            .prepare(`SELECT 1 FROM sessions s JOIN members m ON m.id = s.member_id
+            WHERE s.id_hash = ? AND s.expires_at > ? AND s.revoked_at IS NULL AND m.role = 'admin'
+              AND m.status = 'active' AND m.generation = s.generation`)
+            .bind(idHash, now),
+        ]
+      : []),
   ])
-  return result.meta.changes === 1
+  if (results[0].meta.changes === 1) return 'revalidated'
+  return session.affiliation === 'external' && results.at(-1)?.results.length ? 'claim-denied' : 'stale'
 }
 
 export async function revokeSession(db: D1Database, idHash: string, now: number): Promise<void> {

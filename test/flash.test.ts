@@ -159,7 +159,7 @@ it('isolates simultaneous bot flashes and rejects another bot or extra query par
 
 it('shows a bot token once, without the pending-members badge, when the badge query fails', async () => {
   let failing = false
-  const noAutoJoin = JSON.stringify([{ ...provider, autoJoinRole: undefined }])
+  const noAutoJoin = JSON.stringify([{ ...provider, autoJoin: false }])
   const failingBadge = outage((sql) => failing && sql.includes("status = 'pending') AS pending"))
   const send = runtime({ DB: failingBadge, AUTH_PROVIDERS: noAutoJoin })
   const idp = mockProvider()

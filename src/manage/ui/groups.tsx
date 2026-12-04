@@ -10,6 +10,7 @@ import {
   hasManagedGroups,
   listManagedGroups,
 } from '../../core/groups'
+import { supportsGroupSync } from '../../core/groups-changes'
 import { createGroupInvite, inviteKey, listGroupInvites, revokeGroupInvite } from '../../core/invites'
 import { readForm } from '../../http'
 import { messages } from '../../i18n'
@@ -34,6 +35,7 @@ const createAction = z.strictObject({
   slug: z.string().regex(groupSlug),
   name,
   affiliation: z.enum(['internal', 'external']),
+  provider: z.string().optional(),
 })
 const detailAction = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('rename'), groupId: id, name }),
@@ -65,6 +67,7 @@ groupPages.get(
     const { groups, nextCursor, canCreate } = await listManagedGroups(db, actor.id, c.req.query('cursor'))
     if (actor.affiliation === 'external' && !groups.length && !(await hasManagedGroups(db, actor.id)))
       return groupError(c, 403)
+    const syncProviders = canCreate ? config.providers.filter(supportsGroupSync) : []
     return page(
       c,
       session,
@@ -124,6 +127,19 @@ groupPages.get(
               <input type="text" name="slug" maxlength={64} required />
             </label>
             <AffiliationSelect config={config} />
+            {syncProviders.length > 0 && (
+              <label>
+                {t.groups.source}
+                <select name="provider">
+                  <option value="">{t.groups.manual}</option>
+                  {syncProviders.map(({ id, label }) => (
+                    <option key={id} value={id}>
+                      {t.groups.syncedFrom(label)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
           </Action>
         ),
       },
@@ -137,10 +153,22 @@ groupPages.post(
     const form = await readForm(c.req.raw)
     const parsed = createAction.safeParse(form && Object.fromEntries(form))
     if (!parsed.success) return groupError(c, 400)
-    const { slug, name, affiliation } = parsed.data
-    const changed = await createGroup(c.env.env.DB, actor.id, { slug, name, affiliation }, Date.now())
-    const t = messages(c.env.config)
-    return flash(c, session, groupsPath, changed ? t.groups.created : t.admin.conflict, { recorded: changed })
+    const {
+      env: { DB: db },
+      config,
+    } = c.env
+    const { slug, name, affiliation, provider } = parsed.data
+    const result = await createGroup(
+      db,
+      actor.id,
+      { slug, name, affiliation, provider: provider || null },
+      config.providers,
+      Date.now(),
+    )
+    if (result === 'invalid') return groupError(c, 400)
+    const t = messages(config)
+    const recorded = result === 'created'
+    return flash(c, session, groupsPath, recorded ? t.groups.created : t.admin.conflict, { recorded })
   }),
 )
 
@@ -162,7 +190,8 @@ groupPages.get(
     }
     const group = await getGroupDetails(db, actor.id, slug, cursors)
     if (!group) return groupError(c, 404)
-    const invitePage = group.synced ? null : await listGroupInvites(db, actor.id, group, cursors.inviteAfter)
+    const invitePage =
+      group.provider === null ? await listGroupInvites(db, actor.id, group, cursors.inviteAfter) : null
     return page(
       c,
       session,
@@ -199,9 +228,10 @@ groupPages.post(
     const path = detailPath(slug)
     const now = Date.now()
     const t = messages(config)
+    const synced = group.provider !== null
     if (action === 'create-invite' || action === 'revoke-invite' || action === 'remove-member') {
-      if (group.synced) return groupError(c, 403)
-    } else if (!group.canAdminister || (group.synced && action !== 'rename' && action !== 'delete')) {
+      if (synced) return groupError(c, 403)
+    } else if (!group.canAdminister || (synced && action !== 'rename' && action !== 'delete')) {
       return groupError(c, 403)
     }
     if (action === 'create-invite') {

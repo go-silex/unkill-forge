@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:test'
 import { expect, it } from 'vitest'
 import { configuration, type Runtime } from '../src/config'
-import { activeMember, admitIdentity, createSession, hashSecret, readSession } from '../src/core'
+import { activeMember, hashSecret, readSession } from '../src/core'
 import {
   changeMember,
   createApiToken,
@@ -12,6 +12,7 @@ import {
   revokeOwnToken,
   useApiToken,
 } from '../src/core/admin'
+import { startIdentitySession } from '../src/core/admission'
 import { createInvite, listInvites } from '../src/core/invites'
 import { grantMember } from '../src/core/oauth-grants'
 import { putUiFlash, takeUiFlash } from '../src/core/ui-flash'
@@ -21,52 +22,55 @@ setupStorage()
 const { DB: db } = env as typeof env & { DB: D1Database }
 const provider = 'team'
 
-function signIn(subject: string, inviteHash: string | null = null, autoJoinRole?: 'viewer' | 'publisher') {
-  return admitIdentity(db, {
+async function signIn(
+  subject: string,
+  inviteHash: string | null = null,
+  autoJoin = false,
+  sessionHash = crypto.randomUUID(),
+) {
+  const now = Date.now()
+  const member = await startIdentitySession(db, {
     provider,
     subject,
     name: subject,
     email: `${subject}@example.com`,
     emailVerified: true,
     adminEmails: ['owner@example.com'],
-    autoJoinRole,
+    autoJoin,
+    accessRequests: true,
+    affiliation: null,
+    groups: null,
     inviteHash,
     flowGeneration: 0,
-    now: Date.now(),
+    flowCreatedAt: now,
+    authTime: now,
+    sid: null,
+    sessionHash,
+    expiresAt: now + 60_000,
+    now,
   })
+  if (typeof member === 'string') throw new Error('Expected to start a session')
+  return member
 }
 
 async function storedRole(id: string) {
   return db.prepare('SELECT role FROM members WHERE id = ?').bind(id).first('role')
 }
 
-async function browserSession(memberId: string, subject: string) {
-  const now = Date.now()
+async function browserSession(subject: string) {
   const idHash = crypto.randomUUID()
-  const started = await createSession(db, {
-    idHash,
-    memberId,
-    provider,
-    subject,
-    sid: null,
-    authTime: now,
-    createdAt: now,
-    validatedAt: now,
-    expiresAt: now + 60_000,
-    flowCreatedAt: now,
-    flowGeneration: 0,
-  })
-  const session = started && (await readSession(db, idHash, now))
+  await signIn(subject, null, false, idHash)
+  const session = await readSession(db, idHash, Date.now())
   if (!session) throw new Error('Expected an active session')
   return session
 }
 
 it('keeps normalized roles and updates live sessions, OAuth grants and tokens on a change of affiliation', async () => {
   const owner = await signIn('owner')
-  const legacy = await signIn('legacy', null, 'viewer')
+  const legacy = await signIn('legacy', null, true)
   expect(await storedRole(legacy.id)).toBe('publisher')
   await db.prepare("UPDATE members SET role = 'viewer' WHERE id = ?").bind(legacy.id).run()
-  const oldRoleSession = await browserSession(legacy.id, 'legacy')
+  const oldRoleSession = await browserSession('legacy')
   expect(oldRoleSession.member).toMatchObject({ role: 'member', affiliation: 'internal' })
   const token = await createOwnToken(db, legacy.id, 'Former viewer', Date.now())
   if (!token) throw new Error('Expected an internal member token')
@@ -140,7 +144,7 @@ it('admits with semantic role and affiliation, and refuses external admins and b
   expect((await listInvites(db, owner.id)).invites).toMatchObject([
     { id: inviteHash, role: 'member', affiliation: 'external' },
   ])
-  const admitted = await signIn('guest', inviteHash, 'publisher')
+  const admitted = await signIn('guest', inviteHash, true)
   expect(admitted).toMatchObject({ role: 'member', affiliation: 'external', status: 'active' })
   expect(await storedRole(admitted.id)).toBe('viewer')
   expect((await signIn('another-guest', inviteHash)).status).toBe('pending')
@@ -163,9 +167,9 @@ it('admits with semantic role and affiliation, and refuses external admins and b
 
 it('does not reveal a sealed artefact flash to a different artefact or after the actor loses live access', async () => {
   const owner = await signIn('owner')
-  const member = await signIn('manager', null, 'publisher')
+  const member = await signIn('manager', null, true)
   await db.prepare("UPDATE members SET role = 'viewer' WHERE id = ?").bind(member.id).run()
-  const session = await browserSession(member.id, 'manager')
+  const session = await browserSession('manager')
   const runtimeEnv = configuredEnv({ DB: db })
   const config = configuration(runtimeEnv)
   if (!config) throw new Error('Expected test configuration')

@@ -8,11 +8,10 @@ type GroupMetadata = {
   slug: string
   name: string
   affiliation: Affiliation
-  synced: boolean
+  provider: string | null
   canAdminister: boolean
 }
-type GroupRow = Omit<GroupMetadata, 'synced' | 'canAdminister'> & {
-  synced: number
+type GroupRow = Omit<GroupMetadata, 'canAdminister'> & {
   canAdminister: number
 }
 type Person = { id: string; name: string; email: string | null }
@@ -35,7 +34,7 @@ const personPage = "AND m.status = 'active' AND m.id > ?3 ORDER BY m.id LIMIT ?4
 const managerAffiliation = managerAffiliationSql('g', 'm')
 
 const header = [
-  'SELECT g.id, g.slug, g.name, g.affiliation, g.provider IS NOT NULL AS synced,',
+  'SELECT g.id, g.slug, g.name, g.affiliation, g.provider,',
   admin,
   'AS canAdminister FROM groups g WHERE',
   detailGroup,
@@ -67,8 +66,8 @@ const candidatesSql = [
   personPage,
 ].join(' ')
 
-function groupMetadata({ synced, canAdminister, ...metadata }: GroupRow): GroupMetadata {
-  return { ...metadata, synced: !!synced, canAdminister: !!canAdminister }
+function groupMetadata({ canAdminister, ...metadata }: GroupRow): GroupMetadata {
+  return { ...metadata, canAdminister: !!canAdminister }
 }
 
 export async function getManageableGroup(db: D1Database, actorId: string, slug: string) {

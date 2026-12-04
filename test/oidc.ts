@@ -3,8 +3,8 @@ import { afterEach, beforeAll, expect, vi } from 'vitest'
 import {
   Browser,
   clientId,
+  issuer as defaultIssuer,
   type Handle,
-  issuer,
   location,
   manage,
   navigation,
@@ -41,6 +41,7 @@ interface IdentityOptions {
 export function mockProvider(
   authMethod: 'client_secret_basic' | 'client_secret_post' = 'client_secret_basic',
   upstreamError?: string,
+  issuer = defaultIssuer,
 ) {
   const tokenReplies = new Map<string, { id_token: string; access_token: string; challenge: string }>()
   const profiles = new Map<string, JWTPayload>()
@@ -178,6 +179,25 @@ export function mockProvider(
     return b.request(await issue(await begin(b), subject, options))
   }
 
+  async function acceptInvite(b: Browser, link: string, subject: string, options?: IdentityOptions) {
+    const entry = await b.request(link)
+    expect(entry.status).toBe(303)
+    const context = location(entry).searchParams.get('invite')
+    if (!context) throw new Error('Missing invitation context')
+    const start = await b.request(`${loginPath}?invite=${context}`)
+    expect(start.status).toBe(302)
+    return b.request(await issue(location(start), subject, options))
+  }
+
+  async function revalidate(b: Browser, subject: string, options?: IdentityOptions) {
+    const response = await b.request('/artefacts', { headers: navigation })
+    expect(response.status).toBe(302)
+    const authorize = location(response)
+    expect(authorize.origin).toBe(issuer)
+    expect(authorize.searchParams.get('prompt')).toBe('none')
+    return b.request(await issue(authorize, subject, options))
+  }
+
   async function signedIn(send: Handle, subject: string, options?: IdentityOptions) {
     const b = new Browser(send)
     const result = await login(b, subject, options)
@@ -200,6 +220,8 @@ export function mockProvider(
     issue,
     login,
     signedIn,
+    acceptInvite,
+    revalidate,
     backchannel,
     get exchanges() {
       return exchanges

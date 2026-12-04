@@ -1,6 +1,8 @@
 import { createRemoteJWKSet, customFetch, errors, jwtVerify } from 'jose'
 import * as oauth from 'oauth4webapi'
 import type { Provider } from '../../config'
+import type { ProviderMembership } from '../../core/provider-membership'
+import { IdentityDenied, providerClaims } from './provider-claims'
 
 type OidcProvider = Extract<Provider, { type: 'oidc' }>
 
@@ -9,7 +11,6 @@ const logoutEvent = 'http://schemas.openid.net/event/backchannel-logout'
 const transportTimeout = 5_000
 
 export class ProviderUnavailable extends Error {}
-export class IdentityDenied extends Error {}
 export class SessionDenied extends Error {}
 export class InteractionRequired extends SessionDenied {}
 export class InvalidProviderResponse extends Error {}
@@ -38,7 +39,7 @@ const knownOauthErrors: Record<string, true> = {
   registration_not_supported: true,
 }
 
-export interface Identity {
+export interface Identity extends ProviderMembership {
   subject: string
   name: string
   email: string | null
@@ -211,15 +212,10 @@ export async function oidcIdentity(
         throw new IdentityDenied(`required_claim:${claim}`)
       }
     }
-    if (
-      provider.hostedDomains?.length &&
-      (!nonempty(payload.hd) || !provider.hostedDomains.includes(payload.hd))
-    ) {
-      throw new IdentityDenied('hosted_domain')
-    }
-
     const emailClaims = nonempty(userInfo.email) ? userInfo : payload
     const email = nonempty(emailClaims.email) ? emailClaims.email : null
+    const emailVerified = email !== null && emailClaims.email_verified === true
+    const claims = providerClaims(provider, payload, userInfo, emailVerified ? email : null)
     const authTime = payload.auth_time ?? payload.iat
     if (
       typeof authTime !== 'number' ||
@@ -236,7 +232,8 @@ export async function oidcIdentity(
           ? payload.name
           : (email ?? payload.sub),
       email,
-      emailVerified: email !== null && emailClaims.email_verified === true,
+      emailVerified,
+      ...claims,
       sid: nonempty(payload.sid) ? payload.sid : null,
       authTime: authTime * 1_000,
     }
@@ -334,6 +331,8 @@ export async function githubIdentity(
     name: nonempty(user.name) ? user.name : nonempty(user.login) ? user.login : subject,
     email,
     emailVerified: email !== null,
+    affiliation: null,
+    groups: null,
     sid: null,
     authTime: Date.now(),
   }

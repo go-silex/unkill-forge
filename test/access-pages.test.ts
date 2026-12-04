@@ -236,7 +236,7 @@ it('keeps HEAD body-less and leaves machine logout and consent method errors pla
 })
 
 it('shows the same pending account and local sign-out form at home and consent', async () => {
-  const send = runtime({ AUTH_PROVIDERS: JSON.stringify([{ ...provider, autoJoinRole: undefined }]) })
+  const send = runtime({ AUTH_PROVIDERS: JSON.stringify([{ ...provider, autoJoin: false }]) })
   const viewer = await mockProvider().signedIn(send, 'awaiting-approval')
   const home = await viewer.request('/')
   const authorize = await viewer.request(`/authorize?state=${requestData}`)

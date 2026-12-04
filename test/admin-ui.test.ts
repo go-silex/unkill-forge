@@ -1083,7 +1083,7 @@ it('filters shared artefacts independently of their audience and counts only rea
   expect(location(login).pathname).toBe('/login')
   expect(await login.text()).not.toContain('forge-filters__count')
   const pending = await idp.signedIn(
-    runtime({ AUTH_PROVIDERS: JSON.stringify([{ ...provider, autoJoinRole: undefined }]) }),
+    runtime({ AUTH_PROVIDERS: JSON.stringify([{ ...provider, autoJoin: false }]) }),
     'pending-reader',
   )
   const approval = await pending.request('/artefacts')
@@ -2216,7 +2216,7 @@ it.each(['en', 'fr'] as const)(
       FORGE_NAME: 'Ember Studio',
       BRAND: '{"accent":"#123a6f","landingText":"Ember landing","label":"  Ember & Co  "}',
       ALLOW_DCR: 'true',
-      AUTH_PROVIDERS: JSON.stringify([{ ...provider, autoJoinRole: undefined }]),
+      AUTH_PROVIDERS: JSON.stringify([{ ...provider, autoJoin: false }]),
     })
     const send: Handle = (path, init) => {
       const headers = new Headers(init?.headers)

@@ -21,7 +21,7 @@ setupOidc()
 
 const { DB } = env as typeof env & { DB: D1Database }
 const members = '/admin/members'
-const noAutoJoin = { AUTH_PROVIDERS: JSON.stringify([{ ...provider, autoJoinRole: undefined }]) }
+const noAutoJoin = { AUTH_PROVIDERS: JSON.stringify([{ ...provider, autoJoin: false }]) }
 
 it('keeps Gate 0 login flow inserts and deletes compatible after migration', async () => {
   const now = Date.now()

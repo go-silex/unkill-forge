@@ -1,7 +1,8 @@
 import { applyD1Migrations, type D1Migration, env, reset } from 'cloudflare:test'
 import { expect, it } from 'vitest'
-import { activeMember, admitIdentity, hashSecret } from '../src/core'
+import { activeMember, hashSecret } from '../src/core'
 import { useApiToken } from '../src/core/admin'
+import { startIdentitySession } from '../src/core/admission'
 
 const { DB: db, TEST_MIGRATIONS } = env as typeof env & { DB: D1Database; TEST_MIGRATIONS: D1Migration[] }
 const audienceMigration = '0017_audiences.sql'
@@ -81,7 +82,8 @@ it('upgrades existing rows and keeps earlier named-column writes working during 
     affiliation: 'internal',
     role: 'viewer',
   })
-  const admitted = await admitIdentity(db, {
+  const now = Date.now()
+  const admitted = await startIdentitySession(db, {
     provider: 'team',
     subject: 'rollout-guest',
     name: 'Rollout guest',
@@ -90,8 +92,18 @@ it('upgrades existing rows and keeps earlier named-column writes working during 
     adminEmails: [],
     inviteHash: 'old-invite',
     flowGeneration: 0,
-    now: Date.now(),
+    flowCreatedAt: now,
+    now,
+    affiliation: null,
+    groups: null,
+    autoJoin: false,
+    accessRequests: true,
+    sessionHash: crypto.randomUUID(),
+    sid: null,
+    expiresAt: now + 60_000,
+    authTime: now,
   })
+  if (typeof admitted === 'string') throw new Error('Expected to start a session')
   expect(admitted).toMatchObject({ status: 'active', role: 'member', affiliation: 'internal' })
   expect(await db.prepare('SELECT role FROM members WHERE id = ?').bind(admitted.id).first('role')).toBe(
     'publisher',

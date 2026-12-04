@@ -38,7 +38,7 @@ function Roster({ config, path, group, kind }: DetailView & { kind: 'member' | '
   const rows = managers ? group.managers : group.members
   if (!rows.length)
     return <p class="forge-empty">{managers ? t.groups.emptyManagers : t.groups.emptyMembers}</p>
-  const canRemove = !group.synced && (!managers || group.canAdminister)
+  const canRemove = group.provider === null && (!managers || group.canAdminister)
   const label = managers ? t.groups.removeManager : t.groups.removeMember
   return (
     <Table columns={[t.legacy.member, { folded: t.legacy.email }, ...(canRemove ? [t.admin.actions] : [])]}>
@@ -119,6 +119,7 @@ export function GroupDetailsView({
 }) {
   const t = messages(config)
   const fields = { groupId: group.id }
+  const synced = group.provider !== null
   const next = (key: keyof GroupCursors, cursor: string | undefined, fragment: string, label: string) => {
     if (!cursor) return null
     const query = new URLSearchParams()
@@ -138,8 +139,16 @@ export function GroupDetailsView({
         <dd>{t.affiliations[group.affiliation]}</dd>
         <dt>{t.groups.source}</dt>
         <dd>
-          <GroupSource config={config} synced={group.synced} />
+          <GroupSource config={config} synced={synced} />
         </dd>
+        {synced && (
+          <>
+            <dt>{t.groups.provider}</dt>
+            <dd>
+              <code>{group.provider}</code>
+            </dd>
+          </>
+        )}
       </dl>
       {group.canAdminister && (
         <div class="forge-toolbar">
@@ -169,17 +178,18 @@ export function GroupDetailsView({
       )}
       <section id="members" class="forge-member-section" aria-labelledby="group-members-title">
         <h2 id="group-members-title">{t.members}</h2>
+        {synced && <p>{t.groups.syncedMembers}</p>}
         <Roster config={config} path={path} group={group} kind="member" />
         {next('memberAfter', group.nextMemberAfter, 'members', t.legacy.nextMembers)}
       </section>
-      {!group.synced && (
+      {!synced && (
         <section id="managers" class="forge-member-section" aria-labelledby="group-managers-title">
           <h2 id="group-managers-title">{t.groups.managers}</h2>
           <Roster config={config} path={path} group={group} kind="manager" />
           {next('managerAfter', group.nextManagerAfter, 'managers', t.groups.nextManagers)}
         </section>
       )}
-      {group.canAdminister && !group.synced && (group.candidates.length > 0 || group.nextCandidateAfter) && (
+      {group.canAdminister && !synced && (group.candidates.length > 0 || group.nextCandidateAfter) && (
         <div id="candidates" class="forge-toolbar">
           <CandidateForm config={config} path={path} group={group} kind="member" />
           <CandidateForm config={config} path={path} group={group} kind="manager" />

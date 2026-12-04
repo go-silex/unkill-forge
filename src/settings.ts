@@ -50,6 +50,16 @@ const providerBase = {
   sessionMaxHours: z.number().positive().max(8_760).default(8),
 }
 const scopes = z.array(z.string().regex(/^[^\s]+$/))
+const claimName = z.string().min(1)
+const domain = z
+  .string()
+  .max(253)
+  .regex(/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/i)
+  .transform((value) => value.toLowerCase())
+const internalRule = z.union([
+  z.strictObject({ domains: z.array(domain).min(1) }),
+  z.strictObject({ claim: claimName }),
+])
 const providersSchema = z
   .array(
     z.discriminatedUnion('type', [
@@ -65,7 +75,10 @@ const providersSchema = z
         scopes: scopes.default(['email', 'profile']),
         requireClaims: z.record(z.string(), z.json()).optional(),
         hostedDomains: z.array(z.string().min(1)).min(1).optional(),
-        autoJoinRole: z.enum(['viewer', 'publisher']).optional(),
+        autoJoin: z.boolean().default(false),
+        internal: internalRule.optional(),
+        groupsClaim: claimName.optional(),
+        accessRequests: z.boolean().default(true),
         revalidateAfterMinutes: z.union([z.literal(0), z.number().min(1)]).default(15),
         backchannelLogout: z.boolean().default(true),
         tokenAuthMethod: z.enum(['client_secret_basic', 'client_secret_post']).default('client_secret_basic'),
@@ -87,6 +100,21 @@ const providersSchema = z
     }
   })
 export type ProviderSettings = z.output<typeof providersSchema>[number]
+
+const providerJson = parseJson.transform((value, ctx) => {
+  if (Array.isArray(value)) {
+    for (const [index, entry] of value.entries()) {
+      if (entry && typeof entry === 'object' && Object.hasOwn(entry, 'autoJoinRole')) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [index, 'autoJoinRole'],
+          message: 'autoJoinRole has been replaced by autoJoin (a boolean)',
+        })
+      }
+    }
+  }
+  return value
+})
 
 // The Worker secret that holds a provider's client secret.
 export function providerSecretName(id: string) {
@@ -132,7 +160,7 @@ export const settings = z.object({
   ADMIN_EMAILS: csv
     .pipe(z.array(z.email()))
     .transform((emails) => emails.map((email) => email.toLowerCase())),
-  AUTH_PROVIDERS: parseJson.pipe(providersSchema),
+  AUTH_PROVIDERS: providerJson.pipe(providersSchema),
   MCP_ALLOWED_ORIGINS: csv.pipe(z.array(origin)).optional().default([]),
   ALLOW_DCR: booleanVar,
   PUBLIC_INDEX: booleanVar,

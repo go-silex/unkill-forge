@@ -8,6 +8,8 @@ Use the manage host's `https://manage.forge.example.com/mcp` (replace the exampl
 - **API token for automation:** an admin creates a separate internal robot in **Bots and API tokens** and issues a token. Copy it once into the client's secret store. Send `Authorization: Bearer fgt_…` on every MCP request. Revoke lost tokens from the manage UI. Use a bot token rather than sharing a person's token or giving automation admin access.
 - **Personal API token:** internal members can create and revoke their own tokens under **API tokens**. Forge displays each token only once. Changing the member's affiliation to External revokes their tokens; making them internal again does not restore those tokens.
 
+MCP checks live Forge membership and group access on each request; it does not fetch affiliation or group claims from the identity provider. Changes upstream take effect after the member's next browser sign-in or successful revalidation. An OAuth client that only uses MCP can keep using the last synced access until then, unless access is revoked earlier, and cannot refresh past the seven-day grant cap. This cap is for OAuth grants, not API tokens. See [provider revalidation](security.md#identity-and-oauth) and [offboarding](security.md#offboarding-a-member) for immediate revocation.
+
 The manage host's **Connect an agent** page (`/connect`) shows the URL and client options for your instance.
 
 | Client                                  | Connection                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
@@ -73,7 +75,7 @@ Pass back `nextCursor` to fetch another page. Restart file listing if the head c
 
 An artefact can have up to ten distinct tags. Use 1–32 lowercase ASCII letters, digits or internal hyphens per tag (for example, `project-2026`). Duplicate tags are ignored; the returned array is sorted. `publish` applies `tags` atomically with the new revision: omit the field to preserve tags, or pass `[]` to clear them. `set_artefact_tags` is an audited Editor write independent of the file revision, and also accepts `[]` to clear. Tags follow the artefact through rename and restore. Tags on public artefacts can appear in the public gallery. When following a `list_artefacts` cursor, keep both `query` and `tag` unchanged.
 
-Use the same `query` (up to 100 characters) when following a `list_groups` cursor. Group administration and invitations are available only in Manage.
+Use the same `query` (up to 100 characters) when following a `list_groups` cursor. `synced` distinguishes provider-synced groups from manual groups. Group administration and invitations are available only in Manage; synced group membership is read-only there.
 
 In Codex, make the first publish in an interactive session so you can approve the tool call. For unattended `codex exec` runs, configure an explicit per-server [`default_tools_approval_mode`](https://learn.chatgpt.com/docs/config-file/config-reference) under `[mcp_servers.forge]`.
 
