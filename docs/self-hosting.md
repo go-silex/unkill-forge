@@ -75,6 +75,8 @@ Register at least one confidential OAuth client. For a [GitHub OAuth App](https:
 
 Google web clients use `client_secret_post`; the OIDC default is `client_secret_basic`. Match your provider's registered method. `hostedDomains` verifies Google's authenticated `hd` claim, not an email suffix; omit it for personal Google accounts. `requireClaims` checks exact claim values in **both** the ID token and UserInfo, so configure the provider to include them in both. Leave `autoJoinRole` unset to require admission or an invite. See [the sign-in spec](spec.md#10-sign-in-and-accounts) for all provider fields.
 
+While `autoJoinRole` is configured, either legacy value (`viewer` or `publisher`) admits internal members, who can publish. Remove the setting if those accounts should instead need an invitation or approval.
+
 If the button did not already create the Worker, deploy it with no routes first:
 
 ```sh
@@ -291,7 +293,7 @@ These classes and the custom properties above are the supported theme contract. 
 | `.forge-col--folded`, `.forge-fold`                                                               | Paired original column (heading and cells) and folded copies inside the primary cell                       |
 | `.forge-member-email`                                                                             | Member email's additional styling hook; the copy also uses `.forge-fold`                                   |
 | `.forge-member-email-cell`                                                                        | Email cell in the Members tables, which may need to wrap long addresses                                    |
-| `.forge-member-section`, `.forge-member-identity`, `.forge-member-legend`                         | Members section, avatar and name group, and role legend                                                    |
+| `.forge-member-section`, `.forge-member-identity`                                                 | Members section, avatar and name group                                                                     |
 | `.forge-action`, `.forge-button`                                                                  | Form actions and styled action controls                                                                    |
 | `.forge-row-actions`                                                                              | Wraps and end-aligns related row controls with a consistent gap                                            |
 | `.forge-admin-split`, `.forge-admin-panel`, `.forge-admin-panel--first`                           | Responsive list/detail grid and side panel; `--first` places the form above the list on narrow screens     |
@@ -327,6 +329,10 @@ The Access form uses `:has()` and native popovers to swap Save for a confirmatio
 ## Upgrades, maintenance and backups
 
 - **Upgrade:** read the [changelog](../CHANGELOG.md), back up, check that your private config includes the new vars or secrets, run `bun install --frozen-lockfile`, then `bun run deploy -- --config "$FORGE_CONFIG"`. Do not reapply numbered migrations manually; Wrangler records them. Do not run purge during a mixed-version rollout or roll back to an unfenced Worker. Disable the cron trigger before a rollout from an unfenced version and re-enable it only after the rollout is complete.
+
+- **Audiences (`0017`):** the migration keeps stored roles unchanged, makes existing members and invitations internal, and gives each existing artefact its creator as owner and internal Editor access. Artefacts the previous Worker creates during rollout get the same defaults. No binding changes are needed. Do not begin relying on restricted audiences or admit external members until all traffic reaches the new Worker.
+- **Rights after upgrade:** former viewers, including robots, can now publish and create API tokens. Previously disabled human viewer tokens are revoked by the migration and must be replaced if needed. Former publishers can still edit colleagues' artefacts at the default Editor access, but only Managers can change audience or share links, rename or delete.
+- **Rollback:** the previous Worker reads every private artefact for every active member, ignoring external affiliation and restricted audiences, and restores the old publisher management rights. Do not roll back once audiences protect access. Revoke all outstanding external invitations before any rollback; the previous Worker admits their recipients as internal. Do not try to undo `0017` to downgrade the Worker.
 - **Older releases:** Gate 0 users reauthorize their MCP clients; anyone previously removed must sign in again after reinstatement, and previously removed bots need new tokens. During the `0004_invites.sql` rollout window, an old Worker may answer 409 to a successful removal; reload the member list before retrying. Before applying the share-link upgrade (`0007_share_links.sql`), set `FORGE_SEAL_KEY` and retain its backup. Add the R2 lifecycle rule when upgrading to uploads.
 - **Admin UI and cron:** `0009_ui_flashes.sql` adds one-use notices and catalogue indexes; `0010_maintenance.sql` adds expiry indexes and maintenance progress. The deploy script applies both before activating the Worker. Flashes expire after two minutes; changing `FORGE_COOKIE_KEY` also makes pending sealed flashes unreadable.
 - **Generated covers:** deploy migration `0012_generated_covers.sql` before enabling `COVER_BROWSER`. Check Workers Logs for `Forge cover` on failed attempts. To pause all rendering, remove the `COVER_BROWSER` binding and redeploy; removing just the cover trigger pauses retries and backfill. Already generated covers still work. Before rolling back to an engine without cover support, remove the cover trigger and wait for the change to propagate: those Workers run daily maintenance on any trigger.
@@ -356,23 +362,23 @@ The Access form uses `:has()` and native popovers to swap Save for a confirmatio
 
      Deleting `login_flows` also clears `login_flow_metadata`. Members sign in again and reauthorize their OAuth clients, as the fresh KV already requires; reissue the invites still needed.
 
-  2. **Reconcile existing members, roles and statuses in restored D1 before any human signs in.** Remove `autoJoinRole` from your providers so new sign-ins wait for approval. Keep it unset at cutover unless your provider rules admit only confirmed members. Compare members and their identities:
+  2. **Reconcile existing members, roles, affiliations and statuses in restored D1 before any human signs in.** Remove `autoJoinRole` from your providers so new sign-ins wait for approval. Keep it unset at cutover unless your provider rules admit only confirmed members. Compare members and their identities:
 
      ```sql
-     SELECT m.id, m.kind, m.status, m.role, i.provider, i.subject
+     SELECT m.id, m.kind, m.status, m.role, m.affiliation, i.provider, i.subject
      FROM members m LEFT JOIN identities i ON i.member_id = m.id;
      ```
 
-     - **Replaced database readable:** stop writes to it before the comparison (use the isolated reference copy for a drill). Match people by provider and subject and robots by ID. Set each restored member's role and status from the reference, writing by the restored member ID. Mark members absent from the reference as `removed`.
-     - **Replaced database lost or only an export survives:** remove every member and robot whose membership nobody confirms and demote those whose role nobody confirms to `viewer`. Do this in SQL before sign-in, or keep the restored instance closed until the membership and roles are confirmed.
+     - **Replaced database readable:** stop writes to it before the comparison (use the isolated reference copy for a drill). Match people by provider and subject and robots by ID. Reconcile roles, affiliations and statuses, writing by the restored member ID. Mark members absent from the reference as `removed`.
+     - **Replaced database lost or only an export survives:** remove every member and robot whose membership or affiliation nobody confirms, and demote unconfirmed administrators to Member if their membership and affiliation are confirmed. Keep the restored instance closed until access is confirmed. An internal member still has publishing rights, regardless of which non-admin role the older database stored.
 
      Before removing or demoting any active admin or setting one to `pending`, establish at least one confirmed active human admin who is a designated recovery operator. Verify the operator's provider and subject before activating or promoting an existing row. If there is an active admin but no confirmed operator with a restored row who can take over, stop and keep access closed.
 
-     For each existing member, use their restored ID and the intended status (`active`, `pending` or `removed`) and role (`viewer`, `publisher` or `admin`, never `admin` for a robot). Verify the returned row before continuing; the last active human admin cannot lose that status through this statement.
+     For each existing member use their restored ID and intended status and affiliation. Use `admin` for an internal human admin, `publisher` for other internal members and `viewer` for external members. A robot is always an internal member. Verify the returned row before continuing; the last active human admin cannot lose that status through this statement.
 
      ```sql
      UPDATE members
-     SET status = '<status>', role = '<role>',
+     SET status = '<status>', role = '<role>', affiliation = '<affiliation>',
          removed_at = CASE WHEN '<status>' = 'removed' AND status <> 'removed'
            THEN unixepoch('subsec') * 1000 ELSE removed_at END
      WHERE id = '<member ID>'
@@ -381,18 +387,18 @@ The Access form uses `:has()` and native popovers to swap Save for a confirmatio
          AND NOT EXISTS (SELECT 1 FROM members AS other
            WHERE other.id <> '<member ID>'
              AND other.kind = 'human' AND other.status = 'active' AND other.role = 'admin'))
-     RETURNING id, status, role;
+     RETURNING id, status, role, affiliation;
      ```
 
      Once steps 1 and 2 are complete and you have verified the restriction, a confirmed recovery admin can sign in on the drill hostnames to finish reconciliation.
 
-     Someone who joined after the recovery point has no row until they sign in once. If that person is a designated recovery operator, they can sign in once under the restriction after the existing rows are reconciled. A restored admin then approves or promotes them in Manage. If there is no active admin after that sign-in, verify the operator's provider and subject, find the new row with `SELECT member_id FROM identities WHERE provider = '<provider>' AND subject = '<subject>'`, and run `UPDATE members SET status = 'active', role = 'admin' WHERE id = '<member ID>'` only for that confirmed operator.
+     Someone who joined after the recovery point has no row until they sign in once. If that person is a designated recovery operator, they can sign in once under the restriction after the existing rows are reconciled. A restored admin then approves or promotes them in Manage. If there is no active admin after that sign-in, verify the operator's provider and subject, find the new row with `SELECT member_id FROM identities WHERE provider = '<provider>' AND subject = '<subject>'`, and run `UPDATE members SET status = 'active', role = 'admin', affiliation = 'internal' WHERE id = '<member ID>'` only for that confirmed operator.
 
-  3. If the database you replace is still readable and no longer receives writes, its state is final: reconcile against it by ID, not by audit timestamps, which do not follow commit order exactly. Revoke in the restored database every share link and API token that is not active in the replaced one: compare `SELECT id FROM share_links WHERE revoked_at IS NULL` in both databases, likewise for `api_tokens`, then run `UPDATE share_links SET revoked_at = unixepoch('subsec') * 1000 WHERE id IN (…)` with the IDs active only in the restored one, likewise for `api_tokens`. Compare `SELECT id, slug, visibility, deleted_at FROM artefacts`: make private with the MCP `set_visibility` tool, which leaves share links as reconciled (in Manage, Private revokes every link and Shared creates one when none exists), and delete, or delete and purge, each artefact deleted or missing there. Compare `SELECT code, target_url, share_link_id FROM short_links` and retarget or delete those that differ. Do not recreate share links to match; issue new ones only where they are still needed. The replaced database's `audit_log` explains each difference.
+  3. If the database you replace is still readable and no longer receives writes, its state is final: reconcile against it by ID, not by audit timestamps, which do not follow commit order exactly. Revoke in the restored database every share link and API token that is not active in the replaced one: compare `SELECT id FROM share_links WHERE revoked_at IS NULL` in both databases, likewise for `api_tokens`, then run `UPDATE share_links SET revoked_at = unixepoch('subsec') * 1000 WHERE id IN (…)` with the IDs active only in the restored one, likewise for `api_tokens`. Compare artefacts' `id`, `slug`, `visibility`, `owner_id`, `internal_access` and `deleted_at`. Reconcile access and ownership before opening the instance; visibility and audience changes do not revoke or create share links. Delete, or delete and purge, artefacts deleted or missing from the reference. Compare `SELECT code, target_url, share_link_id FROM short_links` and retarget or delete those that differ. Do not recreate share links to match; issue new ones only where they are still needed. The replaced database's `audit_log` explains each difference.
 
      For a drill, use the same isolated reference copy as in step 2. Call `set_visibility` from an operator client authenticated to both Cloudflare Access and Forge. Do not exempt MCP from the restriction.
 
-  4. Otherwise, when the replaced database is lost or only an export survives (an export misses the changes made after it was taken), keep access closed until someone who knows the current state confirms it: revoke every share link and API token (`UPDATE share_links SET revoked_at = unixepoch('subsec') * 1000 WHERE revoked_at IS NULL`, likewise for `api_tokens`), make every artefact private (`UPDATE artefacts SET visibility = 'private' WHERE visibility = 'public'`), and delete every short link nobody confirms. Make public again, and issue links and tokens for, only what is confirmed.
+  4. Otherwise, when the replaced database is lost or only an export survives (an export misses later changes), keep access closed until someone confirms the current state. Revoke every share link and API token (`UPDATE share_links SET revoked_at = unixepoch('subsec') * 1000 WHERE revoked_at IS NULL`, likewise for `api_tokens`), restrict every artefact to its owner and admins (`UPDATE artefacts SET visibility = 'private', internal_access = 'none'`), and delete every short link nobody confirms. Verify each owner, and widen access or issue links and tokens only where confirmed.
 
   5. For a production cutover, apply the operator restriction to the production hostnames before switching them to the restored Worker. Follow [Provision and configure](#2-provision-and-configure), [Register sign-in and set secrets](#3-register-sign-in-and-set-secrets) and [Open the instance and bootstrap](#4-open-the-instance-and-bootstrap) to restore the production origins, callbacks and routes; do not bootstrap again. While the production hostnames are still restricted, verify sign-in and the intended file access on them. Only then lift the restriction and restore the cron configuration. In a drill, leave the production hostnames unchanged.
 

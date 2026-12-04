@@ -2,36 +2,40 @@ import { Hono } from 'hono'
 import type { Child } from 'hono/jsx'
 import { z } from 'zod'
 import type { Runtime } from '../../config'
-import { createOwnToken, listOwnTokens, revokeOwnToken, uiActor } from '../../core/admin'
+import { createOwnToken, listOwnTokens, revokeOwnToken } from '../../core/admin'
+import { internalAccessValues, requireMember } from '../../core/artefact-access'
+import { ArtefactError } from '../../core/artefact-error'
 import { artefactTagMaxLength } from '../../core/artefact-tags'
 import {
   AccessConfirmationError,
-  ArtefactError,
+  canReadArtefact,
   createShareLink,
   deleteArtefact,
   deletedRetentionMs,
   getArtefactDetails,
   getShareLink,
   listDeletedArtefacts,
+  listEligibleOwners,
+  listInactiveOwners,
   listRedirects,
   listRevisions,
   renameArtefact,
   restoreDeletedArtefact,
   restoreRevision,
+  revokeAllShareLinks,
   revokeShareLink,
-  setAccess,
   setArtefactTags,
+  setAudience,
   setRedirects,
-  setVisibility,
+  transferArtefact,
 } from '../../core/artefacts'
 import { catalogueCounts, searchArtefacts } from '../../core/catalogue'
 import { galleryPreviewSlugs, previewPrefix } from '../../core/gallery-previews'
 import { galleryQueryLimit } from '../../core/gallery-search'
-import type { BrowserSession, Member, Role } from '../../core/index'
+import type { BrowserSession, Member } from '../../core/index'
 import { purgeArtefact } from '../../core/purge'
 import { artefactPath, maxRedirectPrefix } from '../../core/read-path'
 import { encodeFilePath } from '../../core/revision-entry'
-import { shareKeyMax } from '../../core/share-keys'
 import { absoluteTime, time } from '../../dates'
 import { GalleryViews, galleryView } from '../../gallery'
 import { readForm } from '../../http'
@@ -40,12 +44,15 @@ import { TagChips } from '../../tag-chips'
 import { manageError } from '../access'
 import { requireBrowserSession } from '../login'
 import { localClientPath } from '../oauth/local-client'
+import { artefactLabels } from './artefact-labels'
+import { InactiveOwners, OwnerTransfer, ownerQuery, ownersPath } from './artefact-owners'
+import { AccessSettings, ManagerSettings, maxShareLabelLength, TagSettings } from './artefact-settings'
 import { CatalogueResults } from './catalogue-results'
 import { CopyField } from './copy'
 import { flash } from './flash'
 import {
-  AccessBadge,
   Action,
+  AudienceBadges,
   Badge,
   Fold,
   Notice,
@@ -75,7 +82,7 @@ const slug = z
   .max(64)
   .refine((value) => artefactPath(`/a/${value}`)?.slug === value)
 const visibility = z.enum(['private', 'public'])
-const access = z.enum(['private', 'shared', 'public'])
+const access = z.enum(['private', 'internal', 'shared', 'public'])
 const revision = z
   .string()
   .regex(/^[1-9][0-9]*$/)
@@ -83,17 +90,22 @@ const revision = z
   .pipe(z.int().positive())
 const prefix = z.string().max(maxRedirectPrefix)
 const maxNameLength = 120
-const maxShareLabelLength = 200
 const confirmedCount = z
   .string()
   .regex(/^(0|[1-9][0-9]*)$/)
   .transform(Number)
   .pipe(z.int().nonnegative())
+const transferFields = { artefactId: id, expectedOwnerId: id, newOwnerId: id }
+const inactiveOwnerAction = z.strictObject({ action: z.literal('transfer'), slug, ...transferFields })
 const artefactAction = z.discriminatedUnion('action', [
-  z.strictObject({ action: z.literal('visibility'), visibility, artefactId: id }),
-  z
-    .strictObject({ action: z.literal('access'), access, artefactId: id, revoke: confirmedCount.optional() })
-    .refine(({ access, revoke }) => access === 'private' || revoke === undefined),
+  z.strictObject({
+    action: z.literal('access'),
+    visibility,
+    internalAccess: z.enum(internalAccessValues),
+    artefactId: id,
+  }),
+  z.strictObject({ action: z.literal('revoke-all'), artefactId: id, confirmedCount }),
+  z.strictObject({ action: z.literal('transfer'), ...transferFields }),
   z.strictObject({ action: z.literal('restore-revision'), revision, artefactId: id }),
   z.strictObject({ action: z.literal('tags'), tags: z.string(), artefactId: id }),
   z.strictObject({
@@ -102,7 +114,7 @@ const artefactAction = z.discriminatedUnion('action', [
     label: z.string().trim().max(maxShareLabelLength).optional(),
     key: z.string().optional(),
   }),
-  z.strictObject({ action: z.enum(['reveal-share', 'revoke-share']), id }),
+  z.strictObject({ action: z.enum(['reveal-share', 'revoke-share']), id, artefactId: id }),
   z.strictObject({ action: z.literal('rename'), slug, artefactId: id }),
   z.strictObject({ action: z.literal('delete'), artefactId: id }),
 ])
@@ -126,9 +138,18 @@ type BrowserHandler = (
   t: AdminTranslate,
 ) => Promise<Response>
 // `recorded`: the action committed. Returned results default to true; refusals and repeatable steps pass false.
-type ActionResult = { message: AdminMessage; path?: string; secret?: string; recorded?: boolean }
+type ActionResult = ({ message: AdminMessage } | { notice: string }) & {
+  path?: string
+  secret?: string
+  artefactId?: string
+  recorded?: boolean
+}
 
-export function browser(minimum: Role, handler: BrowserHandler) {
+function browserRoute(
+  minimum: 'member' | 'internal' | 'admin',
+  handler: BrowserHandler,
+  hideForbidden: boolean,
+) {
   return async (c: UiContext) => {
     const t = adminMessages(c.env.config.locale)
     const session = await requireBrowserSession(c.req.raw, c.env)
@@ -136,21 +157,31 @@ export function browser(minimum: Role, handler: BrowserHandler) {
     // Pending members land on the Manage home, which explains that approval is required.
     if (session.member.status === 'pending' && c.req.method === 'GET') return c.redirect('/', 303)
     try {
-      const actor = await uiActor(c.env.env.DB, session.member.id, minimum)
-      return await handler(c, { ...session, member: actor }, actor, t)
+      requireMember(session.member, minimum)
+      return await handler(c, session, session.member, t)
     } catch (error) {
       if (!(error instanceof ArtefactError)) throw error
       const status =
-        error.code === 'forbidden'
-          ? 403
-          : error.code === 'not_found'
-            ? 404
+        error.code === 'not_found' || (hideForbidden && error.code === 'forbidden')
+          ? 404
+          : error.code === 'forbidden'
+            ? 403
             : error.code === 'conflict'
               ? 409
               : 400
-      return manageError(c.env.config, status, t(error.code), { home: '/artefacts' })
+      return manageError(c.env.config, status, t(status === 404 ? 'not_found' : error.code), {
+        home: '/artefacts',
+      })
     }
   }
+}
+
+export function browser(minimum: 'member' | 'internal' | 'admin', handler: BrowserHandler) {
+  return browserRoute(minimum, handler, false)
+}
+
+export function artefactBrowser(handler: BrowserHandler) {
+  return browserRoute('member', handler, true)
 }
 
 async function runAction<S extends z.ZodType>(
@@ -160,7 +191,7 @@ async function runAction<S extends z.ZodType>(
   path: string,
   schema: S,
   run: (input: z.output<S>) => Promise<ActionResult>,
-  missingPath = path,
+  detail = false,
 ) {
   const form = await readForm(c.req.raw)
   if (!form) return manageError(c.env.config, 400, t('malformed'), { home: '/artefacts' })
@@ -170,13 +201,31 @@ async function runAction<S extends z.ZodType>(
   try {
     result = await run(parsed.data)
   } catch (error) {
-    if (error instanceof AccessConfirmationError)
-      return flash(c, session, path, messages(c.env.config).detail.revokeCountChanged(error.activeLinks))
-    if (!(error instanceof ArtefactError) || error.code === 'forbidden') throw error
-    result = { message: error.code, path: error.code === 'not_found' ? missingPath : path, recorded: false }
+    if (error instanceof AccessConfirmationError) {
+      const notice = artefactLabels(c.env.config).revokeCountChanged(error.activeLinks)
+      return flash(c, session, path, notice)
+    }
+    if (
+      !(error instanceof ArtefactError) ||
+      error.code === 'forbidden' ||
+      (detail && error.code === 'not_found')
+    )
+      throw error
+    result = { message: error.code, recorded: false }
   }
-  const { message, secret, recorded = true } = result
-  return flash(c, session, result.path ?? path, t(message), { secret, recorded })
+  const { secret, artefactId, recorded = true } = result
+  const notice = 'notice' in result ? result.notice : t(result.message)
+  return flash(c, session, result.path ?? path, notice, { secret, artefactId, recorded })
+}
+
+async function afterAccessChange(runtime: Runtime, actor: Member, slug: string, artefactId: string) {
+  try {
+    return (await canReadArtefact(runtime, actor, slug, artefactId)) ? detailPath(slug) : cataloguePath
+  } catch (error) {
+    // The change is already recorded; a failed redirect lookup must not invite a second submission.
+    console.error('Forge redirect access check unavailable', error instanceof Error ? error.name : 'unknown')
+    return cataloguePath
+  }
 }
 
 function table(columns: TableColumn[], rows: Child[], t: AdminTranslate) {
@@ -199,7 +248,7 @@ export function nextPage(
 
 adminPages.get(
   cataloguePath,
-  browser('viewer', async (c, session, actor, t) => {
+  browser('member', async (c, session, actor, t) => {
     const rawVisibility = c.req.query('visibility')
     const { data: selected, success } = access.safeParse(rawVisibility)
     if (rawVisibility && !success)
@@ -212,7 +261,7 @@ adminPages.get(
     const previews = await galleryPreviewSlugs(
       c.env,
       artefacts.map((entry) => entry.slug),
-      'member',
+      actor,
     )
     const rawView = c.req.query('view')
     const view = galleryView(rawView)
@@ -222,6 +271,7 @@ adminPages.get(
     if (tag) params.set('tag', tag)
     if (rawView === view) params.set('view', view)
     const { config } = c.env
+    const labels = artefactLabels(config)
     const empty = nextCursor ? 'noNewMatches' : continued ? 'noMoreResults' : 'noResults'
     return page(
       c,
@@ -255,7 +305,7 @@ adminPages.get(
                   href={query.size ? `${cataloguePath}?${query}` : cataloguePath}
                   aria-current={choice === (selected ?? 'all') ? 'page' : undefined}
                 >
-                  {t(choice)}
+                  {choice === 'internal' ? labels.internal : t(choice)}
                   {counts && (
                     <>
                       {' '}
@@ -284,7 +334,7 @@ adminPages.get(
 
 adminPages.get(
   '/artefacts/:slug',
-  browser('viewer', async (c, session, actor, t) => {
+  artefactBrowser(async (c, session, actor, t) => {
     const slugValue = slug.safeParse(c.req.param('slug'))
     if (!slugValue.success) return manageError(c.env.config, 404, t('not_found'), { home: '/artefacts' })
     const currentSlug = slugValue.data
@@ -292,19 +342,22 @@ adminPages.get(
     const fileCursor = c.req.query('files')
     const revisionCursor = c.req.query('revisions')
     const artefact = await getArtefactDetails(c.env, actor, currentSlug, fileCursor)
-    const [history, previews] = await Promise.all([
+    const query = ownerQuery(c.req.query('ownerQuery'))
+    const [history, previews, eligible] = await Promise.all([
       listRevisions(c.env, actor, currentSlug, revisionCursor, artefact.id),
-      galleryPreviewSlugs(c.env, [currentSlug], 'member'),
+      galleryPreviewSlugs(c.env, [currentSlug], actor),
+      artefact.canTransfer ? listEligibleOwners(c.env, actor, currentSlug, artefact.id, query) : undefined,
     ])
-    const canWrite = actor.role !== 'viewer'
+    const canWrite = artefact.access !== 'reader'
     const { config } = c.env
     const copyLabels = messages(config)
-    const { confirmation, detail: labels, shareVisits } = copyLabels
-    const count = artefact.shareLinks.length
-    const currentAccess = artefact.visibility === 'public' ? 'public' : count ? 'shared' : 'private'
+    const { detail: labels } = copyLabels
+    const audience = artefactLabels(config)
     const params = new URLSearchParams()
     if (fileCursor) params.set('files', fileCursor)
     if (revisionCursor) params.set('revisions', revisionCursor)
+    const pageParams = query && artefact.canTransfer ? new URLSearchParams(params) : params
+    if (pageParams !== params) pageParams.set('ownerQuery', query)
     const readBase = `${config.readOrigin}/a/${currentSlug}/`
     return page(
       c,
@@ -312,7 +365,19 @@ adminPages.get(
       artefact.title,
       <>
         <div class="forge-detail__meta">
-          <AccessBadge access={currentAccess} label={t(currentAccess)} />
+          <AudienceBadges
+            config={config}
+            scope={artefact.scope}
+            shared={!!artefact.shareLinks?.length}
+            t={t}
+          />
+          <span>
+            {audience.owner}: {artefact.owner.name}{' '}
+            {!artefact.owner.active && <Badge variant="warn">{audience.inactive}</Badge>}
+          </span>
+          <span>
+            {audience.accessLevel}: {audience.levels[artefact.access]}
+          </span>
           <span>
             v{artefact.revision}
             {artefact.revisionMeta && (
@@ -376,7 +441,7 @@ adminPages.get(
               )),
               t,
             )}
-            {nextPage(path, artefact.nextCursor, t('nextFiles'), params, 'files')}
+            {nextPage(path, artefact.nextCursor, t('nextFiles'), pageParams, 'files')}
             <h2>{t('revisions')}</h2>
             {history.revisions.length ? (
               // biome-ignore lint/a11y/noRedundantRoles: Safari removes unstyled lists from the accessibility tree.
@@ -414,6 +479,7 @@ adminPages.get(
                         <Action
                           action="restore-revision"
                           label={t('restoreRevision')}
+                          path={path}
                           fields={{ revision: entry.number, artefactId: artefact.id }}
                         />
                       )}
@@ -424,174 +490,25 @@ adminPages.get(
             ) : (
               <p class="forge-empty">{t('noResults')}</p>
             )}
-            {nextPage(path, history.nextCursor, t('nextRevisions'), params, 'revisions')}
+            {nextPage(path, history.nextCursor, t('nextRevisions'), pageParams, 'revisions')}
           </div>
-          {canWrite && (
-            <aside class="forge-detail__aside" aria-label={labels.settings}>
+          <aside class="forge-detail__aside" aria-label={labels.settings}>
+            <AccessSettings {...{ config, artefact, path, t }} />
+            {eligible && (
               <section class="forge-panel-card">
-                <h2>{labels.access}</h2>
-                <div class="forge-access">
-                  <Action
-                    action="access"
-                    label={labels.save}
-                    variant="primary"
-                    fields={{ artefactId: artefact.id }}
-                  >
-                    <fieldset class="forge-access__options" aria-label={labels.access}>
-                      {access.options.map((option) => (
-                        <label>
-                          <input
-                            type="radio"
-                            name="access"
-                            value={option}
-                            checked={option === currentAccess}
-                          />
-                          <span>
-                            <strong>{t(option)}</strong>
-                            <small>{labels.accessHelp[option]}</small>
-                          </span>
-                        </label>
-                      ))}
-                    </fieldset>
-                  </Action>
-                  {count > 0 && (
-                    <Action
-                      action="access"
-                      label={labels.save}
-                      variant="danger"
-                      fields={{ access: 'private', revoke: count, artefactId: artefact.id }}
-                      confirm={{
-                        title: labels.privateTitle,
-                        body: labels.privateBody(count),
-                        label: labels.privateConfirm,
-                        cancel: confirmation.cancel,
-                      }}
-                    />
-                  )}
-                </div>
+                <h2>{audience.transfer}</h2>
+                <OwnerTransfer {...{ config, t, artefact, query, params, path }} owners={eligible.owners} />
               </section>
-              <section class="forge-panel-card">
-                <h2>{t('tags')}</h2>
-                <p id="forge-tags-help">{t('tagsHelp')}</p>
-                <Action action="tags" label={t('saveTags')} fields={{ artefactId: artefact.id }} path={path}>
-                  <label>
-                    {t('tags')}{' '}
-                    <input name="tags" value={artefact.tags.join(', ')} aria-describedby="forge-tags-help" />
-                  </label>
-                </Action>
-              </section>
-              <section class="forge-panel-card">
-                <h2>{t('shareLinks')}</h2>
-                <p>{t('shareWarning')}</p>
-                {count ? (
-                  // biome-ignore lint/a11y/noRedundantRoles: Safari removes unstyled lists from the accessibility tree.
-                  <ul class="forge-share-links" role="list">
-                    {artefact.shareLinks.map((share) => {
-                      const label = share.label || t('unlabeled')
-                      return (
-                        <li>
-                          <strong>{label}</strong>
-                          <p class="forge-detail__meta">
-                            {t('created')} {time(config, share.createdAt)}
-                            {share.creator && (
-                              <>
-                                {' '}
-                                {labels.by} {share.creator}
-                              </>
-                            )}
-                          </p>
-                          <p class="forge-detail__meta">
-                            <span aria-hidden="true">•••• · </span>
-                            {labels.maskedLink}
-                          </p>
-                          <p class="forge-detail__meta">
-                            {shareVisits.counts(share.visits, share.nonBotVisits)}
-                          </p>
-                          <p class="forge-detail__meta">
-                            {share.lastVisitAt === null ? (
-                              shareVisits.none
-                            ) : (
-                              <>
-                                {shareVisits.firstVisit} {time(config, share.firstVisitAt)} ·{' '}
-                                {shareVisits.lastVisit} {time(config, share.lastVisitAt)}
-                              </>
-                            )}
-                          </p>
-                          <div class="forge-detail__actions">
-                            <a class="forge-button" href={`${path}/share-links/${share.id}`}>
-                              {shareVisits.statistics}
-                            </a>
-                            <Action action="reveal-share" label={t('showShare')} fields={{ id: share.id }} />
-                            <Action
-                              action="revoke-share"
-                              label={t('revokeShare')}
-                              fields={{ id: share.id }}
-                              confirm={{
-                                title: labels.revokeTitle(label),
-                                body: labels.revokeBody,
-                                label: t('revokeShare'),
-                                cancel: confirmation.cancel,
-                              }}
-                            />
-                          </div>
-                        </li>
-                      )
-                    })}
-                  </ul>
-                ) : (
-                  <p class="forge-empty">{labels.emptyShares}</p>
-                )}
-                <details>
-                  <summary>{labels.addLink}</summary>
-                  <Action action="create-share" label={t('createShare')} fields={{ artefactId: artefact.id }}>
-                    <label>
-                      {t('shareLabel')} <input name="label" maxlength={maxShareLabelLength} />
-                    </label>
-                    {actor.role === 'admin' && (
-                      <label>
-                        {t('customShare')}{' '}
-                        <input
-                          type="password"
-                          name="key"
-                          autocomplete="off"
-                          maxlength={shareKeyMax}
-                          pattern="[A-Za-z0-9_\-]{16,128}"
-                        />
-                      </label>
-                    )}
-                  </Action>
-                </details>
-              </section>
-              <section class="forge-panel-card">
-                <h2>{t('rename')}</h2>
-                <p>{labels.renameHint}</p>
-                <Action action="rename" label={t('rename')} fields={{ artefactId: artefact.id }}>
-                  <label>
-                    {t('newSlug')} <input name="slug" required maxlength={64} />
-                  </label>
-                </Action>
-              </section>
-              <section class="forge-panel-card">
-                <h2>{t('delete')}</h2>
-                <p>{t('deleteHelp')}</p>
-                <Action
-                  action="delete"
-                  variant="danger"
-                  label={t('delete')}
-                  fields={{ artefactId: artefact.id }}
-                  confirm={{
-                    title: confirmation.deleteTitle(artefact.title.trim() || artefact.slug),
-                    body: confirmation.deleteBody(deletedRetentionMs / (24 * 60 * 60 * 1_000)),
-                    label: confirmation.deleteLabel,
-                    cancel: confirmation.cancel,
-                  }}
-                />
-              </section>
-            </aside>
-          )}
+            )}
+            {canWrite && <TagSettings {...{ config, artefact, path, t }} />}
+            {artefact.access === 'manager' && (
+              <ManagerSettings {...{ config, artefact, path, t }} customKeys={actor.role === 'admin'} />
+            )}
+          </aside>
         </div>
       </>,
       {
+        flashArtefactId: artefact.id,
         beforeTitle: (
           <nav class="forge-breadcrumb" aria-label={labels.breadcrumb}>
             <a href={cataloguePath}>{t('artefacts')}</a>
@@ -606,10 +523,11 @@ adminPages.get(
 
 adminPages.post(
   '/artefacts/:slug',
-  browser('publisher', async (c, session, actor, t) => {
+  artefactBrowser(async (c, session, actor, t) => {
     const slugValue = slug.safeParse(c.req.param('slug'))
-    if (!slugValue.success) return manageError(c.env.config, 400, t('malformed'), { home: '/artefacts' })
+    if (!slugValue.success) return manageError(c.env.config, 404, t('not_found'), { home: cataloguePath })
     const currentSlug = slugValue.data
+    const copy = artefactLabels(c.env.config)
     return runAction(
       c,
       session,
@@ -619,19 +537,37 @@ adminPages.post(
       async (input) => {
         switch (input.action) {
           case 'access': {
-            const { url } = await setAccess(
+            const audience = await setAudience(
               c.env,
               actor,
               currentSlug,
-              input.access,
+              { visibility: input.visibility, internalAccess: input.internalAccess },
               input.artefactId,
-              input.revoke,
             )
-            return { message: url ? 'shareCreated' : 'accessSaved', secret: url }
+            const path =
+              actor.role !== 'admin' &&
+              audience.visibility === 'private' &&
+              audience.internalAccess === 'none'
+                ? await afterAccessChange(c.env, actor, currentSlug, input.artefactId)
+                : undefined
+            return { message: 'accessSaved', path }
           }
-          case 'visibility':
-            await setVisibility(c.env, actor, currentSlug, input.visibility, input.artefactId)
-            return { message: 'visibilitySaved' }
+          case 'revoke-all':
+            await revokeAllShareLinks(c.env, actor, currentSlug, input.artefactId, input.confirmedCount)
+            return { notice: copy.revokedAll }
+          case 'transfer':
+            await transferArtefact(
+              c.env,
+              actor,
+              currentSlug,
+              input.newOwnerId,
+              input.expectedOwnerId,
+              input.artefactId,
+            )
+            return {
+              notice: copy.ownershipTransferred,
+              path: await afterAccessChange(c.env, actor, currentSlug, input.artefactId),
+            }
           case 'tags':
             await setArtefactTags(
               c.env,
@@ -651,15 +587,20 @@ adminPages.post(
               { slug: currentSlug, label: input.label || undefined, key: input.key || undefined },
               input.artefactId,
             )
-            return { message: 'shareCreated', secret: share.url }
+            return { message: 'shareCreated', secret: share.url, artefactId: input.artefactId }
           }
           case 'reveal-share': {
-            const share = await getShareLink(c.env, actor, input.id, currentSlug)
+            const share = await getShareLink(c.env, actor, input.id, currentSlug, input.artefactId)
             // Revealing again is safe, so a failed notice keeps the 503.
-            return { message: 'shareRevealed', secret: share.url, recorded: false }
+            return {
+              message: 'shareRevealed',
+              secret: share.url,
+              artefactId: input.artefactId,
+              recorded: false,
+            }
           }
           case 'revoke-share':
-            await revokeShareLink(c.env, actor, input.id, currentSlug)
+            await revokeShareLink(c.env, actor, input.id, currentSlug, input.artefactId)
             return { message: 'shareRevoked' }
           case 'rename':
             await renameArtefact(c.env, actor, currentSlug, input.slug, input.artefactId)
@@ -669,8 +610,51 @@ adminPages.post(
             return { message: 'artefactDeleted', path: cataloguePath }
         }
       },
-      cataloguePath,
+      true,
     )
+  }),
+)
+
+adminPages.get(
+  ownersPath,
+  browser('admin', async (c, session, actor, t) => {
+    const cursor = c.req.query('cursor')
+    const { config } = c.env
+    const { artefacts, nextCursor } = await listInactiveOwners(c.env, actor, cursor)
+    const selected = c.req.query('ownerFor')
+    const target = artefacts.find(({ slug }) => slug === selected)
+    const query = ownerQuery(c.req.query('ownerQuery'))
+    const owners = target
+      ? (await listEligibleOwners(c.env, actor, target.slug, target.id, query)).owners
+      : []
+    return page(
+      c,
+      session,
+      artefactLabels(config).inactiveOwners,
+      <>
+        <InactiveOwners {...{ config, t, artefacts, selected, owners, query, cursor }} />
+        {nextPage(ownersPath, nextCursor, t('next'))}
+      </>,
+    )
+  }),
+)
+
+adminPages.post(
+  ownersPath,
+  browser('admin', (c, session, actor, t) => {
+    const cursor = c.req.query('cursor')
+    const path = cursor ? `${ownersPath}?${new URLSearchParams({ cursor })}` : ownersPath
+    return runAction(c, session, t, path, inactiveOwnerAction, async (input) => {
+      await transferArtefact(
+        c.env,
+        actor,
+        input.slug,
+        input.newOwnerId,
+        input.expectedOwnerId,
+        input.artefactId,
+      )
+      return { notice: artefactLabels(c.env.config).ownershipTransferred }
+    })
   }),
 )
 
@@ -780,7 +764,7 @@ adminPages.post(
 
 adminPages.get(
   tokensPath,
-  browser('publisher', async (c, session, actor, t) => {
+  browser('internal', async (c, session, actor, t) => {
     const cursor = c.req.query('cursor')
     const actionPath = cursor ? `${tokensPath}?${new URLSearchParams({ cursor })}` : tokensPath
     const { tokens, nextCursor } = await listOwnTokens(c.env.env.DB, actor.id, cursor)
@@ -887,7 +871,7 @@ adminPages.get(
 
 adminPages.post(
   tokensPath,
-  browser('publisher', (c, session, actor, t) =>
+  browser('internal', (c, session, actor, t) =>
     runAction(c, session, t, tokensPath, tokenAction, async (input) => {
       const { DB: db } = c.env.env
       if (input.action === 'create') {
@@ -1050,7 +1034,7 @@ function ConnectClient({
 
 adminPages.get(
   connectPath,
-  browser('viewer', async (c, session, _actor, t) => {
+  browser('member', async (c, session, _actor, t) => {
     const origin = c.env.config.manageOrigin
     const labels = messages(c.env.config)
     const url = `${origin}/mcp`

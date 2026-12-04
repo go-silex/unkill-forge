@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Private artefacts now have an owner and configurable internal access; Manage and MCP list only artefacts the member can read.
+- Internal members, including former viewers, can publish and create API tokens. Previously disabled human viewer tokens are revoked; issue new tokens if needed.
+- Former publishers can still edit colleagues' artefacts at the default Editor access, but cannot change their audience, share links, slug or deletion status unless granted Manager access.
+- Admins can invite or admit external members and transfer artefacts from inactive owners. External members cannot publish or manage API tokens or links.
+- Share links are managed separately from the audience. Short links to share URLs are visible only to Managers of the linked artefact.
+- Uploads can skip PUT only when the hash comes from a readable live artefact; other uploads must verify the bytes.
+- Upgrade: migration `0017` keeps the previous Worker running during rollout. Do not roll back once audiences protect access; revoke outstanding external invitations before any rollback. See the [upgrade guide](docs/self-hosting.md#upgrades-maintenance-and-backups).
+
 ## v2.17.3 — 2026-12-04
 
 - Update the locked dependencies, including `jose` to 6.2.19, `cross-spawn` to 7.1.2, and Wrangler to 4.170.0.

@@ -1,10 +1,22 @@
 import { CompactEncrypt, compactDecrypt } from 'jose'
 import type { Config, Runtime } from '../config'
+import { accessRankSql } from './artefact-access'
 import type { BrowserSession } from './index'
 
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
 const keys = new WeakMap<Config, Promise<Uint8Array<ArrayBuffer>>>()
+const flashArtefactRank = accessRankSql('a', 's.member_id')
+const takeFlashSql = `DELETE FROM ui_flashes
+  WHERE session_hash = ?1 AND path = ?2 AND affiliation = ?3 AND expires_at > ?4 AND id = ?5
+  AND EXISTS (SELECT 1 FROM sessions s JOIN members m ON m.id = s.member_id
+    WHERE s.id_hash = ?1 AND s.expires_at > ?4 AND s.revoked_at IS NULL AND s.generation = m.generation
+    AND m.status = 'active' AND m.role = ui_flashes.role AND m.affiliation = ?3
+    AND CASE WHEN m.role = 'admin' THEN 'admin' ELSE 'member' END = ?6
+    AND (secret_sealed IS NULL OR (artefact_id IS ?7 AND (?7 IS NULL OR EXISTS (
+      SELECT 1 FROM artefacts a WHERE a.id = ?7 AND a.deleted_at IS NULL AND ${flashArtefactRank} = 3
+    )))))
+  RETURNING message, secret_sealed AS sealed, role`
 
 function flashKey(config: Config) {
   let key = keys.get(config)
@@ -23,26 +35,43 @@ export async function putUiFlash(
   path: string,
   message: string,
   secret?: string,
+  artefactId?: string,
 ) {
   const id = crypto.randomUUID()
-  const role = session.member.role
+  const { affiliation } = session.member
   const now = Date.now()
+  // Keep the live stored role for old Workers, including unmodified legacy internal viewers.
+  const role = await db
+    .prepare(`SELECT m.role FROM sessions s JOIN members m ON m.id = s.member_id
+      WHERE s.id_hash = ? AND s.expires_at > ? AND s.revoked_at IS NULL AND s.generation = m.generation
+      AND m.status = 'active' AND m.affiliation = ?
+      AND CASE WHEN m.role = 'admin' THEN 'admin' ELSE 'member' END = ?`)
+    .bind(session.idHash, now, affiliation, session.member.role)
+    .first<string>('role')
+  if (!role) throw new Error('Flash session is no longer active')
+  const scope = artefactId ?? null
   const sealed =
     secret === undefined
       ? null
-      : await new CompactEncrypt(encoder.encode(JSON.stringify([id, session.idHash, path, role, secret])))
+      : await new CompactEncrypt(
+          encoder.encode(JSON.stringify([id, session.idHash, path, role, secret, affiliation, scope])),
+        )
           .setProtectedHeader({ alg: 'dir', enc: 'A256GCM' })
           .encrypt(await flashKey(config))
-  await db.batch([
+  const [, stored] = await db.batch([
     db
       .prepare(`DELETE FROM ui_flashes WHERE id IN
       (SELECT id FROM ui_flashes WHERE expires_at <= ? ORDER BY expires_at LIMIT 32)`)
       .bind(now),
     db
-      .prepare(`INSERT INTO ui_flashes (id, session_hash, path, role, message, secret_sealed, expires_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?)`)
-      .bind(id, session.idHash, path, role, message, sealed, now + 120_000),
+      .prepare(`INSERT INTO ui_flashes (id, session_hash, path, role, message, secret_sealed, expires_at, affiliation, artefact_id)
+      SELECT ?1, s.id_hash, ?2, m.role, ?3, ?4, ?5 + 120000, m.affiliation, ?6
+      FROM sessions s JOIN members m ON m.id = s.member_id
+      WHERE s.id_hash = ?7 AND s.expires_at > ?5 AND s.revoked_at IS NULL AND s.generation = m.generation
+      AND m.status = 'active' AND m.role = ?8 AND m.affiliation = ?9`)
+      .bind(id, path, message, sealed, now, scope, session.idHash, role, affiliation),
   ])
+  if (stored.meta.changes !== 1) throw new Error('Flash session is no longer active')
   return id
 }
 
@@ -51,17 +80,15 @@ export async function takeUiFlash(
   session: BrowserSession,
   id: string,
   path: string,
+  artefactId?: string,
 ) {
   if (session.member.status !== 'active') return null
+  const { role, affiliation } = session.member
+  const scope = artefactId ?? null
   const notice = await db
-    .prepare(`DELETE FROM ui_flashes
-    WHERE session_hash = ?1 AND path = ?2 AND role = ?3 AND expires_at > ?4 AND id = ?5
-    AND EXISTS (SELECT 1 FROM sessions s JOIN members m ON m.id = s.member_id
-      WHERE s.id_hash = ?1 AND s.expires_at > ?4 AND s.revoked_at IS NULL AND s.generation = m.generation
-      AND m.status = 'active' AND m.role = ?3)
-    RETURNING message, secret_sealed AS sealed`)
-    .bind(session.idHash, path, session.member.role, Date.now(), id)
-    .first<{ message: string; sealed: string | null }>()
+    .prepare(takeFlashSql)
+    .bind(session.idHash, path, affiliation, Date.now(), id, role, scope)
+    .first<{ message: string; sealed: string | null; role: string }>()
   if (!notice) return null
   let secret: string | undefined
   if (notice.sealed !== null) {
@@ -69,13 +96,22 @@ export async function takeUiFlash(
       keyManagementAlgorithms: ['dir'],
       contentEncryptionAlgorithms: ['A256GCM'],
     })
-    const [flashId, sessionHash, destination, role, value]: [string, string, string, string, string] =
-      JSON.parse(decoder.decode(plaintext))
+    const [
+      flashId,
+      sessionHash,
+      destination,
+      storedRole,
+      value,
+      sealedAffiliation = 'internal',
+      sealedScope = null,
+    ] = JSON.parse(decoder.decode(plaintext))
     if (
       flashId === id &&
       sessionHash === session.idHash &&
       destination === path &&
-      role === session.member.role
+      storedRole === notice.role &&
+      sealedAffiliation === affiliation &&
+      sealedScope === scope
     )
       secret = value
   }

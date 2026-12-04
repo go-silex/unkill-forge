@@ -26,13 +26,13 @@ export function shortLinkTools(runtime: Runtime, member: Member) {
   return [
     tool(
       'create_short_link',
-      'Create a public short URL for an external http(s) URL or a share URL of this instance; omit code to generate one. Anyone with the code follows it, so get the user’s explicit approval first. Tell the user the short URL.',
+      'Create a public short URL. An instance share URL can be used only by its artefact’s Managers. Anyone with the code follows it, so get explicit approval before creating one. Omit code to generate it.',
       z.strictObject({ target, code: code.optional() }),
       async (input) => withoutId(await createShortLink(runtime, member, input)),
     ),
     tool(
       'update_short_link',
-      'Point an existing short code at a new target, keeping its code and visit history. Get the user’s explicit approval first, then tell them the new target.',
+      'Point a short code at a new target, keeping its code and visit history. A share URL requires Manager access to its artefact. Get explicit approval first.',
       z.strictObject({ code, target }),
       async (input) => withoutId(await updateShortLink(runtime, member, input)),
     ),
@@ -47,7 +47,7 @@ export function shortLinkTools(runtime: Runtime, member: Member) {
     ),
     tool(
       'list_short_links',
-      'List short links in code order with their targets, creator and visit totals; query matches part of a code or external target. Use nextCursor with the same query for more.',
+      'List the short links you can manage, in code order, with their targets, creator and visit totals. Query matches part of a code or external target. Use nextCursor with the same query.',
       z.strictObject({ query: z.string().max(maxShortLinkQuery).optional(), cursor }),
       async (input) => {
         const page = await listShortLinks(runtime, member, input.query, input.cursor)

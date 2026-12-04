@@ -1,6 +1,7 @@
 import { env } from 'cloudflare:test'
 import { expect, it } from 'vitest'
 import type { Env } from '../src/config'
+import type { Affiliation, Role } from '../src/core'
 import { admin, Browser, flashNavigation, listedId, location, provider, runtime, setupStorage } from './http'
 import { mockProvider, setupOidc } from './oidc'
 
@@ -10,8 +11,8 @@ const { DB: db } = env as typeof env & Pick<Env, 'DB'>
 const members = '/admin/members'
 const noAutoJoin = { AUTH_PROVIDERS: JSON.stringify([{ ...provider, autoJoinRole: undefined }]) }
 
-async function createInvite(creator: Browser, role: string) {
-  const response = await creator.post(members, { action: 'create-invite', role })
+async function createInvite(creator: Browser, role: Role, affiliation: Affiliation = 'internal') {
+  const response = await creator.post(members, { action: 'create-invite', role, affiliation })
   expect(response.status).toBe(303)
   const notice = await (await creator.request(location(response), { headers: flashNavigation })).text()
   const link = /<code>(https:\/\/[^<]+\/invite\/[A-Za-z0-9_-]{43})<\/code>/.exec(notice)?.[1]
@@ -44,19 +45,25 @@ async function twoAdmins() {
   const owner = await idp.signedIn(send, admin)
   const deputy = await idp.signedIn(send, 'deputy')
   const deputyId = await listedId(owner, members, 'deputy@example.test')
-  expect((await owner.post(members, { action: 'admit', id: deputyId, role: 'admin' })).status).toBe(303)
+  const approved = await owner.post(members, {
+    action: 'admit',
+    id: deputyId,
+    role: 'admin',
+    affiliation: 'internal',
+  })
+  expect(approved.status).toBe(303)
   return { send, idp, owner, deputy, deputyId }
 }
 
 const stepDowns = [
   ['removes', { action: 'remove' }],
-  ['demotes', { action: 'role', role: 'publisher' }],
+  ['demotes', { action: 'role', role: 'member' }],
 ] as const
 
 it.each(stepDowns)('revokes the unused invites of an admin that another admin %s', async (_, step) => {
   const { send, idp, owner, deputy, deputyId } = await twoAdmins()
   const deputyAdminInvite = await createInvite(deputy, 'admin')
-  const deputyViewerInvite = await createInvite(deputy, 'viewer')
+  const deputyExternalInvite = await createInvite(deputy, 'member', 'external')
   const underway = await beginInvite(send, deputyAdminInvite)
   const ownerInvite = await createInvite(owner, 'admin')
   const revoked = await unusedInvites(deputyId)
@@ -68,13 +75,13 @@ it.each(stepDowns)('revokes the unused invites of an admin that another admin %s
   expect((await underway.browser.request(await idp.issue(underway.start, 'underway'))).status).toBe(302)
   expect(await (await underway.browser.request('/')).text()).toContain('Pending access')
   expect((await new Browser(send).request(deputyAdminInvite)).status).toBe(404)
-  expect((await new Browser(send).request(deputyViewerInvite)).status).toBe(404)
+  expect((await new Browser(send).request(deputyExternalInvite)).status).toBe(404)
   expect(await unusedInvites(deputyId)).toEqual([])
 
   const invited = await beginInvite(send, ownerInvite)
   expect((await invited.browser.request(await idp.issue(invited.start, 'invited'))).status).toBe(302)
   expect(await (await invited.browser.request('/artefacts')).text()).toContain(
-    '<span class="forge-account__name" dir="auto">invited</span><span class="forge-account__role">admin</span>',
+    '<span class="forge-account__name" dir="auto">invited</span><span class="forge-account__role">Admin · Internal</span>',
   )
 
   const { results: audit } = await db
@@ -96,7 +103,7 @@ it.each([
   ['demoted', "UPDATE members SET role = 'publisher' WHERE id = ?"],
 ])('admits nobody through an invite left by a %s admin', async (_, stepDown) => {
   const { send, idp, deputy, deputyId } = await twoAdmins()
-  const left = await createInvite(deputy, 'viewer')
+  const left = await createInvite(deputy, 'member', 'external')
   const underway = await beginInvite(send, left)
   await db.prepare(stepDown).bind(deputyId).run()
   expect(await unusedInvites(deputyId)).toHaveLength(1)

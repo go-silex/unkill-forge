@@ -7,7 +7,6 @@ import {
   type Browser,
   flashNavigation,
   formValue,
-  listedId,
   location,
   manage,
   read,
@@ -22,7 +21,6 @@ setupOidc()
 const { DB: db } = env as typeof env & Pick<Env, 'DB'>
 const shortOrigin = 'https://short.forge.example'
 const links = '/links'
-const members = '/admin/members'
 const code = 'Launch.V1_~-'
 const detail = `/links/${code}`
 const target = 'https://example.com/campaign'
@@ -60,34 +58,29 @@ it('treats short-link routes as unknown and hides their navigation without a sho
   expect(await html(owner, '/artefacts')).not.toContain('href="/links"')
 })
 
-it('shows links to viewers but refuses all viewer mutations and cross-origin creation', async () => {
+it('keeps short links internal and refuses cross-origin creation', async () => {
   const { send, idp, owner } = await signIn()
-  const viewer = await idp.signedIn(send, 'viewer')
+  const external = await idp.signedIn(send, 'external')
+  await db
+    .prepare("UPDATE members SET affiliation = 'external', role = 'viewer' WHERE email = ?")
+    .bind('external@example.test')
+    .run()
   expect((await owner.post(links, create, read)).status).toBe(403)
   expect(await html(owner, links)).toContain('No results.')
   const created = await post(owner, links, create, detail)
   const id = formValue(created, 'id')
-  const catalogue = await html(viewer, links)
-  expect(catalogue).toMatch(/href="\/links" aria-current="page"><svg [^>]*>.*?<\/svg>Short links<\/a>/s)
-  expect(catalogue).toContain(`href="${detail}"`)
-  expect(catalogue).toContain(`${shortOrigin}/${code}`)
-  expect(catalogue).toContain(target)
-  expect(catalogue).toContain(`<td>${admin}</td>`)
-  expect(catalogue).not.toContain('name="action" value="create"')
-  const page = await html(viewer, detail)
-  expect(page).toContain('No visits in this period.')
-  expect(page).not.toContain('name="id"')
-  expect((await viewer.post(links, create)).status).toBe(403)
-  expect((await viewer.post(detail, { action: 'retarget', id, target })).status).toBe(403)
-  expect((await viewer.post(detail, { action: 'delete', id })).status).toBe(403)
-  await html(viewer, detail.toLowerCase(), 404)
+  expect(await html(external, '/artefacts')).not.toContain('href="/links"')
+  await html(external, links, 403)
+  await html(external, detail, 403)
+  expect((await external.post(links, create)).status).toBe(403)
+  expect((await external.post(detail, { action: 'retarget', id, target })).status).toBe(403)
+  expect((await external.post(detail, { action: 'delete', id })).status).toBe(403)
+  await html(owner, detail.toLowerCase(), 404)
 })
 
-it('lets publishers create, retarget and confirm deletion without allowing stale forms to edit a reused code', async () => {
-  const { send, idp, owner } = await signIn()
+it('lets internal members create, retarget and confirm deletion without allowing stale forms to edit a reused code', async () => {
+  const { send, idp } = await signIn()
   const publisher = await idp.signedIn(send, 'publisher')
-  const publisherId = await listedId(owner, members, 'publisher@example.test')
-  expect((await owner.post(members, { action: 'role', id: publisherId, role: 'publisher' })).status).toBe(303)
   const initially = await post(publisher, links, create, detail)
   expect(initially).toContain('Short link created.')
   const id = formValue(initially, 'id')
@@ -207,8 +200,9 @@ it('shows lifetime totals and windowed breakdowns without exposing raw referrers
   await html(owner, '/links/%2F', 404)
 })
 
-it('shows the share slug and status but never its bearer key or URL', async () => {
-  const { owner } = await signIn()
+it('only exposes share targets to their managers, including while revoked', async () => {
+  const { send, idp, owner } = await signIn()
+  const colleague = await idp.signedIn(send, 'colleague')
   const slug = 'example-share'
   const shareId = crypto.randomUUID()
   const artefactId = crypto.randomUUID()
@@ -232,10 +226,13 @@ it('shows the share slug and status but never its bearer key or URL', async () =
     expect(page).not.toContain(shareKey)
     expect(page).not.toContain(shareId)
   }
+  expect(await html(colleague, links)).not.toContain(code)
+  expect(await html(colleague, detail, 404)).toBe(await html(colleague, '/links/no-such-code', 404))
   await db.prepare('UPDATE share_links SET revoked_at = ? WHERE id = ?').bind(Date.now(), shareId).run()
   const expired = await html(owner, detail)
   expect(expired).toContain(`<code>${slug}</code>`)
   expect(expired).toContain('forge-badge--warn">Expired')
+  await html(colleague, detail, 404)
   await db.prepare('DELETE FROM share_links WHERE id = ?').bind(shareId).run()
-  expect(await html(owner, detail)).toContain('<code>Share link</code>')
+  expect(await html(colleague, detail)).toContain('<code>Share link</code>')
 })

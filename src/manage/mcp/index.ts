@@ -12,6 +12,7 @@ import {
 import { z } from 'zod'
 import type { Runtime } from '../../config'
 import type { Member } from '../../core'
+import { internalAccessValues } from '../../core/artefact-access'
 import {
   checkPublishArrayLengths,
   createShareLink,
@@ -29,6 +30,7 @@ import {
   restoreRevision,
   revokeShareLink,
   setArtefactTags,
+  setAudience,
   setRedirects,
   setVisibility,
 } from '../../core/artefacts'
@@ -45,6 +47,7 @@ import { result, tool } from './tool'
 const slug = z.string().describe('1–64 lowercase letters, digits or internal hyphens')
 const tag = z.string().describe('1–32 lowercase letters, digits or internal hyphens')
 const tags = z.array(tag).describe('Up to 10 distinct tags; duplicates are ignored and [] clears them')
+const internalAccess = z.enum(internalAccessValues)
 const path = z.string().describe('Relative POSIX file path; no hidden or empty segments')
 const cursor = z.string().optional().describe('Cursor from the previous page')
 const revision = z.int().positive()
@@ -73,6 +76,13 @@ const uploadRequest = z.strictObject({
     )
     .optional(),
 })
+const externalTools = {
+  whoami: true,
+  list_artefacts: true,
+  get_artefact: true,
+  read_file: true,
+  list_revisions: true,
+}
 
 function requestError(status: number, code: ErrorCode, message: string, error: string) {
   return Response.json({ jsonrpc: '2.0', id: null, error: { code, message, data: { error } } }, { status })
@@ -179,12 +189,12 @@ export async function handleMcp(
   const tools = [
     tool(
       'whoami',
-      'Show the authenticated Forge member, their current role, and the instance URLs. Does not change anything.',
+      'Show the authenticated Forge member, their current role and affiliation, and the instance URLs.',
       z.strictObject({}),
       () => {
-        const { id, name, kind, role } = member
+        const { id, name, kind, role, affiliation } = member
         return {
-          member: { id, name, kind, role },
+          member: { id, name, kind, role, affiliation },
           readUrl: config.readOrigin,
           manageUrl: config.manageOrigin,
         }
@@ -193,14 +203,14 @@ export async function handleMcp(
     ),
     tool(
       'list_artefacts',
-      'Find live artefacts by slug, title or tag, optionally filtering by one exact tag. Tell the user which results match; use nextCursor with the same filters for more.',
+      'Find readable artefacts by slug, title or tag. Results include their owner and your access. Use nextCursor with the same filters for more.',
       z.strictObject({ query: z.string().max(200).optional(), tag: tag.optional(), cursor }),
       (input) => listArtefacts(runtime, member, input.query, input.cursor, input.tag),
       true,
     ),
     tool(
       'get_artefact',
-      'Inspect the current revision, visibility, tags, files and entry URL without changing them. Tell the user the URL and visibility; keep the revision for conditional writes.',
+      'Inspect the head, owner, your access, tags, files and entry URL. Managers also see the audience and keyless share-link metadata. Keep the revision for conditional writes.',
       z.strictObject({ slug, cursor }),
       (input) => getArtefact(runtime, member, input.slug, input.cursor, ctx),
       true,
@@ -220,11 +230,12 @@ export async function handleMcp(
     ),
     tool(
       'publish',
-      'Create or publish a revision with inline content or stored upload IDs. New artefacts are private. Merge keeps unmentioned paths; replace drops them. Use expectedRevision to avoid overwriting a newer head. Tell the user the entry URL and revision.',
+      'Create or publish a revision with inline content or stored upload IDs. New artefacts are private with internal Editor access unless an audience is supplied. Merge keeps omitted paths; replace drops them. Use expectedRevision to protect the head. Report the entry URL and revision.',
       z.strictObject({
         slug,
         title: z.string().max(200).optional(),
         tags: tags.optional().describe('Omit to preserve tags; [] clears them; up to 10 distinct tags'),
+        audience: z.strictObject({ internalAccess: internalAccess.optional() }).optional(),
         files: z.array(z.union([inlineFile, uploadFile])).max(MAX_ARTEFACT_FILES),
         mode: z.enum(['merge', 'replace']),
         delete: z.array(path).max(MAX_ARTEFACT_FILES).optional(),
@@ -239,7 +250,7 @@ export async function handleMcp(
     ),
     tool(
       'create_uploads',
-      'Prepare binary or large files for a publish. PUT each file to its single-use URL with its exact Content-Length, unless alreadyStored is true. Use the returned uploadId and path in publish. Do not share the capability URLs.',
+      'Prepare binary or large files for a publish. PUT each file to its single-use URL with exact Content-Length. Skip PUT only when alreadyStored is true: Forge found the hash in a live artefact you can read. Use the uploadId and path in publish. Never share upload URLs.',
       z.strictObject({
         slug: slug.max(64),
         files: z.array(uploadRequest).min(1).max(config.maxBlobWritesPerCall),
@@ -265,13 +276,22 @@ export async function handleMcp(
     ),
     tool(
       'set_visibility',
-      'Change who can read the canonical artefact URL without publishing a new revision. Public means anyone; private means members. Tell the user the resulting visibility.',
+      'Change canonical visibility without publishing a revision. Private uses the artefact audience; public lets everyone read. This does not change the audience or share links. Report the resulting visibility.',
       z.strictObject({ slug, visibility: z.enum(['private', 'public']) }),
       (input) => setVisibility(runtime, member, input.slug, input.visibility),
     ),
     tool(
+      'set_audience',
+      'Change internal access without publishing a revision. Requires Manager access. Omitted values are unchanged. This does not change visibility or share links.',
+      z.strictObject({ slug, internalAccess: internalAccess.optional() }),
+      async ({ slug, internalAccess }) => {
+        const audience = await setAudience(runtime, member, slug, { internalAccess })
+        return { internalAccess: audience.internalAccess }
+      },
+    ),
+    tool(
       'set_artefact_tags',
-      'Replace the tags of a live artefact without creating a file revision (publisher or admin). An empty array clears tags. Tags on public artefacts are visible in the public gallery.',
+      'Replace the tags of a live artefact without creating a file revision. Requires Editor access. An empty array clears tags. Tags on public artefacts are visible in the public gallery.',
       z.strictObject({ slug, tags }),
       (input) => setArtefactTags(runtime, member, input.slug, input.tags),
     ),
@@ -365,6 +385,9 @@ export async function handleMcp(
   server.setRequestHandler(CallToolRequestSchema, ({ params }) => {
     const entry = tools.find((tool) => tool.definition.name === params.name)
     if (!entry) return result({ error: 'invalid_input', message: 'Unknown Forge tool' }, true)
+    if (member.affiliation === 'external' && !Object.hasOwn(externalTools, params.name)) {
+      return result({ error: 'forbidden', message: 'This tool requires internal membership' }, true)
+    }
     return entry.call(params.arguments)
   })
   const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true })

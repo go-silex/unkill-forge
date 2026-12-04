@@ -10,11 +10,7 @@ setupOidc()
 const { DB: db } = env as typeof env & Pick<Env, 'DB'>
 const members = '/admin/members'
 type Change = { action: 'remove'; expect?: 'active' } | { action: 'role'; role: Role }
-const stepDowns: Change[] = [
-  { action: 'remove' },
-  { action: 'role', role: 'publisher' },
-  { action: 'role', role: 'viewer' },
-]
+const stepDowns: Change[] = [{ action: 'remove' }, { action: 'role', role: 'member' }]
 
 const change = (browser: Browser, id: string, step: Change) => browser.post(members, { ...step, id })
 

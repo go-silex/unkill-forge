@@ -26,10 +26,9 @@ const download = { 'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Dest': 'empty', 'Use
 // MCP results are JSON parsed from tool text.
 type Call = (name: string, args?: object) => Promise<ReturnType<typeof JSON.parse>>
 
-async function bot(send: Handle, role: 'viewer' | 'publisher' = 'publisher'): Promise<Call> {
+async function bot(send: Handle, name = 'Share owner'): Promise<Call> {
   const owner = await mockProvider().signedIn(send, admin)
-  const name = `Share ${role}`
-  expect((await owner.post('/admin/bots', { action: 'create', name, role })).status).toBe(303)
+  expect((await owner.post('/admin/bots', { action: 'create', name })).status).toBe(303)
   const id = await createdBotId(name)
   const created = await owner.post('/admin/bots', { action: 'token', id, name: 'Share token' })
   const tokenPage = await owner.request(location(created), { headers: flashNavigation })
@@ -132,13 +131,13 @@ it('counts page views and downloads, but not subresources, frames, prefetches, r
   expect(JSON.stringify([results, stats])).not.toContain(key)
 })
 
-it('limits share-link statistics to publishers and active links of the named live artefact', async () => {
+it('limits share-link statistics to managers and active links of the named live artefact', async () => {
   const send = runtime()
   const call = await bot(send)
-  const viewer = await bot(send, 'viewer')
+  const editor = await bot(send, 'Share editor')
   const { id } = await shared(call)
   await shared(call, 'other')
-  expect(await viewer('get_share_link_stats', { slug: 'deck', id })).toMatchObject({ error: 'forbidden' })
+  expect(await editor('get_share_link_stats', { slug: 'deck', id })).toMatchObject({ error: 'forbidden' })
   expect(await call('get_share_link_stats', { slug: 'other', id })).toMatchObject({ error: 'not_found' })
   expect(await call('get_share_link_stats', { slug: 'deck', id, days: 366 })).toMatchObject({
     error: 'invalid_input',
@@ -208,7 +207,7 @@ it('drains share-link visits in bounded steps before purging the link', async ()
   const artefact = await db.prepare("SELECT id FROM artefacts WHERE slug = 'deck'").first<string>('id')
   await call('delete_artefact', { slug: 'deck' })
   const member = await db
-    .prepare('SELECT id, kind, name, email, role, status FROM members WHERE email = ?')
+    .prepare('SELECT id, kind, name, email, role, affiliation, status FROM members WHERE email = ?')
     .bind(`${admin}@example.test`)
     .first<Member>()
   const config = configuration(configuredEnv())

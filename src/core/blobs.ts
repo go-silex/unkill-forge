@@ -35,7 +35,7 @@ export function contentType(path: string): string {
   return Object.hasOwn(binaryTypes, extension) ? binaryTypes[extension] : 'application/octet-stream'
 }
 
-export async function referencedBlobs(db: D1Database, hashes: string[]) {
+async function referencedBlobs(db: D1Database, hashes: string[]) {
   const lookups: D1PreparedStatement[] = []
   // One bind per statement; 256 SHA-256 hex strings fit in under 18 KiB.
   for (let start = 0; start < hashes.length; start += 256) {

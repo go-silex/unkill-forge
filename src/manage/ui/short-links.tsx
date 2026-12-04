@@ -16,7 +16,7 @@ import type { enShort } from '../../i18n-short'
 import { manageError } from '../access'
 import { browser, nextPage } from './admin-pages'
 import { flash } from './flash'
-import { Action, Badge, page, pageLink, Table } from './page'
+import { Action, Badge, page, pageLink, Table, type UiContext } from './page'
 import { CountCells, VisitStats, visitWindow } from './visit-stats'
 
 export const shortLinkPages = new Hono<{ Bindings: Runtime }>({
@@ -39,9 +39,9 @@ const detailAction = z.discriminatedUnion('action', [
 type Labels = typeof enShort.manage
 type LinkTarget = { type: 'url'; url: string } | { type: 'share'; slug: string | null; active: boolean }
 
-const shortBrowser: typeof browser = (minimum, handler) => {
-  const available = browser(minimum, handler)
-  return async (c) => (c.env.config.shortOrigin ? available(c) : c.notFound())
+const shortBrowser = (handler: Parameters<typeof browser>[1]) => {
+  const available = browser('internal', handler)
+  return async (c: UiContext) => (c.env.config.shortOrigin ? available(c) : c.notFound())
 }
 
 function Target({ target, labels }: { target: LinkTarget; labels: Labels }) {
@@ -64,7 +64,7 @@ function TargetField({ labels, value }: { labels: Labels; value?: string }) {
 
 shortLinkPages.get(
   linksPath,
-  shortBrowser('viewer', async (c, session, actor, t) => {
+  shortBrowser(async (c, session, actor, t) => {
     const q = c.req.query('q') ?? ''
     const { shortLinks, nextCursor } = await listShortLinks(c.env, actor, q, c.req.query('cursor'))
     const labels = messages(c.env.config).short.manage
@@ -83,17 +83,15 @@ shortLinkPages.get(
             </button>
           </form>
         </div>
-        {actor.role !== 'viewer' && (
-          <section class="forge-admin-panel" aria-labelledby="new-short-link">
-            <h2 id="new-short-link">{labels.newLink}</h2>
-            <Action action="create" path={linksPath} variant="primary" label={labels.create}>
-              <TargetField labels={labels} />
-              <label>
-                {labels.optionalCode} <input type="text" name="code" maxlength={64} />
-              </label>
-            </Action>
-          </section>
-        )}
+        <section class="forge-admin-panel" aria-labelledby="new-short-link">
+          <h2 id="new-short-link">{labels.newLink}</h2>
+          <Action action="create" path={linksPath} variant="primary" label={labels.create}>
+            <TargetField labels={labels} />
+            <label>
+              {labels.optionalCode} <input type="text" name="code" maxlength={64} />
+            </label>
+          </Action>
+        </section>
         {shortLinks.length ? (
           <Table
             columns={[
@@ -132,7 +130,7 @@ shortLinkPages.get(
 
 shortLinkPages.post(
   linksPath,
-  shortBrowser('publisher', async (c, session, actor, t) => {
+  shortBrowser(async (c, session, actor, t) => {
     const form = await readForm(c.req.raw)
     const parsed = createAction.safeParse(form && Object.fromEntries(form))
     if (!parsed.success) return manageError(c.env.config, 400, t('malformed'), { home: '/artefacts' })
@@ -145,7 +143,7 @@ shortLinkPages.post(
 
 shortLinkPages.get(
   detailRoute,
-  shortBrowser('viewer', async (c, session, actor, t) => {
+  shortBrowser(async (c, session, actor, t) => {
     const code = c.req.param('code')
     if (!code || !isShortCode(code))
       return manageError(c.env.config, 404, t('not_found'), { home: '/artefacts' })
@@ -172,32 +170,30 @@ shortLinkPages.get(
             <Target target={link.target} labels={labels} />
           </dd>
         </dl>
-        {actor.role !== 'viewer' && (
-          <div class="forge-toolbar">
-            <Action
-              action="retarget"
-              path={path}
-              fields={{ id: link.id }}
-              variant="primary"
-              label={labels.retarget}
-            >
-              <TargetField labels={labels} value={link.target.type === 'url' ? link.target.url : undefined} />
-            </Action>
-            <Action
-              action="delete"
-              path={path}
-              fields={{ id: link.id }}
-              variant="danger"
-              label={labels.delete}
-              confirm={{
-                title: labels.deleteTitle(link.code),
-                body: labels.deleteBody,
-                label: labels.delete,
-                cancel: confirmation.cancel,
-              }}
-            />
-          </div>
-        )}
+        <div class="forge-toolbar">
+          <Action
+            action="retarget"
+            path={path}
+            fields={{ id: link.id }}
+            variant="primary"
+            label={labels.retarget}
+          >
+            <TargetField labels={labels} value={link.target.type === 'url' ? link.target.url : undefined} />
+          </Action>
+          <Action
+            action="delete"
+            path={path}
+            fields={{ id: link.id }}
+            variant="danger"
+            label={labels.delete}
+            confirm={{
+              title: labels.deleteTitle(link.code),
+              body: labels.deleteBody,
+              label: labels.delete,
+              cancel: confirmation.cancel,
+            }}
+          />
+        </div>
         <VisitStats link={link} labels={labels} path={path} />
       </>,
       { beforeTitle: pageLink(linksPath, labels.title) },
@@ -207,7 +203,7 @@ shortLinkPages.get(
 
 shortLinkPages.post(
   detailRoute,
-  shortBrowser('publisher', async (c, session, actor, t) => {
+  shortBrowser(async (c, session, actor, t) => {
     const code = c.req.param('code')
     if (!code || !isShortCode(code))
       return manageError(c.env.config, 404, t('not_found'), { home: '/artefacts' })
