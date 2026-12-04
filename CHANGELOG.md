@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.17.3 — 2026-12-04
+
+- Update the locked dependencies, including `jose` to 6.2.19, `cross-spawn` to 7.1.2, and Wrangler to 4.170.0.
+- Upgrade: no D1 migration, binding or configuration change.
+
 ## v2.17.2 — 2026-12-04
 
 - OAuth authorization URLs can be up to 16 KiB. When pending forms reach capacity, Forge asks you to retry authorization later without affecting forms already open.
