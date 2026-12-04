@@ -43,7 +43,7 @@ async function twoAdmins() {
   const send = runtime(noAutoJoin)
   const idp = mockProvider()
   const owner = await idp.signedIn(send, admin)
-  const deputy = await idp.signedIn(send, 'deputy')
+  await idp.signedIn(send, 'deputy')
   const deputyId = await listedId(owner, members, 'deputy@example.test')
   const approved = await owner.post(members, {
     action: 'admit',
@@ -52,6 +52,7 @@ async function twoAdmins() {
     affiliation: 'internal',
   })
   expect(approved.status).toBe(303)
+  const deputy = await idp.signedIn(send, 'deputy')
   return { send, idp, owner, deputy, deputyId }
 }
 

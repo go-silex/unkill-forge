@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:test'
 import { expect, it, vi } from 'vitest'
-import { apiAccess, oauthAccess } from './audience-fixtures'
+import { apiAccess, forgeTools, oauthAccess, signInToRead } from './audience-fixtures'
 import { membersPath } from './groups-helpers'
 import {
   admin,
@@ -10,6 +10,7 @@ import {
   navigation,
   oidcTestSecret,
   provider,
+  read,
   runtime,
   sessionCookie,
   setupStorage,
@@ -51,14 +52,14 @@ async function memberships(memberId: string) {
   return results.map(({ slug }) => slug)
 }
 
-it('replaces only this provider’s synced memberships from UserInfo at each freshness check', async () => {
+it('replaces only this provider’s synced groups and ends their artefact access on revalidation', async () => {
   const start = freezeTime()
   const send = runtime({
     AUTH_PROVIDERS: JSON.stringify([groupsConfig, { ...groupsConfig, id: 'another' }]),
     AUTH_ANOTHER_CLIENT_SECRET: oidcTestSecret,
   })
   const idp = mockProvider()
-  await idp.signedIn(send, admin)
+  const owner = await idp.signedIn(send, admin)
   const adminId = await membershipId(admin)
   const seed = DB.prepare(`INSERT INTO groups (id, slug, name, affiliation, provider, created_by, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?)`)
@@ -78,6 +79,24 @@ it('replaces only this provider’s synced memberships from UserInfo at each fre
   })
   const memberId = await membershipId(subject)
   expect(await memberships(memberId)).toEqual(['initial'])
+  const slug = 'synced-team-brief'
+  const canonical = `${read}/a/${slug}/`
+  const path = 'index.html'
+  const content = 'Synced team brief'
+  const publish = forgeTools(send, await apiAccess(owner))
+  const reader = forgeTools(send, await oauthAccess(send, browser))
+  expect(
+    await publish('publish', {
+      slug,
+      mode: 'replace',
+      files: [{ path, content }],
+      expectedRevision: 0,
+      audience: { internalAccess: 'none', groups: [{ group: 'initial', access: 'reader' }] },
+    }),
+  ).toEqual({ revision: 1, url: canonical })
+  expect(await reader('read_file', { slug, path })).toMatchObject({ text: content })
+  expect(await (await signInToRead(browser, slug)).text()).toBe(content)
+  expect((await browser.request(`/artefacts/${slug}`)).status).toBe(200)
   const add = DB.prepare(`INSERT INTO group_members (group_id, member_id, added_by, added_at)
     VALUES (?, ?, ?, ?)`)
   await DB.batch([add.bind('manual', memberId, adminId, start), add.bind('unlisted', memberId, null, start)])
@@ -98,6 +117,9 @@ it('replaces only this provider’s synced memberships from UserInfo at each fre
   )
   expect(refreshed.status).toBe(302)
   expect(await memberships(memberId)).toEqual(['manual', 'replacement', 'unlisted'])
+  expect(await reader('read_file', { slug, path })).toMatchObject({ error: 'not_found' })
+  expect((await browser.request(canonical, { headers: navigation })).status).toBe(404)
+  expect((await browser.request(`/artefacts/${slug}`)).status).toBe(404)
 
   vi.setSystemTime(start + 2 * freshness)
   const absent = await idp.revalidate(browser, subject, { token: { teams: ['replacement'] } })

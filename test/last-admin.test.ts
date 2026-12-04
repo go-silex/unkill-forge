@@ -49,11 +49,12 @@ async function soleAdmin() {
 
 async function twoAdmins() {
   const { send, idp, owner, ownerId } = await soleAdmin()
-  const deputy = await idp.signedIn(send, 'deputy')
+  await idp.signedIn(send, 'deputy')
   const deputyId = await listedId(owner, members, 'deputy@example.test')
   const promoted = await flashOf(owner, await change(owner, deputyId, { action: 'role', role: 'admin' }))
   expect(promoted).toContain('Role changed.')
   expect(await activeAdmins()).toEqual([ownerId, deputyId].sort())
+  const deputy = await idp.signedIn(send, 'deputy')
   return { owner, ownerId, deputy, deputyId }
 }
 
