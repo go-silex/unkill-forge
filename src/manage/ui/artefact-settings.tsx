@@ -125,16 +125,17 @@ function ShareLinks({ config, artefact, path, t, customKeys }: SettingsProps & {
 export function AccessSettings({ config, artefact, path, t }: SettingsProps) {
   const { detail: labels } = messages(config)
   const copy = artefactLabels(config)
+  const { grantSnapshot } = artefact
   return (
     <section class="forge-panel-card">
       <h2>{labels.access}</h2>
       <p>{audienceLabel(config, t, artefact.scope)}</p>
-      {artefact.access === 'manager' ? (
+      {grantSnapshot !== null ? (
         <Action
           action="access"
           label={labels.save}
           variant="primary"
-          fields={{ artefactId: artefact.id }}
+          fields={{ artefactId: artefact.id, grantSnapshot }}
           path={path}
         >
           <label>

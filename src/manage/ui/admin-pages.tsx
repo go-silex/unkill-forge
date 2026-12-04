@@ -110,13 +110,16 @@ const confirmedCount = z
 const transferFields = { artefactId: id, expectedOwnerId: id, newOwnerId: id }
 const inactiveOwnerAction = z.strictObject({ action: z.literal('transfer'), slug, ...transferFields })
 const artefactAction = z.discriminatedUnion('action', [
-  z.strictObject({
-    action: z.literal('access'),
-    visibility,
-    internalAccess: z.enum(internalAccessValues),
-    groups: groupGrants.optional(),
-    artefactId: id,
-  }),
+  z
+    .strictObject({
+      action: z.literal('access'),
+      visibility,
+      internalAccess: z.enum(internalAccessValues),
+      groups: groupGrants.optional(),
+      grantSnapshot: z.string().min(1).optional(),
+      artefactId: id,
+    })
+    .refine(({ groups, grantSnapshot }) => groups === undefined || grantSnapshot !== undefined),
   z.strictObject({ action: z.literal('revoke-all'), artefactId: id, confirmedCount }),
   z.strictObject({ action: z.literal('transfer'), ...transferFields }),
   z.strictObject({ action: z.literal('restore-revision'), revision, artefactId: id }),
@@ -548,7 +551,12 @@ adminPages.post(
               c.env,
               actor,
               currentSlug,
-              { visibility: input.visibility, internalAccess: input.internalAccess, groups: input.groups },
+              {
+                visibility: input.visibility,
+                internalAccess: input.internalAccess,
+                groups: input.groups,
+                grantSnapshot: input.grantSnapshot,
+              },
               input.artefactId,
             )
             const path =

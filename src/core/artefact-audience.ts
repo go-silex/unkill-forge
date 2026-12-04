@@ -34,14 +34,16 @@ import {
 import { auditChange, type Member } from './index'
 import { trimLookahead } from './pagination'
 
-type AudienceChange = Audience & { visibility?: Visibility }
+type AudienceChange = Audience & { visibility?: Visibility; grantSnapshot?: string }
 
-// Abort the batch if the live check fails. Checking again after replacing grants would
-// reject a legitimate change by a Manager who removes their own access.
+// Check authority and any displayed grant identities before changes. A Manager can
+// remove their own grant, and a stale form must not grant access to a reused slug.
 const updateAudienceSql = `UPDATE artefacts AS a
   SET internal_access = CASE WHEN a.slug = ?5 AND a.deleted_at IS NULL AND `.concat(
   accessRankSql('a', '?6'),
-  ` = 3 THEN COALESCE(?1, a.internal_access) END,
+  ' = 3 AND (?8 IS NULL OR ',
+  groupGrantsSql('a', 'snapshot'),
+  ` = ?8) THEN COALESCE(?1, a.internal_access) END,
     visibility = COALESCE(?2, a.visibility),
     updated_at = CASE WHEN a.internal_access <> ?1 OR a.visibility <> ?2
       OR (?7 IS NOT NULL AND `,
@@ -76,7 +78,9 @@ export async function setAudience(
       db.prepare(auditVisibilitySql).bind(crypto.randomUUID(), now, member.id, visibility, id, slug),
     )
   statements.push(
-    db.prepare(updateAudienceSql).bind(internalAccess, visibility, now, id, slug, member.id, groupsJson),
+    db
+      .prepare(updateAudienceSql)
+      .bind(internalAccess, visibility, now, id, slug, member.id, groupsJson, input.grantSnapshot ?? null),
     ...(groupsJson === null ? [] : replaceGroupGrants(db, write, groupsJson)),
     db.prepare(audienceStateSql).bind(id),
   )

@@ -120,6 +120,7 @@ export async function getArtefact(
     internalAccess: _internalAccess,
     groups: _groups,
     shared: _shared,
+    grantSnapshot: _grantSnapshot,
     ...artefact
   } = await getArtefactDetails(runtime, member, slug, cursor, ctx, false)
   return artefact
@@ -143,6 +144,7 @@ export type ArtefactDetails = Pick<
   scope: AudiencePreset
   internalAccess: InternalAccess
   groups: GroupGrant[]
+  grantSnapshot: string | null
   shared: boolean
   canTransfer: boolean
 }
@@ -171,6 +173,7 @@ export async function getArtefactDetails(
   const row = await db
     .prepare(`SELECT a.*,
       CASE WHEN ?3 OR rank = 3 THEN ${groupGrantsSql('a')} END AS grantsJson,
+      CASE WHEN ?3 AND rank = 3 THEN ${groupGrantsSql('a', 'snapshot')} END AS grantSnapshot,
       CASE WHEN ?3 THEN ${hasActiveShareLinksSql('a')} ELSE 0 END AS shared
       FROM (SELECT a.id, a.slug, a.title, a.visibility, a.current_revision AS revision,
         a.created_by AS createdBy, a.created_at AS createdAt, a.updated_at AS updatedAt,
@@ -180,14 +183,12 @@ export async function getArtefactDetails(
         WHERE a.slug = ?1 AND a.deleted_at IS NULL) a WHERE rank > 0`)
     .bind(slug, member.id, Number(ui))
     .first<
-      ListedArtefact & {
-        createdBy: string
-        createdAt: number
-        internalAccess: InternalAccess
-        canTransfer: number
-        grantsJson: string | null
-        shared: number
-      }
+      ListedArtefact &
+        Pick<ArtefactDetails, 'createdBy' | 'createdAt' | 'internalAccess' | 'grantSnapshot'> & {
+          canTransfer: number
+          grantsJson: string | null
+          shared: number
+        }
     >()
   if (!row) throw new ArtefactError('not_found', 'Artefact not found')
   const { id, revision, internalAccess, grantsJson } = row
@@ -240,6 +241,7 @@ export async function getArtefactDetails(
     scope: audiencePreset({ visibility: row.visibility, internalAccess, hasGroups: groups.length > 0 }),
     internalAccess,
     groups,
+    grantSnapshot: row.grantSnapshot,
     shared: !!row.shared,
     canTransfer: !!row.canTransfer,
   }

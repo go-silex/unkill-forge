@@ -86,7 +86,15 @@ it('refuses cached audience, revision restore, share management, rename and dele
   await publish(core, member, edition('Replacement second edition'))
 
   const actions = [
-    ['access', { visibility: 'public', internalAccess: 'none', groups: 'stale-grant reader' }],
+    [
+      'access',
+      {
+        visibility: 'public',
+        internalAccess: 'none',
+        groups: 'stale-grant reader',
+        grantSnapshot: formValue(actionForm(original, 'access'), 'grantSnapshot'),
+      },
+    ],
     ['restore-revision', { revision: formValue(revisionForm, 'revision') }],
     ['create-share', { label: 'Stale link' }],
     ['revoke-all', { confirmedCount: '1' }],

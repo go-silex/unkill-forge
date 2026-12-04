@@ -51,9 +51,14 @@ export function hasGroupGrantsSql(artefact: string) {
   return `EXISTS (SELECT 1 FROM artefact_grants WHERE artefact_id = ${artefact}.id)`
 }
 
-export function groupGrantsSql(artefact: string) {
-  return `(SELECT json_group_array(json_object('group', g.slug, 'access', ag.access) ORDER BY g.slug)
+export function groupGrantsSql(artefact: string, projection: 'grants' | 'snapshot' = 'grants') {
+  const entry =
+    projection === 'snapshot'
+      ? 'json_array(g.id, g.slug, ag.access)'
+      : "json_object('group', g.slug, 'access', ag.access)"
+  const json = `(SELECT json_group_array(${entry} ORDER BY g.slug)
     FROM artefact_grants ag JOIN groups g ON g.id = ag.group_id WHERE ag.artefact_id = ${artefact}.id)`
+  return projection === 'snapshot' ? `hex(${json})` : json
 }
 
 export function parseGroupGrants(json: string): GroupGrant[] {

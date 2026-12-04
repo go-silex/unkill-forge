@@ -62,7 +62,7 @@ it('gives an external group reader precisely its private artefact and keeps exis
   expect(guestPage).toContain(`href="${canonical(slug)}"`)
   expect(guestPage).toContain('<code>partner-review</code> · Reader')
   expect(guestPage).toContain('Internal access: None')
-  expect(guestPage).not.toMatch(/Secret link label|create-share|other-review|name="groups"/)
+  expect(guestPage).not.toMatch(/Secret link label|create-share|other-review|name="(?:groups|grantSnapshot)"/)
   expect(guestPage).not.toContain(share.url)
   expect((await guest.browser.request(`${detail(slug)}/share-links/${share.id}`)).status).toBe(404)
   expect(listed(await page(owner, catalogue('visibility=groups&q=brief')))).toEqual([hidden, slug])
@@ -142,10 +142,12 @@ it('gives an external group reader precisely its private artefact and keeps exis
   }
   const setAccess = (values: Record<string, string>) =>
     owner.post(detail(slug), { ...accessForm, internalAccess: 'none', ...values })
+  const grantSnapshot = async () => formValue(await page(owner, detail(slug)), 'grantSnapshot')
   const invalid = await setAccess({
     visibility: 'public',
     internalAccess: 'manager',
     groups: 'other-review reader\nunknown-group reader',
+    grantSnapshot: await grantSnapshot(),
   })
   expect(invalid.status).toBe(303)
   expect(await page(owner, location(invalid))).toContain('The action has invalid values.')
@@ -161,14 +163,16 @@ it('gives an external group reader precisely its private artefact and keeps exis
   expect(results).toEqual([{ action: 'artefact.audience' }])
   expect((await setAccess({})).status).toBe(303)
   await checkGuest(true)
-  expect((await setAccess({ groups: '' })).status).toBe(303)
+  expect((await setAccess({ groups: '', grantSnapshot: await grantSnapshot() })).status).toBe(303)
   await checkGuest(false)
   expect(listed(await page(owner, catalogue('visibility=groups')))).toEqual([hidden])
   expect(listed(await page(owner, catalogue('visibility=shared')))).toEqual([hidden, slug])
   expect(await (await send(share.url)).text()).toBe(content)
-  expect((await setAccess({ groups: 'partner-review reader' })).status).toBe(303)
+  const partnerGrant = 'partner-review reader'
+  expect((await setAccess({ groups: partnerGrant, grantSnapshot: await grantSnapshot() })).status).toBe(303)
   await checkGuest(true)
 
+  const staleSnapshot = await grantSnapshot()
   await groupChange(owner, partners, 'delete')
   await checkGuest(false)
   expect(await own('get_artefact', { slug })).toMatchObject({ audience: { groups: [] } })
@@ -176,7 +180,18 @@ it('gives an external group reader precisely its private artefact and keeps exis
   expect(replacement.groupId).not.toBe(partners.groupId)
   await groupChange(owner, replacement, 'add-member', { memberId: guest.id })
   await checkGuest(false)
+  const stale = await setAccess({ groups: partnerGrant, grantSnapshot: staleSnapshot })
+  expect(stale.status).toBe(303)
+  expect(await page(owner, location(stale))).toContain('The change conflicts with the current state.')
+  expect(await own('get_artefact', { slug })).toMatchObject({
+    visibility: 'private',
+    audience: { internalAccess: 'none', groups: [] },
+  })
+  await checkGuest(false)
+  expect(listed(await page(guest.browser, catalogue('visibility=groups')))).toEqual([])
   expect(await (await send(share.url)).text()).toBe(content)
+  expect((await setAccess({ groups: partnerGrant, grantSnapshot: await grantSnapshot() })).status).toBe(303)
+  await checkGuest(true)
 })
 
 it('uses the highest live access and reserves transfer to the owner and admins', async () => {
