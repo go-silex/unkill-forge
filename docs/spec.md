@@ -271,6 +271,8 @@ Endpoint `https://<manage>/mcp`: Streamable HTTP, stateless, JSON responses. Two
 - Redirect URIs match exactly, except loopback hosts, which match on any port.
 - Authorization runs on the manage host: the person signs in (§10) and approves the consent page. Consent shows the CIMD domain, if any, and the redirect host. The domain badge indicates where metadata lookup starts, not the client's identity. Approval consumes a single-use form token bound to the login session and authorization request.
 - Consent labels clients without a CIMD and the generic local client as unverified. Loopback redirects show the port and an explicit warning.
+- A `GET /authorize` URL may be up to 16 KiB, measured in UTF-8 bytes over the complete serialized URL. A longer URL gets a local `400` before client metadata lookup. A form expires after five minutes and is single-use for approval, denial or a language change; changing language then opens a new form.
+- New forms are admitted only if there are fewer than eight resident forms for the member across browser sessions and fewer than 256 in the instance database. An expired form counts until removed. If there is no room, Forge returns a local `503` asking the person to try again later; existing live forms remain usable.
 - Access tokens are bound to `/mcp` and last up to one hour, shortened near the seven-day absolute grant end. Refresh tokens rotate; the cap starts at the code exchange.
 - Authorization codes are single-use. Every exchange, refresh and MCP request rechecks active membership, the member's generation at approval, and subject or session revocations at or after the grant was approved (§10).
 

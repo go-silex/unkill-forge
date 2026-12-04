@@ -1,7 +1,8 @@
 import { createScheduledController, env } from 'cloudflare:test'
 import { beforeEach, expect, it, vi } from 'vitest'
 import type { Env } from '../src/config'
-import { putConsent, readSession } from '../src/core'
+import { readSession } from '../src/core'
+import { putConsent } from '../src/core/consent-storage'
 import worker from '../src/index'
 import { configuredEnv, setupStorage } from './http'
 
@@ -409,7 +410,7 @@ it('keeps expired sessions for in-flight writes without still authenticating the
   if (!authorized) throw new Error('Session did not authorize before expiration')
   await run()
   expect(await readSession(db, authorized.idHash, now)).toBeNull()
-  await putConsent(db, 'in-flight', authorized.idHash, '/authorize', now)
+  expect(await putConsent(db, 'in-flight', authorized, '/authorize', now)).toBe(true)
   expect(
     await db.prepare("SELECT token_hash FROM oauth_consents WHERE token_hash = 'in-flight'").first(),
   ).not.toBeNull()

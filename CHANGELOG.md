@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- OAuth authorization URLs can be up to 16 KiB. When pending forms reach capacity, Forge asks you to retry authorization later without affecting forms already open.
+- Upgrade: no D1 migration, binding or configuration change.
+
 ## v2.17.1 — 2026-12-04
 
 - Forge refuses OAuth client IDs and redirect URIs on its own origins. The built-in local client ID is the only exception and keeps its existing loopback callbacks. The consent badge identifies the domain used to resolve client metadata.
