@@ -11,7 +11,9 @@
 - Admins can create manual groups, choose their managers and add members of the group's affiliation. Group managers can see and remove members in their own groups without using the member directory.
 - Single-use invitation links can add new or existing members to manual groups. Changing affiliation or removing a member ends incompatible group access and invalidates affected invitations.
 - Internal members can discover groups in Manage and through `list_groups` in MCP.
-- Upgrade: apply `0017` and `0018` before activating the corresponding Workers. Wait for rollout to complete before using group invitations, and revoke outstanding group invitations before rolling back below `0018`. Do not roll back below `0017` once audiences protect access; see the [upgrade guide](docs/self-hosting.md#upgrades-maintenance-and-backups).
+- Artefact Managers can grant groups Reader, Editor or Manager access in Manage and MCP. External groups can only read. Set grants on the first publish or change them without making a revision; share links are unchanged.
+- The catalogue shows and filters Private, Internal, Groups and Public audiences. Shared marks artefacts with an active share link independently of their audience.
+- Upgrade: apply `0017`, `0018` and `0019` before activating the corresponding Workers. Wait for rollout before using group invitations or relying on group grants. Do not roll back below `0019` while grants are needed; revoke outstanding group invitations before rolling back below `0018`. Do not roll back below `0017` once audiences protect access; see the [upgrade guide](docs/self-hosting.md#upgrades-maintenance-and-backups).
 
 ## v2.17.3 — 2026-12-04
 

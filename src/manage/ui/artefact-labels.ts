@@ -1,7 +1,15 @@
-import type { Locale } from '../../i18n'
+import type { CatalogueAccess } from '../../core/catalogue'
+import type { AdminTranslate, Locale } from '../../i18n'
 
 const en = {
   internal: 'Internal',
+  groups: 'Groups',
+  groupGrants: 'Group grants',
+  noGroupGrants: 'No group grants.',
+  groupGrantsHelp: (max: number) =>
+    `Enter one group slug and level per line, up to ${max} groups. Use reader, editor or manager. For external groups, use reader only. Saving replaces the entire list.`,
+  groupGrantsExample: 'Example:',
+  browseGroups: 'Find group slugs and affiliations',
   internalAccess: 'Internal access',
   accessLevel: 'Your access',
   levels: { none: 'None', reader: 'Reader', editor: 'Editor', manager: 'Manager' },
@@ -16,7 +24,8 @@ const en = {
   pickOwner: 'Choose a member',
   noOwners: 'No eligible members found.',
   ownershipTransferred: 'Ownership transferred.',
-  visibilityHelp: 'Public artefacts can be read by anyone. Internal access determines what your team can do.',
+  visibilityHelp:
+    'Anyone can read public artefacts. For internal members, group grants can add to internal access.',
   emptyShares: 'No active share links.',
   revokeAll: 'Revoke all',
   revokeAllTitle: 'Revoke all active share links?',
@@ -29,6 +38,13 @@ const en = {
 
 const fr: typeof en = {
   internal: 'Interne',
+  groups: 'Groupes',
+  groupGrants: 'Accès par groupe',
+  noGroupGrants: 'Aucun accès par groupe.',
+  groupGrantsHelp: (max) =>
+    `Saisissez un identifiant de groupe et un niveau par ligne, dans la limite de ${max} groupes. Utilisez reader (Lecteur), editor (Éditeur) ou manager (Gestionnaire). Pour les groupes externes, utilisez uniquement reader. Enregistrer remplace la liste entière.`,
+  groupGrantsExample: 'Exemple :',
+  browseGroups: 'Consulter les identifiants et affiliations des groupes',
   internalAccess: 'Accès interne',
   accessLevel: 'Votre accès',
   levels: { none: 'Aucun', reader: 'Lecteur', editor: 'Éditeur', manager: 'Gestionnaire' },
@@ -44,7 +60,7 @@ const fr: typeof en = {
   noOwners: 'Aucun membre admissible trouvé.',
   ownershipTransferred: 'Propriété transférée.',
   visibilityHelp:
-    'Tout le monde peut lire un artefact public. L’accès interne détermine ce que votre équipe peut faire.',
+    'Tout le monde peut lire un artefact public. Pour les membres internes, les groupes peuvent donner plus de droits que l’accès interne seul.',
   emptyShares: 'Aucun lien de partage actif.',
   revokeAll: 'Tout révoquer',
   revokeAllTitle: 'Révoquer tous les liens de partage actifs ?',
@@ -57,4 +73,8 @@ const fr: typeof en = {
 
 export function artefactLabels({ locale }: { locale: Locale }) {
   return locale === 'fr' ? fr : en
+}
+
+export function audienceLabel(config: { locale: Locale }, t: AdminTranslate, scope: CatalogueAccess | 'all') {
+  return scope === 'internal' || scope === 'groups' ? artefactLabels(config)[scope] : t(scope)
 }

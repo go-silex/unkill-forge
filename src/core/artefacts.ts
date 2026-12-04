@@ -1,8 +1,15 @@
 import type { Runtime } from '../config'
 import { MAX_ARTEFACT_FILES } from '../settings'
 import { accessRankSql, activeInternalSql, requireArtefactAccess, requireMember } from './artefact-access'
-import { type Audience, auditAudience, validateAudience } from './artefact-audience'
 import { ArtefactError } from './artefact-error'
+import {
+  type Audience,
+  auditAudience,
+  checkGrantWrite,
+  type PreparedAudience,
+  prepareAudience,
+  replaceGroupGrants,
+} from './artefact-grants'
 import {
   type ArtefactHead,
   checkArtefactId,
@@ -109,7 +116,7 @@ type Commit = {
   current: number
   title?: string
   tags?: string[]
-  audience?: Audience
+  audience?: PreparedAudience
   message?: string
   action: 'artefact.publish' | 'artefact.restore_revision'
   detail: Record<string, unknown>
@@ -128,7 +135,8 @@ async function commitRevision(
 ) {
   const { id, slug, current, title, message, action, detail } = commit
   const { tags, audience, source, carry, newFiles, uploaded, epoch } = commit
-  const internalAccess = audience?.internalAccess
+  const internalAccess = audience?.internalAccess ?? null
+  const groupsJson = audience?.groupsJson ?? null
   const revision = current + 1
   const now = Date.now()
   const statements = []
@@ -220,13 +228,16 @@ async function commitRevision(
         .bind(chunk),
     )
   }
-  if (internalAccess !== undefined)
-    statements.push(auditAudience(db, now, member.id, id, slug, internalAccess))
+  if (audience && (internalAccess !== null || groupsJson !== null)) {
+    const audienceWrite = { id, actorId: member.id, now }
+    statements.push(auditAudience(db, audienceWrite, audience))
+    if (groupsJson !== null) statements.push(...replaceGroupGrants(db, audienceWrite, groupsJson))
+  }
   statements.push(
     db
       .prepare(`UPDATE artefacts SET current_revision = ?, title = COALESCE(?, title),
         internal_access = COALESCE(?, internal_access), updated_at = MAX(?, updated_at) WHERE id = ?`)
-      .bind(revision, title ?? null, internalAccess ?? null, now, id),
+      .bind(revision, title ?? null, internalAccess, now, id),
     auditChange(db, now, member.id, action, { revision, ...detail }, id),
     ...(tags === undefined ? [] : replaceArtefactTags(db, id, slug, tags)),
     db
@@ -307,8 +318,7 @@ export async function publish(
     config,
   } = runtime
   checkSlug(input.slug)
-  const { audience } = input
-  if (audience !== undefined) validateAudience(audience)
+  const audience = input.audience === undefined ? undefined : prepareAudience(input.audience)
   let artefact = await head(db, input.slug, member.id)
   const minimum = audience === undefined ? 'editor' : 'manager'
   checkPublishAccess(member, artefact, minimum, expectedArtefactId)
@@ -414,6 +424,7 @@ export async function publish(
         ctx,
       )
     } catch (error) {
+      checkGrantWrite(error)
       if (uploaded.length > 0 && /NOT NULL constraint failed: files\.sha256\b/.test(diagnostic(error))) {
         throw new ArtefactError('not_found', 'Stored upload not found for this file')
       }

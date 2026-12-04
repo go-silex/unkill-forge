@@ -10,6 +10,13 @@ import {
 } from './artefact-access'
 import { ArtefactError } from './artefact-error'
 import {
+  type AudiencePreset,
+  audiencePreset,
+  type GroupGrant,
+  groupGrantsSql,
+  parseGroupGrants,
+} from './artefact-grants'
+import {
   type ArtefactFile,
   canTransferSql,
   checkPath,
@@ -24,6 +31,7 @@ import {
 } from './artefact-head'
 import { unpackArtefactTags } from './artefact-tags'
 import { blobText, textSlice } from './blobs'
+import { hasActiveShareLinksSql } from './catalogue'
 import { cleanSearchQuery } from './gallery-search'
 import type { Member } from './index'
 import { trimLookahead } from './pagination'
@@ -110,31 +118,32 @@ export async function getArtefact(
     canTransfer: _canTransfer,
     scope: _scope,
     internalAccess: _internalAccess,
+    groups: _groups,
+    shared: _shared,
     ...artefact
   } = await getArtefactDetails(runtime, member, slug, cursor, ctx, false)
   return artefact
 }
-export type ArtefactDetails = {
-  id: string
-  slug: string
-  title: string
-  visibility: Visibility
-  revision: number
+export type ArtefactDetails = Pick<
+  ListedArtefact,
+  'id' | 'slug' | 'title' | 'visibility' | 'revision' | 'updatedAt'
+> & {
   createdBy: string
   createdAt: number
-  updatedAt: number
   owner: ArtefactOwner
   access: ArtefactAccess
   tags: string[]
   files: Pick<ArtefactFile, 'path' | 'size' | 'type'>[]
   url: string
-  audience?: { internalAccess: InternalAccess }
+  audience?: { internalAccess: InternalAccess; groups: GroupGrant[] }
   shareLinks?: (ShareLinkMetadata & { creator?: string })[]
   nextCursor?: string
   entryPath: string
   revisionMeta: { author: string; createdAt: number; fileCount: number } | null
-  scope: 'public' | 'internal' | 'private'
+  scope: AudiencePreset
   internalAccess: InternalAccess
+  groups: GroupGrant[]
+  shared: boolean
   canTransfer: boolean
 }
 
@@ -160,12 +169,15 @@ export async function getArtefactDetails(
   checkSlug(slug)
   // Publish commits tags, the head and the audience together; project them in one snapshot.
   const row = await db
-    .prepare(`SELECT a.id, a.slug, a.title, a.visibility, a.current_revision AS revision,
-      a.created_by AS createdBy, a.created_at AS createdAt, a.updated_at AS updatedAt,
-      a.internal_access AS internalAccess, ${artefactOwnerColumns}, ${tagsColumn},
-      ${accessRankSql('a', '?2')} AS rank, (?3 AND ${canTransferSql('a', '?2')}) AS canTransfer
-      FROM artefacts a JOIN members owner ON owner.id = a.owner_id
-      WHERE a.slug = ?1 AND a.deleted_at IS NULL AND rank > 0`)
+    .prepare(`SELECT a.*,
+      CASE WHEN ?3 OR rank = 3 THEN ${groupGrantsSql('a')} END AS grantsJson,
+      CASE WHEN ?3 THEN ${hasActiveShareLinksSql('a')} ELSE 0 END AS shared
+      FROM (SELECT a.id, a.slug, a.title, a.visibility, a.current_revision AS revision,
+        a.created_by AS createdBy, a.created_at AS createdAt, a.updated_at AS updatedAt,
+        a.internal_access AS internalAccess, ${artefactOwnerColumns}, ${tagsColumn},
+        ${accessRankSql('a', '?2')} AS rank, (?3 AND ${canTransferSql('a', '?2')}) AS canTransfer
+        FROM artefacts a JOIN members owner ON owner.id = a.owner_id
+        WHERE a.slug = ?1 AND a.deleted_at IS NULL) a WHERE rank > 0`)
     .bind(slug, member.id, Number(ui))
     .first<
       ListedArtefact & {
@@ -173,13 +185,14 @@ export async function getArtefactDetails(
         createdAt: number
         internalAccess: InternalAccess
         canTransfer: number
+        grantsJson: string | null
+        shared: number
       }
     >()
   if (!row) throw new ArtefactError('not_found', 'Artefact not found')
-  const { id, ownerId, ownerName, ownerActive, tagList, rank, internalAccess, canTransfer, ...artefact } = row
-  const access = accessLevel(rank)
+  const { id, revision, internalAccess, grantsJson } = row
+  const access = accessLevel(row.rank)
   if (!access) throw new ArtefactError('not_found', 'Artefact not found')
-  const { revision } = artefact
   const after = cursor === undefined ? null : decodeCursor(cursor, fileCursor)
   if (after && after[0] !== id)
     throw new ArtefactError('invalid_input', 'Cursor belongs to a different artefact')
@@ -205,23 +218,30 @@ export async function getArtefactDetails(
   if (!path) throw new Error('Artefact head has no entry file')
   const files = page.results
   const last = trimLookahead(files, 200)
-  const scope =
-    artefact.visibility === 'public' ? 'public' : internalAccess === 'none' ? 'private' : 'internal'
+  const groups = grantsJson === null ? [] : parseGroupGrants(grantsJson)
   return {
     id,
-    ...artefact,
-    owner: artefactOwner({ ownerId, ownerName, ownerActive }),
+    slug: row.slug,
+    title: row.title,
+    visibility: row.visibility,
+    revision,
+    createdBy: row.createdBy,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+    owner: artefactOwner(row),
     access,
-    tags: unpackArtefactTags(tagList),
+    tags: unpackArtefactTags(row.tagList),
     files,
     url: entryUrl(config.readOrigin, slug, path),
-    ...(access === 'manager' ? { audience: { internalAccess }, shareLinks } : {}),
+    ...(access === 'manager' ? { audience: { internalAccess, groups }, shareLinks } : {}),
     nextCursor: last ? base64url.encode(JSON.stringify([id, revision, last.path])) : undefined,
     entryPath: path,
     revisionMeta,
-    scope,
+    scope: audiencePreset({ visibility: row.visibility, internalAccess, hasGroups: groups.length > 0 }),
     internalAccess,
-    canTransfer: !!canTransfer,
+    groups,
+    shared: !!row.shared,
+    canTransfer: !!row.canTransfer,
   }
 }
 

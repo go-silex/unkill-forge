@@ -3,8 +3,9 @@ import type { Child } from 'hono/jsx'
 import { z } from 'zod'
 import type { Runtime } from '../../config'
 import { createOwnToken, listOwnTokens, revokeOwnToken } from '../../core/admin'
-import { internalAccessValues, requireMember } from '../../core/artefact-access'
+import { artefactAccessValues, internalAccessValues, requireMember } from '../../core/artefact-access'
 import { ArtefactError } from '../../core/artefact-error'
+import { maxGroupGrants } from '../../core/artefact-grants'
 import { artefactTagMaxLength } from '../../core/artefact-tags'
 import {
   AccessConfirmationError,
@@ -32,6 +33,7 @@ import {
 import { catalogueCounts, searchArtefacts } from '../../core/catalogue'
 import { galleryPreviewSlugs, previewPrefix } from '../../core/gallery-previews'
 import { galleryQueryLimit } from '../../core/gallery-search'
+import { groupSlug } from '../../core/groups'
 import type { BrowserSession, Member } from '../../core/index'
 import { purgeArtefact } from '../../core/purge'
 import { artefactPath, maxRedirectPrefix } from '../../core/read-path'
@@ -44,7 +46,7 @@ import { TagChips } from '../../tag-chips'
 import { manageError } from '../access'
 import { requireBrowserSession } from '../login'
 import { localClientPath } from '../oauth/local-client'
-import { artefactLabels } from './artefact-labels'
+import { artefactLabels, audienceLabel } from './artefact-labels'
 import { InactiveOwners, OwnerTransfer, ownerQuery, ownersPath } from './artefact-owners'
 import { AccessSettings, ManagerSettings, maxShareLabelLength, TagSettings } from './artefact-settings'
 import { CatalogueResults } from './catalogue-results'
@@ -82,7 +84,17 @@ const slug = z
   .max(64)
   .refine((value) => artefactPath(`/a/${value}`)?.slug === value)
 const visibility = z.enum(['private', 'public'])
-const access = z.enum(['private', 'internal', 'shared', 'public'])
+const access = z.enum(['private', 'internal', 'groups', 'shared', 'public'])
+const groupGrants = z
+  .string()
+  .transform((value) =>
+    value.split(/\r\n?|\n/).flatMap((line) => {
+      const grant = line.trim()
+      return grant ? [grant.split(/\s+/)] : []
+    }),
+  )
+  .pipe(z.array(z.tuple([z.string().regex(groupSlug), z.enum(artefactAccessValues)])).max(maxGroupGrants))
+  .transform((grants) => grants.map(([group, access]) => ({ group, access })))
 const revision = z
   .string()
   .regex(/^[1-9][0-9]*$/)
@@ -102,6 +114,7 @@ const artefactAction = z.discriminatedUnion('action', [
     action: z.literal('access'),
     visibility,
     internalAccess: z.enum(internalAccessValues),
+    groups: groupGrants.optional(),
     artefactId: id,
   }),
   z.strictObject({ action: z.literal('revoke-all'), artefactId: id, confirmedCount }),
@@ -271,7 +284,6 @@ adminPages.get(
     if (tag) params.set('tag', tag)
     if (rawView === view) params.set('view', view)
     const { config } = c.env
-    const labels = artefactLabels(config)
     const empty = nextCursor ? 'noNewMatches' : continued ? 'noMoreResults' : 'noResults'
     return page(
       c,
@@ -305,7 +317,7 @@ adminPages.get(
                   href={query.size ? `${cataloguePath}?${query}` : cataloguePath}
                   aria-current={choice === (selected ?? 'all') ? 'page' : undefined}
                 >
-                  {choice === 'internal' ? labels.internal : t(choice)}
+                  {audienceLabel(config, t, choice)}
                   {counts && (
                     <>
                       {' '}
@@ -365,12 +377,7 @@ adminPages.get(
       artefact.title,
       <>
         <div class="forge-detail__meta">
-          <AudienceBadges
-            config={config}
-            scope={artefact.scope}
-            shared={!!artefact.shareLinks?.length}
-            t={t}
-          />
+          <AudienceBadges config={config} scope={artefact.scope} shared={artefact.shared} t={t} />
           <span>
             {audience.owner}: {artefact.owner.name}{' '}
             {!artefact.owner.active && <Badge variant="warn">{audience.inactive}</Badge>}
@@ -537,19 +544,17 @@ adminPages.post(
       async (input) => {
         switch (input.action) {
           case 'access': {
-            const audience = await setAudience(
+            await setAudience(
               c.env,
               actor,
               currentSlug,
-              { visibility: input.visibility, internalAccess: input.internalAccess },
+              { visibility: input.visibility, internalAccess: input.internalAccess, groups: input.groups },
               input.artefactId,
             )
             const path =
-              actor.role !== 'admin' &&
-              audience.visibility === 'private' &&
-              audience.internalAccess === 'none'
-                ? await afterAccessChange(c.env, actor, currentSlug, input.artefactId)
-                : undefined
+              actor.role === 'admin'
+                ? undefined
+                : await afterAccessChange(c.env, actor, currentSlug, input.artefactId)
             return { message: 'accessSaved', path }
           }
           case 'revoke-all':
