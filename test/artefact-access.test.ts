@@ -132,6 +132,9 @@ it('enforces live audience changes on the read origin, Manage, and existing MCP 
     text: '<h1>Edited release notes</h1>',
     revision: 2,
   })
+  expect(await external('list_revisions', { slug })).toMatchObject({
+    revisions: [{ number: 2 }, { number: 1 }],
+  })
   expect(await external('create_share_link', { slug })).toMatchObject({ error: 'forbidden' })
   expect(await external('get_share_link', { id: share.id })).toMatchObject({ error: 'forbidden' })
   expect((await guest.request(`${path}/share-links/${share.id}`)).status).toBe(404)
@@ -141,6 +144,14 @@ it('enforces live audience changes on the read origin, Manage, and existing MCP 
   expect(await (await send(share.url)).text()).toBe('<h1>Edited release notes</h1>')
 
   expect((await owner.post(path, access('private', 'none'))).status).toBe(303)
+  expect(await external('publish', original)).toMatchObject({ error: 'forbidden' })
+  expect(await external('set_audience', { slug, internalAccess: 'reader' })).toMatchObject({
+    error: 'forbidden',
+  })
+  expect(
+    await external('create_uploads', { slug, files: [{ path: index, size: 1, sha256: 'a'.repeat(64) }] }),
+  ).toMatchObject({ error: 'forbidden' })
+  expect(await external('list_short_links')).toMatchObject({ error: 'forbidden' })
   expect((await owner.post(path, transfer(colleagueId))).status).toBe(303)
   expect(await manageAll('get_artefact', { slug })).toMatchObject({
     owner: { id: colleagueId, active: true },

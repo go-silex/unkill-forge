@@ -76,6 +76,13 @@ const uploadRequest = z.strictObject({
     )
     .optional(),
 })
+const externalTools = {
+  whoami: true,
+  list_artefacts: true,
+  get_artefact: true,
+  read_file: true,
+  list_revisions: true,
+}
 
 function requestError(status: number, code: ErrorCode, message: string, error: string) {
   return Response.json({ jsonrpc: '2.0', id: null, error: { code, message, data: { error } } }, { status })
@@ -378,6 +385,9 @@ export async function handleMcp(
   server.setRequestHandler(CallToolRequestSchema, ({ params }) => {
     const entry = tools.find((tool) => tool.definition.name === params.name)
     if (!entry) return result({ error: 'invalid_input', message: 'Unknown Forge tool' }, true)
+    if (member.affiliation === 'external' && !Object.hasOwn(externalTools, params.name)) {
+      return result({ error: 'forbidden', message: 'This tool requires internal membership' }, true)
+    }
     return entry.call(params.arguments)
   })
   const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true })
