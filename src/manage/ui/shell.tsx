@@ -15,6 +15,7 @@ const navGroups = [
     'content',
     [
       ['/artefacts', 'artefacts', 'member'],
+      ['/groups', 'groups', 'group-access'],
       ['/links', 'short', 'internal'],
     ],
   ],
@@ -36,6 +37,7 @@ export function ManageShell({
   member,
   path,
   pendingMembers,
+  hasManagedGroups,
   beforeTitle,
   lead,
   actions,
@@ -46,6 +48,7 @@ export function ManageShell({
   member: Member
   path: string
   pendingMembers: boolean
+  hasManagedGroups: boolean
   beforeTitle?: Child
   children: Child
 } & PageHead) {
@@ -58,7 +61,9 @@ export function ManageShell({
           const visible = links.filter(
             ([, label, minimum]) =>
               (minimum === 'member' ||
-                (minimum === 'internal' ? member.affiliation === 'internal' : member.role === 'admin')) &&
+                (minimum === 'internal' && member.affiliation === 'internal') ||
+                (minimum === 'group-access' && (member.affiliation === 'internal' || hasManagedGroups)) ||
+                (minimum === 'admin' && member.role === 'admin')) &&
               (label !== 'short' || config.shortOrigin),
           )
           return (
@@ -71,8 +76,15 @@ export function ManageShell({
                     href={href}
                     aria-current={path === href || path.startsWith(`${href}/`) ? 'page' : undefined}
                   >
-                    <NavIcon name={label === 'owners' ? 'members' : label} class="forge-nav__icon" />
-                    {label === 'short' ? t.short.manage.title : t[label]}
+                    <NavIcon
+                      name={label === 'owners' || label === 'groups' ? 'members' : label}
+                      class="forge-nav__icon"
+                    />
+                    {label === 'short'
+                      ? t.short.manage.title
+                      : label === 'groups'
+                        ? t.groups.title
+                        : t[label]}
                     {label === 'members' && pendingMembers && (
                       <span class="forge-nav__pending" role="img" aria-label={t.tray.pendingMembers} />
                     )}

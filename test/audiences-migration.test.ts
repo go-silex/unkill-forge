@@ -89,6 +89,7 @@ it('upgrades existing rows and keeps earlier named-column writes working during 
     emailVerified: true,
     adminEmails: [],
     inviteHash: 'old-invite',
+    flowGeneration: 0,
     now: Date.now(),
   })
   expect(admitted).toMatchObject({ status: 'active', role: 'member', affiliation: 'internal' })

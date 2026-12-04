@@ -8,7 +8,10 @@
 - Admins can invite or admit external members and transfer artefacts from inactive owners. External members cannot publish or manage API tokens or links.
 - Share links are managed separately from the audience. Short links to share URLs are visible only to Managers of the linked artefact.
 - Uploads can skip PUT only when the hash comes from a readable live artefact; other uploads must verify the bytes.
-- Upgrade: migration `0017` keeps the previous Worker running during rollout. Do not roll back once audiences protect access; revoke outstanding external invitations before any rollback. See the [upgrade guide](docs/self-hosting.md#upgrades-maintenance-and-backups).
+- Admins can create manual groups, choose their managers and add members of the group's affiliation. Group managers can see and remove members in their own groups without using the member directory.
+- Single-use invitation links can add new or existing members to manual groups. Changing affiliation or removing a member ends incompatible group access and invalidates affected invitations.
+- Internal members can discover groups in Manage and through `list_groups` in MCP.
+- Upgrade: apply `0017` and `0018` before activating the corresponding Workers. Wait for rollout to complete before using group invitations, and revoke outstanding group invitations before rolling back below `0018`. Do not roll back below `0017` once audiences protect access; see the [upgrade guide](docs/self-hosting.md#upgrades-maintenance-and-backups).
 
 ## v2.17.3 — 2026-12-04
 

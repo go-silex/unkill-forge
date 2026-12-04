@@ -1,6 +1,7 @@
 import { base64url } from 'jose'
 import type { Provider } from '../config'
 import { auditChange } from './audit'
+import { claimInvite } from './invite-admission'
 
 export { auditChange } from './audit'
 
@@ -113,6 +114,7 @@ type Admission = {
   adminEmails: readonly string[]
   autoJoinRole?: 'viewer' | 'publisher'
   inviteHash: string | null
+  flowGeneration: number
   now: number
 }
 
@@ -142,30 +144,7 @@ export async function admitIdentity(db: D1Database, input: Admission): Promise<M
       .bind(crypto.randomUUID(), now, JSON.stringify({ provider }), id),
     ...(input.inviteHash === null
       ? []
-      : [
-          db
-            .prepare(`UPDATE invites SET used_by = m.id, used_at = unixepoch('subsec') * 1000
-              FROM identities i JOIN members m ON m.id = i.member_id, members creator
-              WHERE token_hash = ? AND used_at IS NULL AND expires_at > unixepoch('subsec') * 1000 AND creator.id = invites.created_by
-              AND creator.status = 'active' AND creator.role = 'admin' AND creator.affiliation = 'internal'
-              AND i.provider = ? AND i.subject = ? AND m.status = 'pending' RETURNING role`)
-            .bind(input.inviteHash, provider, subject),
-          // D1 runs the batch on one connection: only the immediately preceding claim may admit.
-          db
-            .prepare(`UPDATE members SET (status, role, affiliation) = (
-                SELECT 'active', CASE WHEN role = 'admin' THEN 'admin'
-                  WHEN affiliation = 'external' THEN 'viewer' ELSE 'publisher' END, affiliation
-                FROM invites WHERE token_hash = ?1)
-              WHERE id = (SELECT used_by FROM invites WHERE token_hash = ?1) AND changes() = 1`)
-            .bind(input.inviteHash),
-          db
-            .prepare(`INSERT INTO audit_log (id, at, member_id, action, detail_json)
-              SELECT ?, used_at, used_by, 'invite.consume',
-                json_object('id', token_hash, 'role', CASE WHEN role = 'admin' THEN 'admin' ELSE 'member' END,
-                  'affiliation', affiliation)
-              FROM invites WHERE token_hash = ? AND changes() = 1`)
-            .bind(crypto.randomUUID(), input.inviteHash),
-        ]),
+      : claimInvite(db, input.inviteHash, provider, subject, input.flowGeneration)),
     ...(input.autoJoinRole === undefined
       ? []
       : [

@@ -25,7 +25,7 @@ export async function readBoundedBody(
 
 export const formBodyLimit = 32 * 1024
 
-export async function readForm(request: Request): Promise<URLSearchParams | null> {
+export async function readForm(request: Request, repeatedField?: string): Promise<URLSearchParams | null> {
   if (
     request.body &&
     request.headers.get('Content-Type')?.split(';', 1)[0].trim().toLowerCase() !==
@@ -35,7 +35,13 @@ export async function readForm(request: Request): Promise<URLSearchParams | null
   const bytes = await readBoundedBody(request, formBodyLimit)
   if (bytes === null) return null
   const form = new URLSearchParams(new TextDecoder().decode(bytes))
-  return new Set(form.keys()).size === form.size ? form : null
+  const seen = new Set<string>()
+  for (const name of form.keys()) {
+    if (name === repeatedField) continue
+    if (seen.has(name)) return null
+    seen.add(name)
+  }
+  return form
 }
 
 export function isDocumentNavigation(request: Request): boolean {

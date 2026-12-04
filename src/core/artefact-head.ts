@@ -32,8 +32,10 @@ export function decodeCursor<S extends z.ZodType>(cursor: string, schema: S): z.
   }
 }
 
+export const artefactSlug = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/
+
 export function checkSlug(slug: string) {
-  if (!/^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/.test(slug)) {
+  if (!artefactSlug.test(slug)) {
     throw new ArtefactError(
       'invalid_input',
       'Invalid slug; use 1–64 lowercase letters, digits or internal hyphens',
