@@ -258,6 +258,7 @@ async function callback(
     emailVerified: identity.emailVerified,
     adminEmails: runtime.config.adminEmails,
     inviteHash: flow.inviteHash,
+    flowGeneration: flow.generation,
     ...(provider.type === 'oidc' &&
       provider.autoJoinRole !== undefined && { autoJoinRole: provider.autoJoinRole }),
     now: validatedAt,

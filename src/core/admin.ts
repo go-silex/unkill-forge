@@ -110,19 +110,20 @@ async function applyMemberChange(
       RETURNING id`)
       .bind(action, role ?? null, now, id, actor, expected ?? null, affiliation ?? null, kind),
     auditChange(db, now, actor, `member.${action}`, { id, role, affiliation }),
-    // An invite stays valid only while its creator is an active admin (the claim and invite entry check this too):
-    // delete the creator's unused invites once that ends, auditing each like a manual revocation, with an ID
-    // shaped like crypto.randomUUID().
+    // Administrator-issued invites stop working when the creator is no longer an active administrator.
+    // Attribute their automatic revocations to the administrator who changed the member.
     db
       .prepare(`INSERT INTO audit_log (id, at, member_id, action, detail_json)
       SELECT lower(printf('%s-%s-4%s-%s%s-%s', hex(randomblob(4)), hex(randomblob(2)), substr(hex(randomblob(2)), 2),
         substr('89ab', 1 + (random() & 3), 1), substr(hex(randomblob(2)), 2), hex(randomblob(6)))),
         ?, ?, 'invite.revoke', json_object('id', token_hash)
-      FROM invites WHERE created_by = ? AND used_at IS NULL AND NOT EXISTS (SELECT 1 FROM members creator
+      FROM invites WHERE created_by = ? AND group_manager = 0 AND used_at IS NULL AND changes() = 1
+      AND NOT EXISTS (SELECT 1 FROM members creator
         WHERE creator.id = invites.created_by AND creator.status = 'active' AND creator.role = 'admin')`)
       .bind(now, actor, id),
     db
-      .prepare(`DELETE FROM invites WHERE created_by = ? AND used_at IS NULL AND NOT EXISTS (SELECT 1 FROM members creator
+      .prepare(`DELETE FROM invites WHERE created_by = ? AND group_manager = 0 AND used_at IS NULL AND changes() > 0
+      AND NOT EXISTS (SELECT 1 FROM members creator
         WHERE creator.id = invites.created_by AND creator.status = 'active' AND creator.role = 'admin')`)
       .bind(id),
   ])

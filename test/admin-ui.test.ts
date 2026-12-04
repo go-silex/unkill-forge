@@ -233,13 +233,13 @@ it('refuses every browser mutation without the manage origin and refuses insuffi
   }
   for (const [browser, name, role, expected] of [
     [viewer, 'viewer', /Member.*External/, [['Content', ['/artefacts']]]],
-    [publisher, 'publisher', /Member.*Internal/, [['Content', ['/artefacts']]]],
+    [publisher, 'publisher', /Member.*Internal/, [['Content', ['/artefacts', '/groups']]]],
     [
       owner,
       admin,
       /Admin.*Internal/,
       [
-        ['Content', ['/artefacts']],
+        ['Content', ['/artefacts', '/groups']],
         ['Administration', [members, bots, '/admin/owners', deleted, redirects]],
       ],
     ],

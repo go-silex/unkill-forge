@@ -19,6 +19,7 @@ import {
   revokeApiToken,
   summarizeBotCredentials,
 } from '../../core/admin'
+import { listInviteGroupChoices } from '../../core/groups'
 import { countInvites, createInvite, inviteKey, listInvites, revokeInvite } from '../../core/invites'
 import { adminCountLimit } from '../../core/pagination'
 import { publicHome } from '../../core/read-path'
@@ -29,6 +30,8 @@ import { isUnambiguousBrowserPath, manageError, PendingAccess, SignIn } from '..
 import { openInvite, requireBrowserSession, returnPath } from '../login'
 import { adminPages } from './admin-pages'
 import { flash } from './flash'
+import { groupPages } from './groups'
+import { InviteGroupFields } from './groups-invites'
 import { AdmissionFields, MemberActions, membersPath } from './member-actions'
 import { Action, Avatar, Badge, Fold, page, pageLink, Table, type UiContext } from './page'
 import { shareLinkPages } from './share-link-visits'
@@ -179,15 +182,23 @@ app.get(membersPath, async (c) => {
     inviteAfter: inviteCursor && inviteKey.test(inviteCursor) ? inviteCursor : undefined,
     removedAfter: idSchema.safeParse(c.req.query('removedAfter')).data,
   }
-  const [pending, active, removed, { invites, nextCursor: nextInvite }, memberCounts, inviteCount] =
-    await Promise.all([
-      listMembers(db, actor, { kind: 'human', status: 'pending', after: cursors.pendingAfter }),
-      listMembers(db, actor, { kind: 'human', status: 'active', after: cursors.after }),
-      listMembers(db, actor, { kind: 'human', status: 'removed', after: cursors.removedAfter }),
-      listInvites(db, actor, cursors.inviteAfter),
-      countHumanMembers(db, actor),
-      countInvites(db, actor),
-    ])
+  const [
+    pending,
+    active,
+    removed,
+    { invites, nextCursor: nextInvite },
+    memberCounts,
+    inviteCount,
+    inviteGroups,
+  ] = await Promise.all([
+    listMembers(db, actor, { kind: 'human', status: 'pending', after: cursors.pendingAfter }),
+    listMembers(db, actor, { kind: 'human', status: 'active', after: cursors.after }),
+    listMembers(db, actor, { kind: 'human', status: 'removed', after: cursors.removedAfter }),
+    listInvites(db, actor, cursors.inviteAfter),
+    countHumanMembers(db, actor),
+    countInvites(db, actor),
+    listInviteGroupChoices(db, actor),
+  ])
   const next = (key: keyof typeof cursors, cursor: string | undefined, section: string, label: string) =>
     cursor && pageLink(`${withQuery(membersPath, { ...cursors, [key]: cursor })}#${section}`, label)
   const actionColumn = common.admin.actions
@@ -282,6 +293,7 @@ app.get(membersPath, async (c) => {
             columns={[
               text.role,
               { folded: copy.affiliation },
+              { folded: common.groups.title },
               { folded: copy.created },
               { folded: text.expires },
               actionColumn,
@@ -296,15 +308,20 @@ app.get(membersPath, async (c) => {
                 </>
               )
               const expires = time(config, invite.expiresAt)
+              const groups = invite.groupNames.join(' · ') || '—'
               return (
                 <tr key={invite.id}>
                   <td>
                     <span>{roles[invite.role]}</span> <Badge variant="ok">{copy.valid}</Badge>
                     <Fold label={copy.affiliation}>{affiliations[invite.affiliation]}</Fold>
+                    <Fold label={common.groups.title}>{groups}</Fold>
                     <Fold label={copy.created}>{created}</Fold>
                     <Fold label={text.expires}>{expires}</Fold>
                   </td>
                   <td class="forge-col--folded">{affiliations[invite.affiliation]}</td>
+                  <td class="forge-col--folded" dir="auto">
+                    {groups}
+                  </td>
                   <td class="forge-col--folded">{created}</td>
                   <td class="forge-col--folded">{expires}</td>
                   <td>
@@ -351,6 +368,7 @@ app.get(membersPath, async (c) => {
           sheet={{ title: copy.invite, label: text.createInvite, cancel }}
         >
           <AdmissionFields config={config} />
+          <InviteGroupFields config={config} groups={inviteGroups} />
         </Action>
       ),
     },
@@ -368,13 +386,15 @@ app.post(membersPath, async (c) => {
     actor,
     common: { membership },
   } = admin
-  const fields = await readForm(c.req.raw)
+  const fields = await readForm(c.req.raw, 'groupId')
   const form = memberAction.safeParse(fields ? Object.fromEntries(fields) : null)
-  if (!form.success) return manageError(config, 400, text.invalidMemberAction, { home: '/artefacts' })
+  const groupIds = z.array(idSchema).safeParse(fields?.getAll('groupId'))
+  if (!form.success || !groupIds.success || (groupIds.data.length && form.data.action !== 'create-invite'))
+    return manageError(config, 400, text.invalidMemberAction, { home: '/artefacts' })
   const { data } = form
   const now = Date.now()
   if (data.action === 'create-invite') {
-    const token = await createInvite(db, actor, data.role, data.affiliation, now)
+    const token = await createInvite(db, actor, data.role, data.affiliation, now, groupIds.data)
     if (!token) return flash(c, session, membersPath, text.inviteNotAllowed)
     const url = `${config.manageOrigin}/invite/${token}`
     return flash(c, session, membersPath, text.inviteCreated, { secret: url, recorded: true })
@@ -681,6 +701,7 @@ app.post(botsPath, async (c) => {
 })
 
 app.route('/', adminPages)
+app.route('/', groupPages)
 app.route('/', shareLinkPages)
 app.route('/', shortLinkPages)
 

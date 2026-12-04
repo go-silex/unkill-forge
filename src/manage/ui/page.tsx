@@ -3,13 +3,12 @@ import { html, raw } from 'hono/html'
 import type { Child } from 'hono/jsx'
 import type { Config, Runtime } from '../../config'
 import type { BrowserSession } from '../../core'
-import { hasPendingMembers, isAdmin } from '../../core/admin'
 import type { CatalogueAccess, CatalogueEntry } from '../../core/catalogue'
-import { takeUiFlash } from '../../core/ui-flash'
 import { type AdminTranslate, messages } from '../../i18n'
 import { artefactLabels } from './artefact-labels'
 import { avatarInitials } from './avatar'
 import { CopyField, copyScript } from './copy'
+import { managedGroupsLink, navigationFlash, pendingBadge } from './page-navigation'
 import { searchScript } from './search-script'
 import { ManageShell, type PageHead } from './shell'
 
@@ -212,43 +211,6 @@ export function Notice({
   )
 }
 
-// The badge is optional: when its query fails, the page and its one-time notice render without it.
-async function pendingBadge(db: D1Database, member: BrowserSession['member']) {
-  if (!isAdmin(member)) return false
-  try {
-    return await hasPendingMembers(db)
-  } catch (error) {
-    console.error('Forge pending-members badge unavailable', error instanceof Error ? error.name : 'unknown')
-    return false
-  }
-}
-
-async function navigationFlash(c: UiContext, session: BrowserSession, artefactId?: string) {
-  const request = c.req.raw
-  if (
-    request.method !== 'GET' ||
-    request.headers.get('Sec-Fetch-Mode') !== 'navigate' ||
-    request.headers.get('Sec-Fetch-Dest') !== 'document'
-  )
-    return null
-
-  const { pathname, search } = new URL(request.url)
-  // Keep the exact spelling and order of the remaining query, rather than re-encoding it.
-  const query = search.slice(1).split('&')
-  const index = query.findIndex((part) => part.startsWith('flash-id='))
-  if (index === -1) return null
-  const id = query[index].slice('flash-id='.length)
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id)) return null
-  query.splice(index, 1)
-  return takeUiFlash(
-    c.env,
-    session,
-    id,
-    query.length ? `${pathname}?${query.join('&')}` : pathname,
-    artefactId,
-  )
-}
-
 export async function page(
   c: UiContext,
   session: BrowserSession,
@@ -257,15 +219,17 @@ export async function page(
   {
     beforeTitle,
     flashArtefactId,
+    flashGroupId,
     ...head
-  }: PageHead & { beforeTitle?: Child; flashArtefactId?: string } = {},
+  }: PageHead & { beforeTitle?: Child; flashArtefactId?: string; flashGroupId?: string } = {},
 ) {
   const { config, env } = c.env
   const t = messages(config)
   const { member } = session
-  const [notice, pendingMembers] = await Promise.all([
-    navigationFlash(c, session, flashArtefactId),
+  const [notice, pendingMembers, hasManagedGroups] = await Promise.all([
+    navigationFlash(c, session, flashArtefactId, flashGroupId),
     pendingBadge(env.DB, member),
+    managedGroupsLink(env.DB, member),
   ])
   const secret = notice?.secret
   return c.html(
@@ -276,6 +240,7 @@ export async function page(
         member={member}
         path={c.req.path}
         pendingMembers={pendingMembers}
+        hasManagedGroups={hasManagedGroups}
         beforeTitle={beforeTitle}
         {...head}
       >

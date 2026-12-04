@@ -1,6 +1,7 @@
 import { CompactEncrypt, compactDecrypt } from 'jose'
 import type { Config, Runtime } from '../config'
 import { accessRankSql } from './artefact-access'
+import { manageGroupSql } from './group-access'
 import type { BrowserSession } from './index'
 
 const encoder = new TextEncoder()
@@ -13,9 +14,13 @@ const takeFlashSql = `DELETE FROM ui_flashes
     WHERE s.id_hash = ?1 AND s.expires_at > ?4 AND s.revoked_at IS NULL AND s.generation = m.generation
     AND m.status = 'active' AND m.role = ui_flashes.role AND m.affiliation = ?3
     AND CASE WHEN m.role = 'admin' THEN 'admin' ELSE 'member' END = ?6
-    AND (secret_sealed IS NULL OR (artefact_id IS ?7 AND (?7 IS NULL OR EXISTS (
-      SELECT 1 FROM artefacts a WHERE a.id = ?7 AND a.deleted_at IS NULL AND ${flashArtefactRank} = 3
-    )))))
+    AND (secret_sealed IS NULL OR (artefact_id IS ?7 AND group_id IS ?8
+      AND (?7 IS NULL OR EXISTS (
+        SELECT 1 FROM artefacts a WHERE a.id = ?7 AND a.deleted_at IS NULL AND ${flashArtefactRank} = 3
+      ))
+      AND (?8 IS NULL OR EXISTS (
+        SELECT 1 FROM groups g WHERE g.id = ?8 AND ${manageGroupSql('g', 's.member_id')}
+      )))))
   RETURNING message, secret_sealed AS sealed, role`
 
 function flashKey(config: Config) {
@@ -36,6 +41,7 @@ export async function putUiFlash(
   message: string,
   secret?: string,
   artefactId?: string,
+  groupId?: string,
 ) {
   const id = crypto.randomUUID()
   const { affiliation } = session.member
@@ -50,11 +56,14 @@ export async function putUiFlash(
     .first<string>('role')
   if (!role) throw new Error('Flash session is no longer active')
   const scope = artefactId ?? null
+  const groupScope = groupId ?? null
   const sealed =
     secret === undefined
       ? null
       : await new CompactEncrypt(
-          encoder.encode(JSON.stringify([id, session.idHash, path, role, secret, affiliation, scope])),
+          encoder.encode(
+            JSON.stringify([id, session.idHash, path, role, secret, affiliation, scope, groupScope]),
+          ),
         )
           .setProtectedHeader({ alg: 'dir', enc: 'A256GCM' })
           .encrypt(await flashKey(config))
@@ -64,12 +73,12 @@ export async function putUiFlash(
       (SELECT id FROM ui_flashes WHERE expires_at <= ? ORDER BY expires_at LIMIT 32)`)
       .bind(now),
     db
-      .prepare(`INSERT INTO ui_flashes (id, session_hash, path, role, message, secret_sealed, expires_at, affiliation, artefact_id)
-      SELECT ?1, s.id_hash, ?2, m.role, ?3, ?4, ?5 + 120000, m.affiliation, ?6
+      .prepare(`INSERT INTO ui_flashes (id, session_hash, path, role, message, secret_sealed, expires_at, affiliation, artefact_id, group_id)
+      SELECT ?1, s.id_hash, ?2, m.role, ?3, ?4, ?5 + 120000, m.affiliation, ?6, ?10
       FROM sessions s JOIN members m ON m.id = s.member_id
       WHERE s.id_hash = ?7 AND s.expires_at > ?5 AND s.revoked_at IS NULL AND s.generation = m.generation
       AND m.status = 'active' AND m.role = ?8 AND m.affiliation = ?9`)
-      .bind(id, path, message, sealed, now, scope, session.idHash, role, affiliation),
+      .bind(id, path, message, sealed, now, scope, session.idHash, role, affiliation, groupScope),
   ])
   if (stored.meta.changes !== 1) throw new Error('Flash session is no longer active')
   return id
@@ -81,13 +90,15 @@ export async function takeUiFlash(
   id: string,
   path: string,
   artefactId?: string,
+  groupId?: string,
 ) {
   if (session.member.status !== 'active') return null
   const { role, affiliation } = session.member
   const scope = artefactId ?? null
+  const groupScope = groupId ?? null
   const notice = await db
     .prepare(takeFlashSql)
-    .bind(session.idHash, path, affiliation, Date.now(), id, role, scope)
+    .bind(session.idHash, path, affiliation, Date.now(), id, role, scope, groupScope)
     .first<{ message: string; sealed: string | null; role: string }>()
   if (!notice) return null
   let secret: string | undefined
@@ -104,6 +115,7 @@ export async function takeUiFlash(
       value,
       sealedAffiliation = 'internal',
       sealedScope = null,
+      sealedGroup = null,
     ] = JSON.parse(decoder.decode(plaintext))
     if (
       flashId === id &&
@@ -111,7 +123,8 @@ export async function takeUiFlash(
       destination === path &&
       storedRole === notice.role &&
       sealedAffiliation === affiliation &&
-      sealedScope === scope
+      sealedScope === scope &&
+      sealedGroup === groupScope
     )
       secret = value
   }

@@ -22,7 +22,7 @@ function RoleSelect({ config, value = 'member' }: { config: Config; value?: Role
   )
 }
 
-function AffiliationSelect({ config, value = 'internal' }: { config: Config; value?: Affiliation }) {
+export function AffiliationSelect({ config, value = 'internal' }: { config: Config; value?: Affiliation }) {
   const { membership, affiliations } = messages(config)
   return (
     <label>

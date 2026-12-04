@@ -1,3 +1,4 @@
+import { enGroups, frGroups } from './i18n-groups'
 import { enMembership, frMembership } from './i18n-membership'
 import { enNoticeTone, enRecorded, frNoticeTone, frRecorded } from './i18n-notices'
 import { enRead, frRead } from './i18n-read'
@@ -125,6 +126,7 @@ const en = {
     metadataUnavailable: 'Client metadata unavailable',
   },
   membership: enMembership,
+  groups: enGroups,
   robots: {
     lead: 'Manage robots and their credentials for unattended access.',
     empty: 'No robots yet.',
@@ -445,6 +447,7 @@ const fr: typeof en = {
     metadataUnavailable: 'Métadonnées du client indisponibles',
   },
   membership: frMembership,
+  groups: frGroups,
   robots: {
     lead: 'Gérez les robots et leurs identifiants pour les accès automatisés.',
     empty: 'Aucun robot pour le moment.',

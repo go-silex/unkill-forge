@@ -31,6 +31,7 @@ function signIn(subject: string, inviteHash: string | null = null, autoJoinRole?
     adminEmails: ['owner@example.com'],
     autoJoinRole,
     inviteHash,
+    flowGeneration: 0,
     now: Date.now(),
   })
 }

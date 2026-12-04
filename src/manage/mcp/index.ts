@@ -20,7 +20,6 @@ import {
   editFile,
   getArtefact,
   getShareLink,
-  listArtefacts,
   listRevisions,
   listShareLinks,
   publish,
@@ -40,6 +39,7 @@ import { shareLinkStats } from '../../core/share-link-stats'
 import { checkUploadCount, createUploads } from '../../core/uploads'
 import { maxStatsDays } from '../../core/visits'
 import { MAX_ARTEFACT_FILES } from '../../settings'
+import { catalogueTools } from './catalogue'
 import { mcpInstructions } from './instructions'
 import { shortLinkTools } from './short-links'
 import { result, tool } from './tool'
@@ -201,13 +201,7 @@ export async function handleMcp(
       },
       true,
     ),
-    tool(
-      'list_artefacts',
-      'Find readable artefacts by slug, title or tag. Results include their owner and your access. Use nextCursor with the same filters for more.',
-      z.strictObject({ query: z.string().max(200).optional(), tag: tag.optional(), cursor }),
-      (input) => listArtefacts(runtime, member, input.query, input.cursor, input.tag),
-      true,
-    ),
+    ...catalogueTools(runtime, member, cursor, tag),
     tool(
       'get_artefact',
       'Inspect the head, owner, your access, tags, files and entry URL. Managers also see the audience and keyless share-link metadata. Keep the revision for conditional writes.',
