@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.18.0 — 2026-12-05
 
 - Private artefacts now have an owner and configurable internal access; Manage and MCP list only artefacts the member can read.
 - Internal members, including former viewers, can publish and create API tokens. Previously disabled human viewer tokens are revoked; issue new tokens if needed.
