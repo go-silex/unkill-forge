@@ -605,7 +605,7 @@ it('serves current raster previews without exposing private artefacts or active 
   const { send, idp, owner, call } = await fixture(
     runtime({
       PUBLIC_INDEX: 'true',
-      AUTH_PROVIDERS: JSON.stringify([{ ...provider, autoJoinRole: undefined }]),
+      AUTH_PROVIDERS: JSON.stringify([{ ...provider, autoJoin: false }]),
     }),
   )
   const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X+uoAAAAASUVORK5CYII='
@@ -684,7 +684,7 @@ it('serves current raster previews without exposing private artefacts or active 
 
 it('distinguishes anonymous, pending, internal, external and removed canonical readers', async () => {
   const { send, idp, owner } = await fixture(
-    runtime({ AUTH_PROVIDERS: JSON.stringify([{ ...provider, autoJoinRole: undefined }]) }),
+    runtime({ AUTH_PROVIDERS: JSON.stringify([{ ...provider, autoJoin: false }]) }),
   )
   const anonymous = new Browser(send)
   await start(anonymous)

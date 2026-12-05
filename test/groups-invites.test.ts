@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { forgeTools, oauthAccess } from './audience-fixtures'
 import {
   addMember,
@@ -75,6 +75,38 @@ it('skips an active member of the other affiliation and a removed identity befor
   expect((await access('whoami')).member).toEqual(before.member)
   expect(await page(manager.browser, group.path)).toContain('existing-collaborator')
   expect((await send(link)).status).toBe(404)
+})
+
+it('joins both groups when two eligible invitations finish after both sign-ins have started', async () => {
+  const started = Date.now()
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(started)
+  const fixture = await managedGroup()
+  const { send, idp, owner, group, manager } = fixture
+  const other = await createGroup(owner, 'binding', 'Binding collaborators')
+  await groupChange(owner, other, 'add-manager', { memberId: manager.id })
+  await addMember(fixture, 'returning-collaborator')
+  const first = new Browser(send)
+  const second = new Browser(send)
+  const firstCallback = await inviteCallback(
+    first,
+    idp,
+    await groupInvite(manager.browser, group),
+    'returning-collaborator',
+  )
+  const secondCallback = await inviteCallback(
+    second,
+    idp,
+    await groupInvite(manager.browser, other),
+    'returning-collaborator',
+  )
+
+  vi.setSystemTime(started + 100)
+  expect((await first.request(firstCallback)).status).toBe(302)
+  vi.setSystemTime(started + 200)
+  expect((await second.request(secondCallback)).status).toBe(302)
+  expect(await page(manager.browser, group.path)).toContain('returning-collaborator')
+  expect(await page(manager.browser, other.path)).toContain('returning-collaborator')
 })
 
 it.each(['revoke-invite', 'remove-manager', 'delete'] as const)(

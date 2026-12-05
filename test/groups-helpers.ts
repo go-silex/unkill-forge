@@ -44,9 +44,7 @@ export function identity(subject: string): IdentityClaims {
 export async function groupFixture(overrides: Parameters<typeof runtime>[0] = {}): Promise<GroupFixture> {
   const send = runtime({
     ADMIN_EMAILS: identity(admin).userinfo.email,
-    AUTH_PROVIDERS: JSON.stringify([
-      { ...provider, hostedDomains: ['example.com'], autoJoinRole: undefined },
-    ]),
+    AUTH_PROVIDERS: JSON.stringify([{ ...provider, hostedDomains: ['example.com'], autoJoin: false }]),
     ...overrides,
   })
   const idp = mockProvider()

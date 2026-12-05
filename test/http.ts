@@ -22,7 +22,7 @@ export const provider = {
   label: 'Test team',
   issuer,
   clientId,
-  autoJoinRole: 'viewer',
+  autoJoin: true,
   requireClaims: { email_verified: true, active_member: true },
   hostedDomains: ['example.test'],
   sessionMaxHours: 1,

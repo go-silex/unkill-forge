@@ -9,6 +9,7 @@ import {
   type Role,
   randomSecret,
 } from './index'
+import { applyMemberChange, type MemberChange } from './member-change'
 import { adminCountLimit, adminPageSize, trimLookahead } from './pagination'
 
 export function isAdmin(member: Member): boolean {
@@ -62,8 +63,6 @@ export async function hasPendingMembers(db: D1Database): Promise<boolean> {
   return row?.pending === 1
 }
 
-type MemberChange = 'admit' | 'role' | 'affiliation' | 'remove' | 'reinstate'
-
 export async function changeMember(
   db: D1Database,
   actor: string,
@@ -73,62 +72,9 @@ export async function changeMember(
   now: number,
   expected?: 'pending' | 'active',
   affiliation?: Affiliation,
+  githubProviders?: readonly string[],
 ): Promise<boolean> {
-  return applyMemberChange(db, actor, id, action, now, 'human', expected, role, affiliation)
-}
-
-async function applyMemberChange(
-  db: D1Database,
-  actor: string,
-  id: string,
-  action: MemberChange,
-  now: number,
-  kind: Member['kind'],
-  expected?: 'pending' | 'active',
-  role?: Role,
-  affiliation?: Affiliation,
-): Promise<boolean> {
-  // Bootstrap runs once per instance, so the same statement refuses to remove or demote the last active admin.
-  const [result] = await db.batch([
-    db
-      .prepare(`UPDATE members SET
-      status = CASE ?1 WHEN 'remove' THEN 'removed' WHEN 'admit' THEN 'active' WHEN 'reinstate' THEN 'active' ELSE status END,
-      role = CASE WHEN ?1 = 'remove' THEN role WHEN ?2 = 'admin' OR (?2 IS NULL AND role = 'admin') THEN 'admin'
-        WHEN COALESCE(?7, affiliation) = 'external' THEN 'viewer' ELSE 'publisher' END,
-      affiliation = COALESCE(?7, affiliation), removed_at = CASE WHEN ?1 = 'remove' THEN ?3 ELSE removed_at END
-      WHERE id = ?4 AND kind = ?8 AND EXISTS (SELECT 1 FROM members actor WHERE actor.id = ?5
-        AND actor.status = 'active' AND actor.role = 'admin' AND actor.affiliation = 'internal')
-      AND (?1 = 'role' AND status = 'active' AND ?2 IS NOT NULL
-        OR ?1 = 'affiliation' AND status = 'active' AND ?7 <> affiliation
-        OR ?1 = 'admit' AND status = 'pending' AND ?2 IS NOT NULL AND ?7 IS NOT NULL
-        OR ?1 = 'remove' AND status <> 'removed' OR ?1 = 'reinstate' AND status = 'removed')
-      AND NOT (COALESCE(?2, role) = 'admin' AND COALESCE(?7, affiliation) = 'external')
-      AND (?6 IS NULL OR status = ?6)
-      AND NOT (status = 'active' AND role = 'admin' AND (?1 = 'remove' OR ?2 IS 'member')
-        AND NOT EXISTS (SELECT 1 FROM members other WHERE other.id <> ?4 AND other.status = 'active'
-          AND other.role = 'admin'))
-      RETURNING id`)
-      .bind(action, role ?? null, now, id, actor, expected ?? null, affiliation ?? null, kind),
-    auditChange(db, now, actor, `member.${action}`, { id, role, affiliation }),
-    // Administrator-issued invites stop working when the creator is no longer an active administrator.
-    // Attribute their automatic revocations to the administrator who changed the member.
-    db
-      .prepare(`INSERT INTO audit_log (id, at, member_id, action, detail_json)
-      SELECT lower(printf('%s-%s-4%s-%s%s-%s', hex(randomblob(4)), hex(randomblob(2)), substr(hex(randomblob(2)), 2),
-        substr('89ab', 1 + (random() & 3), 1), substr(hex(randomblob(2)), 2), hex(randomblob(6)))),
-        ?, ?, 'invite.revoke', json_object('id', token_hash)
-      FROM invites WHERE created_by = ? AND group_manager = 0 AND used_at IS NULL AND changes() = 1
-      AND NOT EXISTS (SELECT 1 FROM members creator
-        WHERE creator.id = invites.created_by AND creator.status = 'active' AND creator.role = 'admin')`)
-      .bind(now, actor, id),
-    db
-      .prepare(`DELETE FROM invites WHERE created_by = ? AND group_manager = 0 AND used_at IS NULL AND changes() > 0
-      AND NOT EXISTS (SELECT 1 FROM members creator
-        WHERE creator.id = invites.created_by AND creator.status = 'active' AND creator.role = 'admin')`)
-      .bind(id),
-  ])
-  // D1's change count also includes credential revocations from member triggers.
-  return result.results.length === 1
+  return applyMemberChange(db, actor, id, action, now, 'human', expected, role, affiliation, githubProviders)
 }
 
 export async function createBot(db: D1Database, actor: string, name: string, now: number): Promise<boolean> {
@@ -221,9 +167,11 @@ export async function listOwnTokens(db: D1Database, actor: string, after = '') {
   return { tokens, nextCursor: trimLookahead(tokens, 50)?.id }
 }
 
+type CredentialIssuer = { id: string; generation: number }
+
 export async function createApiToken(
   db: D1Database,
-  actor: string,
+  actor: CredentialIssuer,
   memberId: string,
   name: string,
   now: number,
@@ -232,13 +180,13 @@ export async function createApiToken(
   return issued?.ownerName != null ? { token: issued.token, ownerName: issued.ownerName } : null
 }
 
-export async function createOwnToken(db: D1Database, actor: string, name: string, now: number) {
-  return (await createToken(db, actor, actor, name, now, true))?.token ?? null
+export async function createOwnToken(db: D1Database, actor: CredentialIssuer, name: string, now: number) {
+  return (await createToken(db, actor, actor.id, name, now, true))?.token ?? null
 }
 
 async function createToken(
   db: D1Database,
-  actor: string,
+  actor: CredentialIssuer,
   memberId: string,
   name: string,
   now: number,
@@ -252,10 +200,21 @@ async function createToken(
       SELECT ?1, target.id, ?2, ?3, ?4, ?5 FROM members target JOIN members actor ON actor.id = ?6
       WHERE target.id = ?7 AND target.status = 'active' AND actor.status = 'active'
       AND target.affiliation = 'internal' AND actor.affiliation = 'internal'
+      AND actor.generation = ?9
       AND (?8 = 1 AND target.id = actor.id OR ?8 = 0 AND target.kind = 'bot' AND actor.role = 'admin')
       RETURNING CASE WHEN ?8 = 0 THEN (SELECT name FROM members WHERE id = ?7) END AS ownerName`)
-      .bind(id, name, token.slice(0, 12), await hashSecret(token), now, actor, memberId, Number(own)),
-    auditChange(db, now, actor, 'token.create', { id, memberId }),
+      .bind(
+        id,
+        name,
+        token.slice(0, 12),
+        await hashSecret(token),
+        now,
+        actor.id,
+        memberId,
+        Number(own),
+        actor.generation,
+      ),
+    auditChange(db, now, actor.id, 'token.create', { id, memberId }),
   ])
   const issued = result.results[0]
   return issued ? { token, ownerName: issued.ownerName } : null

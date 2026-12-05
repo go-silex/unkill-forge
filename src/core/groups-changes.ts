@@ -1,9 +1,11 @@
+import type { Provider } from '../config'
 import { artefactSlug } from './artefact-head'
 import { auditChange } from './audit'
 import { groupAdminSql, manageGroupSql, managerAffiliationSql } from './group-access'
 import type { Affiliation } from './index'
 
 type GroupKey = { id: string; slug: string }
+type NewGroup = { slug: string; name: string; affiliation: Affiliation; provider: string | null }
 type GroupChange =
   | { action: 'rename'; name: string }
   | { action: 'delete' }
@@ -18,8 +20,8 @@ const memberAffiliation = 'm.affiliation = g.affiliation'
 const managerAffiliation = managerAffiliationSql('g', 'm')
 
 const createSql = [
-  'INSERT INTO groups (id, slug, name, affiliation, created_by, created_at)',
-  'SELECT ?2, ?3, ?4, ?5, ?1, ?6 WHERE',
+  'INSERT INTO groups (id, slug, name, affiliation, provider, created_by, created_at)',
+  'SELECT ?2, ?3, ?4, ?5, ?6, ?1, ?7 WHERE',
   admin,
   'ON CONFLICT(slug) DO NOTHING RETURNING id',
 ].join(' ')
@@ -85,25 +87,31 @@ function validName(name: string) {
   return name.length >= 1 && name.length <= 100 && !name.includes('\0')
 }
 
+export function supportsGroupSync(provider: Provider) {
+  return provider.type === 'oidc' && !!provider.groupsClaim
+}
+
 export async function createGroup(
   db: D1Database,
   actorId: string,
-  { slug, name, affiliation }: { slug: string; name: string; affiliation: Affiliation },
+  { slug, name, affiliation, provider }: NewGroup,
+  providers: readonly Provider[],
   now: number,
-): Promise<boolean> {
+): Promise<'created' | 'conflict' | 'invalid'> {
   name = name.trim()
   if (
     !artefactSlug.test(slug) ||
     !validName(name) ||
-    (affiliation !== 'internal' && affiliation !== 'external')
+    (affiliation !== 'internal' && affiliation !== 'external') ||
+    (provider !== null && !providers.some((entry) => entry.id === provider && supportsGroupSync(entry)))
   )
-    return false
+    return 'invalid'
   const id = crypto.randomUUID()
   const [result] = await db.batch([
-    db.prepare(createSql).bind(actorId, id, slug, name, affiliation, now),
-    auditChange(db, now, actorId, 'group.create', { id, slug, name, affiliation }),
+    db.prepare(createSql).bind(actorId, id, slug, name, affiliation, provider, now),
+    auditChange(db, now, actorId, 'group.create', { id, slug, name, affiliation, provider }),
   ])
-  return result.results.length === 1
+  return result.results.length === 1 ? 'created' : 'conflict'
 }
 
 export async function changeGroup(

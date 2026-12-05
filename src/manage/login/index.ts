@@ -1,11 +1,10 @@
 import { base64url } from 'jose'
 import { calculatePKCECodeChallenge } from 'oauth4webapi'
 import type { Provider, Runtime } from '../../config'
+import { startIdentitySession } from '../../core/admission'
 import {
-  admitIdentity,
   type BrowserSession,
   consumeFlow,
-  createSession,
   hashSecret,
   putFlow,
   randomSecret,
@@ -19,12 +18,12 @@ import { consumeInviteContext, createInviteContext, inviteKey } from '../../core
 import { formBodyLimit, isDocumentNavigation, readBoundedBody, readCookie, writeCookie } from '../../http'
 import { messages } from '../../i18n'
 import { isUnambiguousBrowserPath, manageError } from '../access'
+import { IdentityDenied } from './provider-claims'
 import {
   authorizationEndpoint,
   discover,
   githubIdentity,
   type Identity,
-  IdentityDenied,
   InteractionRequired,
   InvalidProviderResponse,
   oidcIdentity,
@@ -209,17 +208,16 @@ async function callback(
     }
     if (error instanceof IdentityDenied || error instanceof SessionDenied) {
       if (!previous) return loginError(runtime, 401, text.loginRefused)
-      const now = Date.now()
       if (error instanceof IdentityDenied) {
         await recordRevocation(db, {
           provider: provider.id,
           jti: `revalidation:${randomSecret()}`,
           subject: previous.subject,
           sid: null,
-          now,
+          now: Date.now(),
         })
       } else {
-        await revokeSession(db, previous.idHash, now)
+        await revokeSession(db, previous.idHash, Date.now())
       }
       return loginError(runtime, 401, text.loginRequired, writeCookie(sessionCookie, '', 0))
     }
@@ -229,20 +227,29 @@ async function callback(
 
   const path = returnPath(flow.returnPath, runtime.config.manageOrigin)
   const validatedAt = Date.now()
+  const accessRequests = provider.type !== 'oidc' || provider.accessRequests
   if (previous) {
-    if (
-      !(await revalidateSession(db, {
-        idHash: previous.idHash,
-        provider: provider.id,
-        subject: previous.subject,
-        sid: identity.sid,
-        now: validatedAt,
-        flowCreatedAt: flow.createdAt,
-      }))
-    ) {
+    const outcome = await revalidateSession(db, {
+      idHash: previous.idHash,
+      provider: provider.id,
+      subject: previous.subject,
+      sid: identity.sid,
+      now: validatedAt,
+      flowCreatedAt: flow.createdAt,
+      accessRequests,
+      affiliation: identity.affiliation,
+      groups: identity.groups,
+    })
+    if (outcome === 'claim-denied')
+      return loginError(runtime, 401, text.loginRequired, writeCookie(sessionCookie, '', 0))
+    if (outcome === 'stale') {
       const current = await readSession(db, previous.idHash, Date.now())
+      if (current?.member.status === 'pending' && !accessRequests) {
+        await revokeSession(db, current.idHash, Date.now())
+        return loginError(runtime, 403, text.loginRefused, writeCookie(sessionCookie, '', 0))
+      }
       if (current) {
-        if (current.validatedAt >= flow.createdAt) return respond(302, null, path)
+        if (current.validatedAt >= validatedAt) return respond(302, null, path)
         return loginError(runtime, 401, text.invalidSession)
       }
       return loginError(runtime, 401, text.invalidSession, writeCookie(sessionCookie, '', 0))
@@ -250,38 +257,24 @@ async function callback(
     return respond(302, null, path)
   }
 
-  const member = await admitIdentity(db, {
+  const session = randomSecret()
+  const cap = provider.sessionMaxHours * 3_600_000
+  const member = await startIdentitySession(db, {
+    ...identity,
     provider: provider.id,
-    subject: identity.subject,
-    name: identity.name,
-    email: identity.email,
-    emailVerified: identity.emailVerified,
     adminEmails: runtime.config.adminEmails,
     inviteHash: flow.inviteHash,
     flowGeneration: flow.generation,
-    ...(provider.type === 'oidc' &&
-      provider.autoJoinRole !== undefined && { autoJoinRole: provider.autoJoinRole }),
+    flowCreatedAt: flow.createdAt,
+    autoJoin:
+      provider.type === 'oidc' && provider.autoJoin && (!provider.internal || identity.affiliation !== null),
+    accessRequests,
+    sessionHash: await hashSecret(session),
+    expiresAt: validatedAt + cap,
     now: validatedAt,
   })
-  if (member.status === 'removed') return loginError(runtime, 403, text.loginRefused)
-  const session = randomSecret()
-  const cap = provider.sessionMaxHours * 3_600_000
-  if (
-    !(await createSession(db, {
-      idHash: await hashSecret(session),
-      memberId: member.id,
-      provider: provider.id,
-      subject: identity.subject,
-      sid: identity.sid,
-      authTime: identity.authTime,
-      createdAt: validatedAt,
-      validatedAt,
-      expiresAt: validatedAt + cap,
-      flowCreatedAt: flow.createdAt,
-      flowGeneration: flow.generation,
-    }))
-  )
-    return loginError(runtime, 401, text.loginRefused)
+  if (typeof member === 'string')
+    return loginError(runtime, member === 'refused' ? 403 : 401, text.loginRefused)
   const priorCookie = readOpaqueCookie(req, sessionCookie)
   if (priorCookie) await revokeSession(db, await hashSecret(priorCookie), validatedAt)
   return respond(302, null, path, writeCookie(sessionCookie, session, Math.floor(cap / 1_000)))

@@ -49,7 +49,13 @@ export function AdmissionFields({ config, affiliation }: { config: Config; affil
   )
 }
 
-export function MemberActions({ config, member }: { config: Config; member: Member }) {
+export function MemberActions({
+  config,
+  member,
+}: {
+  config: Config
+  member: Member & { provider: string | null }
+}) {
   const {
     legacy,
     membership,
@@ -64,6 +70,9 @@ export function MemberActions({ config, member }: { config: Config; member: Memb
     )
   }
   const awaiting = member.status === 'pending'
+  const mayRequireSignIn =
+    member.provider !== null &&
+    !config.providers.some((provider) => provider.type === 'github' && provider.id === member.provider)
   const removeLabel = awaiting ? membership.refuse : legacy.remove
   return (
     <div class="forge-row-actions">
@@ -76,6 +85,7 @@ export function MemberActions({ config, member }: { config: Config; member: Memb
           sheet={{ title: membership.approveTitle(member.name), label: membership.approve, cancel }}
         >
           <AdmissionFields config={config} affiliation={member.affiliation} />
+          {mayRequireSignIn && <p class="forge-admin-meta">{membership.adminCredentialsNotice}</p>}
         </Action>
       ) : (
         <>
@@ -88,6 +98,9 @@ export function MemberActions({ config, member }: { config: Config; member: Memb
               sheet={{ title: membership.changeRoleTitle(member.name), label: legacy.changeRole, cancel }}
             >
               <RoleSelect config={config} value={member.role} />
+              {member.role !== 'admin' && mayRequireSignIn && (
+                <p class="forge-admin-meta">{membership.adminCredentialsNotice}</p>
+              )}
             </Action>
           )}
           {member.role === 'member' && (

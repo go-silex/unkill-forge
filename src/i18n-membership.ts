@@ -6,6 +6,8 @@ export const enMembership = {
   affiliationDone: 'Affiliation changed.',
   externalNotice: 'Changing a member to External revokes their API tokens.',
   adminAffiliation: 'Admins must be Internal.',
+  adminCredentialsNotice:
+    'If you make this person an admin, they’ll need to sign in again. Their API tokens and OAuth grants will be revoked.',
   invite: 'Invite someone',
   awaiting: 'Awaiting approval',
   requested: 'Requested',
@@ -42,6 +44,8 @@ export const frMembership: typeof enMembership = {
   affiliationDone: 'Affiliation modifiée.',
   externalNotice: 'Passer un membre en Externe révoque ses jetons API.',
   adminAffiliation: 'Les administrateurs doivent être internes.',
+  adminCredentialsNotice:
+    'Si vous nommez cette personne administratrice, elle devra se reconnecter. Ses jetons API et ses autorisations OAuth seront révoqués.',
   invite: 'Inviter quelqu’un',
   awaiting: 'En attente d’approbation',
   requested: 'Demande reçue',
