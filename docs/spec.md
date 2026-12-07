@@ -1,6 +1,6 @@
 # unkill-forge — Specification (Forge v2)
 
-Status: draft for owner approval · 2026-11-22 · Repository: `go-silex/unkill-forge` (public, MIT, fresh history).
+Repository: `go-silex/unkill-forge` (public, MIT).
 
 This document is public-safe: it describes the product only. Instance data, hostnames and migrations from other systems live in private operator material, never in this repository.
 
@@ -593,7 +593,7 @@ See [security and known limits](security.md) for the trust model, browser isolat
 | C17 | A Google provider with `internal` domains, `autoJoin` and `accessRequests: false` admits people of those domains as internal members and refuses others unless invited. An OIDC provider with an `internal` claim and `groupsClaim` sets affiliation and synced memberships at sign-in; a group removed from the claim stops granting access after the next revalidation.                                                                                                                                                                                                                                                                                 |
 | C18 | After the upgrade, every existing member is internal, every private artefact has internal access `editor` and its creator as owner, public artefacts, share links and short links behave as before, and the previous Worker keeps serving during the rollout.                                                                                                                                                                                                                                                                                                                                                                                             |
 
-## 17. Decisions
+## 17. Product requirements
 
 1. **No HTTP API in v2.0.** Autonomous agents use `/mcp` over Streamable HTTP with an API token.
 2. **Revision retention:** 20 revisions per artefact by default, configurable.
@@ -632,8 +632,7 @@ See [security and known limits](security.md) for the trust model, browser isolat
 35. **Deploy button:** provision D1, R2 and KV and apply the schema with `bun run deploy`, but keep the Worker unrouted until operators configure providers, secrets, the R2 lifecycle rule and Custom Domains.
 36. **Documentation budget:** G5 counts the four maintained guides (self-hosting, MCP, architecture, security); the product specification and root project metadata are not operator guides.
 37. **Bootstrap:** `ADMIN_EMAILS` applies only during first admission of a new identity, not on an existing pending member's next login; document how to use another eligible identity before bootstrap rather than broadening the authorization path.
-38. **Runtime budget:** G5 was revised from about 5,000 to about 7,000 lines after Phase 1 (#22). Behaviour-preserving cuts brought `src/` from 7,224 to 7,098 lines. Reaching the original 5,000-line target would require removing features, and Phase 2 migrates production at feature parity.
-39. **Short links on an optional third origin:** reverses the earlier non-goal so one instance can replace a self-hosted shortener. The short host is opt-in; without `SHORT_ORIGIN` an instance keeps exactly two origins. Codes are case-sensitive and compared byte for byte so existing short codes import unchanged; the reserved names are root files that browsers and crawlers request on any host. Query forwarding lets incoming parameters win, as common shorteners do.
+39. **Short links on an optional third origin:** The short host is opt-in; without `SHORT_ORIGIN` an instance keeps exactly two origins. Codes are case-sensitive and compared byte for byte so existing short codes import unchanged; the reserved names are root files that browsers and crawlers request on any host. Query forwarding lets incoming parameters win, as common shorteners do.
 40. **Short links to share links:** store the share link ID, never the key, and unseal the key only for a redirect. A revoked, purged or deleted target answers `410` instead of redirecting, and stays retargetable so printed codes can be repaired. Purge clears the reference with `ON DELETE SET NULL`.
 41. **Visits:** record only time, country, referrer host, bot flag and browser family, for `GET` redirects, after the response. A failed write never changes the redirect. Totals live on the link row and advance in the visit's batch; breakdowns read the visit rows of a bounded window in UTC days. Visits are kept until their short link is deleted.
 42. **Share-link visits:** count navigations whose destination is a document or a download (`Sec-Fetch-Dest: empty` on a navigation), because the main use of a share link is a download page; frames, subresources and speculative loads never count, and no path is stored. Totals and first and last visit live on the share link row and advance in the visit's batch; breakdowns come from `get_share_link_stats` and a Manage page rather than inline metadata, so `list_share_links` stays a light baseline. `last_used_at` keeps its meaning: any served file, at most once a minute. Visits are kept while the share link row exists, including after revocation, and purge drains them in bounded steps.
