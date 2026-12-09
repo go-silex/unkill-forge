@@ -69,7 +69,7 @@ export const guestAnchorSource = `
     const probe = fromEnd ? normalized.slice(-expected.length) : normalized.slice(0, expected.length);
     return probe === expected;
   }
-  function findExact(doc, root, exact, prefix, suffix) {
+  function findExact(doc, root, exact, prefix, suffix, strict) {
     const map = flatten(root);
     const hits = [];
     let from = 0;
@@ -86,7 +86,7 @@ export const guestAnchorSource = `
       if (range) hits.push({ range, score });
     }
     if (!hits.length) return null;
-    if (hits.length === 1) return hits[0].range;
+    if (hits.length === 1) return strict && (prefix || suffix) && hits[0].score <= 0 ? null : hits[0].range;
     let best = hits[0];
     for (const hit of hits) if (hit.score > best.score) best = hit;
     if ((prefix || suffix) && best.score <= 0) return null;
@@ -237,8 +237,8 @@ export const guestAnchorSource = `
       if (!exact) return { state: 'orphaned' };
       const prefix = typeof quote.prefix === 'string' ? quote.prefix : '';
       const suffix = typeof quote.suffix === 'string' ? quote.suffix : '';
-      let range = findExact(doc, scope, exact, prefix, suffix);
-      if (!range && scope !== doc.body) range = findExact(doc, doc.body, exact, prefix, suffix);
+      let range = findExact(doc, scope, exact, prefix, suffix, scope !== doc.body);
+      if (!range && scope !== doc.body) range = findExact(doc, doc.body, exact, prefix, suffix, false);
       if (!range) return { state: 'orphaned' };
       const host = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
       return { state: 'anchored', range, index: slideOf(model, host) };
