@@ -7,13 +7,15 @@ export function distinctDnsHosts(read: string, manage: string): [string, string]
   if (!a || !b || a.origin !== read || b.origin !== manage) return
   const valid = (host: string) =>
     host.length <= 253 &&
-    /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/.test(host) &&
+    /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.?$/.test(host) &&
     !/^\d+(?:\.\d+)+$/.test(host)
   if (!valid(a.hostname) || !valid(b.hostname) || a.hostname === b.hostname) return
   return [a.hostname, b.hostname]
 }
 
 export function reservedSameSite(a: string, b: string): boolean {
+  a = a.replace(/\.$/, '')
+  b = b.replace(/\.$/, '')
   if (
     (a === 'example.com' || a.endsWith('.example.com')) &&
     (b === 'example.com' || b.endsWith('.example.com'))
