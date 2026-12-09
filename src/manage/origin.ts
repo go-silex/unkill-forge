@@ -1,6 +1,5 @@
 import type { Config } from '../config'
 import { messages } from '../i18n'
-import { roomScriptSource } from '../reading-room/room-script'
 import { catalogueScrollScriptSource } from './ui/catalogue-scroll'
 import { copyScriptSource } from './ui/copy'
 import { searchScriptSource } from './ui/search-script'
@@ -23,12 +22,17 @@ export function checkManageOrigin(request: Request, path: string, config: Config
   return null
 }
 
-export function manageCsp(fonts: boolean, formTarget?: string, readOrigin?: string): string {
+// Reading-room pages frame the read origin and add their own hashed scripts.
+export function manageCsp(
+  fonts: boolean,
+  formTarget?: string,
+  room?: { readOrigin: string; scripts: string[] },
+): string {
   const formAction = formTarget ? `; form-action 'self' ${formTarget}` : "; form-action 'self'"
   const fontSource = fonts ? "; font-src 'self'" : ''
-  const room = readOrigin ? ` ${roomScriptSource}` : ''
-  const frameSource = readOrigin ? `; frame-src ${readOrigin}` : ''
-  return `default-src 'none'; style-src 'self'; img-src 'self'${fontSource}; script-src ${copyScriptSource} ${catalogueScrollScriptSource} ${searchScriptSource}${room}; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'${formAction}${frameSource}`
+  const roomScripts = room ? ` ${room.scripts.join(' ')}` : ''
+  const frameSource = room ? `; frame-src ${room.readOrigin}` : ''
+  return `default-src 'none'; style-src 'self'; img-src 'self'${fontSource}; script-src ${copyScriptSource} ${catalogueScrollScriptSource} ${searchScriptSource}${roomScripts}; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'${formAction}${frameSource}`
 }
 
 export function manageHeaders(response: Response, formTarget?: string): Response {

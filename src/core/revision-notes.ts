@@ -59,14 +59,20 @@ export function normaliseNotes(input: RevisionNotesInput | null): StoredNotes | 
   return { global: globalMd, slidesJson: `[${slides.join(',')}]` }
 }
 
-export async function getNotes({ env: { DB: db } }: Runtime, member: Member, slug: string) {
+export async function getNotes(
+  { env: { DB: db } }: Runtime,
+  member: Member,
+  slug: string,
+  revision?: number,
+) {
   requireMember(member, 'internal')
   checkSlug(slug)
+  // Without a revision, the head's notes; otherwise those of that retained revision.
   const row = await db
     .prepare(
-      `SELECT a.current_revision AS revision, COALESCE(n.global_md, '') AS global,
-        n.slides_json AS slidesJson
-      FROM artefacts a LEFT JOIN revision_notes n ON n.artefact_id = a.id AND n.revision = a.current_revision
+      `SELECT r.number AS revision, COALESCE(n.global_md, '') AS global, n.slides_json AS slidesJson
+      FROM artefacts a JOIN revisions r ON r.artefact_id = a.id AND r.number = COALESCE(?3, a.current_revision)
+      LEFT JOIN revision_notes n ON n.artefact_id = a.id AND n.revision = r.number
       WHERE a.slug = ?1 AND a.deleted_at IS NULL AND `.concat(
         activeInternalSql('?2'),
         ' AND ',
@@ -74,9 +80,10 @@ export async function getNotes({ env: { DB: db } }: Runtime, member: Member, slu
         ' > 0',
       ),
     )
-    .bind(slug, member.id)
+    .bind(slug, member.id, revision ?? null)
     .first<{ revision: number; global: string; slidesJson: string | null }>()
-  if (!row) throw new ArtefactError('not_found', 'Artefact not found')
+  if (!row)
+    throw new ArtefactError('not_found', revision === undefined ? 'Artefact not found' : 'Revision not found')
   return {
     revision: row.revision,
     notes:

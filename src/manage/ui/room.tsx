@@ -3,13 +3,18 @@ import { raw } from 'hono/html'
 import type { Runtime } from '../../config'
 import { artefactSlug, liveHead } from '../../core/artefact-head'
 import { isDocumentNavigation } from '../../http'
+import { audienceScriptSource } from '../../reading-room/audience-script'
 import { guestPath, roomPath, roomSessionMarker, roomSessionPath } from '../../reading-room/paths'
-import { roomScript } from '../../reading-room/room-script'
+import { presenterScriptSource } from '../../reading-room/presenter-script'
+import { roomScript, roomScriptSource } from '../../reading-room/room-script'
 import { manageError } from '../access'
 import { manageCsp } from '../origin'
 import { artefactBrowser } from './admin-pages'
 import { artefactLabels } from './artefact-labels'
 import { page } from './page'
+import { audienceWindow, presenterConsole } from './presenter'
+import { presenterLabels } from './presenter-labels'
+import { presenterNotes } from './presenter-notes'
 
 export const roomPages = new Hono<{ Bindings: Runtime }>({
   getPath: (request) => new URL(request.url).pathname,
@@ -32,8 +37,20 @@ roomPages.get(
     }
 
     const { config } = c.env
+    const mode = url.searchParams.get('mode')
+    const scripts =
+      mode === 'presenter'
+        ? [roomScriptSource, presenterScriptSource]
+        : mode === 'audience'
+          ? [audienceScriptSource]
+          : [roomScriptSource]
+    c.header(
+      'Content-Security-Policy',
+      manageCsp(true, undefined, { readOrigin: config.readOrigin, scripts }),
+    )
+    if (mode === 'presenter') return presenterConsole(c, slug, actor)
+    if (mode === 'audience') return audienceWindow(c, slug)
     const labels = artefactLabels(config)
-    c.header('Content-Security-Policy', manageCsp(true, undefined, config.readOrigin))
     return page(
       c,
       session,
@@ -62,10 +79,19 @@ roomPages.get(
           </div>
           <aside class="forge-room__panel" aria-label={labels.roomPanel}>
             <h2>{labels.roomPanel}</h2>
-            <p>{labels.roomEmpty}</p>
+            <div id="forge-comments" />
           </aside>
         </div>
       </>,
+      {
+        actions: (
+          <a class="forge-button forge-button--primary" href={`${roomPath(slug)}?mode=presenter`}>
+            {presenterLabels(config).present}
+          </a>
+        ),
+      },
     )
   }),
 )
+
+roomPages.get('/view/:slug/notes', presenterNotes)

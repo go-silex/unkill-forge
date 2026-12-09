@@ -1,5 +1,5 @@
-// Included in the hashed room script. Only `ready` is handled until the guest
-// adapters add more message types. A read-origin artefact can drive its guest.
+// Included in the hashed room scripts. The room handles `ready`; the presenter also handles
+// `slide`. A read-origin artefact can drive its guest.
 export const readyWire = String.raw`const ready = (event, origin, source) => {
   if (!source || event.source !== source || event.origin !== origin) return false;
   const m = event.data;
@@ -14,4 +14,12 @@ export const readyWire = String.raw`const ready = (event, origin, source) => {
     && list(m.slides, item => item && index(item.index) && text(item.title, 200)
       && (item.key === undefined || (item.key && text(item.key, 100))))
     && list(m.anchors, item => item && item.id && text(item.id, 512) && text(item.title, 200));
+};`
+
+export const slideWire = `const slide = (event, origin, source) => {
+  if (!source || event.source !== source || event.origin !== origin) return false;
+  const m = event.data;
+  return m !== null && typeof m === 'object' && m.forge === 1 && m.type === 'slide'
+    && Number.isSafeInteger(m.index) && m.index > 0 && m.index <= 1000
+    && (m.key === undefined || (typeof m.key === 'string' && m.key.length > 0 && m.key.length <= 100));
 };`
