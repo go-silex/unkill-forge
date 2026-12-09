@@ -181,6 +181,7 @@ it('keeps the room endpoint same-origin, typed, bounded and limited to readers',
   })
   expect((await manager.get()).body.missingPaths).toEqual([])
   expect((await manager.get('?slide=2')).body.threads).toMatchObject([{ id: slide.body.id }])
+  expect((await manager.get('?slide=002')).body.threads).toMatchObject([{ id: slide.body.id }])
   expect((await manager.get('?slide=intro&status=open')).body.threads).toMatchObject([{ id: slide.body.id }])
   await owner('publish', { slug, mode: 'replace', files: [files[0]], expectedRevision: 1 })
   expect((await manager.get()).body).toMatchObject({
@@ -188,11 +189,13 @@ it('keeps the room endpoint same-origin, typed, bounded and limited to readers',
     missingPaths: ['appendix.html'],
   })
 
-  for (const query of ['?status=open&status=open', '?slug=other', '?page=2', '?status=closed']) {
+  for (const query of ['?status=open&status=open', '?slug=other', '?page=2', '?status=closed', '?slide=0']) {
     expect(await manager.get(query)).toMatchObject({ status: 400, body: { error: 'invalid_input' } })
   }
   const crossSite = await fixture.owner.request(manager.path, { headers: { 'Sec-Fetch-Site': 'same-site' } })
   expect([crossSite.status, await crossSite.json()]).toEqual([403, { error: 'forbidden' }])
+  const head = await fixture.owner.request(manager.path, { method: 'HEAD', headers: sameOrigin })
+  expect(head.status).toBe(200)
   const add = { action: 'add', body: 'Hello' }
   expect((await fixture.owner.request(manager.path, { method: 'POST', body: '{}' })).status).toBe(403)
   const fromRead = await fixture.owner.request(manager.path, {
@@ -244,9 +247,10 @@ it('renders the panel shell with a script the room policy allows by hash', async
   const config = configuration(configuredEnv())
   if (!config) throw new Error('Expected a test configuration')
   const html = String(CommentsPanel({ config, slug: 'deck' }))
-  const scripts = Array.from(html.matchAll(/<script>([\s\S]*?)<\/script>/g), ([, body]) => body)
-  expect(scripts).toHaveLength(1)
-  const digest = `'sha256-${createHash('sha256').update(scripts[0]).digest('base64')}'`
+  // The shell holds exactly one inline script: the panel's.
+  expect(html.split('<script').length).toBe(2)
+  const script = html.split('<script>')[1].split('</script>')[0]
+  const digest = `'sha256-${createHash('sha256').update(script).digest('base64')}'`
   expect(digest).toBe(commentsPanelScriptSource)
   const scriptSources = (csp: string) =>
     csp

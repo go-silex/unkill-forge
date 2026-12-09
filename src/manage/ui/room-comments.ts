@@ -57,7 +57,7 @@ function listInput(url: URL, slug: string) {
   for (const [name, value] of url.searchParams) {
     if (!Object.hasOwn(listFilters, name) || Object.hasOwn(fields, name)) return null
     // A query string has no types: a slide filter of digits is a position, anything else a key.
-    fields[name] = name === 'slide' && /^[1-9][0-9]{0,4}$/.test(value) ? Number(value) : value
+    fields[name] = name === 'slide' && /^[0-9]+$/.test(value) ? Number(value) : value
   }
   const parsed = listCommentsInput.safeParse(fields)
   return parsed.success ? parsed.data : null
@@ -126,9 +126,9 @@ roomComments.on(['GET', 'POST'], '/view/:slug/comments', async (c) => {
   if (member.status !== 'active') return failure('not_found')
   const db = c.env.env.DB
   try {
-    return c.req.method === 'GET'
-      ? await list(db, member, slug, url)
-      : await write(db, member.id, slug, c.req.raw)
+    return c.req.method === 'POST'
+      ? await write(db, member.id, slug, c.req.raw)
+      : await list(db, member, slug, url)
   } catch (error) {
     if (error instanceof ArtefactError || error instanceof CommentRateLimitError) return failure(error.code)
     throw error
