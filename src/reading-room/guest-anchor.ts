@@ -69,7 +69,7 @@ export const guestAnchorSource = `
     const probe = fromEnd ? normalized.slice(-expected.length) : normalized.slice(0, expected.length);
     return probe === expected;
   }
-  function findExact(doc, root, exact, prefix, suffix, strict) {
+  function findExact(doc, root, exact, prefix, suffix) {
     const map = flatten(root);
     const hits = [];
     let from = 0;
@@ -79,36 +79,18 @@ export const guestAnchorSource = `
       from = at + exact.length;
       const before = map.collapsed.slice(0, at);
       const after = map.collapsed.slice(at + exact.length);
-      const prefixHit = Boolean(prefix) && agrees(before, prefix, true);
-      const suffixHit = Boolean(suffix) && agrees(after, suffix, false);
-      let score = 0;
-      if (prefixHit) score += 1;
-      if (suffixHit) score += 1;
-      const need = (prefix ? 1 : 0) + (suffix ? 1 : 0);
       const range = rangeFrom(doc, map, at, at + exact.length);
-      if (range) hits.push({ range, score, need, prefixHit, suffixHit });
+      if (!range) continue;
+      const prefixOk = !prefix || agrees(before, prefix, true);
+      const suffixOk = !suffix || agrees(after, suffix, false);
+      hits.push({ range, designated: prefixOk && suffixOk });
     }
     if (!hits.length) return null;
-    const pick = (list) => {
-      if (!list.length) return null;
-      let best = list[0];
-      for (const hit of list) if (hit.score > best.score) best = hit;
-      return best.range;
-    };
-    const agreed = hits.filter((hit) => hit.score >= hit.need);
-    if (agreed.length) {
-      const withContext = agreed.filter((hit) => hit.need > 0);
-      return pick(withContext.length ? withContext : agreed);
-    }
-    if (strict) return null;
     if (prefix || suffix) {
-      const bySuffix = hits.filter((hit) => hit.suffixHit);
-      if (bySuffix.length) return pick(bySuffix);
-      const byPrefix = hits.filter((hit) => hit.prefixHit);
-      if (byPrefix.length) return pick(byPrefix);
-      return null;
+      const chosen = hits.filter((hit) => hit.designated);
+      return chosen.length === 1 ? chosen[0].range : null;
     }
-    return hits[0].range;
+    return hits.length === 1 ? hits[0].range : null;
   }
   function ident(id) {
     return /^[A-Za-z_][A-Za-z0-9_-]*$/.test(id);
@@ -259,8 +241,8 @@ export const guestAnchorSource = `
       if (!exact) return { state: 'orphaned' };
       const prefix = typeof quote.prefix === 'string' ? quote.prefix : '';
       const suffix = typeof quote.suffix === 'string' ? quote.suffix : '';
-      let range = findExact(doc, scope, exact, prefix, suffix, scope !== doc.body);
-      if (!range && scope !== doc.body) range = findExact(doc, doc.body, exact, prefix, suffix, false);
+      let range = findExact(doc, scope, exact, prefix, suffix);
+      if (!range && scope !== doc.body) range = findExact(doc, doc.body, exact, prefix, suffix);
       if (!range) return { state: 'orphaned' };
       const host = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
       return { state: 'anchored', range, index: slideOf(model, host) };

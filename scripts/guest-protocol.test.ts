@@ -828,6 +828,8 @@ test('a similar slide insert keeps the selected copy when the lead-in is short',
   const range = inserted.deck.CSS.highlights.get('forge-guest')?.ranges[0]
   expect(range?.toString()).toBe(phrase)
   expect(range?.startContainer.parentElement?.parentElement).toBe(inserted.sections[2])
+  expect(range?.startContainer.parentElement?.parentElement).not.toBe(inserted.sections[1])
+  expect(range?.startContainer.parentElement?.textContent).toBe('See the budget next quarter')
 })
 
 test('an outside suffix does not move the selection to an earlier copy', async () => {
