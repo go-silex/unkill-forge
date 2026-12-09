@@ -4,8 +4,8 @@ import { ArtefactError } from './artefact-error'
 import { checkSlug, tooLarge } from './artefact-head'
 import type { Member } from './index'
 
-export type RevisionNotesInput = { global?: string; slides?: { key: string | number; body: string }[] }
-export type RevisionNotes = { global: string; slides: { key: string | number; body: string }[] }
+type SlideNote = { key: string | number; body: string }
+export type RevisionNotesInput = { global?: string; slides?: SlideNote[] }
 export type StoredNotes = { global: string; slidesJson: string }
 // Fixed aliases and parameter slots shared with the head metadata query.
 export const notesPresenceSql = `CASE WHEN NOT ?3 AND ${activeInternalSql('?2')} THEN EXISTS (
@@ -82,6 +82,6 @@ export async function getNotes({ env: { DB: db } }: Runtime, member: Member, slu
     notes:
       row.slidesJson === null
         ? null
-        : { global: row.global, slides: JSON.parse(row.slidesJson) as RevisionNotes['slides'] },
+        : { global: row.global, slides: JSON.parse(row.slidesJson) as SlideNote[] },
   }
 }
