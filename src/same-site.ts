@@ -5,10 +5,14 @@ export function distinctDnsHosts(read: string, manage: string): [string, string]
   const a = URL.parse(read)
   const b = URL.parse(manage)
   if (!a || !b || a.origin !== read || b.origin !== manage) return
-  const valid = (host: string) =>
-    host.length <= 253 &&
-    /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.?$/.test(host) &&
-    !/^\d+(?:\.\d+)+$/.test(host)
+  const valid = (host: string) => {
+    const name = host.replace(/\.$/, '')
+    return (
+      name.length <= 253 &&
+      /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/.test(name) &&
+      !/^\d+(?:\.\d+)+$/.test(name)
+    )
+  }
   if (!valid(a.hostname) || !valid(b.hostname) || a.hostname === b.hostname) return
   return [a.hostname, b.hostname]
 }

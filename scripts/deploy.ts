@@ -53,7 +53,9 @@ let proof: string | undefined
     if (parsed.success) {
       const { READ_ORIGIN, MANAGE_ORIGIN } = parsed.data
       const hosts = distinctDnsHosts(READ_ORIGIN, MANAGE_ORIGIN)
-      if (hosts && !reservedSameSite(...hosts)) {
+      if (hosts?.some((host) => host.endsWith('.'))) {
+        problems.push('vars.MANAGE_ORIGIN: Read and manage origins must not use a trailing DNS dot')
+      } else if (hosts && !reservedSameSite(...hosts)) {
         const options = { allowPrivateDomains: true }
         const domains = hosts.map((host) => {
           const result = parse(host, options)
