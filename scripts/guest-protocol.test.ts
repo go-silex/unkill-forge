@@ -1044,6 +1044,166 @@ test('a paragraph selection ending on the next element stays inside the slide', 
   ])
 })
 
+test('an unkeyed insert before keeps the quote on the designated passage', async () => {
+  const phrase = 'the budget'
+  const first = await mount(
+    deckDocument([
+      element(
+        'section',
+        { class: 'slide active' },
+        element('h2', {}, 'Alpha'),
+        element('p', {}, 'See the budget this year'),
+      ),
+      element(
+        'section',
+        { class: 'slide' },
+        element('h2', {}, 'Beta'),
+        element('p', {}, 'See the budget next quarter'),
+      ),
+    ]),
+    { hash: true },
+  )
+  const node = findText(first.doc, 'See the budget next quarter')
+  const start = node.nodeValue.indexOf(phrase)
+  select(first.deck, node, start, start + phrase.length)
+  first.doc.dispatch('selectionchange')
+  const target = messages(first.parent, 'selection').at(-1)?.target
+  if (!target || typeof target !== 'object') throw new Error('missing selection target')
+  const inserted = await mount(
+    deckDocument([
+      element('section', { class: 'slide' }, element('h2', {}, 'Inserted'), element('p', {}, 'New slide')),
+      element(
+        'section',
+        { class: 'slide active' },
+        element('h2', {}, 'Alpha'),
+        element('p', {}, 'See the budget this year'),
+      ),
+      element(
+        'section',
+        { class: 'slide' },
+        element('h2', {}, 'Beta'),
+        element('p', {}, 'See the budget next quarter'),
+      ),
+    ]),
+    { hash: true },
+  )
+  send(inserted.guest, { forge: 1, type: 'highlight', anchors: [{ handle: 'h1', target }] })
+  expect(messages(inserted.parent, 'anchored').at(-1)?.results).toEqual([
+    { handle: 'h1', state: 'anchored', index: 3 },
+  ])
+  const range = inserted.deck.CSS.highlights.get('forge-guest')?.ranges[0]
+  expect(range?.toString()).toBe(phrase)
+  expect(range?.startContainer.parentElement?.parentElement).toBe(inserted.sections[2])
+})
+
+test('a gone passage is orphaned when another exact copy remains', async () => {
+  const phrase = '29 euros'
+  const first = await mount(
+    deckDocument([
+      element(
+        'section',
+        { class: 'slide active', 'data-forge-slide': 'pricing' },
+        element('h2', {}, 'Pricing'),
+        element('p', {}, `Plan A costs ${phrase} per seat.`),
+      ),
+      element(
+        'section',
+        { class: 'slide', 'data-forge-slide': 'faq' },
+        element('h2', {}, 'FAQ'),
+        element('p', {}, `Rivals charge ${phrase} per seat.`),
+      ),
+    ]),
+  )
+  const node = findText(first.doc, `Plan A costs ${phrase} per seat.`)
+  const start = node.nodeValue.indexOf(phrase)
+  select(first.deck, node, start, start + phrase.length)
+  first.doc.dispatch('selectionchange')
+  const target = messages(first.parent, 'selection').at(-1)?.target
+  if (!target || typeof target !== 'object') throw new Error('missing selection target')
+  const gone = await mount(
+    deckDocument([
+      element(
+        'section',
+        { class: 'slide active', 'data-forge-slide': 'pricing' },
+        element('h2', {}, 'Pricing'),
+        element('p', {}, 'Plan A costs 39 euros per seat.'),
+      ),
+      element(
+        'section',
+        { class: 'slide', 'data-forge-slide': 'faq' },
+        element('h2', {}, 'FAQ'),
+        element('p', {}, `Rivals charge ${phrase} per seat.`),
+      ),
+    ]),
+  )
+  send(gone.guest, { forge: 1, type: 'highlight', anchors: [{ handle: 'h1', target }] })
+  expect(messages(gone.parent, 'anchored').at(-1)?.results).toEqual([{ handle: 'h1', state: 'orphaned' }])
+  expect(gone.deck.CSS.highlights.get('forge-guest')?.ranges[0]).toBeUndefined()
+})
+
+test('a whole-holder selection still stores neighbouring slide context', async () => {
+  const first = await mount(
+    deckDocument([
+      element(
+        'section',
+        { class: 'slide active', 'data-forge-slide': 'kpi' },
+        element('h2', {}, 'Churn by month'),
+        element('p', {}, 'We cut '),
+        element('strong', {}, 'Churn'),
+        element('p', {}, ' again.'),
+      ),
+      element(
+        'section',
+        { class: 'slide', 'data-forge-slide': 'next' },
+        element('h2', {}, 'Next'),
+        element('p', {}, 'Hire and ship.'),
+      ),
+    ]),
+  )
+  const strong = first.sections[0].children[2]
+  if (strong.tagName !== 'STRONG') throw new Error(`expected strong, got ${strong.tagName}`)
+  const text = strong.childNodes[0]
+  if (!(text instanceof TextNode)) throw new Error('missing bold text')
+  // Select the whole holder (text node covering all of <strong>)
+  select(first.deck, text, 0, text.nodeValue.length)
+  first.doc.dispatch('selectionchange')
+  const target = messages(first.parent, 'selection').at(-1)?.target as {
+    quote?: { exact?: string; prefix?: string; suffix?: string }
+  }
+  expect(target?.quote?.exact).toBe('Churn')
+  expect(target?.quote?.prefix?.includes('We cut')).toBe(true)
+  expect(target?.quote?.suffix?.includes('again')).toBe(true)
+  expect(target?.quote?.suffix?.includes('Hire')).toBe(false)
+  const inserted = await mount(
+    deckDocument([
+      element(
+        'section',
+        { class: 'slide', 'data-forge-slide': 'gap' },
+        element('h2', {}, 'Gap'),
+        element('p', {}, 'Spacer'),
+      ),
+      element(
+        'section',
+        { class: 'slide active', 'data-forge-slide': 'kpi' },
+        element('h2', {}, 'Churn by month'),
+        element('p', {}, 'We cut '),
+        element('strong', {}, 'Churn'),
+        element('p', {}, ' again.'),
+      ),
+      element(
+        'section',
+        { class: 'slide', 'data-forge-slide': 'next' },
+        element('h2', {}, 'Next'),
+        element('p', {}, 'Hire and ship.'),
+      ),
+    ]),
+  )
+  send(inserted.guest, { forge: 1, type: 'highlight', anchors: [{ handle: 'h1', target }] })
+  expect(messages(inserted.parent, 'anchored').at(-1)?.results).toEqual([
+    { handle: 'h1', state: 'anchored', index: 2 },
+  ])
+})
+
 test('a quote check does not land on a different passage', async () => {
   const doc = deckDocument([
     element('section', { class: 'slide active' }, element('p', {}, 'Say hello there')),
