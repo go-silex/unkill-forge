@@ -69,21 +69,27 @@ export const guestAnchorSource = `
     const probe = fromEnd ? normalized.slice(-expected.length) : normalized.slice(0, expected.length);
     return probe === expected;
   }
-  function findExact(doc, root, exact, prefix, suffix, mode) {
+  function rangeDesignated(map, range, prefix, suffix) {
+    if (!prefix && !suffix) return true;
+    const startAt = boundaryIndex(map, range.startContainer, range.startOffset);
+    const endAt = boundaryIndex(map, range.endContainer, range.endOffset);
+    const before = map.collapsed.slice(0, startAt);
+    const after = map.collapsed.slice(endAt);
+    return (!prefix || agrees(before, prefix, true)) && (!suffix || agrees(after, suffix, false));
+  }
+  function findExact(doc, root, exact, prefix, suffix, mode, designRoot) {
     const map = flatten(root);
+    const design = flatten(designRoot || root);
     const hits = [];
     let from = 0;
     const hasContext = Boolean(prefix || suffix);
     while (from <= map.collapsed.length) {
       const at = map.collapsed.indexOf(exact, from);
       if (at < 0) break;
-      from = at + exact.length;
-      const before = map.collapsed.slice(0, at);
-      const after = map.collapsed.slice(at + exact.length);
+      from = at + 1;
       const range = rangeFrom(doc, map, at, at + exact.length);
       if (!range) continue;
-      const designated = (!prefix || agrees(before, prefix, true)) && (!suffix || agrees(after, suffix, false));
-      hits.push({ range, designated });
+      hits.push({ range, designated: rangeDesignated(design, range, prefix, suffix) });
     }
     if (!hits.length) return null;
     if (mode === 'document') {
@@ -192,6 +198,8 @@ export const guestAnchorSource = `
   }
   function edgeText(range, before, stop) {
     if (!stop) return '';
+    const node = before ? range.startContainer : range.endContainer;
+    if (!node || (node !== stop && !stop.contains(node))) return '';
     const map = flatten(stop);
     const at = before
       ? boundaryIndex(map, range.startContainer, range.startOffset)
@@ -258,8 +266,9 @@ export const guestAnchorSource = `
       if (!exact) return { state: 'orphaned' };
       const prefix = typeof quote.prefix === 'string' ? quote.prefix : '';
       const suffix = typeof quote.suffix === 'string' ? quote.suffix : '';
-      let range = findExact(doc, scope, exact, prefix, suffix, 'scope');
-      if (!range && scope !== doc.body) range = findExact(doc, doc.body, exact, prefix, suffix, 'document');
+      const designRoot = slide ? slide.el : doc.body;
+      let range = findExact(doc, scope, exact, prefix, suffix, 'scope', designRoot);
+      if (!range && scope !== doc.body) range = findExact(doc, doc.body, exact, prefix, suffix, 'document', doc.body);
       if (!range) return { state: 'orphaned' };
       const host = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
       return { state: 'anchored', range, index: slideOf(model, host) };
