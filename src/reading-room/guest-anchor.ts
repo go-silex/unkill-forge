@@ -81,16 +81,14 @@ export const guestAnchorSource = `
       const after = map.collapsed.slice(at + exact.length);
       const range = rangeFrom(doc, map, at, at + exact.length);
       if (!range) continue;
-      const prefixOk = !prefix || agrees(before, prefix, true);
-      const suffixOk = !suffix || agrees(after, suffix, false);
-      hits.push({ range, designated: prefixOk && suffixOk });
+      const designated = (!prefix || agrees(before, prefix, true)) && (!suffix || agrees(after, suffix, false));
+      hits.push({ range, designated });
     }
     if (!hits.length) return null;
-    if (prefix || suffix) {
-      const chosen = hits.filter((hit) => hit.designated);
-      return chosen.length === 1 ? chosen[0].range : null;
-    }
-    return hits.length === 1 ? hits[0].range : null;
+    if (hits.length === 1) return hits[0].range;
+    if (!(prefix || suffix)) return null;
+    const chosen = hits.filter((hit) => hit.designated);
+    return chosen.length === 1 ? chosen[0].range : null;
   }
   function ident(id) {
     return /^[A-Za-z_][A-Za-z0-9_-]*$/.test(id);
@@ -154,31 +152,44 @@ export const guestAnchorSource = `
     }
     return node && node.nodeType === 1 ? node : null;
   }
+  function boundaryIndex(map, node, offset) {
+    if (!node) return 0;
+    if (node.nodeType === 3) {
+      let near = 0;
+      for (let i = 0; i < map.points.length; i++) {
+        const point = map.points[i];
+        if (point.node === node && point.offset === offset) return i;
+        if (point.node === node && point.offset < offset) near = i + 1;
+      }
+      return Math.min(near, map.collapsed.length);
+    }
+    if (node.nodeType !== 1) return 0;
+    const kids = node.childNodes || [];
+    if (offset < 0) offset = 0;
+    if (offset > kids.length) offset = kids.length;
+    if (offset < kids.length) {
+      const child = kids[offset];
+      for (let i = 0; i < map.points.length - 1; i++) {
+        const point = map.points[i];
+        if (point.node === child || (child && child.nodeType === 1 && child.contains(point.node))) return i;
+        if (child && child.nodeType === 3 && point.node === child) return i;
+      }
+    }
+    let last = 0;
+    for (let i = 0; i < map.points.length - 1; i++) {
+      const point = map.points[i];
+      if (point.node === node || node.contains(point.node)) last = i + 1;
+    }
+    return Math.min(last, map.collapsed.length);
+  }
   function edgeText(range, before) {
     const stop = holder(range);
-    const node = before ? range.startContainer : range.endContainer;
-    const offset = before ? range.startOffset : range.endOffset;
-    let raw = '';
-    if (node && node.nodeType === 3) {
-      raw = before ? (node.nodeValue || '').slice(0, offset) : (node.nodeValue || '').slice(offset);
-    }
-    let current = node;
-    while (current && raw.length < 160) {
-      let sibling = before ? current.previousSibling : current.nextSibling;
-      const chunks = [];
-      while (sibling && raw.length < 160) {
-        chunks.push(nodeText(sibling));
-        sibling = before ? sibling.previousSibling : sibling.nextSibling;
-      }
-      raw = before ? chunks.reverse().join('') + raw : raw + chunks.join('');
-      if (current === stop) break;
-      const parent = current.parentElement;
-      if (!parent || (stop && parent !== stop && !stop.contains(parent))) break;
-      current = parent;
-    }
-    const collapsed = raw.replace(/\\s+/g, ' ');
-    const text = before ? collapsed.replace(/^\\s+/, '') : collapsed.replace(/\\s+$/, '');
-    return before ? text.slice(-32) : text.slice(0, 32);
+    if (!stop) return '';
+    const map = flatten(stop);
+    const at = before
+      ? boundaryIndex(map, range.startContainer, range.startOffset)
+      : boundaryIndex(map, range.endContainer, range.endOffset);
+    return before ? map.collapsed.slice(Math.max(0, at - 32), at) : map.collapsed.slice(at, at + 32);
   }
   function selectionTarget(room, range) {
     const raw = range.toString();
@@ -230,9 +241,7 @@ export const guestAnchorSource = `
       slide = useKey ? model.slides.find((item) => item.key === layer.key) || null : slideAt(model, layer.index);
       if (slide) scope = slide.el;
     }
-    const selector = isRecord(target.element) && target.element.type === 'CssSelector' && typeof target.element.value === 'string'
-      ? target.element.value
-      : '';
+    const selector = isRecord(target.element) && target.element.type === 'CssSelector' && typeof target.element.value === 'string' ? target.element.value : '';
     const element = selector ? findElement(doc, selector, scope) : null;
     if (element) scope = element;
     const quote = isRecord(target.quote) && typeof target.quote.exact === 'string' ? target.quote : null;
