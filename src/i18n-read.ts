@@ -1,4 +1,5 @@
 export const enRead = {
+  openRoom: 'Open reading room',
   incomplete: 'Sign-in did not complete',
   retry: 'Try signing in again',
   noArtefacts: 'Nothing has been published yet.',
@@ -14,6 +15,7 @@ export const enRead = {
 }
 
 export const frRead: typeof enRead = {
+  openRoom: 'Ouvrir la salle de lecture',
   incomplete: 'La connexion n’a pas abouti',
   retry: 'Réessayer de se connecter',
   noArtefacts: 'Aucun artefact publié pour le moment.',
