@@ -9,3 +9,11 @@ export class ArtefactError extends Error {
     super(message)
   }
 }
+
+export class CommentRateLimitError extends Error {
+  readonly code = 'rate_limited'
+
+  constructor() {
+    super('The comment posting rate has been reached')
+  }
+}

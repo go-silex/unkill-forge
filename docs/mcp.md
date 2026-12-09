@@ -133,8 +133,9 @@ Members open an artefact in its reading room at `https://manage.forge.example.co
 **Comments** are plain text of up to 5,000 characters. Every member who can read the artefact comments and replies; replies stay one level deep. Internal members, robots included, post `internal` threads by default, which only internal readers see; pass `scope: "shared"` for a thread every reader sees. External members post and see `shared` threads only. Authors edit their own comments; the thread's author, Editors and Managers resolve or reopen it; authors and Managers delete. Responses name authors and never include email addresses. Share-link holders and anonymous visitors see no comments.
 
 - `add_comment` takes `target` as `{type: "artefact"}` (the default), `{type: "slide", key?, index?}` or `{type: "quote", exact, prefix?, suffix?, slide?, element?}`, where `slide` is `{key?, index?}` and `element` is a CSS path. Slide and quote targets accept `path` for another document of the artefact. Forge stores a quote as given; the reading room locates it when it displays the comment, and lists it as orphaned once the passage is gone. In a deck without `data-forge-slide`, a slide target follows its position when slides are inserted or moved.
-- `list_comments` filters on `status`, `slide` (a key or an index) and `scope`. Keep the filters when following `nextCursor`.
-- An artefact holds up to 2,000 comments, and a member posts up to 30 comments per 10 minutes; beyond that Forge returns `too_large` or `rate_limited`.
+- `list_comments` returns up to 50 threads, oldest first, and filters on `status`, `slide` (a key or an index) and `scope`. Keep the filters when following `nextCursor`. Targets come back as layers (`path`, `slide`, `element`, `quote`), with the posting revision in `revision`.
+- Reply to a root or a live reply to add to that thread. Set status on the root. Deleting a comment erases its text; a deleted root appears only as a placeholder for its live replies.
+- An artefact holds up to 2,000 live comments (`too_large`). Each member can post up to 30 comments across artefacts in any 10 minutes (`rate_limited`), including comments they delete. A comment outside your scope or on another artefact returns `not_found`.
 
 ## Share-link visits
 

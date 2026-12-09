@@ -72,7 +72,7 @@ async function runPurgeStep(
   }
   const { slug } = pending
   if (!pending.deleted) {
-    const [, , , , , , hardDelete] = await db.batch([
+    const [, , , , , , , , hardDelete] = await db.batch([
       db
         .prepare(`INSERT OR IGNORE INTO purge_candidates (slug, sha256)
           SELECT ?1, sha256 FROM (
@@ -109,12 +109,27 @@ async function runPurgeStep(
         ) AND NOT EXISTS (SELECT 1 FROM files WHERE artefact_id = ?1)
         AND EXISTS (SELECT 1 FROM artefact_purges WHERE artefact_id = ?1)`)
         .bind(id, rowStep),
+      // Replies drain first. Only once none remain may a bounded root page be removed;
+      // this prevents the parent and artefact cascades from deleting an unbounded thread.
+      db
+        .prepare(`DELETE FROM comments WHERE rowid IN (
+          SELECT rowid FROM comments WHERE artefact_id = ?1 AND parent_id IS NOT NULL LIMIT ?2
+        ) AND EXISTS (SELECT 1 FROM artefact_purges WHERE artefact_id = ?1)`)
+        .bind(id, rowStep),
+      db
+        .prepare(`DELETE FROM comments WHERE rowid IN (
+          SELECT rowid FROM comments WHERE artefact_id = ?1 AND parent_id IS NULL
+            AND NOT EXISTS (SELECT 1 FROM comments WHERE artefact_id = ?1 AND parent_id IS NOT NULL)
+          LIMIT ?2
+        ) AND changes() = 0 AND EXISTS (SELECT 1 FROM artefact_purges WHERE artefact_id = ?1)`)
+        .bind(id, rowStep),
       db
         .prepare(`DELETE FROM artefacts WHERE id = ?1 AND deleted_at IS NOT NULL
           AND NOT EXISTS (SELECT 1 FROM files WHERE artefact_id = ?1)
           AND NOT EXISTS (SELECT 1 FROM share_links WHERE artefact_id = ?1)
           AND NOT EXISTS (SELECT 1 FROM redirects WHERE target_artefact_id = ?1)
           AND NOT EXISTS (SELECT 1 FROM revisions WHERE artefact_id = ?1)
+          AND NOT EXISTS (SELECT 1 FROM comments WHERE artefact_id = ?1)
           AND EXISTS (SELECT 1 FROM artefact_purges WHERE artefact_id = ?1)`)
         .bind(id),
     ])
