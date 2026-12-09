@@ -450,6 +450,24 @@ function select(deck: WindowNode, node: TextNode, start: number, end: number) {
   }
 }
 
+function selectAcross(
+  deck: WindowNode,
+  startNode: TextNode,
+  startOffset: number,
+  endNode: TextNode,
+  endOffset: number,
+) {
+  const range = new RangeNode(startNode)
+  range.setStart(startNode, startOffset)
+  range.setEnd(endNode, endOffset)
+  deck.selection = {
+    isCollapsed: false,
+    rangeCount: 1,
+    getRangeAt: () => range,
+    toString: () => range.toString(),
+  }
+}
+
 function findText(doc: DocumentNode, value: string) {
   const node = textNodes(doc.body).find((item) => item.nodeValue.includes(value))
   if (!node) throw new Error(`missing text ${value}`)
@@ -1239,6 +1257,76 @@ test('a keyed inline quote keeps its passage when the mark has a trailing space'
         { class: 'slide', 'data-forge-slide': 'pricing', id: 'pricing' },
         element('h2', {}, 'Pricing'),
         element('p', {}, 'Plan A costs ', element('strong', {}, `${phrase} `), 'per seat.'),
+      ),
+    ]),
+  )
+  send(inserted.guest, { forge: 1, type: 'highlight', anchors: [{ handle: 'h1', target }] })
+  expect(messages(inserted.parent, 'anchored').at(-1)?.results).toEqual([
+    { handle: 'h1', state: 'anchored', index: 2 },
+  ])
+})
+
+test('a selection ending in collapsed whitespace across inlines keeps the real suffix', async () => {
+  const phrase = '29 euros'
+  const first = await mount(
+    deckDocument([
+      element(
+        'section',
+        { class: 'slide active', 'data-forge-slide': 'pricing', id: 'pricing' },
+        element('h2', {}, 'Pricing'),
+        element(
+          'p',
+          {},
+          'Plan A costs ',
+          element('strong', {}, `${phrase} `),
+          element('span', {}, '   '),
+          'per seat.',
+        ),
+      ),
+    ]),
+  )
+  const paragraph = first.sections[0].children[1]
+  const strong = paragraph.children[0]
+  const space = paragraph.children[1]
+  const bold = strong.childNodes[0]
+  const gap = space.childNodes[0]
+  if (!(bold instanceof TextNode) || !(gap instanceof TextNode)) throw new Error('missing text')
+  selectAcross(first.deck, bold, 0, gap, 2)
+  first.doc.dispatch('selectionchange')
+  const target = messages(first.parent, 'selection').at(-1)?.target as {
+    quote?: { exact?: string; prefix?: string; suffix?: string }
+  }
+  expect(target?.quote?.exact).toBe(phrase)
+  expect(target?.quote?.suffix?.includes('per seat')).toBe(true)
+  expect(target?.quote?.suffix?.includes('Plan A')).toBe(false)
+  expect(target?.quote?.suffix?.includes('Pricing')).toBe(false)
+  const inserted = await mount(
+    deckDocument([
+      element(
+        'section',
+        { class: 'slide active', 'data-forge-slide': 'copy', id: 'copy' },
+        element('h2', {}, 'Pricing'),
+        element(
+          'p',
+          {},
+          'Plan A costs ',
+          element('strong', {}, `${phrase} `),
+          element('span', {}, '   '),
+          'per seat.',
+        ),
+      ),
+      element(
+        'section',
+        { class: 'slide', 'data-forge-slide': 'pricing', id: 'pricing' },
+        element('h2', {}, 'Pricing'),
+        element(
+          'p',
+          {},
+          'Plan A costs ',
+          element('strong', {}, `${phrase} `),
+          element('span', {}, '   '),
+          'per seat.',
+        ),
       ),
     ]),
   )
