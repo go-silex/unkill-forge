@@ -152,6 +152,80 @@ To generate missing covers for HTML artefacts after publication, add a [Browser 
 
 Publication does not wait for capture. The scheduled pass also discovers existing artefacts without a cover and takes at most one capture per run. Removing `COVER_BROWSER` disables both paths without removing existing previews. The HTML revision must have at most 128 files; the capture can read up to 4 MiB per file and 16 MiB across all requests. External resources and audio or video playback are disabled; use a local poster or supply a cover for those decks, larger artefacts or a particular frame.
 
+## 5. Cloudflare edge
+
+Apart from the comment posting limit, Forge does not limit request rates itself. Apply these settings in the zone that serves your Forge hostnames. The expressions below use `forge.example.com` (read), `manage.forge.example.com` (manage) and `short.forge.example.com`: substitute your hostnames, and remove the short hostname if you did not set `SHORT_ORIGIN`. Paste each expression with **Edit expression** in the rule editor. Custom rules and rate limiting rules act on your hostnames before the Worker runs, but not on `*.workers.dev` or preview URLs: keep those off.
+
+**Zone baseline.** In **SSL/TLS**, set the encryption mode to **Full (strict)**, turn on **Always Use HTTPS** and set **Minimum TLS Version** to **TLS 1.3**. Leave **0-RTT Connection Resumption** off (the default, under **Speed** → **Settings** → **Protocol Optimization**): early data can be replayed. These settings apply to every hostname in the zone. Without Always Use HTTPS, Forge answers 404 to `http://` requests because they match no configured origin.
+
+**Scanner probes.** Add a custom rule (**Security rules** → **Custom rules**) with the action **Block**:
+
+```txt
+(http.host in {"forge.example.com" "manage.forge.example.com" "short.forge.example.com"}
+  and (starts_with(http.request.uri.path, "/.env")
+    or starts_with(http.request.uri.path, "/.git")
+    or starts_with(http.request.uri.path, "/.aws")))
+or (http.host in {"forge.example.com" "manage.forge.example.com"}
+  and not starts_with(http.request.uri.path, "/a/")
+  and not starts_with(http.request.uri.path, "/s/")
+  and not starts_with(http.request.uri.path, "/links/")
+  and (http.request.uri.path.extension eq "php"
+    or starts_with(http.request.uri.path, "/wp-")))
+```
+
+The rule needs no regular expression (`matches` requires Business). Artefact files can have any name, and Manage shows each short link at `/links/<code>`, so the second part never matches `/a/`, `/s/` or `/links/`. Short codes can end in `.php` or begin with `wp-` but never begin with `.`, so only the first part applies to the short host. `/.well-known/` stays open: MCP clients discover OAuth there. `curl -s -o /dev/null -w '%{http_code}\n' https://forge.example.com/.env` then prints `403`.
+
+**Rate limiting.** Add rate limiting rules (**Security rules** → **Rate limiting rules**) in this order, as many as your plan allows: one on Free, two on Pro, five on Business. Each counts requests per IP address and uses the action **Block**. Cloudflare keeps the counters per data centre, so these rules slow floods and guessing from one client; they do not cap total traffic. One person never reaches these counts, but many people behind one shared address can, as can a mail scanner opening a link sent to many recipients: raise a count if legitimate requests get 429.
+
+1. **Sign-in, handoff and OAuth** (all plans): 30 requests per 10 seconds, blocked for 10 seconds, the only period and duration on Free.
+
+   ```txt
+   (starts_with(http.request.uri.path, "/login/")
+     and not ends_with(http.request.uri.path, "/backchannel-logout"))
+   or http.request.uri.path in {"/auth/handoff" "/_forge/session" "/token" "/register"}
+   ```
+
+   Free rules can test only the path, so this one also counts these paths on the zone's other hostnames, short codes `token` and `register` included; one person following a link never reaches this rate. On Pro and above, wrap it in `http.host in {"forge.example.com" "manage.forge.example.com"} and (…)`. Back-channel logouts are left out: an identity provider can send many at once from one address, and a refused one can leave a session signed in. An MCP client calls `/token` once for its code and about once an hour to refresh. A hosted MCP service refreshes for many people from shared addresses: raise the count if `/token` answers 429.
+
+2. **Short host** (Pro and above, which can test the hostname): 30 requests per 10 seconds, blocked for 10 seconds.
+
+   ```txt
+   http.host eq "short.forge.example.com"
+   ```
+
+   On Business and above, set the counting expression to `http.host eq "short.forge.example.com" and http.response.code in {404 410}`. Only unknown and expired codes then count, so you can block for 10 minutes without slowing popular links.
+
+3. **Share links** (Business and above, which allow a counting expression): 100 requests per minute, blocked for 10 minutes.
+
+   ```txt
+   http.host eq "forge.example.com" and starts_with(http.request.uri.path, "/s/")
+   ```
+
+   Set the counting expression to the same expression followed by `and http.response.code eq 404`. Readers load every file of a shared artefact through `/s/`, so do not count successful requests. Forge answers 404 to an unknown slug, a wrong key and a missing file alike: raise the count if a shared artefact references many missing files.
+
+**Manage host clients.** MCP clients (`/mcp`, `/token`, `/register`, `/.well-known/oauth-*`) and your identity provider's back-channel logout (`/login/<id>/backchannel-logout`) are not browsers: they cannot pass a challenge.
+
+- Browser Integrity Check is on by default and challenges requests without a User-Agent or with an unusual one. Add a Configuration Rule matching `http.host eq "manage.forge.example.com"` that turns it off (Rulesets API: `{"bic": false}` in the zone's `http_config_settings` entrypoint). Do not add rules that challenge empty or unusual User-Agents on the manage host, and do not challenge it any other way (Managed Challenge rules, I'm Under Attack mode).
+- Bot Fight Mode covers the whole zone and cannot be skipped: keep it off in a zone that serves the manage host. On Pro and above, a custom rule with the action **Skip** can exempt the manage hostname from Super Bot Fight Mode.
+
+**Check with every rule on.** Read an artefact, a share link and a short link. Connect an MCP client as in [Connect and publish with MCP](mcp.md) and call a tool. In **Security** → **Analytics** → **Events**, no block, challenge or rate limiting action may appear on the manage host's `/mcp`, `/token`, `/register` or `/.well-known/` paths; Skip events from a Super Bot Fight Mode exemption are expected. A refresh uses the same `/token` endpoint as the first exchange.
+
+### Maintenance barrier
+
+To hold traffic while an upgrade applies migrations, create this custom rule once with the action **Block**, and keep it disabled until you need it:
+
+```txt
+http.host in {"forge.example.com" "manage.forge.example.com" "short.forge.example.com"}
+```
+
+To test the upgraded instance before reopening it, append `and not ip.src in {203.0.113.10 2001:db8::10}` with your own public IPv4 and IPv6 addresses.
+
+1. Enable the rule and, from an address outside that exception, check that every host answers `403`, for example with `curl -s -o /dev/null -w '%{http_code}\n' https://manage.forge.example.com/`.
+2. Wait at least one more minute, longer if a large publish was under way. A rule change does not reach every Cloudflare data centre at the same instant, and requests already inside the Worker run to completion, with background work up to 30 seconds after their response.
+3. Run the [upgrade](#upgrades-maintenance-and-backups), check the instance, then disable the rule.
+
+The barrier does not stop [Cron Triggers](https://developers.cloudflare.com/workers/configuration/cron-triggers/#remove-a-cron-trigger), which run without a request. If maintenance or cover generation must not run during the upgrade, delete the triggers on the Worker first; `bun run deploy` registers those of your private config again. The barrier does not reach `*.workers.dev` or preview URLs, which are outside the zone, nor requests that other Workers in the zone send to these hostnames, which skip custom rules. While it is on, readers, MCP clients and your identity provider's back-channel logouts get the block page: keep the window short.
+
 ## Branding and locale
 
 Set `LOCALE` to `en` (default) or `fr` as the fallback for Forge-authored UI. Forge first uses the visitor's explicit preference on that host, then the best supported language in the browser's `Accept-Language` header. Visitors can switch between English and French on the read landing, access cards and in Manage. The read and manage hosts each save their own preference for one year; the short host has no language switch. This does not translate published artefacts, operator branding, provider labels or member names.
@@ -348,7 +422,7 @@ The Access form uses `:has()` and native popovers to swap Save for a confirmatio
 
 ## Upgrades, maintenance and backups
 
-- **Upgrade:** read the [changelog](../CHANGELOG.md), back up, check that your private config includes the new vars or secrets, run `bun install --frozen-lockfile`, then `bun run deploy -- --config "$FORGE_CONFIG"`. Do not reapply numbered migrations manually; Wrangler records them. Do not run purge during a mixed-version rollout or roll back to an unfenced Worker. Disable the cron trigger before a rollout from an unfenced version and re-enable it only after the rollout is complete.
+- **Upgrade:** read the [changelog](../CHANGELOG.md), back up, check that your private config includes the new vars or secrets, run `bun install --frozen-lockfile`, then `bun run deploy -- --config "$FORGE_CONFIG"`. Do not reapply numbered migrations manually; Wrangler records them. Do not run purge during a mixed-version rollout or roll back to an unfenced Worker. Disable the cron trigger before a rollout from an unfenced version and re-enable it only after the rollout is complete. To hold traffic while migrations run, use the [maintenance barrier](#maintenance-barrier).
 
 - **Audiences (`0017`):** the migration keeps stored roles unchanged, makes existing members and invitations internal, and gives each existing artefact its creator as owner and internal Editor access. Artefacts the previous Worker creates during rollout get the same defaults. No binding changes are needed. Do not begin relying on restricted audiences or admit external members until all traffic reaches the new Worker.
 - **Rights after upgrade:** former viewers, including robots, can now publish and create API tokens. Previously disabled human viewer tokens are revoked by the migration and must be replaced if needed. Former publishers can still edit colleagues' artefacts at the default Editor access, but only Managers can change audience or share links, rename or delete.

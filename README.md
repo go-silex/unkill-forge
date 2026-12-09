@@ -16,7 +16,7 @@ Forge supports private and public artefacts, revocable share links, revision his
 
 ## Reference
 
-- [Self-hosting](docs/self-hosting.md) — providers, deployment, branding and locale, upgrades and backups.
+- [Self-hosting](docs/self-hosting.md) — providers, deployment, Cloudflare edge, branding and locale, upgrades and backups.
 - [MCP](docs/mcp.md) — clients, tools and the binary upload recipe.
 - [Architecture](docs/architecture.md) — the two origins, data model boundaries and maintenance.
 - [Security and known limits](docs/security.md) — the trust model and operating constraints.
