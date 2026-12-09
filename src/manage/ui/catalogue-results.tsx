@@ -6,7 +6,9 @@ import { previewPrefix } from '../../core/gallery-previews'
 import { time } from '../../dates'
 import { Gallery, type GalleryView } from '../../gallery'
 import type { AdminTranslate } from '../../i18n'
+import { roomPath } from '../../reading-room/paths'
 import { TagChips } from '../../tag-chips'
+import { artefactLabels } from './artefact-labels'
 import { catalogueScrollScript } from './catalogue-scroll'
 import { AudienceBadges, Fold, Table } from './page'
 
@@ -57,6 +59,7 @@ export function CatalogueResults({
                     {preview && <img class="forge-thumb" src={preview} alt="" loading="lazy" />}
                     <span>{title}</span>
                   </a>
+                  <a href={roomPath(slug)}>{artefactLabels(config).readingRoom}</a>
                   <TagChips tags={tags} />
                   <Fold>
                     <code>{slug}</code>
@@ -96,6 +99,7 @@ export function CatalogueResults({
                     </span>
                     {badge}
                   </span>
+                  <a href={roomPath(slug)}>{artefactLabels(config).readingRoom}</a>
                   <TagChips tags={tags} />
                 </>
               ),

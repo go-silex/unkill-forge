@@ -1,7 +1,9 @@
 import { spawnSync } from 'node:child_process'
 import { readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
+import { parse } from 'tldts'
 import { z } from 'zod'
+import { distinctDnsHosts, reservedSameSite } from '../src/same-site.ts'
 import { checkSettings, settings, settingsIssues } from '../src/settings.ts'
 import { blockedSettings } from './wrangler-policy.ts'
 
@@ -17,9 +19,10 @@ const copy = args[1] && join(root, `.wrangler-deploy-${process.pid}.jsonc`)
 // The one section checked and deployed: this process's CLOUDFLARE_ENV, or the root when unset or empty.
 // Every Wrangler call gets it as `--env`, which wins over a CLOUDFLARE_ENV in Wrangler's .env files.
 const target = process.env.CLOUDFLARE_ENV ?? ''
-if (copy) {
-  const external = resolve(args[1] ?? '')
-  // Lazy: load Wrangler's large bundle only when an external config must be copied.
+let proof: string | undefined
+{
+  const external = args[1] ? resolve(args[1]) : join(root, 'wrangler.jsonc')
+  // Load the same effective configuration Wrangler will deploy.
   const { experimental_readRawConfig, unstable_readConfig } = await import('wrangler')
   const { rawConfig } = experimental_readRawConfig({ config: external }, { useRedirectIfAvailable: false })
   // Wrangler inherits the whole root assets section unless the selected environment overrides it.
@@ -43,23 +46,39 @@ if (copy) {
     // are not needed here, so the first, unrouted deploy passes.
     const parsed = settings
       .extend({ THEME: z.literal(true).optional() })
-      .superRefine(checkSettings)
+      .superRefine((value, ctx) => checkSettings(value, ctx, true))
       .safeParse({ ...vars, THEME: assets?.binding === 'THEME' || undefined })
     problems.push(...blockedSettings(rawConfig))
     if (!parsed.success) problems.push(...settingsIssues(parsed.error).map((issue) => `vars.${issue}`))
+    if (parsed.success) {
+      const { READ_ORIGIN, MANAGE_ORIGIN } = parsed.data
+      const hosts = distinctDnsHosts(READ_ORIGIN, MANAGE_ORIGIN)
+      if (hosts && !reservedSameSite(...hosts)) {
+        const options = { allowPrivateDomains: true }
+        const domains = hosts.map((host) => {
+          const result = parse(host, options)
+          return result.isIcann || result.isPrivate ? result.domain : null
+        })
+        if (!domains[0] || domains[0] !== domains[1])
+          problems.push('vars.MANAGE_ORIGIN: Read and manage origins must be on the same known site')
+      }
+      if (hosts) proof = JSON.stringify([READ_ORIGIN, MANAGE_ORIGIN])
+    }
   }
   if (problems.length) {
     for (const problem of problems) console.error(`Deployment aborted: ${problem}`)
     process.exit(1)
   }
-  let contents: string | Buffer
-  if (configuredAssets?.directory && !isAbsolute(configuredAssets.directory)) {
-    configuredAssets.directory = resolve(dirname(external), configuredAssets.directory)
-    contents = JSON.stringify(rawConfig)
-  } else {
-    contents = readFileSync(external)
+  if (copy) {
+    let contents: string | Buffer
+    if (configuredAssets?.directory && !isAbsolute(configuredAssets.directory)) {
+      configuredAssets.directory = resolve(dirname(external), configuredAssets.directory)
+      contents = JSON.stringify(rawConfig)
+    } else {
+      contents = readFileSync(external)
+    }
+    writeFileSync(copy, contents, { mode: 0o600, flag: 'wx' })
   }
-  writeFileSync(copy, contents, { mode: 0o600, flag: 'wx' })
 }
 
 try {
@@ -70,7 +89,13 @@ try {
   ]) {
     const listing = command[2] === 'list'
     // Wrangler requires Node.js.
-    const flags = ['--env', target, ...(copy ? ['--config', copy] : [])]
+    const flags = [
+      '--env',
+      target,
+      '--config',
+      copy ?? join(root, 'wrangler.jsonc'),
+      ...(command[0] === 'deploy' ? ['--define', `FORGE_SAME_SITE_PROOF:${JSON.stringify(proof)}`] : []),
+    ]
     const result = spawnSync('node', [wrangler, ...command, ...flags], {
       cwd: root,
       encoding: 'utf8',

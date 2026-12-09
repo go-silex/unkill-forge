@@ -1,7 +1,7 @@
 import { favicon, logo } from '../brand/defaults'
 import { faviconPng } from '../brand/favicon-png'
 import { assetHeaders, fetchThemeAsset } from './brand-response'
-import { narrowShellStyle, shellNavStyle, shellStyle } from './brand-shell'
+import { narrowShellStyle, roomStyle, shellNavStyle, shellStyle } from './brand-shell'
 import type { Config } from './config'
 
 const darkTokens = `
@@ -63,6 +63,7 @@ const style = `
   .forge-brand { display: flex; align-items: center; gap: var(--forge-space); min-height: var(--forge-control-height); color: var(--forge-ink); font-weight: 700; text-decoration: none; overflow-wrap: anywhere }
   .forge-brand__logo { display: block; height: calc(4 * var(--forge-space)); width: auto; max-width: 50%; object-fit: contain }
   ${shellNavStyle}
+  ${roomStyle}
   .forge-content { min-width: 0; width: 100%; max-width: 76rem; padding: calc(5 * var(--forge-space)) clamp(1rem, 4vw, 3rem); overflow-wrap: anywhere }
   .forge-title { margin: 0 0 calc(3 * var(--forge-space)); font-size: var(--forge-text-title); line-height: 1.15 }
   .forge-page-head { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: var(--forge-space) calc(2 * var(--forge-space)); margin-block-end: calc(3 * var(--forge-space)) }

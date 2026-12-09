@@ -995,7 +995,86 @@ it('fails stale subresources closed and reuses silent OIDC revalidation for priv
   await noReadSession(lateReader, callback)
 })
 
-it('accepts only read artefact return paths and preserves manage origin checks', async () => {
+it('opens public and private rooms only after the top-level read handoff', async () => {
+  const { call, send, owner } = await fixture()
+  await call('publish', {
+    slug: 'private',
+    mode: 'replace',
+    files: [{ path: 'chapter/start here.html', content: '<h1>Private room entry</h1>' }],
+  })
+
+  for (const [slug, entry] of [
+    ['public', publicUrl],
+    ['private', `${privateUrl}chapter/start%20here.html`],
+  ]) {
+    const url = `/view/${slug}?mode=review`
+    const guest = `${read}/_forge/guest/${slug}/`
+    const reader = new Browser(send)
+    const bootstrap = await owner.request(url, { headers: navigation })
+    expect(location(bootstrap).href).toBe(`${read}/_forge/room-session/${slug}/?mode=review`)
+    expect((await reader.request(guest, { headers: navigation })).status).toBe(404)
+    const iframe = { ...navigation, 'Sec-Fetch-Dest': 'iframe' }
+    expect((await reader.request(location(bootstrap), { headers: iframe })).status).toBe(404)
+    const handoff = await start(reader, location(bootstrap).href)
+    expect((await owner.request(handoff, { headers: iframe })).status).toBe(404)
+
+    const callback = await issue(owner, handoff)
+    const redeemed = await submit(reader, callback)
+    expect(redeemed.status).toBe(303)
+    expect(location(redeemed).href).toBe(`${manage}${url}&_forge_room=1`)
+    expect(redeemed.headers.getSetCookie()).toEqual([
+      expect.stringMatching(/^__Host-forge=.+; Path=\/; Max-Age=\d+; Secure; HttpOnly; SameSite=Lax$/),
+    ])
+    expect((await submit(reader, callback)).status).toBe(404)
+
+    const room = await owner.request(location(redeemed), { headers: navigation })
+    expect(room.status).toBe(200)
+    expect(room.headers.get('Content-Security-Policy')).toContain(`frame-ancestors 'none'`)
+    expect(room.headers.get('Content-Security-Policy')).toContain(`frame-src ${read}`)
+    expect(await room.text()).toContain(`src="${guest}"`)
+    const opened = await reader.request(guest, { headers: iframe })
+    expect(opened.status).toBe(200)
+    expect(opened.headers.get('Cache-Control')).toBe('private, no-store')
+    expect(opened.headers.get('X-Robots-Tag')).toBe('noindex')
+    const policy = opened.headers.get('Content-Security-Policy')
+    expect(policy).toContain(`frame-src 'self'; frame-ancestors ${manage};`)
+    const html = await opened.text()
+    expect(html).toContain(`href="${manage}/view/${slug}"`)
+    expect(html).toContain(`src="${entry}"`)
+    for (const [, tag, value] of html.matchAll(/<(script|style)>([\s\S]*?)<\/\1>/g)) {
+      const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value)))
+      expect(policy).toContain(`${tag}-src 'sha256-${btoa(String.fromCharCode(...digest))}'`)
+    }
+    const file = await reader.request(entry, { headers: iframe })
+    expect(file.status).toBe(200)
+    expect(file.headers.has('Content-Security-Policy')).toBe(false)
+    expect(await file.text()).toContain(slug === 'public' ? '<h1>Public</h1>' : '<h1>Private room entry</h1>')
+  }
+})
+
+it('keeps guest and room access separate from share links and rechecks the live audience', async () => {
+  const { call, idp, owner, send } = await fixture()
+  const other = await idp.signedIn(send, 'room-reader')
+  const reader = new Browser(send)
+  await acquire(reader, other)
+  const room = '/view/private?_forge_room=1'
+  const guest = `${read}/_forge/guest/private/`
+  expect((await other.request(room, { headers: navigation })).status).toBe(200)
+  expect((await reader.request(guest)).status).toBe(200)
+
+  await call('set_audience', { slug: 'private', internalAccess: 'none' })
+  expect((await other.request(room, { headers: navigation })).status).toBe(404)
+  expect((await reader.request(guest)).status).toBe(404)
+  expect((await send('/view/public?_forge_room=1', { headers: navigation })).status).toBe(302)
+  expect((await send(`${read}/_forge/guest/public/`, { headers: navigation })).status).toBe(404)
+  const link = (await call('create_share_link', { slug: 'private' }))?.url
+  if (!link) throw new Error('Expected a share URL')
+  expect(await (await send(link, { headers: navigation })).text()).toBe('<h1>Private</h1>')
+  expect((await send(`${link}_forge/guest/private/`, { headers: navigation })).status).toBe(404)
+  expect((await owner.request(guest, { headers: navigation })).status).toBe(404)
+})
+
+it('accepts only canonical artefact and room-session return paths and preserves manage origin checks', async () => {
   const { send, owner } = await fixture(runtime({ MCP_ALLOWED_ORIGINS: read }))
   const browser = new Browser(send)
   const handoff = await start(browser)
@@ -1006,6 +1085,9 @@ it('accepts only read artefact return paths and preserves manage origin checks',
     '/a/private/%2F%2Felsewhere',
     '/a/private//other',
     '/a/private/#fragment',
+    '/_forge/guest/private/',
+    '/_forge/room-session/private/extra',
+    '/_forge/room-session/private/../../session',
   ]) {
     const invalid = new URL(handoff)
     invalid.searchParams.set('return', base64url.encode(path))

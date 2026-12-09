@@ -20,24 +20,29 @@ const args = process.argv.slice(2)
 const [command, , operation] = args
 assert.ok(args.includes('--env'), 'deploy.ts must pin the Wrangler environment')
 console.log('remote command', command, 'env', JSON.stringify(args[args.indexOf('--env') + 1]))
-const config = readFileSync(args.at(-1), 'utf8')
+const config = readFileSync(args[args.indexOf('--config') + 1], 'utf8')
 assert.deepEqual(JSON.parse(config), JSON.parse(process.env.FIXTURE_EXPECTED))
 if (!process.env.FIXTURE_ASSETS) assert.equal(config, process.env.FIXTURE_CONFIG)
 if (command === 'd1' && operation === 'apply') console.log('apply called', process.env.WRANGLER_LOG)
 if (command === 'd1' && operation === 'list' && process.env.WRANGLER_LOG === 'log') {
   console.log(process.env.FIXTURE_LISTING)
 }
-if (command === 'deploy') console.log('deploy called', process.env.WRANGLER_LOG)
+if (command === 'deploy') {
+  const define = args[args.indexOf('--define') + 1]
+  assert.ok(define.startsWith('FORGE_SAME_SITE_PROOF:'))
+  console.log('proof', define.slice('FORGE_SAME_SITE_PROOF:'.length))
+  console.log('deploy called', process.env.WRANGLER_LOG)
+}
 `
 
 const applied = '✅ No migrations to apply!'
-const readOrigin = 'https://read-fixture.example'
+const readOrigin = 'https://read.fixture.example'
 const github = { id: 'github', type: 'github', label: 'GitHub', clientId: 'fixture-id' }
 // Non-secret vars an operator sets before the first, unrouted deploy; secrets come later.
 const bootstrapVars = {
   FORGE_NAME: 'Fixture Forge',
   READ_ORIGIN: readOrigin,
-  MANAGE_ORIGIN: 'https://manage-fixture.example',
+  MANAGE_ORIGIN: 'https://manage.fixture.example',
   ADMIN_EMAILS: 'owner@example.test',
   AUTH_PROVIDERS: JSON.stringify([github]),
 }
@@ -45,16 +50,16 @@ const privateConfig = {
   name: 'fixture',
   main: 'src/index.ts',
   routes: [
-    { pattern: 'read-fixture.example', custom_domain: true },
-    { pattern: 'manage-fixture.example', custom_domain: true },
-    { pattern: 'short-fixture.example', custom_domain: true },
+    { pattern: 'read.fixture.example', custom_domain: true },
+    { pattern: 'manage.fixture.example', custom_domain: true },
+    { pattern: 'short.fixture.example', custom_domain: true },
   ],
   vars: {
     ...bootstrapVars,
     LOCALE: 'fr',
     TIMEZONE: 'Europe/Paris',
-    SHORT_ORIGIN: 'https://short-fixture.example',
-    MCP_ALLOWED_ORIGINS: 'https://client-fixture.example',
+    SHORT_ORIGIN: 'https://short.fixture.example',
+    MCP_ALLOWED_ORIGINS: 'https://client.fixture.example',
     PUBLIC_INDEX: 'true',
     MAX_FILES_PER_ARTEFACT: '2000',
   },
@@ -76,7 +81,13 @@ function deploy(
     copyFileSync(join(import.meta.dir, 'deploy.ts'), script)
     copyFileSync(join(import.meta.dir, 'wrangler-policy.ts'), join(root, 'scripts/wrangler-policy.ts'))
     // deploy.ts validates settings with the Worker's own rules, imported from the checkout.
-    for (const shared of ['src', 'brand', 'node_modules/zod']) {
+    for (const shared of [
+      'src',
+      'brand',
+      'node_modules/zod',
+      'node_modules/tldts',
+      'node_modules/tldts-core',
+    ]) {
       symlinkSync(join(import.meta.dir, '..', shared), join(root, shared))
     }
     writeFileSync(join(wrangler, '../package.json'), JSON.stringify({ exports: './reader.js' }))
@@ -276,5 +287,41 @@ for (const [name, config, problem] of refused) {
     expect(result.stdout).not.toContain('remote command')
     expect(result.stderr).toContain(problem)
     expect(result.stderr).not.toContain(readOrigin)
+  })
+}
+
+for (const [name, read, manage, allowed] of [
+  ['shared example.com', 'https://read.example.com', 'https://manage.example.com', true],
+  ['shared test name', 'https://read.fixture.test', 'https://manage.fixture.test', true],
+  ['different synthetic sites', 'https://read.one.test', 'https://manage.two.test', false],
+  ['multiple-label public suffix', 'https://read.fixture.co.uk', 'https://manage.fixture.co.uk', true],
+  ['different co.uk sites', 'https://one.co.uk', 'https://two.co.uk', false],
+  ['private suffix same tenant', 'https://read.fixture.github.io', 'https://manage.fixture.github.io', true],
+  ['private suffix different tenants', 'https://one.github.io', 'https://two.github.io', false],
+  ['wildcard same site', 'https://read.fixture.ck', 'https://manage.fixture.ck', false],
+  [
+    'wildcard shared registrable site',
+    'https://read.site.fixture.ck',
+    'https://manage.site.fixture.ck',
+    true,
+  ],
+  ['unknown suffix', 'https://read.fixture.unknown', 'https://manage.fixture.unknown', false],
+  ['same hostname different ports', 'https://fixture.com:444', 'https://fixture.com:445', false],
+  ['IP addresses', 'https://127.0.0.1', 'https://127.0.0.2', false],
+  ['trailing dot', 'https://read.example.com.', 'https://manage.example.com.', false],
+] as const) {
+  test(`deploy ${allowed ? 'accepts' : 'refuses'} ${name}`, () => {
+    const config = {
+      ...privateConfig,
+      vars: { ...privateConfig.vars, READ_ORIGIN: read, MANAGE_ORIGIN: manage },
+    }
+    const result = deploy(JSON.stringify(config))
+    expect(result.status).toBe(allowed ? 0 : 1)
+    if (allowed) {
+      expect(result.stdout).toContain(`proof ${JSON.stringify(JSON.stringify([read, manage]))}`)
+    } else {
+      expect(result.stdout).not.toContain('remote command')
+      expect(result.stderr).toContain('vars.MANAGE_ORIGIN:')
+    }
   })
 }

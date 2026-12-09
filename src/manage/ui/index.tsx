@@ -34,6 +34,7 @@ import { groupPages } from './groups'
 import { InviteGroupFields } from './groups-invites'
 import { AdmissionFields, MemberActions, membersPath } from './member-actions'
 import { Action, Avatar, Badge, Fold, page, pageLink, Table, type UiContext } from './page'
+import { roomPages } from './room'
 import { shareLinkPages } from './share-link-visits'
 import { shortLinkPages } from './short-links'
 
@@ -721,6 +722,7 @@ app.post(botsPath, async (c) => {
 app.route('/', adminPages)
 app.route('/', groupPages)
 app.route('/', shareLinkPages)
+app.route('/', roomPages)
 app.route('/', shortLinkPages)
 
 export { app as manageUi }

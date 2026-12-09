@@ -42,6 +42,7 @@ import { absoluteTime, time } from '../../dates'
 import { GalleryViews, galleryView } from '../../gallery'
 import { readForm } from '../../http'
 import { type AdminMessage, type AdminTranslate, adminMessages, type CopyLabels, messages } from '../../i18n'
+import { roomPath } from '../../reading-room/paths'
 import { TagChips } from '../../tag-chips'
 import { manageError } from '../access'
 import { requireBrowserSession } from '../login'
@@ -412,6 +413,9 @@ adminPages.get(
         <div class="forge-detail__actions">
           <a class="forge-button forge-button--primary" href={artefact.url}>
             {t('open')}
+          </a>
+          <a class="forge-button" href={roomPath(currentSlug)}>
+            {audience.readingRoom}
           </a>
           <CopyField value={artefact.url} labels={{ ...copyLabels, copy: labels.copyAddress }} />
         </div>

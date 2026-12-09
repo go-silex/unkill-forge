@@ -12,6 +12,15 @@ export const shellStyle = `
   .forge-search__key[hidden] { display: none }
   @media (hover: none) { .forge-search__key { display: none } }
 `
+export const roomStyle = `
+  .forge-room { display: grid; grid-template-columns: minmax(0, 1fr) minmax(14rem, 24%); gap: calc(2 * var(--forge-space)); align-items: start }
+  .forge-room__document { min-inline-size: 0 }
+  .forge-room__frame { display: block; width: 100%; height: 70vh; height: 70dvh; min-height: 20rem; border: 1px solid var(--forge-hairline); background: white }
+  .forge-room__status { display: block; color: var(--forge-muted); margin-block: var(--forge-space) }
+  .forge-room__panel { min-inline-size: 0; padding: calc(2 * var(--forge-space)); border: 1px solid var(--forge-hairline); border-radius: var(--forge-radius); background: var(--forge-surface) }
+  .forge-room__panel h2 { margin-block-start: 0 }
+  @media (max-width: 66rem) { .forge-room { grid-template-columns: minmax(0, 1fr) } }
+`
 
 export const shellNavStyle = `
   .forge-nav { display: flex; flex-direction: column; gap: calc(2 * var(--forge-space)) }
