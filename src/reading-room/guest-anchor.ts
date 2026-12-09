@@ -61,10 +61,17 @@ export const guestAnchorSource = `
     if (collapse(range.toString()) !== map.collapsed.slice(start, end)) return null;
     return range;
   }
+  function agrees(context, expected, fromEnd) {
+    if (!expected) return false;
+    const direct = fromEnd ? context.slice(-expected.length) : context.slice(0, expected.length);
+    if (direct === expected) return true;
+    const normalized = collapse(context);
+    const probe = fromEnd ? normalized.slice(-expected.length) : normalized.slice(0, expected.length);
+    return probe === expected;
+  }
   function findExact(doc, root, exact, prefix, suffix) {
     const map = flatten(root);
-    let best = null;
-    let bestScore = -1;
+    const hits = [];
     let from = 0;
     while (from <= map.collapsed.length) {
       const at = map.collapsed.indexOf(exact, from);
@@ -73,15 +80,17 @@ export const guestAnchorSource = `
       const before = map.collapsed.slice(0, at);
       const after = map.collapsed.slice(at + exact.length);
       let score = 0;
-      if (prefix && before.slice(-prefix.length) === prefix) score += 2;
-      if (suffix && after.slice(0, suffix.length) === suffix) score += 1;
-      if (score < bestScore || (score === bestScore && best)) continue;
+      if (agrees(before, prefix, true)) score += 2;
+      if (agrees(after, suffix, false)) score += 1;
       const range = rangeFrom(doc, map, at, at + exact.length);
-      if (!range) continue;
-      best = range;
-      bestScore = score;
+      if (range) hits.push({ range, score });
     }
-    return best;
+    if (!hits.length) return null;
+    if (hits.length === 1) return hits[0].range;
+    let best = hits[0];
+    for (const hit of hits) if (hit.score > best.score) best = hit;
+    if ((prefix || suffix) && best.score <= 0) return null;
+    return best.range;
   }
   function ident(id) {
     return /^[A-Za-z_][A-Za-z0-9_-]*$/.test(id);
@@ -163,7 +172,8 @@ export const guestAnchorSource = `
       raw = before ? chunks.reverse().join('') + raw : raw + chunks.join('');
       current = current.parentElement;
     }
-    const text = collapse(raw);
+    const collapsed = raw.replace(/\\s+/g, ' ');
+    const text = before ? collapsed.replace(/^\\s+/, '') : collapsed.replace(/\\s+$/, '');
     return before ? text.slice(-32) : text.slice(0, 32);
   }
   function selectionTarget(room, range) {
