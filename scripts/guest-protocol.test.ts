@@ -182,6 +182,25 @@ class RangeNode {
     this.endContainer = node
     this.endOffset = offset
   }
+  comparePoint(node: NodeBase, offset: number) {
+    let root = this.startContainer
+    while (root.parentNode) root = root.parentNode
+    let order = 0
+    let point = -1
+    let start = -1
+    const visit = (current: NodeBase) => {
+      const size = current instanceof TextNode ? current.nodeValue.length : current.childNodes.length
+      for (let i = 0; i <= size; i++) {
+        if (current === node && i === offset) point = order
+        if (current === this.startContainer && i === this.startOffset) start = order
+        order++
+        if (current.childNodes[i]) visit(current.childNodes[i])
+      }
+    }
+    visit(root)
+    if (point < 0 || start < 0) throw new Error('point outside fixture')
+    return Math.sign(point - start)
+  }
   selectNodeContents(element: ElementNode) {
     this.startContainer = element
     this.startOffset = 0
@@ -454,7 +473,7 @@ function selectAcross(
   deck: WindowNode,
   startNode: TextNode,
   startOffset: number,
-  endNode: TextNode,
+  endNode: NodeBase,
   endOffset: number,
 ) {
   const range = new RangeNode(startNode)
@@ -1333,6 +1352,40 @@ test('a selection ending in collapsed whitespace across inlines keeps the real s
   send(inserted.guest, { forge: 1, type: 'highlight', anchors: [{ handle: 'h1', target }] })
   expect(messages(inserted.parent, 'anchored').at(-1)?.results).toEqual([
     { handle: 'h1', state: 'anchored', index: 2 },
+  ])
+})
+
+test('a whitespace element boundary distinguishes the original quote from an inserted copy', async () => {
+  const slide = (price: string, unit: string) =>
+    element(
+      'section',
+      { class: 'slide active' },
+      element('h2', {}, 'Pricing'),
+      element(
+        'p',
+        {},
+        'Plan A costs ',
+        element('strong', {}, `${price} `),
+        element('span', {}, '   '),
+        ` ${unit}`,
+      ),
+    )
+  const first = await mount(deckDocument([slide('29 euros', 'per seat.')]))
+  const [strong, gap] = first.sections[0].children[1].children
+  const bold = strong.childNodes[0]
+  if (!(bold instanceof TextNode)) throw new Error('missing text')
+  selectAcross(first.deck, bold, 0, gap, 0)
+  first.doc.dispatch('selectionchange')
+  const target = messages(first.parent, 'selection').at(-1)?.target
+  const inserted = await mount(deckDocument([slide('29 euros', 'per team.'), slide('29 euros', 'per seat.')]))
+  send(inserted.guest, { forge: 1, type: 'highlight', anchors: [{ handle: 'quote', target }] })
+  expect(messages(inserted.parent, 'anchored').at(-1)?.results).toEqual([
+    { handle: 'quote', state: 'anchored', index: 2 },
+  ])
+  const removed = await mount(deckDocument([slide('29 euros', 'per team.'), slide('39 euros', 'per seat.')]))
+  send(removed.guest, { forge: 1, type: 'highlight', anchors: [{ handle: 'quote', target }] })
+  expect(messages(removed.parent, 'anchored').at(-1)?.results).toEqual([
+    { handle: 'quote', state: 'orphaned' },
   ])
 })
 

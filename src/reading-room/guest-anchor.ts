@@ -66,58 +66,6 @@ export const guestAnchorSource =
     }
     return node && node.nodeType === 1 ? node : null;
   }
-  function precedesNode(a, b) {
-    if (!a || !b || a === b) return false;
-    const path = (node) => {
-      const out = [];
-      for (let cur = node; cur; cur = cur.parentNode) out.push(cur);
-      return out.reverse();
-    };
-    const left = path(a);
-    const right = path(b);
-    const n = Math.min(left.length, right.length);
-    for (let i = 0; i < n; i++) {
-      if (left[i] !== right[i]) {
-        const parent = left[i].parentNode;
-        const kids = parent ? parent.childNodes : [];
-        return [...kids].indexOf(left[i]) < [...kids].indexOf(right[i]);
-      }
-    }
-    return left.length < right.length;
-  }
-  function boundaryIndex(map, node, offset) {
-    if (!node) return -1;
-    if (node.nodeType === 3) {
-      let exact = -1;
-      let before = -1;
-      for (let i = 0; i < map.points.length - 1; i++) {
-        const point = map.points[i];
-        if (point.node === node && point.offset === offset) exact = i;
-        if (point.node === node ? point.offset < offset : precedesNode(point.node, node)) before = i;
-      }
-      if (exact >= 0) return exact;
-      if (before >= 0) return Math.min(before + 1, map.collapsed.length);
-      return -1;
-    }
-    if (node.nodeType !== 1) return -1;
-    const kids = node.childNodes || [];
-    if (offset < 0) offset = 0;
-    if (offset > kids.length) offset = kids.length;
-    if (offset < kids.length) {
-      const child = kids[offset];
-      for (let i = 0; i < map.points.length - 1; i++) {
-        const point = map.points[i];
-        if (point.node === child || (child && child.nodeType === 1 && child.contains(point.node))) return i;
-        if (child && child.nodeType === 3 && point.node === child) return i;
-      }
-    }
-    let last = -1;
-    for (let i = 0; i < map.points.length - 1; i++) {
-      const point = map.points[i];
-      if (point.node === node || node.contains(point.node)) last = i + 1;
-    }
-    return last < 0 ? -1 : Math.min(last, map.collapsed.length);
-  }
   function edgeText(range, before, stop) {
     if (!stop) return '';
     const node = before ? range.startContainer : range.endContainer;

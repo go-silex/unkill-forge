@@ -49,7 +49,24 @@ export const guestAnchorQuoteSource = `
     }
     const last = nodes[nodes.length - 1];
     points.push(last ? { node: last, offset: (last.nodeValue || '').length } : { node: root, offset: 0 });
-    return { collapsed, points };
+    return { root, collapsed, points };
+  }
+  function boundaryIndex(map, node, offset) {
+    if (!node || !map.root.contains(node)) return -1;
+    const boundary = map.root.ownerDocument.createRange();
+    boundary.setStart(node, offset);
+    boundary.setEnd(node, offset);
+    // The first normalized character not strictly before this DOM boundary.
+    // The end-of-text sentinel is not a character.
+    let low = 0;
+    let high = map.collapsed.length;
+    while (low < high) {
+      const mid = Math.floor((low + high) / 2);
+      const point = map.points[mid];
+      if (boundary.comparePoint(point.node, point.offset) < 0) low = mid + 1;
+      else high = mid;
+    }
+    return low;
   }
   function rangeFrom(doc, map, start, end) {
     const from = map.points[start];
