@@ -1,19 +1,16 @@
 import { env } from 'cloudflare:test'
 import { createHash } from 'node:crypto'
 import { expect, it } from 'vitest'
-import { configuration } from '../src/config'
-import { manageCsp } from '../src/manage/origin'
-import { CommentsPanel } from '../src/manage/ui/comments-panel'
 import { commentsPanelScriptSource } from '../src/reading-room/panel-script'
 import { apiAccess, forgeTools } from './audience-fixtures'
 import { addMember, createGroup, groupChange, groupFixture, identity } from './groups-helpers'
 import {
   type Browser,
-  configuredEnv,
   createdBotId,
   flashNavigation,
   location,
   manage,
+  navigation,
   read,
   setupStorage,
 } from './http'
@@ -243,23 +240,38 @@ it('keeps the room endpoint same-origin, typed, bounded and limited to readers',
   expect(await manager.post(add)).toMatchObject({ status: 429, body: { error: 'rate_limited' } })
 })
 
-it('renders the panel shell with a script the room policy allows by hash', async () => {
-  const config = configuration(configuredEnv())
-  if (!config) throw new Error('Expected a test configuration')
-  const html = String(CommentsPanel({ config, slug: 'deck' }))
-  // The shell holds exactly one inline script: the panel's.
-  expect(html.split('<script').length).toBe(2)
-  const script = html.split('<script>')[1].split('</script>')[0]
-  const digest = `'sha256-${createHash('sha256').update(script).digest('base64')}'`
-  expect(digest).toBe(commentsPanelScriptSource)
-  const scriptSources = (csp: string) =>
-    csp
-      .split('; ')
-      .find((directive) => directive.startsWith('script-src '))
-      ?.split(' ')
-  expect(scriptSources(manageCsp(true, undefined, read))).toContain(digest)
-  expect(scriptSources(manageCsp(true))).not.toContain(digest)
-  expect(html).toContain('data-endpoint="/view/deck/comments"')
+it('serves the panel in the reading room with a script the room policy allows by hash', async () => {
+  const fixture = await groupFixture()
+  const slug = 'room-panel'
+  await forgeTools(fixture.send, await apiAccess(fixture.owner))('publish', {
+    slug,
+    mode: 'replace',
+    files: [{ path: 'index.html', content: '<p>Deck</p>' }],
+    audience: { internalAccess: 'reader' },
+  })
+  const room = await fixture.owner.request(`/view/${slug}?_forge_room=1`, { headers: navigation })
+  expect(room.status).toBe(200)
+  const html = await room.text()
+  expect(html).toContain(
+    `<div id="forge-comments"><div class="forge-comments" id="forge-comments-panel" data-endpoint="/view/${slug}/comments"`,
+  )
+  const policy = room.headers.get('Content-Security-Policy') ?? ''
+  const scripts = html
+    .split('<script>')
+    .slice(1)
+    .map((part) => part.slice(0, part.indexOf('</script>')))
+  const panel = scripts.filter((script) => script.includes('forge-comments-panel'))
+  expect(panel).toHaveLength(1)
+  expect(`'sha256-${createHash('sha256').update(panel[0]).digest('base64')}'`).toBe(commentsPanelScriptSource)
+  for (const script of scripts) {
+    expect(policy).toContain(`'sha256-${createHash('sha256').update(script).digest('base64')}'`)
+  }
+  expect(policy).toContain(commentsPanelScriptSource)
+  const presenter = await fixture.owner.request(`/view/${slug}?mode=presenter&_forge_room=1`, {
+    headers: navigation,
+  })
+  expect(presenter.status).toBe(200)
+  expect(presenter.headers.get('Content-Security-Policy')).not.toContain(commentsPanelScriptSource)
   const labels = /data-labels="([^"]+)"/.exec(html)?.[1]?.replaceAll('&quot;', '"')
   expect(JSON.parse(labels ?? '')).toMatchObject({
     slide: 'Slide {n}',
