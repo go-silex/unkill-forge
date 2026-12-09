@@ -1,0 +1,42 @@
+import { z } from 'zod'
+import type { Runtime } from '../../config'
+import type { Member } from '../../core'
+import { editNotes } from '../../core/artefacts'
+import { getNotes } from '../../core/revision-notes'
+import { tool } from './tool'
+
+export const notesInput = z
+  .strictObject({
+    global: z.string().optional(),
+    slides: z
+      .array(z.strictObject({ key: z.union([z.string(), z.int().positive()]), body: z.string() }))
+      .optional(),
+  })
+  .nullable()
+  .describe(
+    'Speaker notes as Markdown, or null to clear. Use stable slide keys or 1-based positions, never both.',
+  )
+
+export function notesTools(runtime: Runtime, member: Member, ctx: ExecutionContext) {
+  const slug = z.string().max(64)
+  return [
+    tool(
+      'get_notes',
+      'Read speaker notes and their head revision. Only internal members who can read the artefact may see its notes.',
+      z.strictObject({ slug }),
+      ({ slug }) => getNotes(runtime, member, slug),
+      true,
+    ),
+    tool(
+      'edit_notes',
+      'Replace the speaker notes of the expected head in a new revision with identical files. Use null to clear the notes. Requires Editor access.',
+      z.strictObject({
+        slug,
+        notes: notesInput,
+        expectedRevision: z.int().positive(),
+        message: z.string().max(1_000).optional(),
+      }),
+      (input) => editNotes(runtime, member, input, ctx),
+    ),
+  ]
+}

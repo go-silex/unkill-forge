@@ -108,12 +108,12 @@ After publishing, verify the head and entry URL with `get_artefact`. Use a Manag
 
 Members open an artefact in its reading room at `https://manage.forge.example.com/view/<slug>` to present it or discuss it. MCP reads and writes the same notes and comments under the same rules.
 
-**Speaker notes** belong to a revision, never to its files: one global Markdown block and one block per slide. Key slides by their `data-forge-slide` value, or by 1-based position when the deck has none; all keys of one call are of the same kind. Internal members who can read the artefact read the head's notes with `get_notes`; Editors and Managers write them. External members never see notes, and the read host never serves them.
+**Speaker notes** belong to a revision, never to its files: one global Markdown block and one block per slide. Key slides by their `data-forge-slide` value, or by 1-based position when the deck has none. Internal members who can read the artefact get `{revision, notes}` for the head with `get_notes`; `notes` is `{global, slides}` or `null`. Only those callers see `hasNotes` in `get_artefact`. Editors and Managers write notes. External members, anonymous callers and share-link holders cannot read them; neither the read host nor MCP file tools serve them.
 
 - `publish` with `notes` sets the new revision's notes and `notes: null` removes them. Without `notes`, `publish` and `edit_file` keep the head's notes.
-- `edit_notes` changes only the notes: it creates a revision with the same files and requires `expectedRevision`.
+- `edit_notes` changes only the notes: it creates a revision with the same files and entry URL. Pass the head's `expectedRevision`; a stale value returns `conflict` with `currentRevision`. To remove the notes, pass `null`.
 - `restore_revision` brings back the restored revision's notes with its files.
-- Each block holds up to 20,000 characters, a revision up to 500 slide blocks and 256 KiB of notes.
+- Each block holds up to 20,000 characters, and a revision accepts up to 500 slide blocks and 256 KiB of stored notes (UTF-8 global text plus the slide JSON). All keys must be distinct and of the same kind; string keys have 1–100 characters. Blank blocks are dropped, and a revision with no nonblank blocks has no notes.
 - Position keys follow positions: when a `publish` inserts or moves slides in a deck without `data-forge-slide`, send its notes in the same call.
 
 ```json

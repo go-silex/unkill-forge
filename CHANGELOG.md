@@ -4,6 +4,7 @@
 
 - Admins see each member's last sign-in in Manage › Members, as a relative date with the exact time on hover. Sign-in and silent revalidation both advance it.
 - The self-hosting guide documents a Cloudflare edge baseline: zone TLS settings, a scanner-probe rule, rate limiting by plan, a maintenance barrier for upgrades and the zone settings that break MCP clients. Forge reads no rate-limit binding; configure rate limiting at the edge.
+- MCP can publish, read and edit revision speaker notes. Internal readers can see the notes; Editors and Managers can change them without changing files. Restoring a revision restores its notes. Apply migration `0020` before enabling notes.
 
 ## v2.18.0 — 2026-12-05
 

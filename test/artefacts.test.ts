@@ -191,9 +191,9 @@ it('publishes sorted unique tags atomically, preserves omitted tags, and clears 
     .all<{ detail: string }>()
   expect(results.map(({ detail }) => JSON.parse(detail))).toEqual(
     expect.arrayContaining([
-      { revision: 1, mode: 'merge', tags: ['alpha-team', 'zulu'] },
-      { revision: 2, mode: 'merge' },
-      { revision: 3, mode: 'merge', tags: [] },
+      expect.objectContaining({ revision: 1, mode: 'merge', tags: ['alpha-team', 'zulu'] }),
+      expect.objectContaining({ revision: 2, mode: 'merge' }),
+      expect.objectContaining({ revision: 3, mode: 'merge', tags: [] }),
     ]),
   )
   expect(results).toHaveLength(3)

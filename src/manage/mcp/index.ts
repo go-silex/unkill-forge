@@ -31,6 +31,7 @@ import { checkUploadCount, createUploads } from '../../core/uploads'
 import { maxStatsDays } from '../../core/visits'
 import { MAX_ARTEFACT_FILES } from '../../settings'
 import { catalogueTools } from './catalogue'
+import { notesInput, notesTools } from './notes'
 import { shortLinkTools } from './short-links'
 import { result, tool } from './tool'
 import { prepareMcpRequest, serveMcp } from './transport'
@@ -112,7 +113,7 @@ export async function handleMcp(
     ...catalogueTools(runtime, member, cursor, tag),
     tool(
       'get_artefact',
-      'Inspect the head, owner, your access, tags, files and entry URL. Managers also see internal access, group grants and keyless share-link metadata. Keep the revision for conditional writes.',
+      'Inspect the head, owner, your access, tags, files and entry URL. Internal members also see whether the head has speaker notes. Managers see internal access, group grants and keyless share-link metadata. Keep the revision for conditional writes.',
       z.strictObject({ slug, cursor }),
       (input) => getArtefact(runtime, member, input.slug, input.cursor, ctx),
       true,
@@ -132,7 +133,7 @@ export async function handleMcp(
     ),
     tool(
       'publish',
-      'Create or publish a revision with inline content or stored upload IDs. New artefacts are private with internal Editor access and no group grants by default. Only Managers may change an existing audience in the revision commit; visibility and share links are unchanged. Merge keeps omitted paths; replace drops them. Use expectedRevision to protect the head. Report the entry URL and revision.',
+      'Create or publish a revision with inline content or stored upload IDs. New artefacts are private with internal Editor access and no group grants by default. Only Managers may change an existing audience in the revision commit; visibility and share links are unchanged. Merge keeps omitted paths; replace drops them. Omit notes to keep the head’s notes or pass null to clear them. Use expectedRevision to protect the head. Report the entry URL and revision.',
       z.strictObject({
         slug,
         title: z.string().max(200).optional(),
@@ -143,6 +144,7 @@ export async function handleMcp(
         delete: z.array(path).max(MAX_ARTEFACT_FILES).optional(),
         expectedRevision: z.int().nonnegative().optional().describe('Use 0 to require a new slug'),
         message: z.string().max(1_000).optional(),
+        notes: notesInput.optional(),
       }),
       (input) => publish(runtime, member, input, ctx),
       false,
@@ -249,10 +251,11 @@ export async function handleMcp(
     ),
     tool(
       'restore_revision',
-      'Publish the files from a retained revision as a new revision, keeping the artefact slug and visibility. Tell the user the new revision number.',
+      'Publish the files and speaker notes from a retained revision as a new revision, keeping the artefact slug and visibility. Tell the user the new revision number.',
       z.strictObject({ slug: slug.max(64), revision }),
       (input) => restoreRevision(runtime, member, input.slug, input.revision, ctx),
     ),
+    ...notesTools(runtime, member, ctx),
     tool(
       'rename_artefact',
       'Move an artefact to an available slug. Old canonical and share links redirect to the new slug. Tell the user the new URL.',
