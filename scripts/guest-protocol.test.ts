@@ -733,6 +733,43 @@ test('a repeated phrase stays on the selected copy when a slide is inserted befo
   expect(range?.startContainer.parentElement?.parentElement).toBe(inserted.sections[2])
 })
 
+test('a long shared lead-in still keeps the selected copy after a leading insert', async () => {
+  const phrase = 'the budget'
+  const alpha = 'Carefully review the figures for the budget this year'
+  const beta = 'Carefully review the figures for the budget next quarter'
+  const first = await mount(
+    deckDocument([
+      element('section', { class: 'slide active' }, element('h2', {}, 'Alpha'), element('p', {}, alpha)),
+      element('section', { class: 'slide' }, element('h2', {}, 'Beta'), element('p', {}, beta)),
+    ]),
+    { hash: true },
+  )
+  const node = findText(first.doc, beta)
+  const start = node.nodeValue.indexOf(phrase)
+  select(first.deck, node, start, start + phrase.length)
+  first.doc.dispatch('selectionchange')
+  const target = messages(first.parent, 'selection').at(-1)?.target
+  if (!target || typeof target !== 'object') throw new Error('missing selection target')
+  const quote = (target as { quote?: { prefix?: string; suffix?: string } }).quote
+  if (!quote?.prefix || quote.prefix.length < 32) throw new Error(`prefix too short: ${quote?.prefix}`)
+  if (!quote.suffix) throw new Error('missing suffix')
+  const inserted = await mount(
+    deckDocument([
+      element('section', { class: 'slide' }, element('h2', {}, 'Inserted'), element('p', {}, 'New slide')),
+      element('section', { class: 'slide active' }, element('h2', {}, 'Alpha'), element('p', {}, alpha)),
+      element('section', { class: 'slide' }, element('h2', {}, 'Beta'), element('p', {}, beta)),
+    ]),
+    { hash: true },
+  )
+  send(inserted.guest, { forge: 1, type: 'highlight', anchors: [{ handle: 'h1', target }] })
+  expect(messages(inserted.parent, 'anchored').at(-1)?.results).toEqual([
+    { handle: 'h1', state: 'anchored', index: 3 },
+  ])
+  const range = inserted.deck.CSS.highlights.get('forge-guest')?.ranges[0]
+  expect(range?.toString()).toBe(phrase)
+  expect(range?.startContainer.parentElement?.parentElement).toBe(inserted.sections[2])
+})
+
 test('a quote check does not land on a different passage', async () => {
   const doc = deckDocument([
     element('section', { class: 'slide active' }, element('p', {}, 'Say hello there')),

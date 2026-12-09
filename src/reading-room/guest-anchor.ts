@@ -73,6 +73,7 @@ export const guestAnchorSource = `
     const map = flatten(root);
     const hits = [];
     let from = 0;
+    const need = (prefix ? 2 : 0) + (suffix ? 1 : 0);
     while (from <= map.collapsed.length) {
       const at = map.collapsed.indexOf(exact, from);
       if (at < 0) break;
@@ -86,10 +87,14 @@ export const guestAnchorSource = `
       if (range) hits.push({ range, score });
     }
     if (!hits.length) return null;
-    if (hits.length === 1) return strict && (prefix || suffix) && hits[0].score <= 0 ? null : hits[0].range;
+    if (hits.length === 1) {
+      if (strict && need && hits[0].score < need) return null;
+      return hits[0].range;
+    }
     let best = hits[0];
     for (const hit of hits) if (hit.score > best.score) best = hit;
-    if ((prefix || suffix) && best.score <= 0) return null;
+    if (strict && need && best.score < need) return null;
+    if (!strict && need && best.score <= 0) return null;
     return best.range;
   }
   function ident(id) {
