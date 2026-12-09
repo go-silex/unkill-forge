@@ -5,7 +5,6 @@ import {
   type addCommentInput,
   checkCommentBody,
   type deleteCommentInput,
-  type editCommentInput,
   encodeCommentTarget,
   type replyCommentInput,
   type setCommentStatusInput,
@@ -185,7 +184,7 @@ export async function replyComment(
 export async function editComment(
   db: D1Database,
   memberId: string,
-  input: z.output<typeof editCommentInput>,
+  input: z.output<typeof replyCommentInput>,
 ) {
   checkSlug(input.slug)
   const body = checkCommentBody(input.body)

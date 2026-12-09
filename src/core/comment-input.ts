@@ -62,7 +62,6 @@ export const addCommentInput = z.strictObject({
   scope: scope.optional(),
 })
 export const replyCommentInput = z.strictObject({ slug, id, body })
-export const editCommentInput = replyCommentInput
 export const setCommentStatusInput = z.strictObject({ slug, id, status })
 export const deleteCommentInput = z.strictObject({ slug, id })
 

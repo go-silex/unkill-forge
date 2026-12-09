@@ -1,7 +1,6 @@
 import {
   addCommentInput,
   deleteCommentInput,
-  editCommentInput,
   listCommentsInput,
   replyCommentInput,
   setCommentStatusInput,
@@ -40,7 +39,7 @@ export function commentTools(db: D1Database, memberId: string) {
     tool(
       'edit_comment',
       'Replace the plain-text body of your own comment. Its target and scope stay the same.',
-      editCommentInput,
+      replyCommentInput,
       (input) => editComment(db, memberId, input),
     ),
     tool(
