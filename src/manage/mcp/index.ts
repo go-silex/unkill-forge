@@ -6,31 +6,27 @@ import { artefactAccessValues, internalAccessValues } from '../../core/artefact-
 import { maxGroupGrants } from '../../core/artefact-grants'
 import {
   checkPublishArrayLengths,
-  createShareLink,
   deleteArtefact,
   editFile,
   getArtefact,
-  getShareLink,
   listRevisions,
-  listShareLinks,
   publish,
   readFile,
   redirectBatchLimit,
   renameArtefact,
   restoreRevision,
-  revokeShareLink,
   setArtefactTags,
   setAudience,
   setRedirects,
   setVisibility,
 } from '../../core/artefacts'
 import { maxRedirectPrefix } from '../../core/read-path'
-import { shareKeyMax, shareKeyMin } from '../../core/share-keys'
-import { shareLinkStats } from '../../core/share-link-stats'
 import { checkUploadCount, createUploads } from '../../core/uploads'
-import { maxStatsDays } from '../../core/visits'
 import { MAX_ARTEFACT_FILES } from '../../settings'
 import { catalogueTools } from './catalogue'
+import { commentTools } from './comments'
+import { notesInput, notesTools } from './notes'
+import { shareLinkTools } from './share-links'
 import { shortLinkTools } from './short-links'
 import { result, tool } from './tool'
 import { prepareMcpRequest, serveMcp } from './transport'
@@ -94,6 +90,7 @@ export async function handleMcp(
   const prepared = await prepareMcpRequest(request, config)
   if (prepared instanceof Response) return prepared
   const { server } = prepared
+  const comments = commentTools(runtime.env.DB, member.id)
   const tools = [
     tool(
       'whoami',
@@ -110,9 +107,10 @@ export async function handleMcp(
       true,
     ),
     ...catalogueTools(runtime, member, cursor, tag),
+    ...comments,
     tool(
       'get_artefact',
-      'Inspect the head, owner, your access, tags, files and entry URL. Managers also see internal access, group grants and keyless share-link metadata. Keep the revision for conditional writes.',
+      'Inspect the head, owner, your access, tags, files and entry URL. Internal members also see whether the head has speaker notes. Managers see internal access, group grants and keyless share-link metadata. Keep the revision for conditional writes.',
       z.strictObject({ slug, cursor }),
       (input) => getArtefact(runtime, member, input.slug, input.cursor, ctx),
       true,
@@ -132,7 +130,7 @@ export async function handleMcp(
     ),
     tool(
       'publish',
-      'Create or publish a revision with inline content or stored upload IDs. New artefacts are private with internal Editor access and no group grants by default. Only Managers may change an existing audience in the revision commit; visibility and share links are unchanged. Merge keeps omitted paths; replace drops them. Use expectedRevision to protect the head. Report the entry URL and revision.',
+      'Create or publish a revision with inline content or stored upload IDs. New artefacts are private with internal Editor access and no group grants by default. Only Managers may change an existing audience in the revision commit; visibility and share links are unchanged. Merge keeps omitted paths; replace drops them. Omit notes to keep the head’s notes or pass null to clear them. Use expectedRevision to protect the head. Report the entry URL and revision.',
       z.strictObject({
         slug,
         title: z.string().max(200).optional(),
@@ -143,6 +141,7 @@ export async function handleMcp(
         delete: z.array(path).max(MAX_ARTEFACT_FILES).optional(),
         expectedRevision: z.int().nonnegative().optional().describe('Use 0 to require a new slug'),
         message: z.string().max(1_000).optional(),
+        notes: notesInput.optional(),
       }),
       (input) => publish(runtime, member, input, ctx),
       false,
@@ -197,49 +196,7 @@ export async function handleMcp(
       z.strictObject({ slug, tags }),
       (input) => setArtefactTags(runtime, member, input.slug, input.tags),
     ),
-    tool(
-      'create_share_link',
-      'Create a bearer URL that anyone can use until revoked, even for a private artefact. Share the URL only with its intended recipients. Only admins may supply their own key.',
-      z.strictObject({
-        slug: slug.max(64),
-        label: z.string().max(200).optional(),
-        // Core checks permission before validating even a malformed supplied key.
-        key: z.unknown().optional().meta({
-          type: 'string',
-          minLength: shareKeyMin,
-          maxLength: shareKeyMax,
-          pattern: '^[A-Za-z0-9_-]+$',
-        }),
-      }),
-      (input) => createShareLink(runtime, member, input),
-    ),
-    tool(
-      'list_share_links',
-      'List active share link IDs, labels, timestamps and visit totals without revealing bearer keys. Use an ID to copy, revoke or get statistics for a link.',
-      z.strictObject({ slug: slug.max(64) }),
-      (input) => listShareLinks(runtime, member, input.slug),
-      true,
-    ),
-    tool(
-      'get_share_link_stats',
-      'Show an active share link’s visit totals and its visits per day, country and referrer host over the last UTC days, without its key. Page views and downloads each count; visits minus nonBotVisits are bots and link previews.',
-      z.strictObject({ slug: slug.max(64), id: z.uuid(), days: z.int().min(1).max(maxStatsDays).optional() }),
-      (input) => shareLinkStats(runtime, member, input),
-      true,
-    ),
-    tool(
-      'get_share_link',
-      'Reveal the full bearer URL of an active share link by ID so an intended recipient can use it.',
-      z.strictObject({ id: z.uuid() }),
-      (input) => getShareLink(runtime, member, input.id),
-      true,
-    ),
-    tool(
-      'revoke_share_link',
-      'Disable a share link by ID without changing access at the canonical artefact URL.',
-      z.strictObject({ id: z.uuid() }),
-      (input) => revokeShareLink(runtime, member, input.id),
-    ),
+    ...shareLinkTools(runtime, member),
     tool(
       'list_revisions',
       'List retained revisions newest first, with author, date and message. Use nextCursor for more and the revision number to restore.',
@@ -249,10 +206,11 @@ export async function handleMcp(
     ),
     tool(
       'restore_revision',
-      'Publish the files from a retained revision as a new revision, keeping the artefact slug and visibility. Tell the user the new revision number.',
+      'Publish the files and speaker notes from a retained revision as a new revision, keeping the artefact slug and visibility. Tell the user the new revision number.',
       z.strictObject({ slug: slug.max(64), revision }),
       (input) => restoreRevision(runtime, member, input.slug, input.revision, ctx),
     ),
+    ...notesTools(runtime, member, ctx),
     tool(
       'rename_artefact',
       'Move an artefact to an available slug. Old canonical and share links redirect to the new slug. Tell the user the new URL.',
@@ -287,7 +245,8 @@ export async function handleMcp(
   server.setRequestHandler(CallToolRequestSchema, ({ params }) => {
     const entry = tools.find((tool) => tool.definition.name === params.name)
     if (!entry) return result({ error: 'invalid_input', message: 'Unknown Forge tool' }, true)
-    if (member.affiliation === 'external' && !Object.hasOwn(externalTools, params.name)) {
+    const external = member.affiliation === 'external'
+    if (external && !comments.includes(entry) && !Object.hasOwn(externalTools, params.name)) {
       return result({ error: 'forbidden', message: 'This tool requires internal membership' }, true)
     }
     return entry.call(params.arguments)
