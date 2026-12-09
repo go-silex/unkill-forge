@@ -40,6 +40,7 @@ export function presenterConsole(c: UiContext, slug: string, member: Member) {
             data-revision-mismatch={labels.revisionMismatch}
             data-unavailable={labels.unavailable}
             data-no-slide-notes={labels.noSlideNotes}
+            data-loading={labels.loadingNotes}
             data-no-global-notes={labels.noGlobalNotes}
           >
             <header class="forge-presenter__bar">

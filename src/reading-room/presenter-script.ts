@@ -1,7 +1,7 @@
 import { presenterLinkSource } from './presenter-link'
 import { readyWire, slideWire } from './wire'
 
-export const presenterScriptSource = "'sha256-EIROhdZtUC5uDTX5FB4Ntio47H1NUjwGLz0LBxahVD4='"
+export const presenterScriptSource = "'sha256-IEXfy4BbzZNnmW6OCGRZq07f+OBTnD6Z2HW1wXEKnP4='"
 
 // The console (§11). Its frames receive only `goto`; notes come from the manage endpoint for the
 // revision on display and stay in this document.
@@ -67,7 +67,9 @@ const loadNotes = (revision) => {
     })
     .catch(() => {
       state.notes.delete(revision);
-      if (view['slide-notes']) view['slide-notes'].textContent = text.unavailable;
+      if (!view['slide-notes']) return;
+      view['slide-notes'].textContent = text.unavailable;
+      view['global-notes'].textContent = '';
     });
 };
 const showNotes = (box, html, empty) => {
@@ -94,6 +96,10 @@ const render = () => {
     const keys = new Set(list.map((entry, index) => (state.model.keyed ? entry.key : index + 1)));
     if (!warning && state.model && notes.slides.length && (notes.slides.length !== list.length || notes.slides.some((entry) => !keys.has(entry.key))))
       warning = fill(text.mismatch, { slides: list.length, notes: notes.slides.length });
+  } else if (view['slide-notes'] && notes === null) {
+    // Never leave another revision's notes on screen while this one loads.
+    view['slide-notes'].textContent = text.loading;
+    view['global-notes'].textContent = '';
   }
   view.warning.textContent = warning;
   view.warning.hidden = !warning;
@@ -145,12 +151,14 @@ const position = (m) =>
   && (m.key === undefined || (typeof m.key === 'string' && m.key.length > 0 && m.key.length <= 100))
   && Number.isSafeInteger(m.revision) && m.revision > 0 && m.viewport !== null && typeof m.viewport === 'object'
   && [m.viewport.width, m.viewport.height].every((size) => Number.isSafeInteger(size) && size > 0 && size <= 10000);
-// An audience window reports index 0 when its document has just loaded: it catches up.
+// An audience window reports index 0 when its document has just loaded: it catches up. Keys pressed
+// in the audience window navigate as if pressed here.
 const link = presenterLink(id, 'console', (linkState) => {
   view.link.textContent = text[linkState];
   view.link.dataset.state = linkState;
   render();
 }, (m) => {
+  if (m.type === 'key' && steps.has(m.key)) return press(m.key);
   if (!position(m)) return;
   const copy = { index: m.index, key: m.key, revision: m.revision, viewport: { width: m.viewport.width, height: m.viewport.height } };
   if (!copy.index && state.index && drivable()) goto(state.index);
@@ -182,15 +190,12 @@ addEventListener('message', (event) => {
     else place();
   }
 });
+const steps = new Map([['ArrowRight', 1], ['ArrowDown', 1], ['PageDown', 1], [' ', 1], ['ArrowLeft', -1], ['ArrowUp', -1], ['PageUp', -1], ['Home', 0], ['End', 0]]);
+const press = (key) => navigate(key === 'Home' ? 1 : key === 'End' ? items().length : state.index + steps.get(key));
 document.addEventListener('keydown', (event) => {
-  if (event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented) return;
-  const forward = ['ArrowRight', 'ArrowDown', 'PageDown', ' '].includes(event.key);
-  const back = ['ArrowLeft', 'ArrowUp', 'PageUp'].includes(event.key);
-  if (!forward && !back && event.key !== 'Home' && event.key !== 'End') return;
+  if (event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented || !steps.has(event.key)) return;
   event.preventDefault();
-  if (forward) navigate(state.index + 1);
-  else if (back) navigate(state.index - 1);
-  else navigate(event.key === 'Home' ? 1 : items().length);
+  press(event.key);
 });
 document.getElementById('forge-presenter-previous').addEventListener('click', () => navigate(state.index - 1));
 document.getElementById('forge-presenter-next-slide').addEventListener('click', () => navigate(state.index + 1));
@@ -198,8 +203,12 @@ document.getElementById('forge-presenter-reset').addEventListener('click', () =>
   state.started = 0;
   view.timer.textContent = '0:00';
 });
+// The audience window drops its opener, so some browsers cannot find it again by name: keep the
+// reference and bring that window back instead of opening a second one.
+let audience = null;
 document.getElementById('forge-presenter-open').addEventListener('click', () => {
-  window.open(text.audience + '#' + id, text.window, 'popup,width=1280,height=720');
+  if (audience && !audience.closed) audience.focus();
+  else audience = window.open(text.audience + '#' + id, text.window, 'popup,width=1280,height=720');
 });
 const two = (value) => String(value).padStart(2, '0');
 const tick = () => {
