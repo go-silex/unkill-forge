@@ -31,6 +31,7 @@ import { checkUploadCount, createUploads } from '../../core/uploads'
 import { maxStatsDays } from '../../core/visits'
 import { MAX_ARTEFACT_FILES } from '../../settings'
 import { catalogueTools } from './catalogue'
+import { commentTools } from './comments'
 import { shortLinkTools } from './short-links'
 import { result, tool } from './tool'
 import { prepareMcpRequest, serveMcp } from './transport'
@@ -94,6 +95,7 @@ export async function handleMcp(
   const prepared = await prepareMcpRequest(request, config)
   if (prepared instanceof Response) return prepared
   const { server } = prepared
+  const comments = commentTools(runtime.env.DB, member.id)
   const tools = [
     tool(
       'whoami',
@@ -110,6 +112,7 @@ export async function handleMcp(
       true,
     ),
     ...catalogueTools(runtime, member, cursor, tag),
+    ...comments,
     tool(
       'get_artefact',
       'Inspect the head, owner, your access, tags, files and entry URL. Managers also see internal access, group grants and keyless share-link metadata. Keep the revision for conditional writes.',
@@ -287,7 +290,8 @@ export async function handleMcp(
   server.setRequestHandler(CallToolRequestSchema, ({ params }) => {
     const entry = tools.find((tool) => tool.definition.name === params.name)
     if (!entry) return result({ error: 'invalid_input', message: 'Unknown Forge tool' }, true)
-    if (member.affiliation === 'external' && !Object.hasOwn(externalTools, params.name)) {
+    const external = member.affiliation === 'external'
+    if (external && !comments.includes(entry) && !Object.hasOwn(externalTools, params.name)) {
       return result({ error: 'forbidden', message: 'This tool requires internal membership' }, true)
     }
     return entry.call(params.arguments)
