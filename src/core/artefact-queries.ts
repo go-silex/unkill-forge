@@ -36,13 +36,13 @@ import { cleanSearchQuery } from './gallery-search'
 import type { Member } from './index'
 import { trimLookahead } from './pagination'
 import { entryUrl, revisionEntry } from './revision-entry'
+import { notesPresenceSql } from './revision-notes'
 import { shareLinkMetadata } from './share-management'
 import type { ShareLinkMetadata } from './share-usage'
 
 const listCursor = z.tuple([z.int().nonnegative(), z.uuid(), z.string(), z.string().optional()])
 const fileCursor = z.tuple([z.uuid(), z.int().positive(), z.string()])
 const revisionCursor = z.tuple([z.uuid(), z.int().positive()])
-
 export const artefactOwnerColumns = `owner.id AS ownerId, owner.name AS ownerName,
   (owner.status = 'active' AND owner.affiliation = 'internal') AS ownerActive`
 
@@ -61,9 +61,7 @@ type ListedArtefact = OwnerColumns & {
 export function artefactOwner({ ownerId, ownerName, ownerActive }: OwnerColumns): ArtefactOwner {
   return { id: ownerId, name: ownerName, active: !!ownerActive }
 }
-
 const tagsColumn = `(SELECT group_concat(tag, ',' ORDER BY tag) FROM artefact_tags WHERE artefact_id = a.id) AS tagList`
-
 export async function listArtefacts(
   { env: { DB: db } }: Runtime,
   member: Member,
@@ -138,6 +136,7 @@ export type ArtefactDetails = Pick<
   url: string
   audience?: { internalAccess: InternalAccess; groups: GroupGrant[] }
   shareLinks?: (ShareLinkMetadata & { creator?: string })[]
+  hasNotes?: boolean
   nextCursor?: string
   entryPath: string
   revisionMeta: { author: string; createdAt: number; fileCount: number } | null
@@ -158,7 +157,6 @@ export async function canReadArtefact(
   const row = await head(db, slug, member.id)
   return row !== null && row.id === expectedId && row.rank > 0
 }
-
 export async function getArtefactDetails(
   { env: { DB: db }, config }: Runtime,
   member: Member,
@@ -178,7 +176,8 @@ export async function getArtefactDetails(
       FROM (SELECT a.id, a.slug, a.title, a.visibility, a.current_revision AS revision,
         a.created_by AS createdBy, a.created_at AS createdAt, a.updated_at AS updatedAt,
         a.internal_access AS internalAccess, ${artefactOwnerColumns}, ${tagsColumn},
-        ${accessRankSql('a', '?2')} AS rank, (?3 AND ${canTransferSql('a', '?2')}) AS canTransfer
+        ${accessRankSql('a', '?2')} AS rank, (?3 AND ${canTransferSql('a', '?2')}) AS canTransfer,
+        ${notesPresenceSql} AS hasNotes
         FROM artefacts a JOIN members owner ON owner.id = a.owner_id
         WHERE a.slug = ?1 AND a.deleted_at IS NULL) a WHERE rank > 0`)
     .bind(slug, member.id, Number(ui))
@@ -188,12 +187,12 @@ export async function getArtefactDetails(
           canTransfer: number
           grantsJson: string | null
           shared: number
+          hasNotes: number | null
         }
     >()
-  if (!row) throw new ArtefactError('not_found', 'Artefact not found')
+  const access = row && accessLevel(row.rank)
+  if (!row || !access) throw new ArtefactError('not_found', 'Artefact not found')
   const { id, revision, internalAccess, grantsJson } = row
-  const access = accessLevel(row.rank)
-  if (!access) throw new ArtefactError('not_found', 'Artefact not found')
   const after = cursor === undefined ? null : decodeCursor(cursor, fileCursor)
   if (after && after[0] !== id)
     throw new ArtefactError('invalid_input', 'Cursor belongs to a different artefact')
@@ -234,6 +233,7 @@ export async function getArtefactDetails(
     tags: unpackArtefactTags(row.tagList),
     files,
     url: entryUrl(config.readOrigin, slug, path),
+    ...(row.hasNotes === null ? {} : { hasNotes: !!row.hasNotes }),
     ...(access === 'manager' ? { audience: { internalAccess, groups }, shareLinks } : {}),
     nextCursor: last ? base64url.encode(JSON.stringify([id, revision, last.path])) : undefined,
     entryPath: path,

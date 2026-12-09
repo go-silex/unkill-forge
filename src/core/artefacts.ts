@@ -32,6 +32,7 @@ import { auditChange, type Member } from './index'
 import { trimLookahead } from './pagination'
 import { redirectPrefix } from './read-path'
 import { cacheRevisionEntries, computeRevisionEntry, entryUrl, type RevisionEntry } from './revision-entry'
+import { normaliseNotes, type RevisionNotesInput, type StoredNotes } from './revision-notes'
 
 export {
   type EligibleOwner,
@@ -73,6 +74,7 @@ type Publish = {
   delete?: string[]
   expectedRevision?: number
   message?: string
+  notes?: RevisionNotesInput | null
 }
 
 // Also used by the MCP adapter before Zod walks entries in either array.
@@ -118,13 +120,14 @@ type Commit = {
   tags?: string[]
   audience?: PreparedAudience
   message?: string
-  action: 'artefact.publish' | 'artefact.restore_revision'
+  action: 'artefact.publish' | 'artefact.restore_revision' | 'artefact.notes'
   detail: Record<string, unknown>
   source?: number
   carry?: string[]
   newFiles?: File[]
   uploaded?: { path: string; uploadId: string }[]
   epoch?: number
+  notes?: StoredNotes | null
 }
 
 async function commitRevision(
@@ -228,6 +231,22 @@ async function commitRevision(
         .bind(chunk),
     )
   }
+  if (commit.notes === undefined) {
+    statements.push(
+      db
+        .prepare(`INSERT INTO revision_notes (artefact_id, revision, global_md, slides_json)
+        SELECT artefact_id, ?, global_md, slides_json FROM revision_notes
+        WHERE artefact_id = ? AND revision = ?`)
+        .bind(revision, id, source ?? current),
+    )
+  } else if (commit.notes !== null) {
+    statements.push(
+      db
+        .prepare(`INSERT INTO revision_notes (artefact_id, revision, global_md, slides_json)
+        VALUES (?, ?, ?, ?)`)
+        .bind(id, revision, commit.notes.global, commit.notes.slidesJson),
+    )
+  }
   if (audience && (internalAccess !== null || groupsJson !== null)) {
     const audienceWrite = { id, actorId: member.id, now }
     statements.push(auditAudience(db, audienceWrite, audience))
@@ -238,7 +257,23 @@ async function commitRevision(
       .prepare(`UPDATE artefacts SET current_revision = ?, title = COALESCE(?, title),
         internal_access = COALESCE(?, internal_access), updated_at = MAX(?, updated_at) WHERE id = ?`)
       .bind(revision, title ?? null, internalAccess, now, id),
-    auditChange(db, now, member.id, action, { revision, ...detail }, id),
+    action === 'artefact.notes'
+      ? auditChange(db, now, member.id, action, { revision }, id)
+      : db
+          .prepare(`INSERT INTO audit_log (id, at, member_id, action, artefact_id, detail_json)
+          SELECT ?, ?, ?, ?, ?, json_set(?, '$.hasNotes',
+            json(CASE WHEN EXISTS (SELECT 1 FROM revision_notes WHERE artefact_id = ? AND revision = ?)
+              THEN 'true' ELSE 'false' END)) WHERE changes() = 1`)
+          .bind(
+            crypto.randomUUID(),
+            now,
+            member.id,
+            action,
+            id,
+            JSON.stringify({ revision, ...detail }),
+            id,
+            revision,
+          ),
     ...(tags === undefined ? [] : replaceArtefactTags(db, id, slug, tags)),
     db
       .prepare(`DELETE FROM revisions WHERE artefact_id = ?1 AND number IN (
@@ -334,6 +369,7 @@ export async function publish(
   const maxBytes = config.maxInlineBytes
   checkPublishArrayLengths(input)
   const tags = input.tags === undefined ? undefined : normaliseTags(input.tags)
+  const notes = input.notes === undefined ? undefined : normaliseNotes(input.notes)
 
   const deletes = new Set(input.delete)
   for (const path of deletes) checkPath(path)
@@ -420,6 +456,7 @@ export async function publish(
           newFiles,
           uploaded,
           epoch,
+          notes,
         },
         ctx,
       )
@@ -482,6 +519,44 @@ function checkPublishAccess(
   }
   requireArtefactAccess(artefact.rank, minimum, expectedId === undefined)
   checkArtefactId(artefact, expectedId)
+}
+
+export async function editNotes(
+  runtime: Runtime,
+  member: Member,
+  input: { slug: string; notes: RevisionNotesInput | null; expectedRevision: number; message?: string },
+  ctx?: ExecutionContext,
+) {
+  const db = runtime.env.DB
+  const artefact = await liveHead(db, member, input.slug, 'editor')
+  if (!Number.isSafeInteger(input.expectedRevision) || input.expectedRevision < 1)
+    throw new ArtefactError('invalid_input', 'expectedRevision must be a positive integer')
+  checkRevision(input.expectedRevision, artefact.revision)
+  if (input.message !== undefined && (typeof input.message !== 'string' || input.message.length > 1_000))
+    throw new ArtefactError('invalid_input', 'Invalid message')
+  const notes = normaliseNotes(input.notes)
+  try {
+    const { revision } = await commitRevision(
+      runtime,
+      member,
+      {
+        id: artefact.id,
+        slug: input.slug,
+        current: artefact.revision,
+        source: artefact.revision,
+        notes,
+        message: input.message,
+        action: 'artefact.notes',
+        detail: {},
+      },
+      ctx,
+    )
+    return { revision }
+  } catch (error) {
+    if (!revisionCommitConflict(error)) throw error
+    const currentHead = await liveHead(db, member, input.slug, 'editor', artefact.id)
+    throw conflict(currentHead.revision)
+  }
 }
 
 export async function editFile(
