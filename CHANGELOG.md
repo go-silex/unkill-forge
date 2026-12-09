@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The self-hosting guide documents a Cloudflare edge baseline: zone TLS settings, a scanner-probe rule, rate limiting by plan, a maintenance barrier for upgrades and the zone settings that break MCP clients. Forge reads no rate-limit binding; configure rate limiting at the edge.
+
 ## v2.18.0 — 2026-12-05
 
 - Private artefacts now have an owner and configurable internal access; Manage and MCP list only artefacts the member can read.
