@@ -86,7 +86,7 @@ export const guestAnchorSource =
     return left.length < right.length;
   }
   function boundaryIndex(map, node, offset) {
-    if (!node) return 0;
+    if (!node) return -1;
     if (node.nodeType === 3) {
       let exact = -1;
       let before = -1;
@@ -97,9 +97,9 @@ export const guestAnchorSource =
       }
       if (exact >= 0) return exact;
       if (before >= 0) return Math.min(before + 1, map.collapsed.length);
-      return 0;
+      return -1;
     }
-    if (node.nodeType !== 1) return 0;
+    if (node.nodeType !== 1) return -1;
     const kids = node.childNodes || [];
     if (offset < 0) offset = 0;
     if (offset > kids.length) offset = kids.length;
@@ -111,12 +111,12 @@ export const guestAnchorSource =
         if (child && child.nodeType === 3 && point.node === child) return i;
       }
     }
-    let last = 0;
+    let last = -1;
     for (let i = 0; i < map.points.length - 1; i++) {
       const point = map.points[i];
       if (point.node === node || node.contains(point.node)) last = i + 1;
     }
-    return Math.min(last, map.collapsed.length);
+    return last < 0 ? -1 : Math.min(last, map.collapsed.length);
   }
   function edgeText(range, before, stop) {
     if (!stop) return '';
@@ -126,6 +126,7 @@ export const guestAnchorSource =
     const at = before
       ? boundaryIndex(map, range.startContainer, range.startOffset)
       : boundaryIndex(map, range.endContainer, range.endOffset);
+    if (at < 0) return '';
     return before ? map.collapsed.slice(Math.max(0, at - 32), at) : map.collapsed.slice(at, at + 32);
   }
   function selectionTarget(room, range) {

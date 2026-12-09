@@ -75,6 +75,7 @@ export const guestAnchorQuoteSource = `
     if (!prefix && !suffix) return true;
     const startAt = boundaryIndex(map, range.startContainer, range.startOffset);
     const endAt = boundaryIndex(map, range.endContainer, range.endOffset);
+    if (startAt < 0 || endAt < 0) return false;
     const before = map.collapsed.slice(0, startAt);
     const after = map.collapsed.slice(endAt);
     return (!prefix || agrees(before, prefix, true)) && (!suffix || agrees(after, suffix, false));
