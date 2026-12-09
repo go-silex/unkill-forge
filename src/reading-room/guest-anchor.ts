@@ -65,9 +65,11 @@ export const guestAnchorSource = `
     if (!expected) return false;
     const direct = fromEnd ? context.slice(-expected.length) : context.slice(0, expected.length);
     if (direct === expected) return true;
+    const want = collapse(expected);
+    if (!want) return true;
     const normalized = collapse(context);
-    const probe = fromEnd ? normalized.slice(-expected.length) : normalized.slice(0, expected.length);
-    return probe === expected;
+    const probe = fromEnd ? normalized.slice(-want.length) : normalized.slice(0, want.length);
+    return probe === want;
   }
   function rangeDesignated(map, range, prefix, suffix) {
     if (!prefix && !suffix) return true;
@@ -218,8 +220,8 @@ export const guestAnchorSource = `
     const stop = slide ? slide.el : room.doc.body;
     const prefix = edgeText(range, true, stop);
     const suffix = edgeText(range, false, stop);
-    if (prefix) target.quote.prefix = prefix;
-    if (suffix) target.quote.suffix = suffix;
+    if (prefix && collapse(prefix)) target.quote.prefix = prefix;
+    if (suffix && collapse(suffix)) target.quote.suffix = suffix;
     if (slide) {
       target.slide = { index: slide.index };
       if (slide.key) target.slide.key = slide.key;

@@ -1204,6 +1204,50 @@ test('a whole-holder selection still stores neighbouring slide context', async (
   ])
 })
 
+test('a keyed inline quote keeps its passage when the mark has a trailing space', async () => {
+  const phrase = '29 euros'
+  const first = await mount(
+    deckDocument([
+      element(
+        'section',
+        { class: 'slide active', 'data-forge-slide': 'pricing', id: 'pricing' },
+        element('h2', {}, 'Pricing'),
+        element('p', {}, 'Plan A costs ', element('strong', {}, `${phrase} `), 'per seat.'),
+      ),
+    ]),
+  )
+  const strong = first.sections[0].children[1].children[0]
+  const node = strong.childNodes[0]
+  if (!(node instanceof TextNode)) throw new Error('missing bold text')
+  select(first.deck, node, 0, phrase.length)
+  first.doc.dispatch('selectionchange')
+  const target = messages(first.parent, 'selection').at(-1)?.target as {
+    quote?: { exact?: string; suffix?: string }
+  }
+  expect(target?.quote?.exact).toBe(phrase)
+  expect((target?.quote?.suffix ?? '').trim().length > 0).toBe(true)
+  const inserted = await mount(
+    deckDocument([
+      element(
+        'section',
+        { class: 'slide active', 'data-forge-slide': 'copy', id: 'copy' },
+        element('h2', {}, 'Pricing'),
+        element('p', {}, 'Plan A costs ', element('strong', {}, `${phrase} `), 'per seat.'),
+      ),
+      element(
+        'section',
+        { class: 'slide', 'data-forge-slide': 'pricing', id: 'pricing' },
+        element('h2', {}, 'Pricing'),
+        element('p', {}, 'Plan A costs ', element('strong', {}, `${phrase} `), 'per seat.'),
+      ),
+    ]),
+  )
+  send(inserted.guest, { forge: 1, type: 'highlight', anchors: [{ handle: 'h1', target }] })
+  expect(messages(inserted.parent, 'anchored').at(-1)?.results).toEqual([
+    { handle: 'h1', state: 'anchored', index: 2 },
+  ])
+})
+
 test('a keyed inline quote still anchors when a matching slide is inserted', async () => {
   const phrase = '29 euros'
   const first = await mount(
