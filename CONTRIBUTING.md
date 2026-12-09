@@ -17,7 +17,8 @@ bun run test:coverage
 Tests run the Worker in `workerd` with isolated D1, R2 and KV bindings, not with a remote account. Add behaviour tests under `test/` when changing a policy or request flow. Use Biome for formatting and linting; CI requires the commands above to pass. Use Conventional Commit subjects (e.g. `fix: preserve revision metadata`) and update the changelog for user-facing changes.
 
 Repository scripts and their tests (`bun test ./scripts`) are TypeScript run by Bun; the
-pre-push wrappers in `.lefthook/pre-push/` stay shell and only `exec` a Bun gate.
+pre-push wrappers in `.lefthook/pre-push/` stay shell and `exec` a Bun gate; the tests wrapper
+first unsets Git's repository-local variables so test fixtures cannot reach this repository.
 Node.js stays where a tool requires it: Wrangler runs on Node.js, so the deploy script, the
 Worker scope check and `scripts/capture-worker-outputs.ts` (preloaded into Wrangler) use it,
 and Vitest runs the Worker tests in `workerd` through its Node.js pool. `bunfig.toml` keeps Bun
