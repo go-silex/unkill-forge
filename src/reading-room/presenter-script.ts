@@ -1,7 +1,7 @@
 import { presenterLinkSource } from './presenter-link'
 import { readyWire, slideWire } from './wire'
 
-export const presenterScriptSource = "'sha256-IEXfy4BbzZNnmW6OCGRZq07f+OBTnD6Z2HW1wXEKnP4='"
+export const presenterScriptSource = "'sha256-0XRE1/xpcRUp5TKPQypu/504WthDPaASfXz9aPikZ2Q='"
 
 // The console (§11). Its frames receive only `goto`; notes come from the manage endpoint for the
 // revision on display and stay in this document.
@@ -56,6 +56,8 @@ const resize = () => {
 const fit = () => {
   for (const frame of [current, next]) frame.style.transform = 'scale(' + frame.parentElement.clientWidth / state.viewport.width + ')';
 };
+// Notes follow the audience window's revision, or this console's frame without one.
+const displayed = () => (link.linked() && state.audience ? state.audience : state.model ? state.model.revision : 0);
 const loadNotes = (revision) => {
   if (!text.notes || !revision || state.notes.has(revision)) return;
   state.notes.set(revision, null);
@@ -67,7 +69,7 @@ const loadNotes = (revision) => {
     })
     .catch(() => {
       state.notes.delete(revision);
-      if (!view['slide-notes']) return;
+      if (!view['slide-notes'] || revision !== displayed()) return;
       view['slide-notes'].textContent = text.unavailable;
       view['global-notes'].textContent = '';
     });
@@ -83,7 +85,7 @@ const render = () => {
     ? fill(state.model.slides.length ? text.slide : text.section, { index: state.index, total: list.length }) + (item.title ? ' · ' + item.title : '')
     : text.unknown;
   view.hint.hidden = !state.model || drivable();
-  const revision = link.linked() && state.audience ? state.audience : state.model ? state.model.revision : 0;
+  const revision = displayed();
   let warning = '';
   if (state.model && revision !== state.model.revision)
     warning = fill(text.revisionMismatch, { preview: state.model.revision, audience: revision });

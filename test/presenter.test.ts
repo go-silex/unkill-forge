@@ -31,16 +31,23 @@ async function fixture() {
   return { send, owner, guest, call }
 }
 
+// Forge renders its inline scripts as bare `<script>` elements.
+const scriptBodies = (html: string) =>
+  html
+    .split('<script>')
+    .slice(1)
+    .map((part) => part.slice(0, part.indexOf('</script>')))
+
 async function hashedScripts(response: Response) {
   const policy = response.headers.get('Content-Security-Policy') ?? ''
   const html = await response.text()
-  const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((match) => match[1])
+  const scripts = scriptBodies(html)
   expect(scripts.length).toBeGreaterThan(0)
   for (const script of scripts) {
     const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(script)))
     expect(policy).toContain(`'sha256-${btoa(String.fromCharCode(...digest))}'`)
   }
-  return { html, policy }
+  return { html, policy, scripts }
 }
 
 const view = (browser: Browser, mode: string) =>
@@ -81,8 +88,7 @@ it('opens a console and an audience window whose markup and scripts never carry 
   for (const leak of ['/notes', 'forge-presenter-slide-notes', 'data-notes'])
     expect(window.html).not.toContain(leak)
   for (const script of [presenter, roomPage])
-    for (const [, body] of script.html.matchAll(/<script>([\s\S]*?)<\/script>/g))
-      expect(window.html).not.toContain(body)
+    for (const body of script.scripts) expect(window.html).not.toContain(body)
 
   for (const page of [roomPage, presenter, window]) {
     expect(page.html).not.toContain('reminder')
