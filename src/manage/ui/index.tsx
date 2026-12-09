@@ -216,6 +216,7 @@ app.get(membersPath, async (c) => {
       { folded: copy.affiliation },
       ...(current ? [{ folded: text.status }] : []),
       { folded: dateLabel },
+      { folded: copy.lastSignIn },
       actionColumn,
     ]
     return (
@@ -223,6 +224,7 @@ app.get(membersPath, async (c) => {
         {list.map((member) => {
           const self = actor === member.id
           const date = time(config, status === 'removed' ? member.removedAt : member.createdAt)
+          const lastSignIn = time(config, member.lastSignInAt)
           const badge = current ? <Badge variant="ok">{text.active}</Badge> : null
           return (
             <tr key={member.id}>
@@ -243,6 +245,7 @@ app.get(membersPath, async (c) => {
                 <Fold label={copy.affiliation}>{affiliations[member.affiliation]}</Fold>
                 {current && <Fold>{badge}</Fold>}
                 <Fold label={dateLabel}>{date}</Fold>
+                {member.lastSignInAt !== null && <Fold label={copy.lastSignIn}>{lastSignIn}</Fold>}
               </td>
               <td class="forge-col--folded forge-member-email-cell">{member.email ?? '—'}</td>
               <td class="forge-col--folded">{member.provider ?? '—'}</td>
@@ -250,6 +253,7 @@ app.get(membersPath, async (c) => {
               <td class="forge-col--folded">{affiliations[member.affiliation]}</td>
               {current && <td class="forge-col--folded">{badge}</td>}
               <td class="forge-col--folded">{date}</td>
+              <td class="forge-col--folded">{lastSignIn}</td>
               <td>{!self && <MemberActions config={config} member={member} />}</td>
             </tr>
           )

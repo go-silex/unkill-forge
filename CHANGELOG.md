@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Admins see each member's last sign-in in Manage › Members, as a relative date with the exact time on hover. Sign-in and silent revalidation both advance it.
+
 ## v2.18.0 — 2026-12-05
 
 - Private artefacts now have an owner and configurable internal access; Manage and MCP list only artefacts the member can read.
