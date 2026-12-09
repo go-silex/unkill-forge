@@ -2,6 +2,11 @@ import type { CatalogueAccess } from '../../core/catalogue'
 import type { AdminTranslate, Locale } from '../../i18n'
 
 const en = {
+  readingRoom: 'Reading room',
+  roomLoading: 'Loading document…',
+  roomReady: 'Document ready',
+  roomPanel: 'Comments',
+  roomEmpty: 'No comments yet.',
   internal: 'Internal',
   groups: 'Groups',
   groupGrants: 'Group grants',
@@ -37,6 +42,11 @@ const en = {
 }
 
 const fr: typeof en = {
+  readingRoom: 'Salle de lecture',
+  roomLoading: 'Chargement du document…',
+  roomReady: 'Document prêt',
+  roomPanel: 'Commentaires',
+  roomEmpty: 'Aucun commentaire pour le moment.',
   internal: 'Interne',
   groups: 'Groupes',
   groupGrants: 'Accès par groupe',

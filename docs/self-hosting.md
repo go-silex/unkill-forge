@@ -4,6 +4,8 @@
 
 Use a Cloudflare account with an active DNS zone on which you can attach Worker Custom Domains. For example, use `forge.example.com` to serve artefacts and `manage.forge.example.com` for sign-in, administration and MCP. Pick unused names: conflicting DNS records may block Custom Domains. Do not put artefacts and management on one origin. Keep both hostnames on one site, under the same registrable domain as in this example: the reading room frames the read host inside Manage and needs its session cookie, so Forge refuses read and manage origins on different sites.
 
+Deploy with `bun run deploy`: it checks the site's registrable domain (including private public-suffix rules) and embeds the validated pair in the Worker. Do not change `READ_ORIGIN` or `MANAGE_ORIGIN` from the dashboard alone: redeploy with the new pair. Using different ports on the same hostname does not isolate the cookies.
+
 Install Bun 1.4+, Node.js 24+ (Wrangler runs on Node.js), Git and OpenSSL. In **R2 Object Storage**, complete the R2 subscription checkout if prompted; the free usage allowance still applies. Workers Free is enough for light use; consider Paid for large publishes or maintenance workloads. Keep the Worker, D1, KV and R2 in the same account and keep the R2 bucket private (no `r2.dev`, bucket website or public custom domain).
 
 ## 2. Provision and configure

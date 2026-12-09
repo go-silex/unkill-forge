@@ -1,4 +1,5 @@
 import { base64url } from 'jose'
+import { framedSlug, roomSessionPrefix } from '../reading-room/paths'
 import { validShareKey } from './share-keys'
 
 export const publicHome = '/?public=1'
@@ -68,11 +69,17 @@ export function decodeReadReturnPath(encoded: string | null, origin: string): st
 }
 
 export function readReturnPath(raw: string | null, origin: string): string | null {
-  if (!raw?.startsWith('/a/') || /[\\\p{Cc}]/u.test(raw)) return null
+  if (!raw || (!raw.startsWith('/a/') && !raw.startsWith(roomSessionPrefix)) || /[\\\p{Cc}]/u.test(raw))
+    return null
   const url = URL.parse(raw, origin)
   if (!url || url.origin !== origin || url.hash) return null
   const { pathname, search } = url
   if (pathname.length + search.length > maxReadReturnLength) return null
+  if (raw.startsWith(roomSessionPrefix)) {
+    return pathname.startsWith(roomSessionPrefix) && framedSlug(pathname, roomSessionPrefix)
+      ? pathname + search
+      : null
+  }
   const target = artefactPath(pathname)
   return target && target.path !== undefined ? pathname + search : null
 }

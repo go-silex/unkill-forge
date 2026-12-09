@@ -1,4 +1,3 @@
-import { base64url } from 'jose'
 import { AccessCard, CardLink } from '../access-card'
 import { BrandBlock } from '../brand-block'
 import type { Runtime } from '../config'
@@ -7,34 +6,24 @@ import { canonicalRead, shareRead } from '../core/artefacts'
 import { publicArtefacts } from '../core/catalogue'
 import { galleryPreviewSlugs } from '../core/gallery-previews'
 import { galleryQueryLimit, gallerySearch } from '../core/gallery-search'
-import { handoffChallenge, readBoundSession, redeemHandoff, validHandoffState } from '../core/handoffs'
-import { randomSecret } from '../core/index'
-import { artefactPath, maxReadReturnLength, publicHome, readReturnPath, sharePath } from '../core/read-path'
+import { readBoundSession } from '../core/handoffs'
+import { artefactPath, publicHome, sharePath } from '../core/read-path'
 import { time } from '../dates'
 import { Gallery, GalleryViews, galleryView } from '../gallery'
 import { DocumentHead } from '../head'
-import { isDocumentNavigation, readBoundedBody, readCookie, writeCookie } from '../http'
+import { isDocumentNavigation, readCookie } from '../http'
 import { messages } from '../i18n'
 import { LanguageSwitch } from '../language-switch'
+import { framedSlug, guestPrefix, roomSessionPrefix } from '../reading-room/paths'
 import { TagChips } from '../tag-chips'
 import { serveFile } from './file'
-import { readHeaders } from './headers'
+import { guest } from './guest'
+import { completeHandoff, handoffCallback, readSessionCookie, startHandoff } from './handoff'
+import { readHeaders, readRedirect as redirect } from './headers'
 import { documentResponse, handoffStatus, notFound, statusPage } from './pages'
 import { countShareVisit } from './share-visits'
 
-const stateCookie = '__Host-forge-state'
-const readSessionCookie = '__Host-forge'
-const callback = '/_forge/session'
-// Form encoding can triple the bounded return value; leave room for the fixed handoff fields.
-const handoffBodyLimit = 32 * 1024
 const homeViewPaths = { path: '/', emptyPath: publicHome }
-
-function redirect(location: string, status = 302, cookies: string[] = []) {
-  const headers = readHeaders()
-  headers.set('Location', location)
-  for (const value of cookies) headers.append('Set-Cookie', value)
-  return new Response(null, { status, headers })
-}
 
 async function home(runtime: Runtime, url: URL, head: boolean, ctx: ExecutionContext) {
   const { config } = runtime
@@ -173,55 +162,6 @@ async function home(runtime: Runtime, url: URL, head: boolean, ctx: ExecutionCon
   )
 }
 
-async function startHandoff(request: Request, url: URL, runtime: Runtime) {
-  const current = readCookie(request, stateCookie)
-  const browser = validHandoffState(current) ? current : randomSecret()
-  const nonce = randomSecret()
-  const target = new URL('/auth/handoff', runtime.config.manageOrigin)
-  const { pathname, search } = url
-  const returnPath = pathname.length + search.length <= maxReadReturnLength ? pathname + search : pathname
-  target.search = new URLSearchParams({
-    return: base64url.encode(returnPath),
-    state: await handoffChallenge(browser, nonce),
-    nonce,
-  }).toString()
-  return redirect(target.href, 302, [writeCookie(stateCookie, browser, 600, 'None')])
-}
-
-async function completeHandoff(request: Request, runtime: Runtime) {
-  const { config } = runtime
-  if (request.headers.get('Content-Type')?.split(';', 1)[0].trim() !== 'application/x-www-form-urlencoded') {
-    return handoffStatus(config, messages(config).notFound, 404)
-  }
-  const body = await readBoundedBody(request, handoffBodyLimit)
-  if (body === null) return new Response(null, { status: 413, headers: readHeaders() })
-  const fields = new URLSearchParams(new TextDecoder().decode(body))
-  const result = await redeemHandoff(
-    runtime,
-    fields.get('code'),
-    fields.get('state'),
-    fields.get('nonce'),
-    readCookie(request, stateCookie),
-  )
-  if (!result) return handoffStatus(config, messages(config).notFound, 404)
-  if (result.kind === 'retry') {
-    const path = readReturnPath(fields.get('return'), config.readOrigin)
-    const text = messages(config).read
-    return handoffStatus(
-      config,
-      text.incomplete,
-      400,
-      false,
-      path && (
-        <p>
-          <a href={path}>{text.retry}</a>
-        </p>
-      ),
-    )
-  }
-  return redirect(result.path, 303, [writeCookie(readSessionCookie, result.cookie, result.maxAge)])
-}
-
 export async function read(
   request: Request,
   url: URL,
@@ -232,7 +172,7 @@ export async function read(
   const { config } = runtime
   const common = messages(config)
   try {
-    if (url.pathname === callback) {
+    if (url.pathname === handoffCallback) {
       if (request.method === 'POST') return await completeHandoff(request, runtime)
       return handoffStatus(config, common.notFound, 404, head)
     }
@@ -250,6 +190,13 @@ export async function read(
           readBoundSession(runtime, readCookie(request, readSessionCookie), Date.now()),
         )
       }
+    }
+    if (decision === undefined && url.pathname.startsWith(guestPrefix))
+      return await guest(request, url.pathname, runtime, head)
+    if (decision === undefined && url.pathname.startsWith(roomSessionPrefix)) {
+      if (!framedSlug(url.pathname, roomSessionPrefix) || !isDocumentNavigation(request))
+        return notFound(config, head)
+      return await startHandoff(request, url, runtime)
     }
     switch (decision?.kind) {
       case 'serve': {
@@ -293,7 +240,7 @@ export async function read(
     return notFound(config, head)
   } catch (error) {
     console.error('Forge read failed', error instanceof Error ? error.name : 'unknown')
-    if (url.pathname === callback && request.method === 'POST')
+    if (url.pathname === handoffCallback && request.method === 'POST')
       return handoffStatus(config, common.unavailable, 503)
     return statusPage(config, common.unavailable, 503, head)
   }

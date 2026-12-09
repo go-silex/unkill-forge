@@ -6,6 +6,7 @@
 - The self-hosting guide documents a Cloudflare edge baseline: zone TLS settings, a scanner-probe rule, rate limiting by plan, a maintenance barrier for upgrades and the zone settings that break MCP clients. Forge reads no rate-limit binding; configure rate limiting at the edge.
 - MCP can publish, read and edit revision speaker notes. Internal readers can see the notes; Editors and Managers can change them without changing files. Restoring a revision restores its notes. Apply migration `0020` before enabling notes.
 - Members can start and reply to comment threads through MCP, on a whole artefact, a slide or a quoted passage. Set the scope to `shared` to include external readers; internal readers and bots default to `internal`. Apply migration `0021` before activating this Worker.
+- Signed-in readers can open a reading room from Manage for public and private artefacts. Share links remain unchanged. Upgrade with `bun run deploy`: the read and manage origins must be on the same site, on distinct hostnames.
 
 ## v2.18.0 — 2026-12-05
 

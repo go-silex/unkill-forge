@@ -6,6 +6,7 @@ import { issueHandoff, validHandoffState } from '../core/handoffs'
 import { decodeReadReturnPath } from '../core/read-path'
 import { DocumentHead } from '../head'
 import { messages } from '../i18n'
+import { roomSessionPrefix } from '../reading-room/paths'
 import { requireBrowserSession } from './login'
 
 const submitForm = 'document.getElementById("handoff").submit()'
@@ -36,6 +37,8 @@ export async function manageHandoff(request: Request, url: URL, runtime: Runtime
   // Pending identities can complete the handoff, but cannot read private content.
   const code = await issueHandoff(runtime.env.DB, session, state, path)
   const scheme = config.scheme ? html` data-forge-scheme="${config.scheme}"` : ''
+  // The room handoff's POST redirects back to Manage; Chromium checks both destinations.
+  const formAction = path.startsWith(roomSessionPrefix) ? `${readOrigin} 'self'` : readOrigin
   return new Response(
     html`<!doctype html><html lang="${locale}"${scheme}>${DocumentHead({ config, title })}<body>
 <div class="forge-panel forge-panel--handoff">
@@ -51,7 +54,7 @@ export async function manageHandoff(request: Request, url: URL, runtime: Runtime
     {
       headers: {
         'Content-Type': 'text/html; charset=utf-8',
-        'Content-Security-Policy': `default-src 'none'; ${forgePageSources}; base-uri 'none'; frame-ancestors 'none'; script-src ${scriptSource}; form-action ${readOrigin}`,
+        'Content-Security-Policy': `default-src 'none'; ${forgePageSources}; base-uri 'none'; frame-ancestors 'none'; script-src ${scriptSource}; form-action ${formAction}`,
         'Referrer-Policy': 'no-referrer',
         'Cross-Origin-Opener-Policy': 'same-origin',
       },

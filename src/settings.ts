@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { accent } from '../brand/defaults'
+import { distinctDnsHosts, sameSiteOrigins } from './same-site'
 
 // Non-secret settings from Wrangler `vars`. The Worker checks them with its secrets and bindings;
 // `scripts/deploy.ts` checks them with the same rules before any remote change.
@@ -177,9 +178,25 @@ type Related = Pick<z.output<typeof settings>, 'READ_ORIGIN' | 'MANAGE_ORIGIN' |
 }
 
 // Rules across settings; THEME is the operator's theme binding, present or not.
-export function checkSettings<T extends Related>(value: T, ctx: z.RefinementCtx<T>) {
+export function checkSettings<T extends Related>(
+  value: T,
+  ctx: z.RefinementCtx<T>,
+  pendingSiteCheck = false,
+) {
   if (value.READ_ORIGIN === value.MANAGE_ORIGIN)
     ctx.addIssue({ code: 'custom', path: ['MANAGE_ORIGIN'], message: 'Read and manage origins must differ' })
+  if (
+    value.READ_ORIGIN !== value.MANAGE_ORIGIN &&
+    !(pendingSiteCheck
+      ? distinctDnsHosts(value.READ_ORIGIN, value.MANAGE_ORIGIN)
+      : sameSiteOrigins(value.READ_ORIGIN, value.MANAGE_ORIGIN))
+  )
+    ctx.addIssue({
+      code: 'custom',
+      path: ['MANAGE_ORIGIN'],
+      message:
+        'Read and manage origins must use distinct DNS hosts on the same site; deploy with bun run deploy',
+    })
   if (value.SHORT_ORIGIN === value.READ_ORIGIN || value.SHORT_ORIGIN === value.MANAGE_ORIGIN)
     ctx.addIssue({
       code: 'custom',
