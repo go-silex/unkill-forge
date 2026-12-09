@@ -65,3 +65,27 @@ describe('OIDC provider settings', () => {
     expect(parseProvider({ internal }).success).toBe(false)
   })
 })
+
+describe('slide current classes', () => {
+  const base = {
+    FORGE_NAME: 'Test Forge',
+    READ_ORIGIN: 'https://forge.example.com',
+    MANAGE_ORIGIN: 'https://manage.forge.example.com',
+    ADMIN_EMAILS: 'admin@example.test',
+    AUTH_PROVIDERS: JSON.stringify([{ ...oidc }]),
+  }
+
+  it('defaults to no extra current-slide classes', () => {
+    expect(settings.safeParse(base).data?.SLIDE_CURRENT_CLASSES).toEqual([])
+  })
+
+  it('accepts ten class names and rejects a space or an eleventh', () => {
+    const names = ['present', 'current', 'is-active']
+    expect(
+      settings.safeParse({ ...base, SLIDE_CURRENT_CLASSES: names.join(',') }).data?.SLIDE_CURRENT_CLASSES,
+    ).toEqual(names)
+    expect(settings.safeParse({ ...base, SLIDE_CURRENT_CLASSES: 'has space' }).success).toBe(false)
+    const eleven = Array.from({ length: 11 }, (_, index) => `c${index}`).join(',')
+    expect(settings.safeParse({ ...base, SLIDE_CURRENT_CLASSES: eleven }).success).toBe(false)
+  })
+})

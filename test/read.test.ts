@@ -1041,6 +1041,7 @@ it('opens public and private rooms only after the top-level read handoff', async
     const html = await opened.text()
     expect(html).toContain(`href="${manage}/view/${slug}"`)
     expect(html).toContain(`src="${entry}"`)
+    expect(html).toContain('data-slide-classes="')
     for (const [, tag, value] of html.matchAll(/<(script|style)>([\s\S]*?)<\/\1>/g)) {
       const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value)))
       expect(policy).toContain(`${tag}-src 'sha256-${btoa(String.fromCharCode(...digest))}'`)

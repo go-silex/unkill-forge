@@ -171,6 +171,16 @@ export const settings = z.object({
   MAX_INLINE_BYTES: positiveInt.pipe(z.int().max(8 * 1024 * 1024)).default(2_097_152),
   MAX_UPLOAD_BYTES: positiveInt.pipe(z.int().max(100_000_000)).default(100_000_000),
   REVISION_RETENTION: positiveInt.pipe(z.int().max(100)).default(20),
+  SLIDE_CURRENT_CLASSES: z
+    .string()
+    .default('')
+    .transform((value) =>
+      value
+        .split(',')
+        .map((entry) => entry.trim())
+        .filter((entry) => entry.length > 0),
+    )
+    .pipe(z.array(z.string().regex(/^[A-Za-z_][A-Za-z0-9_-]{0,63}$/)).max(10)),
 })
 
 type Related = Pick<z.output<typeof settings>, 'READ_ORIGIN' | 'MANAGE_ORIGIN' | 'SHORT_ORIGIN' | 'BRAND'> & {
