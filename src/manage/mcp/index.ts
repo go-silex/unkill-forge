@@ -6,33 +6,27 @@ import { artefactAccessValues, internalAccessValues } from '../../core/artefact-
 import { maxGroupGrants } from '../../core/artefact-grants'
 import {
   checkPublishArrayLengths,
-  createShareLink,
   deleteArtefact,
   editFile,
   getArtefact,
-  getShareLink,
   listRevisions,
-  listShareLinks,
   publish,
   readFile,
   redirectBatchLimit,
   renameArtefact,
   restoreRevision,
-  revokeShareLink,
   setArtefactTags,
   setAudience,
   setRedirects,
   setVisibility,
 } from '../../core/artefacts'
 import { maxRedirectPrefix } from '../../core/read-path'
-import { shareKeyMax, shareKeyMin } from '../../core/share-keys'
-import { shareLinkStats } from '../../core/share-link-stats'
 import { checkUploadCount, createUploads } from '../../core/uploads'
-import { maxStatsDays } from '../../core/visits'
 import { MAX_ARTEFACT_FILES } from '../../settings'
 import { catalogueTools } from './catalogue'
 import { commentTools } from './comments'
 import { notesInput, notesTools } from './notes'
+import { shareLinkTools } from './share-links'
 import { shortLinkTools } from './short-links'
 import { result, tool } from './tool'
 import { prepareMcpRequest, serveMcp } from './transport'
@@ -202,49 +196,7 @@ export async function handleMcp(
       z.strictObject({ slug, tags }),
       (input) => setArtefactTags(runtime, member, input.slug, input.tags),
     ),
-    tool(
-      'create_share_link',
-      'Create a bearer URL that anyone can use until revoked, even for a private artefact. Share the URL only with its intended recipients. Only admins may supply their own key.',
-      z.strictObject({
-        slug: slug.max(64),
-        label: z.string().max(200).optional(),
-        // Core checks permission before validating even a malformed supplied key.
-        key: z.unknown().optional().meta({
-          type: 'string',
-          minLength: shareKeyMin,
-          maxLength: shareKeyMax,
-          pattern: '^[A-Za-z0-9_-]+$',
-        }),
-      }),
-      (input) => createShareLink(runtime, member, input),
-    ),
-    tool(
-      'list_share_links',
-      'List active share link IDs, labels, timestamps and visit totals without revealing bearer keys. Use an ID to copy, revoke or get statistics for a link.',
-      z.strictObject({ slug: slug.max(64) }),
-      (input) => listShareLinks(runtime, member, input.slug),
-      true,
-    ),
-    tool(
-      'get_share_link_stats',
-      'Show an active share link’s visit totals and its visits per day, country and referrer host over the last UTC days, without its key. Page views and downloads each count; visits minus nonBotVisits are bots and link previews.',
-      z.strictObject({ slug: slug.max(64), id: z.uuid(), days: z.int().min(1).max(maxStatsDays).optional() }),
-      (input) => shareLinkStats(runtime, member, input),
-      true,
-    ),
-    tool(
-      'get_share_link',
-      'Reveal the full bearer URL of an active share link by ID so an intended recipient can use it.',
-      z.strictObject({ id: z.uuid() }),
-      (input) => getShareLink(runtime, member, input.id),
-      true,
-    ),
-    tool(
-      'revoke_share_link',
-      'Disable a share link by ID without changing access at the canonical artefact URL.',
-      z.strictObject({ id: z.uuid() }),
-      (input) => revokeShareLink(runtime, member, input.id),
-    ),
+    ...shareLinkTools(runtime, member),
     tool(
       'list_revisions',
       'List retained revisions newest first, with author, date and message. Use nextCursor for more and the revision number to restore.',
