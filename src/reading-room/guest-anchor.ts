@@ -73,29 +73,42 @@ export const guestAnchorSource = `
     const map = flatten(root);
     const hits = [];
     let from = 0;
-    const need = (prefix ? 2 : 0) + (suffix ? 1 : 0);
     while (from <= map.collapsed.length) {
       const at = map.collapsed.indexOf(exact, from);
       if (at < 0) break;
       from = at + exact.length;
       const before = map.collapsed.slice(0, at);
       const after = map.collapsed.slice(at + exact.length);
+      const prefixHit = Boolean(prefix) && agrees(before, prefix, true);
+      const suffixHit = Boolean(suffix) && agrees(after, suffix, false);
       let score = 0;
-      if (agrees(before, prefix, true)) score += 2;
-      if (agrees(after, suffix, false)) score += 1;
+      if (prefixHit) score += 1;
+      if (suffixHit) score += 1;
+      const need = (prefix ? 1 : 0) + (suffix ? 1 : 0);
       const range = rangeFrom(doc, map, at, at + exact.length);
-      if (range) hits.push({ range, score });
+      if (range) hits.push({ range, score, need, prefixHit, suffixHit });
     }
     if (!hits.length) return null;
-    if (hits.length === 1) {
-      if (strict && need && hits[0].score < need) return null;
-      return hits[0].range;
+    const pick = (list) => {
+      if (!list.length) return null;
+      let best = list[0];
+      for (const hit of list) if (hit.score > best.score) best = hit;
+      return best.range;
+    };
+    const agreed = hits.filter((hit) => hit.score >= hit.need);
+    if (agreed.length) {
+      const withContext = agreed.filter((hit) => hit.need > 0);
+      return pick(withContext.length ? withContext : agreed);
     }
-    let best = hits[0];
-    for (const hit of hits) if (hit.score > best.score) best = hit;
-    if (strict && need && best.score < need) return null;
-    if (!strict && need && best.score <= 0) return null;
-    return best.range;
+    if (strict) return null;
+    if (prefix || suffix) {
+      const bySuffix = hits.filter((hit) => hit.suffixHit);
+      if (bySuffix.length) return pick(bySuffix);
+      const byPrefix = hits.filter((hit) => hit.prefixHit);
+      if (byPrefix.length) return pick(byPrefix);
+      return null;
+    }
+    return hits[0].range;
   }
   function ident(id) {
     return /^[A-Za-z_][A-Za-z0-9_-]*$/.test(id);
@@ -160,6 +173,7 @@ export const guestAnchorSource = `
     return node && node.nodeType === 1 ? node : null;
   }
   function edgeText(range, before) {
+    const stop = holder(range);
     const node = before ? range.startContainer : range.endContainer;
     const offset = before ? range.startOffset : range.endOffset;
     let raw = '';
@@ -175,7 +189,10 @@ export const guestAnchorSource = `
         sibling = before ? sibling.previousSibling : sibling.nextSibling;
       }
       raw = before ? chunks.reverse().join('') + raw : raw + chunks.join('');
-      current = current.parentElement;
+      if (current === stop) break;
+      const parent = current.parentElement;
+      if (!parent || (stop && parent !== stop && !stop.contains(parent))) break;
+      current = parent;
     }
     const collapsed = raw.replace(/\\s+/g, ' ');
     const text = before ? collapsed.replace(/^\\s+/, '') : collapsed.replace(/\\s+$/, '');

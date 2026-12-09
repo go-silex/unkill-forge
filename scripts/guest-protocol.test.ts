@@ -770,6 +770,126 @@ test('a long shared lead-in still keeps the selected copy after a leading insert
   expect(range?.startContainer.parentElement?.parentElement).toBe(inserted.sections[2])
 })
 
+test('a similar slide insert keeps the selected copy when the lead-in is short', async () => {
+  const phrase = 'the budget'
+  const first = await mount(
+    deckDocument([
+      element(
+        'section',
+        { class: 'slide active', 'data-forge-slide': 'alpha' },
+        element('h2', {}, 'Plan'),
+        element('p', {}, 'Finish easily.'),
+      ),
+      element(
+        'section',
+        { class: 'slide', 'data-forge-slide': 'beta' },
+        element('h2', {}, 'Beta'),
+        element('p', {}, 'See the budget next quarter'),
+      ),
+    ]),
+  )
+  const node = findText(first.doc, 'See the budget next quarter')
+  const start = node.nodeValue.indexOf(phrase)
+  select(first.deck, node, start, start + phrase.length)
+  first.doc.dispatch('selectionchange')
+  const target = messages(first.parent, 'selection').at(-1)?.target
+  if (!target || typeof target !== 'object') throw new Error('missing selection target')
+  const quote = (target as { quote?: { prefix?: string; suffix?: string } }).quote
+  if (!quote?.suffix?.includes('next quarter')) throw new Error(`bad suffix: ${quote?.suffix}`)
+  if (quote.prefix?.includes('easily')) {
+    throw new Error(`prefix escaped the holder: ${quote.prefix}`)
+  }
+  const inserted = await mount(
+    deckDocument([
+      element(
+        'section',
+        { class: 'slide active', 'data-forge-slide': 'alpha' },
+        element('h2', {}, 'Plan'),
+        element('p', {}, 'Finish easily.'),
+      ),
+      element(
+        'section',
+        { class: 'slide', 'data-forge-slide': 'copy' },
+        element('h2', {}, 'Beta'),
+        element('p', {}, 'See the budget this year'),
+      ),
+      element(
+        'section',
+        { class: 'slide', 'data-forge-slide': 'beta' },
+        element('h2', {}, 'Beta'),
+        element('p', {}, 'See the budget next quarter'),
+      ),
+    ]),
+  )
+  send(inserted.guest, { forge: 1, type: 'highlight', anchors: [{ handle: 'h1', target }] })
+  expect(messages(inserted.parent, 'anchored').at(-1)?.results).toEqual([
+    { handle: 'h1', state: 'anchored', index: 3 },
+  ])
+  const range = inserted.deck.CSS.highlights.get('forge-guest')?.ranges[0]
+  expect(range?.toString()).toBe(phrase)
+  expect(range?.startContainer.parentElement?.parentElement).toBe(inserted.sections[2])
+})
+
+test('an outside suffix does not move the selection to an earlier copy', async () => {
+  const phrase = 'the budget'
+  const lead = 'Carefully review the figures for '
+  const first = await mount(
+    deckDocument([
+      element(
+        'section',
+        { class: 'slide active' },
+        element('h2', {}, 'Alpha'),
+        element('p', {}, `${lead}${phrase}`),
+      ),
+      element('section', { class: 'slide' }, element('h2', {}, 'Beta'), element('p', {}, `${lead}${phrase}`)),
+      element(
+        'section',
+        { class: 'slide' },
+        element('h2', {}, 'End'),
+        element('p', {}, 'Ending marker text'),
+      ),
+    ]),
+    { hash: true },
+  )
+  const node = textNodes(first.doc.body).filter((item) => item.nodeValue.includes(`${lead}${phrase}`))[1]
+  if (!node) throw new Error('missing second copy')
+  const start = node.nodeValue.indexOf(phrase)
+  select(first.deck, node, start, start + phrase.length)
+  first.doc.dispatch('selectionchange')
+  const target = messages(first.parent, 'selection').at(-1)?.target
+  if (!target || typeof target !== 'object') throw new Error('missing selection target')
+  const quote = (target as { quote?: { prefix?: string; suffix?: string } }).quote
+  if (quote?.suffix?.includes('Ending')) {
+    throw new Error(`suffix escaped the holder: ${quote.suffix}`)
+  }
+  const inserted = await mount(
+    deckDocument([
+      element(
+        'section',
+        { class: 'slide active' },
+        element('h2', {}, 'Alpha'),
+        element('p', {}, `${lead}${phrase}`),
+      ),
+      element('section', { class: 'slide' }, element('h2', {}, 'Beta'), element('p', {}, `${lead}${phrase}`)),
+      element('section', { class: 'slide' }, element('h2', {}, 'New slide'), element('p', {}, 'Gap')),
+      element(
+        'section',
+        { class: 'slide' },
+        element('h2', {}, 'End'),
+        element('p', {}, 'Ending marker text'),
+      ),
+    ]),
+    { hash: true },
+  )
+  send(inserted.guest, { forge: 1, type: 'highlight', anchors: [{ handle: 'h1', target }] })
+  expect(messages(inserted.parent, 'anchored').at(-1)?.results).toEqual([
+    { handle: 'h1', state: 'anchored', index: 2 },
+  ])
+  const range = inserted.deck.CSS.highlights.get('forge-guest')?.ranges[0]
+  expect(range?.toString()).toBe(phrase)
+  expect(range?.startContainer.parentElement?.parentElement).toBe(inserted.sections[1])
+})
+
 test('a quote check does not land on a different passage', async () => {
   const doc = deckDocument([
     element('section', { class: 'slide active' }, element('p', {}, 'Say hello there')),
