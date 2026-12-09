@@ -166,13 +166,14 @@ Forge does not limit request rates itself. Apply these settings in the zone that
 or (http.host in {"forge.example.com" "manage.forge.example.com"}
   and not starts_with(http.request.uri.path, "/a/")
   and not starts_with(http.request.uri.path, "/s/")
+  and not starts_with(http.request.uri.path, "/links/")
   and (http.request.uri.path.extension eq "php"
     or starts_with(http.request.uri.path, "/wp-")))
 ```
 
-The rule needs no regular expression (`matches` requires Business). Artefact files can have any name, so the second part never matches `/a/` or `/s/`. Short codes can end in `.php` or begin with `wp-` but never begin with `.`, so only the first part applies to the short host. `/.well-known/` stays open: MCP clients discover OAuth there. `curl -s -o /dev/null -w '%{http_code}\n' https://forge.example.com/.env` then prints `403`.
+The rule needs no regular expression (`matches` requires Business). Artefact files can have any name, and Manage shows each short link at `/links/<code>`, so the second part never matches `/a/`, `/s/` or `/links/`. Short codes can end in `.php` or begin with `wp-` but never begin with `.`, so only the first part applies to the short host. `/.well-known/` stays open: MCP clients discover OAuth there. `curl -s -o /dev/null -w '%{http_code}\n' https://forge.example.com/.env` then prints `403`.
 
-**Rate limiting.** Add rate limiting rules (**Security rules** → **Rate limiting rules**) in this order, as many as your plan allows: one on Free, two on Pro, five on Business. Each counts requests per IP address and uses the action **Block**. Cloudflare keeps the counters per data centre, so these rules slow floods and guessing from one client; they do not cap total traffic.
+**Rate limiting.** Add rate limiting rules (**Security rules** → **Rate limiting rules**) in this order, as many as your plan allows: one on Free, two on Pro, five on Business. Each counts requests per IP address and uses the action **Block**. Cloudflare keeps the counters per data centre, so these rules slow floods and guessing from one client; they do not cap total traffic. One person never reaches these counts, but many people behind one shared address can, as can a mail scanner opening a link sent to many recipients: raise a count if legitimate requests get 429.
 
 1. **Sign-in, handoff and OAuth** (all plans): 30 requests per 10 seconds, blocked for 10 seconds, the only period and duration on Free.
 
@@ -182,7 +183,7 @@ The rule needs no regular expression (`matches` requires Business). Artefact fil
    or http.request.uri.path in {"/auth/handoff" "/_forge/session" "/token" "/register"}
    ```
 
-   Free rules can test only the path, so this one also counts these paths on the zone's other hostnames, short codes `token` and `register` included; at this rate it never blocks someone following a link. On Pro and above, wrap it in `http.host in {"forge.example.com" "manage.forge.example.com"} and (…)`. Back-channel logouts are left out: an identity provider can send many at once from one address, and a refused one can leave a session signed in. An MCP client calls `/token` once for its code and about once an hour to refresh. A hosted MCP service refreshes for many people from shared addresses: raise the count if `/token` answers 429.
+   Free rules can test only the path, so this one also counts these paths on the zone's other hostnames, short codes `token` and `register` included; one person following a link never reaches this rate. On Pro and above, wrap it in `http.host in {"forge.example.com" "manage.forge.example.com"} and (…)`. Back-channel logouts are left out: an identity provider can send many at once from one address, and a refused one can leave a session signed in. An MCP client calls `/token` once for its code and about once an hour to refresh. A hosted MCP service refreshes for many people from shared addresses: raise the count if `/token` answers 429.
 
 2. **Short host** (Pro and above, which can test the hostname): 30 requests per 10 seconds, blocked for 10 seconds.
 
@@ -202,10 +203,10 @@ The rule needs no regular expression (`matches` requires Business). Artefact fil
 
 **Manage host clients.** MCP clients (`/mcp`, `/token`, `/register`, `/.well-known/oauth-*`) and your identity provider's back-channel logout (`/login/<id>/backchannel-logout`) are not browsers: they cannot pass a challenge.
 
-- Browser Integrity Check is on by default and challenges requests without a User-Agent. Add a Configuration Rule matching `http.host eq "manage.forge.example.com"` that turns it off (Rulesets API: `{"bic": false}` in the zone's `http_config_settings` entrypoint). Do not add rules that challenge empty or unusual User-Agents on the manage host, and do not challenge it any other way (Managed Challenge rules, I'm Under Attack mode).
+- Browser Integrity Check is on by default and challenges requests without a User-Agent or with an unusual one. Add a Configuration Rule matching `http.host eq "manage.forge.example.com"` that turns it off (Rulesets API: `{"bic": false}` in the zone's `http_config_settings` entrypoint). Do not add rules that challenge empty or unusual User-Agents on the manage host, and do not challenge it any other way (Managed Challenge rules, I'm Under Attack mode).
 - Bot Fight Mode covers the whole zone and cannot be skipped: keep it off in a zone that serves the manage host. On Pro and above, a custom rule with the action **Skip** can exempt the manage hostname from Super Bot Fight Mode.
 
-**Check with every rule on.** Read an artefact, a share link and a short link. Connect an MCP client as in [Connect and publish with MCP](mcp.md) and call a tool. In **Security** → **Analytics** → **Events**, no action may appear on the manage host's `/mcp`, `/token`, `/register` or `/.well-known/` paths. A refresh uses the same `/token` endpoint as the first exchange.
+**Check with every rule on.** Read an artefact, a share link and a short link. Connect an MCP client as in [Connect and publish with MCP](mcp.md) and call a tool. In **Security** → **Analytics** → **Events**, no block, challenge or rate limiting action may appear on the manage host's `/mcp`, `/token`, `/register` or `/.well-known/` paths; Skip events from a Super Bot Fight Mode exemption are expected. A refresh uses the same `/token` endpoint as the first exchange.
 
 ### Maintenance barrier
 
@@ -215,9 +216,9 @@ To hold traffic while an upgrade applies migrations, create this custom rule onc
 http.host in {"forge.example.com" "manage.forge.example.com" "short.forge.example.com"}
 ```
 
-To test the upgraded instance before reopening it, append `and ip.src ne 203.0.113.10` with your own public address.
+To test the upgraded instance before reopening it, append `and not ip.src in {203.0.113.10 2001:db8::10}` with your own public IPv4 and IPv6 addresses.
 
-1. Enable the rule and check that every host answers `403`, for example with `curl -s -o /dev/null -w '%{http_code}\n' https://manage.forge.example.com/`.
+1. Enable the rule and, from an address outside that exception, check that every host answers `403`, for example with `curl -s -o /dev/null -w '%{http_code}\n' https://manage.forge.example.com/`.
 2. Wait at least one more minute, longer if a large publish was under way. A rule change does not reach every Cloudflare data centre at the same instant, and requests already inside the Worker run to completion, with background work up to 30 seconds after their response.
 3. Run the [upgrade](#upgrades-maintenance-and-backups), check the instance, then disable the rule.
 
