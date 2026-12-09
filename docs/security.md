@@ -20,6 +20,17 @@ The short host sets no cookies. Visit records contain no IP address or raw user 
 
 Private handoff codes are short-lived and sent in a manage-origin form POST, not in a URL. Codes are consumed once, even if browser binding fails. Binding failures (including racing initial tabs) can require restarting navigation from the read host. Browsers with strict cross-origin cookie policies may block the handoff state. Downloaded copies cannot be revoked.
 
+## Reading room
+
+The reading room (`/view/<slug>` on the manage host) shows an artefact through a Forge guest page on the read host. Artefact scripts share the read origin with that guest page, so they can control it and send its messages. Forge treats every guest message as an untrusted hint: the room checks the sender's origin and frame, never authenticates or writes because of a message, and sends the guest only slide positions, navigation commands, comment anchors and opaque handles. An artefact can learn which passages are highlighted and where the presenter navigates, not notes, comment text, authors or scopes. Notes and comments are stored and rendered on the manage host only; comment writes require the exact manage `Origin`, and the presenter's `BroadcastChannel` exists only on the manage origin, under a random name per console session.
+
+- **Same site required.** The guest frame needs the read session cookie, so the read and manage hostnames must share a registrable domain; Forge refuses other configurations.
+- **Signed-in readers only.** The room, notes and comments need a signed-in member who can read the artefact. Share-link holders and anonymous visitors see none of them.
+- **Scopes separate affiliations, not people.** `internal` threads are hidden from external members, not from internal readers, admins or robots with access.
+- **Rendering.** Notes use a Markdown subset: raw HTML is shown as text and links are limited to `http:`, `https:` and `mailto:`. Comments are plain text. Names never show an email address: a name containing `@` is cut before it.
+- **Deleted comments.** Deletion erases the text in D1; backups and D1 Time Travel can still hold it.
+- **One machine.** The presenter console and the audience window run in one browser; nothing follows a presentation remotely.
+
 ## Operator theme
 
 Theme files are trusted operator content shipped with the Worker, not publisher uploads. Use a dedicated assets directory with `run_worker_first: true`; Forge serves only the supported file types from `/_theme/` on each configured origin, with `nosniff` and the existing SVG sandbox CSP. Do not put secrets or untrusted files in this directory. CSS, images and fonts on Forge-authored pages are restricted to the page's own origin.
