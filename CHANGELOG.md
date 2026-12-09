@@ -9,6 +9,7 @@
 - Signed-in readers can open a reading room from Manage for public and private artefacts. Share links remain unchanged. Upgrade with `bun run deploy`: the read and manage origins must be on the same site, on distinct hostnames.
 - The reading room follows a keyed deck, a reveal.js deck, a class-and-hash deck and a one-page. A selection still finds the same passage after a slide is inserted, and is reported orphaned when that passage is gone.
 - The reading room can present an artefact on one machine: Present opens a console with the current and next slides, a clock, a timer and keyboard navigation, and the console drives an audience window to move to a shared screen. Internal members also see the speaker notes of the revision the audience sees. Either window shows when the link to the other is lost.
+- The reading room lists the comment threads a member can see beside the document. A thread follows its slide or passage when a republish inserts slides, and moves to Orphaned when its target is gone. Members can comment on a selection, the current slide or the whole artefact, then reply, edit, resolve, reopen and delete under the same rules as MCP; the panel shows names, never email addresses.
 
 ## v2.18.0 — 2026-12-05
 

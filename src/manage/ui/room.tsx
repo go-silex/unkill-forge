@@ -4,6 +4,7 @@ import type { Runtime } from '../../config'
 import { artefactSlug, liveHead } from '../../core/artefact-head'
 import { isDocumentNavigation } from '../../http'
 import { audienceScriptSource } from '../../reading-room/audience-script'
+import { commentsPanelScriptSource } from '../../reading-room/panel-script'
 import { guestPath, roomPath, roomSessionMarker, roomSessionPath } from '../../reading-room/paths'
 import { presenterScriptSource } from '../../reading-room/presenter-script'
 import { roomScript, roomScriptSource } from '../../reading-room/room-script'
@@ -11,6 +12,7 @@ import { manageError } from '../access'
 import { manageCsp } from '../origin'
 import { artefactBrowser } from './admin-pages'
 import { artefactLabels } from './artefact-labels'
+import { CommentsPanel } from './comments-panel'
 import { page } from './page'
 import { audienceWindow, presenterConsole } from './presenter'
 import { presenterLabels } from './presenter-labels'
@@ -43,7 +45,7 @@ roomPages.get(
         ? [roomScriptSource, presenterScriptSource]
         : mode === 'audience'
           ? [audienceScriptSource]
-          : [roomScriptSource]
+          : [roomScriptSource, commentsPanelScriptSource]
     c.header(
       'Content-Security-Policy',
       manageCsp(true, undefined, { readOrigin: config.readOrigin, scripts }),
@@ -79,7 +81,9 @@ roomPages.get(
           </div>
           <aside class="forge-room__panel" aria-label={labels.roomPanel}>
             <h2>{labels.roomPanel}</h2>
-            <div id="forge-comments" />
+            <div id="forge-comments">
+              <CommentsPanel config={config} slug={slug} />
+            </div>
           </aside>
         </div>
       </>,

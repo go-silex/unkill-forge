@@ -67,7 +67,9 @@ it('opens a console and an audience window whose markup and scripts never carry 
   expect(room.status).toBe(200)
   const roomPage = await hashedScripts(room)
   expect(roomPage.html).toContain(`href="/view/${slug}?mode=presenter"`)
-  expect(roomPage.html).toContain('<div id="forge-comments"></div>')
+  expect(roomPage.html).toContain(
+    `<div id="forge-comments"><div class="forge-comments" id="forge-comments-panel" data-endpoint="/view/${slug}/comments"`,
+  )
 
   const bootstrap = await owner.request(`/view/${slug}?mode=presenter`, { headers: navigation })
   expect(bootstrap.headers.get('Location')).toBe(`${read}/_forge/room-session/${slug}/?mode=presenter`)
