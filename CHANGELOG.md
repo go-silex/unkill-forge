@@ -7,6 +7,7 @@
 - MCP can publish, read and edit revision speaker notes. Internal readers can see the notes; Editors and Managers can change them without changing files. Restoring a revision restores its notes. Apply migration `0020` before enabling notes.
 - Members can start and reply to comment threads through MCP, on a whole artefact, a slide or a quoted passage. Set the scope to `shared` to include external readers; internal readers and bots default to `internal`. Apply migration `0021` before activating this Worker.
 - Signed-in readers can open a reading room from Manage for public and private artefacts. Share links remain unchanged. Upgrade with `bun run deploy`: the read and manage origins must be on the same site, on distinct hostnames.
+- The reading room follows a keyed deck, a reveal.js deck, a class-and-hash deck and a one-page. A selection still finds the same passage after a slide is inserted, and is reported orphaned when that passage is gone.
 
 ## v2.18.0 — 2026-12-05
 

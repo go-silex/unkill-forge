@@ -64,6 +64,7 @@ export type Config = {
   maxInlineBytes: number
   maxUploadBytes: number
   revisionRetention: number
+  slideCurrentClasses: string[]
 }
 export type Runtime = {
   config: Config
@@ -116,6 +117,7 @@ export function instanceConfiguration(env: Env): InstanceConfiguration | null {
         maxInlineBytes: value.MAX_INLINE_BYTES,
         maxUploadBytes: value.MAX_UPLOAD_BYTES,
         revisionRetention: value.REVISION_RETENTION,
+        slideCurrentClasses: value.SLIDE_CURRENT_CLASSES,
       }
   }
   const instance: InstanceConfiguration | null = config && {

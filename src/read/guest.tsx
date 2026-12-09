@@ -33,11 +33,12 @@ export async function guest(request: Request, pathname: string, runtime: Runtime
 
   const title = messages(config).read.openRoom
   const headers = readHeaders()
+  const scriptSource = await guestScriptSource()
   headers.set('Content-Type', 'text/html; charset=utf-8')
   headers.set('Content-Language', config.locale)
   headers.set(
     'Content-Security-Policy',
-    `default-src 'none'; script-src ${guestScriptSource}; style-src ${styleSource}; frame-src 'self'; frame-ancestors ${config.manageOrigin}; base-uri 'none'; form-action 'none'`,
+    `default-src 'none'; script-src ${scriptSource}; style-src ${styleSource}; frame-src 'self'; frame-ancestors ${config.manageOrigin}; base-uri 'none'; form-action 'none'`,
   )
   return new Response(
     head
@@ -56,6 +57,7 @@ export async function guest(request: Request, pathname: string, runtime: Runtime
                 data-manage-origin={config.manageOrigin}
                 data-path={path}
                 data-revision={artefact.revision}
+                data-slide-classes={config.slideCurrentClasses.join(',')}
               >
                 <a href={`${config.manageOrigin}${roomPath(slug)}`}>{title}</a>
               </main>

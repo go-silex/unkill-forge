@@ -28,7 +28,8 @@
     "MAX_BLOB_WRITES_PER_CALL": "500",
     "MAX_INLINE_BYTES": "2097152",
     "MAX_UPLOAD_BYTES": "100000000",
-    "REVISION_RETENTION": "20"
+    "REVISION_RETENTION": "20",
+    "SLIDE_CURRENT_CLASSES": ""
   },
   "d1_databases": [
     {
