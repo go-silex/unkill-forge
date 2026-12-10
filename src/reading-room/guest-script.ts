@@ -15,6 +15,7 @@ ${guestMotionSource}
     manageOrigin: root.dataset.manageOrigin,
     entryPath: root.dataset.path,
     revision: Number(root.dataset.revision),
+    documentRevision: 0,
     classes: (root.dataset.slideClasses || '').split(',').map((item) => item.trim()).filter(Boolean),
     presenting: root.dataset.presenting,
     trip: null,
@@ -36,10 +37,20 @@ ${guestMotionSource}
     const doc = frame.contentDocument;
     if (!win || !doc || !doc.body || !inArtefact(win, room.prefix)) return;
     if (room.observer) room.observer.disconnect();
+    room.model = null;
+    if (room.presenting) {
+      // Bind the bytes to the document's own response, even on a same-path reload.
+      const timing = win.performance.getEntriesByType('navigation')[0]?.serverTiming;
+      room.documentRevision = Number(timing?.find((metric) => metric.name === 'forge-revision')?.description);
+      if (Number.isSafeInteger(room.documentRevision) && room.documentRevision > room.revision) {
+        stopMotion(room);
+        window.location.reload();
+        return;
+      }
+    }
     const path = shownPath(win, room) || room.entryPath;
     const reload = room.trip?.phase === 'reload' && path === room.shown ? room.trip : null;
     if (!reload) stopMotion(room);
-    room.model = null;
     room.win = win;
     room.doc = doc;
     room.highlights = new Map();
@@ -54,7 +65,7 @@ ${guestMotionSource}
         model.drivable = true;
         model.hashMode = hashModeOf(win.location.hash, model.slides);
       } else {
-        const mode = await probeMode(model, win);
+        const mode = await probeMode(model, win, room.presenting);
         model.drivable = mode !== null;
         model.hashMode = mode;
       }
@@ -82,6 +93,9 @@ ${guestMotionSource}
     } else if (reload && room.trip === reload) {
       clearTimeout(reload.timer);
       reload.phase = 'verify';
+      reload.from = null;
+      reload.to = model.slides[reload.index - 1]?.el;
+      reload.effects = null;
       reload.started = performance.now();
       checkMotion(room, reload);
     } else reportSlide(room, current);

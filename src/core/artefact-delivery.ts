@@ -76,7 +76,9 @@ export async function canonicalRead(
   }
   if ('location' in target) return { kind: 'redirect', location: target.location } as const
   const resolved = await resolveReadFile(db, target.id, target.revision, path)
-  return resolved.kind === 'serve' ? { ...resolved, public: target.visibility === 'public' } : resolved
+  return resolved.kind === 'serve'
+    ? { ...resolved, public: target.visibility === 'public', revision: target.revision }
+    : resolved
 }
 
 async function resolveReadFile(db: D1Database, artefactId: string, revision: number, path: string) {

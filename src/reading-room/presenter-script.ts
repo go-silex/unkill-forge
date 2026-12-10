@@ -1,8 +1,9 @@
 import { presenterLinkSource } from './presenter-link'
+import { presenterNotesSource } from './presenter-notes-script'
 import { presenterPreviewSource } from './presenter-preview'
 import { readyWire, slideWire } from './wire'
 
-export const presenterScriptSource = "'sha256-vFjX8h2pbRve+VT1RtS+ei6bEjy6XsP6Hi0W2WffysA='"
+export const presenterScriptSource = "'sha256-KtfEn4sVPNVbybW2wvVMKqygHO+bwkxL22SpSeeiafo='"
 
 // The console (§11). The next slide frame receives a revision-bound preview request;
 // notes come from the manage endpoint and stay in this document.
@@ -11,6 +12,7 @@ ${readyWire}
 ${slideWire}
 ${presenterLinkSource}
 ${presenterPreviewSource}
+${presenterNotesSource}
 const root = document.getElementById('forge-presenter');
 const text = root.dataset;
 const current = document.getElementById('forge-room-guest');
@@ -22,7 +24,7 @@ for (const name of ['position', 'hint', 'clock', 'timer', 'link', 'warning', 'ne
 const preview = presenterPreview(next, view['preview-unavailable'], readOrigin);
 const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
 const state = {
-  model: null, nextReady: null, index: 0, key: undefined, routeOnly: false, awaiting: 0, generation: 0, attestedRevision: 0, shown: 0, nextShown: 0, audience: 0, reloaded: 0, minRevision: 0,
+  model: null, nextReady: null, local: null, index: 0, key: undefined, routeOnly: false, awaiting: 0, generation: 0, attestedRevision: 0, shown: 0, nextShown: 0, audience: 0, minRevision: 0, reloadCurrent: 0, reloadNext: 0,
   viewport: { width: 1280, height: 720 }, settle: 0, held: null, hold: 0, started: 0, notes: new Map(),
 };
 const fill = (template, values) => template.replace(/\\{(\\w+)\\}/g, (_, name) => String(values[name]));
@@ -31,6 +33,26 @@ const drivable = () => Boolean(state.model) && (state.model.slides.length ? stat
 const invalidate = () => {
   state.nextShown = 0;
   preview.reset();
+};
+const reload = (frame, revision) => {
+  const field = frame === current ? 'reloadCurrent' : 'reloadNext';
+  if (state[field] === revision) return;
+  state[field] = revision;
+  frame.src = frame.src;
+};
+const advance = (revision, source) => {
+  if (revision <= state.minRevision) return;
+  const transitioning = state.minRevision > 0;
+  state.minRevision = revision;
+  invalidate();
+  if (transitioning) {
+    state.routeOnly = Boolean(state.model && state.model.slides.length);
+    state.attestedRevision = 0;
+    state.generation++;
+    state.held = null;
+  }
+  if (source !== current && state.model && state.model.revision < revision) reload(current, revision);
+  if (source !== next && state.nextReady && state.nextReady.revision < revision) reload(next, revision);
 };
 const command = (frame, index) => {
   const item = items()[index - 1];
@@ -41,7 +63,7 @@ const command = (frame, index) => {
 };
 const place = () => {
   if (!state.model) return;
-  if (drivable() && state.index && state.shown !== state.index) {
+  if (state.model.revision >= state.minRevision && drivable() && state.index && state.shown !== state.index) {
     command(current, state.index);
     state.shown = state.index;
   }
@@ -69,56 +91,6 @@ const resize = () => {
 };
 const fit = () => {
   for (const frame of [current, next]) frame.style.transform = 'scale(' + frame.parentElement.clientWidth / state.viewport.width + ')';
-};
-// Notes follow the audience window's revision, or this console's frame without one.
-const displayed = () => (link.linked() && state.audience ? state.audience : state.model ? state.model.revision : 0);
-const loadNotes = (revision) => {
-  if (!text.notes || !revision || state.notes.has(revision)) return;
-  state.notes.set(revision, null);
-  fetch(text.notes + '?revision=' + revision, { credentials: 'same-origin', headers: { Accept: 'application/json' } })
-    .then((response) => (response.ok ? response.json() : Promise.reject(new Error(String(response.status)))))
-    .then((notes) => {
-      state.notes.set(revision, notes);
-      render();
-    })
-    .catch(() => {
-      state.notes.delete(revision);
-      if (!view['slide-notes'] || revision !== displayed()) return;
-      view['slide-notes'].textContent = text.unavailable;
-      view['global-notes'].textContent = '';
-    });
-};
-const showNotes = (box, html, empty) => {
-  if (html) box.innerHTML = html;
-  else box.textContent = empty;
-};
-const render = () => {
-  const list = items();
-  const item = state.routeOnly || (state.model && state.model.slides.length && state.attestedRevision !== state.model.revision) ? null : list[state.index - 1];
-  view.position.textContent = item
-    ? fill(state.model.slides.length ? text.slide : text.section, { index: state.index, total: list.length }) + (item.title ? ' · ' + item.title : '')
-    : text.unknown;
-  view.hint.hidden = !state.model || drivable();
-  const revision = displayed();
-  let warning = '';
-  if (state.model && revision !== state.model.revision)
-    warning = fill(text.revisionMismatch, { preview: state.model.revision, audience: revision });
-  loadNotes(revision);
-  const notes = state.notes.get(revision);
-  if (notes && view['slide-notes']) {
-    const note = state.index && state.model && !state.routeOnly && (!state.model.slides.length || state.attestedRevision === revision) ? notes.slides.find((entry) => entry.key === (state.key === undefined ? state.index : state.key)) : null;
-    showNotes(view['slide-notes'], note && note.html, text.noSlideNotes);
-    showNotes(view['global-notes'], notes.global, text.noGlobalNotes);
-    const keys = new Set(list.map((entry, index) => (state.model.keyed ? entry.key : index + 1)));
-    if (!warning && state.model && notes.slides.length && (notes.slides.length !== list.length || notes.slides.some((entry) => !keys.has(entry.key))))
-      warning = fill(text.mismatch, { slides: list.length, notes: notes.slides.length });
-  } else if (view['slide-notes'] && notes === null) {
-    // Never leave another revision's notes on screen while this one loads.
-    view['slide-notes'].textContent = text.loading;
-    view['global-notes'].textContent = '';
-  }
-  view.warning.textContent = warning;
-  view.warning.hidden = !warning;
 };
 const move = (index, key, timed) => {
   if (index === state.index && key === state.key) return;
@@ -155,12 +127,7 @@ const apply = (m) => {
     resize();
   }
   state.audience = m.revision;
-  if (state.model && state.model.revision < m.revision && state.reloaded !== m.revision) {
-    state.reloaded = m.revision;
-    invalidate();
-    state.nextReady = null;
-    for (const frame of [current, next]) frame.src = frame.src;
-  }
+  advance(m.revision, null);
   if (!m.index && state.model && state.model.slides.length) {
     state.routeOnly = true;
     state.attestedRevision = 0;
@@ -192,26 +159,22 @@ const link = presenterLink(id, 'console', (linkState) => {
   view.link.textContent = text[linkState];
   view.link.dataset.state = linkState;
   if (state.model && state.model.slides.length) {
-    state.routeOnly = true;
-    state.awaiting = 0;
-    state.attestedRevision = 0;
     state.generation++;
     state.held = null;
+    const local = linkState === 'lost' && state.local && state.local.revision === state.model.revision && state.local.revision >= state.minRevision ? state.local : null;
+    state.routeOnly = !local;
+    state.awaiting = 0;
+    state.attestedRevision = local ? local.revision : 0;
+    if (local) move(local.index, local.key, false);
   }
   render();
 }, (m) => {
   if (m.type === 'key' && steps.has(m.key)) return press(m.key);
   if (!position(m)) return;
   const copy = { index: m.index, key: m.key, revision: m.revision, generation: state.generation, viewport: { width: m.viewport.width, height: m.viewport.height } };
-  if (state.model && copy.revision > state.model.revision && copy.revision > state.minRevision) {
-    state.minRevision = copy.revision;
-    state.routeOnly = Boolean(state.model.slides.length);
-    state.attestedRevision = 0;
-    state.generation++;
+  if (copy.revision > state.minRevision) {
+    advance(copy.revision, null);
     copy.generation = state.generation;
-    state.held = null;
-    invalidate();
-    state.nextReady = null;
     render();
   }
   if (!copy.index && state.index && drivable()) goto(state.index);
@@ -224,8 +187,14 @@ const link = presenterLink(id, 'console', (linkState) => {
 addEventListener('message', (event) => {
   if (ready(event, readOrigin, current.contentWindow)) {
     const m = event.data;
-    if (m.revision < state.minRevision || (state.model && m.revision < state.model.revision)) return;
+    if (m.revision < state.minRevision || (state.model && m.revision < state.model.revision)) {
+      if (m.revision < state.minRevision) reload(current, state.minRevision);
+      return;
+    }
+    const previous = state.model;
+    advance(m.revision, current);
     invalidate();
+    state.local = null;
     state.model = { path: m.path, revision: m.revision, slides: m.slides, anchors: m.anchors, drivable: m.drivable, keyed: m.keyed };
     state.shown = 0;
     if (m.slides.length && (!link.linked() || state.attestedRevision !== m.revision)) {
@@ -235,24 +204,37 @@ addEventListener('message', (event) => {
       state.routeOnly = false;
       state.awaiting = 0;
     }
+    if (link.linked() && state.index > (m.slides.length || m.anchors.length)) {
+      state.index = m.slides.length || m.anchors.length;
+      state.key = undefined;
+      state.awaiting = m.slides.length ? state.index : 0;
+    }
     if (!link.linked()) {
       const route = m.drivable && Number.isSafeInteger(m.route) && m.route > 0 && m.route <= m.slides.length ? m.route : 0;
-      state.index = route || (m.slides.length || !m.anchors.length ? 0 : 1);
-      state.awaiting = route;
+      const count = m.slides.length || m.anchors.length;
+      state.index = previous && state.index > 0 && state.index <= count ? state.index : route || (m.slides.length || !m.anchors.length ? 0 : 1);
+      state.awaiting = m.slides.length ? state.index : 0;
       state.key = undefined;
-      state.shown = state.index;
+      state.shown = previous ? 0 : state.index;
     }
     place();
     render();
   } else if (ready(event, readOrigin, next.contentWindow)) {
     if (event.data.revision < state.minRevision ||
         (state.model && event.data.revision < state.model.revision) ||
-        (state.nextReady && event.data.revision < state.nextReady.revision)) return;
+        (state.nextReady && event.data.revision < state.nextReady.revision)) {
+      if (event.data.revision < state.minRevision) reload(next, state.minRevision);
+      return;
+    }
+    advance(event.data.revision, next);
     invalidate();
     state.nextReady = { path: event.data.path, revision: event.data.revision };
     place();
+    render();
   } else if (!preview.accept(event) && slide(event, readOrigin, current.contentWindow)) {
     state.shown = event.data.index;
+    if (state.model && state.model.revision >= state.minRevision)
+      state.local = { index: event.data.index, key: event.data.key, revision: state.model.revision };
     if (!link.linked() && state.model && state.model.revision >= state.minRevision &&
         (!state.awaiting || state.awaiting === event.data.index)) {
       state.awaiting = 0;

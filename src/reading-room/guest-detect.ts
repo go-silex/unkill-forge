@@ -119,24 +119,27 @@ export const guestDetectSource = `
     const explicit = explicitCurrent(model);
     return explicit < 0 ? hashIndex(win.location.hash, model.slides) : explicit;
   }
-  function assignHash(win, value) {
+  function assignHash(win, value, protect) {
     return new Promise((resolve) => {
       let settled = false;
+      const trip = {};
       const finish = () => {
         if (settled) return;
         settled = true;
         win.removeEventListener('hashchange', finish);
+        trip.unlisten?.();
         resolve();
       };
       win.addEventListener('hashchange', finish);
-      try { win.location.hash = value; }
+      try { nativeHash(win, value, protect, trip); }
       catch { finish(); return; }
       setTimeout(finish, 80);
     });
   }
-  async function probeMode(model, win) {
+  async function probeMode(model, win, presenting) {
     if (model.slides.length < 2) return null;
-    const before = markerAt(model);
+    const shown = () => presenting ? shownSlide({ model, win }) : markerAt(model);
+    const before = shown();
     const target = model.slides[before === 0 ? 1 : 0];
     if (!target) return null;
     const previous = win.location.hash;
@@ -147,15 +150,20 @@ export const guestDetectSource = `
     for (const mode of modes) {
       const next = hashFor(target, mode);
       if (hashValue(next) === hashValue(win.location.hash)) continue;
-      await assignHash(win, next);
-      const after = markerAt(model);
-      if (after === model.slides.indexOf(target) && after !== before) {
+      await assignHash(win, next, presenting && mode === 'id' ? target.el : null);
+      const index = target.index - 1;
+      if (index !== before && (presenting && before >= 0 ? await waitForProbeSlide(win, model, index) : shown() === index)) {
         found = mode;
         break;
       }
     }
-    if (win.location.hash !== previous) await assignHash(win, previous);
-    if (found && markerAt(model) !== before && before >= 0) await assignHash(win, hashFor(model.slides[before], found));
+    const source = model.slides[before];
+    if (win.location.hash !== previous)
+      await assignHash(win, previous, presenting && source ? source.el : null);
+    if (found && before >= 0 && shown() !== before) {
+      if (!presenting || !await waitForProbeSlide(win, model, before))
+        await assignHash(win, hashFor(source, found), presenting && found === 'id' ? source.el : null);
+    }
     return found;
   }
   function slideMessage(slide) {
@@ -174,9 +182,10 @@ export const guestDetectSource = `
     if (room.presenting && room.trip) return;
     reportSlide(room, room.presenting ? shownSlide(room) : currentAt(model, room.win));
   }
-  function reportSlide(room, next) {
+  function reportSlide(room, next, requested) {
     const model = room.model;
-    if (next === model.current) return;
+    if (room.presenting && room.documentRevision !== room.revision) return;
+    if (next === model.current && !requested) return;
     model.current = next;
     if (next >= 0) room.post(slideMessage(model.slides[next]));
   }

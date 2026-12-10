@@ -81,14 +81,13 @@ export const guestMotionSource = `
       token: trip.token, revision: room.revision, index: trip.index,
     });
   }
-  function isEntrance(animation, el) {
-    const target = animation.effect?.target;
-    return animation.playState === 'running' && target && (target === el || el.contains(target));
+  function includesEffect(el, target) {
+    return el && (el === target || el.contains(target) || target.contains?.(el));
   }
-  function currentEntrances(room, el) {
-    const found = new Set();
-    for (const animation of room.doc.getAnimations()) if (isEntrance(animation, el)) found.add(animation);
-    return found;
+  function onRoute(animation, trip) {
+    const target = animation.effect?.target;
+    return animation.playState === 'running' && target &&
+      (includesEffect(trip.from, target) || includesEffect(trip.to, target));
   }
   function beginMotion(room, slide, token) {
     if (room.trip?.index === slide.index) {
@@ -97,6 +96,7 @@ export const guestMotionSource = `
     }
     const { model, win } = room;
     const observed = shownSlide(room);
+    // The old route is only a candidate until it has actually been observed.
     const previous = observed >= 0 ? observed : hashIndex(win.location.hash, model.slides);
     const from = model.slides[previous]?.el;
     stopMotion(room);
@@ -104,31 +104,42 @@ export const guestMotionSource = `
     const routed = hash && hashValue(win.location.hash) !== hashValue(hash);
     const now = performance.now();
     const trip = {
-      index: slide.index, token, previous, hash, routed,
+      index: slide.index, token, previous, from, to: slide.el, hash, routed,
       timer: 0, observer: null, phase: 'activate', started: now,
       sourceSince: observed >= 0 ? now : null,
-      effects: routed ? currentEntrances(room, slide.el) : null,
     };
     room.trip = trip;
-    if (routed) observeMotion(trip, slide);
-    if (observed !== slide.index - 1) {
-      if (model.reveal) revealSlide(model, slide);
-      else if (routed) nativeHash(win, hash, model.hashMode === 'id' && stacked(win, from, slide.el) ? slide.el : null, trip);
+    if (routed) {
+      trip.effects = new Set(room.doc.getAnimations().filter((effect) => onRoute(effect, trip)));
+      observeMotion(trip);
+    }
+    if (model.reveal && observed !== slide.index - 1) revealSlide(model, slide);
+    else if (routed) {
+      const source = from === slide.el ? model.slides[hashIndex(win.location.hash, model.slides)]?.el : from;
+      nativeHash(win, hash, model.hashMode === 'id' && stacked(win, source, slide.el) ? slide.el : null, trip);
     }
     checkMotion(room, trip);
   }
-  function observeMotion(trip, slide) {
+  function observeMotion(trip) {
     trip.observer = new MutationObserver(() => {
       if (trip.phase === 'settle') trip.changed = performance.now();
       else trip.responded = true;
     });
-    trip.observer.observe(slide.el, { attributes: true, characterData: true, childList: true, subtree: true });
+    trip.observer.observe(trip.to, motionObservations);
+    observeSource(trip);
+  }
+  const motionObservations = { attributes: true, characterData: true, childList: true, subtree: true };
+  // Text ticks on the already-displayed slide don't prove that it is leaving.
+  const sourceObservations = { attributeFilter: ['class', 'style', 'hidden', 'inert', 'aria-hidden'], subtree: true };
+  function observeSource(trip) {
+    if (trip.phase === 'activate' && trip.sourceSince !== null && trip.from && trip.from !== trip.to)
+      trip.observer?.observe(trip.from, sourceObservations);
   }
   function checkMotion(room, trip) {
     if (room.trip !== trip || !room.model) return;
     const now = performance.now();
     const slide = room.model.slides[trip.index - 1];
-    if (!slide) return endMotion(room, trip, false);
+    if (!slide || room.documentRevision !== room.revision) return endMotion(room, trip, false);
     if (trip.phase === 'settle') {
       if (room.doc.hidden) trip.hidden = true;
       else {
@@ -139,23 +150,28 @@ export const guestMotionSource = `
         if (now - trip.started >= previewWindow) return endMotion(room, trip, false);
         finishPreviewMotion(room, trip, now);
         if (now >= trip.hint && now - trip.changed >= quietWindow && shownSlide(room) === trip.index - 1)
-          return endMotion(room, trip, true);
+          return endMotion(room, trip, !hasOpaqueMotion(room.win, slide.el));
       }
     } else {
       const shown = shownSlide(room);
       if (shown === trip.index - 1) {
-        reportSlide(room, shown);
+        reportSlide(room, shown, !trip.token);
         if (!trip.token) return endMotion(room, trip, true);
         trip.phase = 'settle';
         trip.started = trip.changed = now;
         trip.hint = now;
-        if (!trip.observer) observeMotion(trip, slide);
+        if (trip.observer) trip.observer.disconnect();
+        observeMotion(trip);
         if (!room.doc.hidden) finishPreviewMotion(room, trip, now);
       } else {
         if (trip.effects && !trip.responded &&
-            room.doc.getAnimations().some((effect) => !trip.effects.has(effect) && isEntrance(effect, slide.el))) trip.responded = true;
-        if (shown >= 0 && shown === trip.previous) trip.sourceSince ??= now;
-        else trip.sourceSince = null;
+            room.doc.getAnimations().some((effect) => !trip.effects.has(effect) && onRoute(effect, trip))) trip.responded = true;
+        if (shown >= 0 && shown === trip.previous) {
+          if (trip.sourceSince === null) {
+            trip.sourceSince = now;
+            observeSource(trip);
+          }
+        } else trip.sourceSince = null;
         const sourceStillShown = trip.sourceSince !== null && now - trip.sourceSince >= activationWindow;
         if (trip.phase === 'activate' && trip.routed && sourceStillShown && !trip.responded &&
             hashValue(room.win.location.hash) === hashValue(trip.hash)) {
@@ -175,6 +191,32 @@ export const guestMotionSource = `
       }
     }
     trip.timer = setTimeout(() => checkMotion(room, trip), 50);
+  }
+  function hasOpaqueMotion(win, slide) {
+    // Surface pixels and embedded documents can change without DOM/CSS motion.
+    // Preserve native playback; do not make a stability claim for their preview.
+    for (const media of slide.querySelectorAll('canvas, video, iframe, object, embed')) {
+      if (contentInView(win, media, win.innerWidth, win.innerHeight)) {
+        let visible = true;
+        for (let ancestor = media.parentElement; ancestor; ancestor = ancestor.parentElement) {
+          const style = win.getComputedStyle(ancestor);
+          if (style.display === 'none' || Number(style.opacity) === 0 || style.contentVisibility === 'hidden') {
+            visible = false;
+            break;
+          }
+        }
+        if (visible) return true;
+      }
+    }
+    return false;
+  }
+  async function waitForProbeSlide(win, model, index) {
+    const deadline = performance.now() + activationWindow;
+    while (shownSlide({ win, model }) !== index) {
+      if (performance.now() >= deadline) return false;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    return true;
   }
   function finishPreviewMotion(room, trip, now) {
     for (const animation of room.doc.getAnimations()) {

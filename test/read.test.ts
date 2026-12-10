@@ -184,6 +184,33 @@ it('redirects slashless URLs and reads the current revision in exact, directory,
   expect(await (await send(publicUrl)).text()).toBe('<h1>Edited</h1>')
 })
 
+it('binds canonical HTML bytes and cache validation to the authorized current revision', async () => {
+  const { send, call } = await fixture()
+  const framed = { 'Sec-Fetch-Dest': 'iframe' }
+  const initial = await send(publicUrl, { headers: framed })
+  expect(initial.headers.get('Server-Timing')).toBe('forge-revision;desc="1"')
+  expect(await initial.text()).toBe('<h1>Public</h1>')
+  const tag = initial.headers.get('ETag')
+  if (!tag) throw new Error('Expected a current representation tag')
+  await call('publish', { slug: 'public', mode: 'merge', files: [{ path: 'spare.txt', content: 'new' }] })
+  const identical = await send(publicUrl, { headers: { ...framed, 'If-None-Match': tag } })
+  expect(identical.status).toBe(304)
+  expect(identical.headers.get('Server-Timing')).toBe('forge-revision;desc="2"')
+  await call('edit_file', {
+    slug: 'public',
+    path: 'index.html',
+    expectedRevision: 2,
+    oldText: 'Public',
+    newText: 'Current',
+  })
+  const updated = await send(`${publicUrl}?revision=1`, { headers: { ...framed, 'If-None-Match': tag } })
+  expect(updated.status).toBe(200)
+  expect(updated.headers.get('Server-Timing')).toBe('forge-revision;desc="3"')
+  expect(await updated.text()).toBe('<h1>Current</h1>')
+  expect((await send(`${publicUrl}spare.txt`, { headers: framed })).headers.has('Server-Timing')).toBe(false)
+  expect((await send(privateUrl, { headers: framed })).headers.has('Server-Timing')).toBe(false)
+})
+
 it('serves root icons without a session even when private artefacts require a handoff', async () => {
   const { send } = await fixture()
   await start(new Browser(send))
