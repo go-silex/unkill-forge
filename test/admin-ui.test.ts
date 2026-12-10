@@ -1319,11 +1319,8 @@ it('paginates substring matches in update order across both visibility scopes', 
   ]) {
     const stale = new URL(path, manage)
     stale.searchParams.set('cursor', base64url.encode(JSON.stringify(oldCursor)))
-    const restarted = await html(owner, stale)
-    expect(restarted.match(/href="\/artefacts\/weekly-[^"]+"/g)).toEqual(
-      first.match(/href="\/artefacts\/weekly-[^"]+"/g),
-    )
-    expect(restarted).toContain('Next page')
+    const invalid = await html(owner, stale, 400)
+    expect(invalid).not.toContain('data-catalogue-feed')
   }
 })
 
