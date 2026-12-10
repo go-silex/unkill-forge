@@ -10,8 +10,11 @@ export const commentsStyle = `
   .forge-comments__filter > label { padding: calc(.5 * var(--forge-space)) var(--forge-space); border: 1px solid var(--forge-hairline); border-radius: var(--forge-radius); font-size: var(--forge-text-small) }
   .forge-comments__filter > label:has(input:checked) { border-color: var(--forge-accent); background: var(--forge-page) }
   .forge-comments__filter > label:focus-within { outline: 2px solid var(--forge-accent); outline-offset: 2px }
-  .forge-comments__composer [data-shared] { margin: 0; color: var(--forge-muted); font-size: var(--forge-text-small) }
-  .forge-comments__composer [data-selection] { flex-basis: 100%; max-height: 5em; overflow: auto }
+  .forge-comments__composer [data-selection] { max-height: 5em; overflow: auto }
+  .forge-comments__composer-footer { display: flex; flex-wrap: wrap; align-items: end; gap: var(--forge-space) }
+  .forge-comments__composer-footer label { display: grid; flex: 1 1 8rem; min-width: 0; gap: calc(.5 * var(--forge-space)); color: var(--forge-muted); font-size: var(--forge-text-small) }
+  .forge-comments__composer-footer select { width: 100%; min-width: 0; font: inherit; color: var(--forge-ink) }
+  .forge-comments__composer-footer select:disabled { opacity: 1 }
   .forge-comment__actions .forge-button, .forge-thread__actions .forge-button { color: var(--forge-muted); font-size: var(--forge-text-small) }
   .forge-comments textarea { inline-size: 100%; resize: vertical }
   .forge-comments .forge-button { min-height: 2rem; padding-block: calc(.5 * var(--forge-space)) }

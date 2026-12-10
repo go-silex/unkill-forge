@@ -3,7 +3,7 @@ import { panelViewSource } from './panel-view'
 import { panelWireSource } from './panel-wire'
 
 // The room CSP allows this script by hash; scripts/comments-panel.test.ts checks the digest.
-export const commentsPanelScriptSource = "'sha256-PSnTLT/Fxm9jx255winzNXImRtrQtECCV+3zl5zluuw='"
+export const commentsPanelScriptSource = "'sha256-l/ScUlGiZyUREGBHyUowrzvcT9anw9W7zTblf3rFEJs='"
 
 export const commentsPanelScript = `(() => {
 const root = document.getElementById('forge-comments-panel');
@@ -31,6 +31,8 @@ ${panelViewSource}
 const post = (message) => frame.contentWindow.postMessage(Object.assign({ forge: 1 }, message), readOrigin);
 const checked = (name) => root.querySelector('input[name="' + name + '"]:checked').value;
 const option = (name, value) => root.querySelector('input[name="' + name + '"][value="' + value + '"]');
+const targetControl = ui.composer.elements['forge-comment-target'];
+const scopeControl = ui.composer.elements['forge-comment-scope'];
 // Handles are per page load and never comment IDs; the guest only learns targets (§13).
 function handleOf(id) {
   let handle = state.handles.get(id);
@@ -73,19 +75,20 @@ function render() {
 function syncComposer() {
   if (state.busy) return;
   const slides = Boolean(state.doc && state.doc.slides.length);
-  option('forge-comment-target', 'selection').disabled = !slides || !state.selection;
-  option('forge-comment-target', 'slide').disabled = !slides || !state.current;
-  option('forge-comment-target', 'selection').parentElement.hidden = !slides;
-  option('forge-comment-target', 'slide').parentElement.hidden = !slides || !state.current;
-  ui.composer.querySelector('[data-slide-number]').textContent = state.current ? String(state.current.index) : '';
-  ui.quote.textContent = slides && state.selection ? state.selection.exact : '';
-  ui.quote.hidden = !slides || !state.selection;
-  const chosen = ui.composer.querySelector('input[name="forge-comment-target"]:checked');
-  if (!chosen || chosen.disabled)
-    option('forge-comment-target', slides && state.selection ? 'selection' : slides && state.current ? 'slide' : 'artefact').checked = true;
+  const selection = targetControl.querySelector('option[value="selection"]');
+  const slide = targetControl.querySelector('option[value="slide"]');
+  selection.disabled = selection.hidden = !slides || !state.selection;
+  slide.disabled = slide.hidden = !slides || !state.current;
+  slide.textContent = state.current ? fill(labels.slide, { n: state.current.index }) : '';
+  if (targetControl.selectedOptions[0].disabled)
+    targetControl.value = !selection.disabled ? 'selection' : !slide.disabled ? 'slide' : 'artefact';
+  ui.quote.textContent = state.selection ? state.selection.exact : '';
+  ui.quote.hidden = targetControl.value !== 'selection';
   const internal = Boolean(state.viewer && state.viewer.affiliation === 'internal');
-  ui.composer.querySelector('[data-scope]').hidden = !internal;
-  ui.composer.querySelector('[data-shared]').hidden = !state.viewer || internal;
+  scopeControl.querySelector('option[value="internal"]').hidden = !internal;
+  if (!internal) scopeControl.value = 'shared';
+  targetControl.disabled = false;
+  scopeControl.disabled = !internal;
   ui.composer.querySelector('button[type="submit"]').disabled = !state.viewer;
 }
 function adopt() {
@@ -143,7 +146,8 @@ async function act(input, form) {
   if (state.busy) return;
   state.busy = true;
   root.setAttribute('aria-busy', 'true');
-  for (const fieldset of ui.composer.querySelectorAll('fieldset')) fieldset.disabled = true;
+  targetControl.disabled = true;
+  scopeControl.disabled = true;
   ui.composer.elements.body.readOnly = true;
   ui.composer.querySelector('button[type="submit"]').disabled = true;
   showError('');
@@ -151,14 +155,14 @@ async function act(input, form) {
     await call('POST', input);
     if (form === ui.composer) {
       form.elements.body.value = '';
-      option('forge-comment-scope', 'internal').checked = true;
+      scopeControl.value = 'internal';
     } else if (form) closeForm(form);
     await refresh();
   } catch (error) {
     showError(error.code || 'unavailable');
   } finally {
     state.busy = false;
-    for (const fieldset of ui.composer.querySelectorAll('fieldset')) fieldset.disabled = false;
+    targetControl.disabled = false;
     ui.composer.elements.body.readOnly = false;
     syncComposer();
     root.removeAttribute('aria-busy');
@@ -186,7 +190,7 @@ window.addEventListener('message', (event) => {
     state.current = declared ? { index: declared.index, ...(declared.key === undefined ? {} : { key: declared.key }) } : null;
   } else if (m.type === 'selection' && state.doc) {
     state.selection = state.doc.slides.length ? selectionInput(m.target) : null;
-    if (state.selection && !state.busy) option('forge-comment-target', 'selection').checked = true;
+    if (state.selection && !state.busy) targetControl.value = 'selection';
   } else if (m.type === 'anchored' && anchoredResults(m)) {
     for (const item of m.results) {
       const id = state.byHandle.get(item.handle);
@@ -198,6 +202,7 @@ window.addEventListener('message', (event) => {
 });
 root.addEventListener('change', (event) => {
   if (/^forge-comments-(where|status)$/.test(event.target.name)) render();
+  else if (event.target === targetControl) syncComposer();
 });
 root.addEventListener('click', (event) => {
   const button = event.target.closest('button[data-action]');
@@ -223,10 +228,10 @@ root.addEventListener('submit', (event) => {
   const body = form.elements.body.value;
   if (form === ui.composer) {
     const input = { action: 'add', body };
-    const target = checked('forge-comment-target');
+    const target = targetControl.value;
     if (target === 'selection' && state.selection) input.target = state.selection;
     else if (target === 'slide' && state.doc && state.current) input.target = slideTarget(state.doc, state.current);
-    input.scope = state.viewer && state.viewer.affiliation === 'internal' ? checked('forge-comment-scope') : 'shared';
+    input.scope = scopeControl.value;
     act(input, form);
   } else act({ action: form.dataset.form, id: form.dataset.id, body }, form);
 });

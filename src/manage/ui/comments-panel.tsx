@@ -64,34 +64,31 @@ export function CommentsPanel({ config, slug }: { config: Config; slug: string }
           {labels.body}
           <textarea name="body" rows={4} maxlength={5000} required />
         </label>
-        <fieldset>
-          <legend>{labels.target}</legend>
-          <Choice name="forge-comment-target" value="selection" disabled>
-            {labels.selection}
-          </Choice>
-          <blockquote class="forge-thread__quote" data-selection="" hidden />
-          <Choice name="forge-comment-target" value="slide" disabled>
-            {labels.slide} <span data-slide-number="" />
-          </Choice>
-          <Choice name="forge-comment-target" value="artefact" checked>
-            {labels.artefact}
-          </Choice>
-        </fieldset>
-        <fieldset data-scope="" hidden>
-          <legend>{labels.scope}</legend>
-          <Choice name="forge-comment-scope" value="internal" checked>
-            {labels.internal}
-          </Choice>
-          <Choice name="forge-comment-scope" value="shared">
-            {labels.shared}
-          </Choice>
-        </fieldset>
-        <p data-shared="" hidden>
-          {labels.scope}: {labels.shared}
-        </p>
-        <button type="submit" class="forge-button forge-button--primary" disabled>
-          {labels.post}
-        </button>
+        <blockquote class="forge-thread__quote" data-selection="" hidden />
+        <div class="forge-comments__composer-footer">
+          <label>
+            {labels.target}
+            <select name="forge-comment-target">
+              <option value="artefact">{labels.artefact}</option>
+              <option value="slide" disabled hidden>
+                {labels.slide}
+              </option>
+              <option value="selection" disabled hidden>
+                {labels.selection}
+              </option>
+            </select>
+          </label>
+          <label>
+            {labels.scope}
+            <select name="forge-comment-scope" disabled>
+              <option value="internal">{labels.internal}</option>
+              <option value="shared">{labels.shared}</option>
+            </select>
+          </label>
+          <button type="submit" class="forge-button forge-button--primary" disabled>
+            {labels.post}
+          </button>
+        </div>
       </form>
       <ol class="forge-comments__threads" />
       <p class="forge-comments__empty">{labels.empty}</p>
