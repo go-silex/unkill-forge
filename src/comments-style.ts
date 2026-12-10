@@ -10,6 +10,7 @@ export const commentsStyle = `
   .forge-comments__filter > label { padding: calc(.5 * var(--forge-space)) var(--forge-space); border: 1px solid var(--forge-hairline); border-radius: var(--forge-radius); font-size: var(--forge-text-small) }
   .forge-comments__filter > label:has(input:checked) { border-color: var(--forge-accent); background: var(--forge-page) }
   .forge-comments__filter > label:focus-within { outline: 2px solid var(--forge-accent); outline-offset: 2px }
+  :where(.forge-comments__composer) :is(textarea, select) { border-color: var(--forge-muted) }
   .forge-comments__composer [data-selection] { max-height: 5em; overflow: auto }
   .forge-comments__composer-footer { display: grid; gap: var(--forge-space) }
   .forge-comments__composer-footer label { display: grid; gap: calc(.5 * var(--forge-space)); color: var(--forge-muted); font-size: var(--forge-text-small) }
