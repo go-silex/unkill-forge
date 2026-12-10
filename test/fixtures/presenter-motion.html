@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Motion slides</title>
+    <style>
+      html, body { height: 100%; margin: 0; overflow: hidden }
+      body { background: #101c31; color: #fff; font: 28px system-ui }
+      .slide { box-sizing: border-box; position: absolute; inset: 0; padding: 48px; transform: translateY(100%) }
+      .slide.shown { transform: none }
+      .entrance { animation: enter 480ms 120ms both; animation-play-state: paused }
+      .shown .entrance, .visible .entrance { animation-play-state: running }
+      .transition { opacity: 0; transition: opacity 650ms }
+      .shown .transition, .visible .transition { opacity: 1 }
+      html[data-child-only] .slide { transform: none; padding: 0; pointer-events: none }
+      html[data-child-only] .content { box-sizing: border-box; height: 100%; padding: 48px; transform: translateY(100%); pointer-events: auto }
+      html[data-child-only] .content.visible { transform: none }
+      p { width: max-content }
+      @keyframes enter { from { opacity: 0 } to { opacity: 1 } }
+      @media (prefers-reduced-motion: reduce) { .entrance { animation: none } .transition { transition: none } }
+    </style>
+  </head>
+  <body>
+    <section class="slide" id="pane-1"><div class="content"><h1 class="entrance">Opening</h1><p id="quote-1">A passage to select before advancing.</p><p class="transition">A transition</p><output class="counter">100</output></div></section>
+    <section class="slide" id="pane-2"><div class="content"><h1 class="entrance">Middle</h1><p id="quote-2">A second passage to select.</p><p class="transition">A transition</p><output class="counter">100</output></div></section>
+    <section class="slide" id="pane-3"><div class="content"><h1 class="entrance">Closing</h1><p id="quote-3">A final passage to select.</p><p class="transition">A transition</p><output class="counter">100</output></div></section>
+    <script>
+      const slides = [...document.querySelectorAll('.slide')];
+      const live = document.documentElement.hasAttribute('data-live');
+      const childOnly = document.documentElement.hasAttribute('data-child-only');
+      if (document.documentElement.hasAttribute('data-accented')) {
+        slides[1].id = 'café';
+        slides[2].id = 'percent%20literal';
+      }
+      if (document.documentElement.hasAttribute('data-keyed')) slides.forEach((slide) => { slide.dataset.forgeSlide = slide.id; });
+      let current;
+      let countFrame;
+      let activation;
+      const show = (slide) => {
+        if (!slide || slide === current) return;
+        cancelAnimationFrame(countFrame);
+        current = slide;
+        for (const candidate of slides) {
+          if (childOnly) candidate.querySelector('.content').classList.toggle('visible', candidate === slide);
+          else candidate.classList.remove('shown');
+          if (live) candidate.inert = candidate !== slide;
+        }
+        const title = slide.querySelector('.entrance');
+        title.style.animationName = 'none';
+        void title.offsetWidth;
+        title.style.animationName = '';
+        if (!childOnly) slide.classList.add('shown');
+        document.body.scrollTop = 0;
+        history.replaceState(null, '', `#${encodeURIComponent(slide.id)}`);
+        if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        const counter = slide.querySelector('.counter');
+        const start = performance.now() + 150;
+        counter.textContent = '0';
+        const tick = (now) => {
+          const count = Math.max(0, Math.min(100, Math.floor((now - start) / 4)));
+          if (counter.textContent !== String(count)) counter.textContent = String(count);
+          if (count < 100) countFrame = requestAnimationFrame(tick);
+        };
+        countFrame = requestAnimationFrame(tick);
+      };
+      const fromHash = () => {
+        try { return slides.find((slide) => slide.id === decodeURIComponent(location.hash.slice(1))); }
+        catch { return undefined; }
+      };
+      if (live || childOnly) {
+        addEventListener('hashchange', (event) => {
+          if (childOnly && !event.isTrusted) return;
+          clearTimeout(activation);
+          activation = setTimeout(() => show(fromHash()), 140);
+        });
+      }
+      document.addEventListener('click', () => show(slides[slides.indexOf(current) + 1]));
+      document.addEventListener('keydown', (event) => {
+        if (event.key === 'ArrowRight') show(slides[slides.indexOf(current) + 1]);
+      });
+      show(fromHash() ?? slides[0]);
+    </script>
+  </body>
+</html>

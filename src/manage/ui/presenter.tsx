@@ -85,7 +85,7 @@ export function presenterConsole(c: UiContext, slug: string, member: Member) {
                 <iframe
                   class="forge-presenter__frame"
                   id="forge-room-guest"
-                  src={guest}
+                  src={`${guest}?presenting=1`}
                   title={labels.current}
                   tabindex={-1}
                 />
@@ -113,11 +113,14 @@ export function presenterConsole(c: UiContext, slug: string, member: Member) {
                   <iframe
                     class="forge-presenter__frame"
                     id="forge-presenter-next"
-                    src={guest}
+                    src={`${guest}?presenting=preview`}
                     title={labels.upcoming}
                     tabindex={-1}
                   />
                 </div>
+                <p id="forge-presenter-preview-unavailable" role="status" hidden>
+                  {labels.previewUnavailable}
+                </p>
               </section>
               <p class="forge-notice" id="forge-presenter-warning" role="status" hidden />
               {notes && (
@@ -155,7 +158,7 @@ export function audienceWindow(c: UiContext, slug: string) {
           <iframe
             class="forge-audience__frame"
             id="forge-room-guest"
-            src={`${config.readOrigin}${guestPath(slug)}`}
+            src={`${config.readOrigin}${guestPath(slug)}?presenting=1`}
             title={slug}
           />
           <p class="forge-audience__link" id="forge-audience-link" role="status" hidden>

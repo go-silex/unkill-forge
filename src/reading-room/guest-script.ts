@@ -1,11 +1,13 @@
 import { guestAnchorSource } from './guest-anchor'
 import { guestDetectSource } from './guest-detect'
 import { guestHighlightSource } from './guest-highlight'
+import { guestMotionSource } from './guest-motion'
 export const guestScript = `(() => {
   if (window.parent === window) return;
 ${guestDetectSource}
 ${guestAnchorSource}
 ${guestHighlightSource}
+${guestMotionSource}
   const root = document.getElementById('forge-guest');
   const frame = document.getElementById('forge-guest-frame').content.firstElementChild;
   const room = {
@@ -14,6 +16,10 @@ ${guestHighlightSource}
     entryPath: root.dataset.path,
     revision: Number(root.dataset.revision),
     classes: (root.dataset.slideClasses || '').split(',').map((item) => item.trim()).filter(Boolean),
+    presenting: root.dataset.presenting,
+    trip: null,
+    queued: null,
+    preview: 0,
     prefix: artefactPrefix(frame.src),
     model: null,
     win: null,
@@ -30,16 +36,21 @@ ${guestHighlightSource}
     const doc = frame.contentDocument;
     if (!win || !doc || !doc.body || !inArtefact(win, room.prefix)) return;
     if (room.observer) room.observer.disconnect();
+    const path = shownPath(win, room) || room.entryPath;
+    const reload = room.trip?.phase === 'reload' && path === room.shown ? room.trip : null;
+    if (!reload) stopMotion(room);
+    room.model = null;
     room.win = win;
     room.doc = doc;
     room.highlights = new Map();
-    room.shown = shownPath(win, room) || room.entryPath;
+    room.shown = path;
     const model = detect(doc, win, room.classes);
     if (model.reveal) model.drivable = true;
     else if (model.slides.length) {
       const marked = markerAt(model);
       const hashed = hashIndex(win.location.hash, model.slides);
-      if (marked < 0 && hashed >= 0) {
+      // The starting fragment names the deck's route, not the displayed slide.
+      if (hashed >= 0 && (marked < 0 || (room.presenting && marked === hashed))) {
         model.drivable = true;
         model.hashMode = hashModeOf(win.location.hash, model.slides);
       } else {
@@ -48,8 +59,11 @@ ${guestHighlightSource}
         model.hashMode = mode;
       }
     }
+    if (room.doc !== doc) return;
     room.model = model;
-    room.post({
+    const current = room.presenting && model.slides.length ? shownSlide(room) : currentAt(model, win);
+    const route = room.presenting && current < 0 ? hashIndex(win.location.hash, model.slides) + 1 : 0;
+    if (!reload) room.post({
       forge: 1,
       type: 'ready',
       path: room.shown,
@@ -58,11 +72,25 @@ ${guestHighlightSource}
       anchors: model.anchors.map((item) => ({ id: item.id, title: item.title })),
       drivable: model.drivable,
       keyed: model.keyed,
+      ...(route ? { route } : {}),
     });
-    model.current = currentAt(model, win);
-    if (model.current >= 0) room.post(slideMessage(model.slides[model.current]));
+    const queued = room.queued;
+    room.queued = null;
+    if (queued) {
+      stopMotion(room);
+      go(room, queued);
+    } else if (reload && room.trip === reload) {
+      clearTimeout(reload.timer);
+      reload.phase = 'verify';
+      reload.started = performance.now();
+      checkMotion(room, reload);
+    } else reportSlide(room, current);
     room.post({ forge: 1, type: 'selection', target: null });
     win.addEventListener('hashchange', () => emit(room));
+    if (room.presenting && model.slides.length) {
+      const revisit = () => { if (room.doc === doc) emit(room); };
+      for (const event of ['scroll', 'transitionend', 'animationend']) win.addEventListener(event, revisit, true);
+    }
     if (typeof MutationObserver === 'function') {
       room.observer = new MutationObserver(() => emit(room));
       room.observer.observe(doc.documentElement || doc.body, {
@@ -80,8 +108,17 @@ ${guestHighlightSource}
     if (event.source !== window.parent || event.origin !== room.manageOrigin) return;
     const message = event.data;
     if (!message || message.forge !== 1) return;
-    if (message.type === 'goto') go(room, message);
-    else if (message.type === 'highlight') highlight(room, message);
+    if (message.type === 'goto') {
+      if (room.presenting && (!room.model || room.trip?.phase === 'reload')) {
+        const token = message.preview;
+        if (room.presenting === 'preview' &&
+            (!Number.isSafeInteger(token) || token <= (room.queued?.preview ?? room.preview) || message.revision !== room.revision)) return;
+        const trip = room.trip;
+        if (!room.queued && trip && trip.index === message.index && message.key === undefined && message.anchor === undefined) {
+          if (token && room.presenting === 'preview') room.preview = trip.token = token;
+        } else room.queued = message;
+      } else go(room, message);
+    } else if (message.type === 'highlight') highlight(room, message);
     else if (message.type === 'clear') clearHighlights(room, message);
   });
   root.replaceChildren(frame);

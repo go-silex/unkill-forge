@@ -14,11 +14,13 @@ const ready = new Function(`${readyWire}; return ready`)() as (
 class Observer {
   callback: () => void
   target: ElementNode | null = null
+  subtree = false
   constructor(callback: () => void) {
     this.callback = callback
   }
-  observe(target: ElementNode) {
+  observe(target: ElementNode, options?: { subtree?: boolean }) {
     this.target = target
+    this.subtree = options?.subtree === true
     target.ownerDocument?.observers.push(this)
   }
   disconnect() {
@@ -115,7 +117,7 @@ class ClassList {
   }
   sync() {
     this.element.attributes.class = this.names.join(' ')
-    this.element.ownerDocument?.notify()
+    this.element.ownerDocument?.notify(this.element)
   }
 }
 
@@ -147,7 +149,7 @@ class ElementNode extends NodeBase {
   setAttribute(name: string, value: string) {
     this.attributes[name] = value
     if (name === 'id') this.id = value
-    if (name === 'class' || name === 'aria-current') this.ownerDocument?.notify()
+    if (name === 'class' || name === 'aria-current') this.ownerDocument?.notify(this)
   }
   removeAttribute(name: string) {
     delete this.attributes[name]
@@ -162,6 +164,18 @@ class ElementNode extends NodeBase {
   }
   dispatch(type: string) {
     return (this.listeners.get(type) ?? []).map((listener) => listener())
+  }
+
+  getBoundingClientRect() {
+    const visible = !this.classList.contains('content') || this.classList.contains('visible')
+    return {
+      top: visible ? 0 : 900,
+      left: 0,
+      right: 800,
+      bottom: visible ? 600 : 1500,
+      width: 800,
+      height: 600,
+    }
   }
 }
 
@@ -257,6 +271,16 @@ class DocumentNode {
   defaultView: WindowNode | null = null
   observers: Observer[] = []
   listeners = new Map<string, Array<() => void>>()
+  animations: Array<{
+    playState: string
+    playbackRate: number
+    currentTime: number
+    effect: { getTiming: () => { delay: number }; getComputedTiming: () => { endTime: number } }
+    finish: () => void
+  }> = []
+  getAnimations() {
+    return this.animations
+  }
   constructor() {
     this.documentElement = new ElementNode('html')
     this.body = new ElementNode('body')
@@ -286,8 +310,12 @@ class DocumentNode {
   dispatch(type: string) {
     for (const listener of this.listeners.get(type) ?? []) listener()
   }
-  notify() {
-    for (const observer of [...this.observers]) observer.callback()
+  notify(source?: ElementNode) {
+    for (const observer of [...this.observers]) {
+      if (!source || observer.target === source || (observer.subtree && observer.target?.contains(source))) {
+        observer.callback()
+      }
+    }
   }
 }
 
@@ -300,6 +328,7 @@ class WindowNode {
   listeners = new Map<string, Array<(event?: MessageEventLike) => void>>()
   messages: Array<{ data: unknown; origin: string }> = []
   location: { href: string; origin: string; pathname: string; hash: string }
+  nativeHashEvent = false
   selection: {
     isCollapsed: boolean
     rangeCount: number
@@ -315,6 +344,18 @@ class WindowNode {
   }
   CSS = { highlights: new Map<string, HighlightSet>() }
   Highlight = HighlightSet
+  HashChangeEvent = class {
+    type: string
+    constructor(type: string) {
+      this.type = type
+    }
+  }
+  history = {
+    state: null,
+    replaceState: (_state: unknown, _title: string, url: string) => {
+      this.location.href = new URL(url, this.location.href).href
+    },
+  }
   constructor(document = new DocumentNode()) {
     this.document = document
     this.parent = this
@@ -329,7 +370,9 @@ class WindowNode {
         if (this.location.href === next.href) return
         this.location.href = next.href
         this.location.pathname = next.pathname
+        this.nativeHashEvent = true
         this.dispatch('hashchange')
+        this.nativeHashEvent = false
       },
     })
   }
@@ -347,6 +390,13 @@ class WindowNode {
   }
   dispatch(type: string, event?: MessageEventLike) {
     for (const listener of this.listeners.get(type) ?? []) listener(event)
+  }
+  dispatchEvent(event: { type: string }) {
+    this.dispatch(event.type)
+    return true
+  }
+  getComputedStyle() {
+    return { position: 'static', display: 'block', visibility: 'visible', opacity: '1', transform: 'none' }
   }
   getSelection() {
     return this.selection
@@ -394,10 +444,18 @@ function followHash(win: WindowNode, sections: ElementNode[], marker = 'active')
 
 async function mount(
   doc: DocumentNode,
-  options: { classes?: string; hash?: boolean; reveal?: boolean; marker?: string } = {},
+  options: {
+    classes?: string
+    hash?: boolean
+    reveal?: boolean
+    marker?: string
+    presenting?: boolean | 'preview'
+    prepare?: (deck: WindowNode) => void
+  } = {},
 ) {
   const sections = doc.body.children.filter((child) => child.tagName === 'SECTION')
   const deck = new WindowNode(doc)
+  options.prepare?.(deck)
   if (options.hash) followHash(deck, sections, options.marker)
   if (options.reveal) {
     let current = 0
@@ -425,20 +483,63 @@ async function mount(
   const parent = new WindowNode()
   guest.parent = parent
   Object.assign(root, {
-    dataset: { manageOrigin, path: 'index.html', revision: '4', slideClasses: options.classes ?? '' },
+    dataset: {
+      manageOrigin,
+      path: 'index.html',
+      revision: '4',
+      slideClasses: options.classes ?? '',
+      presenting: options.presenting === 'preview' ? 'preview' : options.presenting ? '1' : '',
+    },
     replaceChildren: (...nodes: ElementNode[]) => {
       root.childNodes = []
       for (const node of nodes) root.append(node)
     },
   })
-  const run = new Function('window', 'document', 'MutationObserver', guestScript) as (
-    window: WindowNode,
-    document: DocumentNode,
-    observer: typeof Observer,
-  ) => void
-  run(guest, guestDoc, Observer)
+  let time = 0
+  let nextTimer = 0
+  const timers = new Map<number, { at: number; callback: () => void }>()
+  const schedule = (callback: () => void, delay = 0) => {
+    const id = ++nextTimer
+    timers.set(id, { at: time + delay, callback })
+    return id
+  }
+  const cancel = (id: number) => timers.delete(id)
+  Object.assign(guest, { setTimeout: schedule, clearTimeout: cancel, performance: { now: () => time } })
+  Object.assign(deck, { setTimeout: schedule, clearTimeout: cancel, performance: { now: () => time } })
+  const run = new Function(
+    'window',
+    'document',
+    'MutationObserver',
+    'requestAnimationFrame',
+    'cancelAnimationFrame',
+    'performance',
+    'setTimeout',
+    'clearTimeout',
+    guestScript,
+  )
+  run(guest, guestDoc, Observer, undefined, undefined, { now: () => time }, schedule, cancel)
   await Promise.all(frame.dispatch('load'))
-  return { parent, guest, deck, doc, sections, frame }
+  return {
+    parent,
+    guest,
+    deck,
+    doc,
+    sections,
+    frame,
+    async advance(ms: number) {
+      const end = time + ms
+      for (;;) {
+        const next = [...timers.entries()].sort((a, b) => a[1].at - b[1].at)[0]
+        if (!next || next[1].at > end) break
+        timers.delete(next[0])
+        time = next[1].at
+        next[1].callback()
+        await Promise.resolve()
+      }
+      time = end
+      await Promise.resolve()
+    },
+  }
 }
 
 function isGuestMessage(data: unknown): data is GuestMessage {
@@ -1582,4 +1683,258 @@ test('ignores a selection longer than 1000 characters and a target on another do
     anchors: [{ handle: 'other', target: { path: 'other.html', quote: { exact: 'Short' } } }],
   })
   expect(messages(room.parent, 'anchored').at(-1)?.results).toEqual([{ handle: 'other', state: 'elsewhere' }])
+})
+
+test.each([
+  ['café', '#caf%C3%A9'],
+  ['percent%20literal', '#percent%2520literal'],
+])('startup-only fragment %s reloads the canonical id before reporting activation', async (id, fragment) => {
+  const doc = deckDocument([
+    element('section', { class: 'slide shown', id: 'one' }, element('h2', {}, 'One')),
+    element('section', { class: 'slide', id }, element('h2', {}, 'Destination')),
+  ])
+  let reloadHash = ''
+  let reload: Promise<unknown[]> | undefined
+  const room = await mount(doc, {
+    classes: 'shown',
+    presenting: true,
+    prepare(deck) {
+      for (const section of doc.body.children) {
+        Object.assign(section, { offsetParent: doc.body, offsetTop: 0, offsetLeft: 0 })
+      }
+      Object.assign(deck, {
+        innerWidth: 800,
+        innerHeight: 600,
+        getComputedStyle: (section: ElementNode) => ({
+          position: 'absolute',
+          display: 'block',
+          visibility: 'visible',
+          opacity: section.classList.contains('shown') ? '1' : '0',
+          transform: 'none',
+        }),
+      })
+      deck.location.hash = '#one'
+      Object.assign(deck.location, {
+        reload() {
+          reloadHash = deck.location.hash
+          const activated = decodeURIComponent(reloadHash.slice(1))
+          const next = deckDocument([
+            element('section', { class: 'slide', id: 'one' }, element('h2', {}, 'One')),
+            element(
+              'section',
+              { class: activated === id ? 'slide shown' : 'slide', id },
+              element('h2', {}, 'Destination'),
+            ),
+          ])
+          const nextDeck = new WindowNode(next)
+          nextDeck.location.href = deck.location.href
+          room.frame.contentDocument = next
+          room.frame.contentWindow = nextDeck
+          reload = Promise.all(room.frame.dispatch('load'))
+        },
+      })
+    },
+  })
+  if (id === 'café') room.sections[0].classList.remove('shown')
+  send(room.guest, { forge: 1, type: 'goto', index: 2 })
+  expect(messages(room.parent, 'slide').some((message) => message.index === 2)).toBe(false)
+  if (id === 'café') {
+    await room.advance(350)
+    expect(reloadHash).toBe('')
+    expect(messages(room.parent, 'slide').some((message) => message.index === 2)).toBe(false)
+    send(room.guest, { forge: 1, type: 'goto', index: 2 })
+    room.sections[0].classList.add('shown')
+    await room.advance(1750)
+  } else {
+    await room.advance(2100)
+  }
+  await reload
+  expect(reloadHash).toBe(fragment)
+  expect(room.frame.contentDocument?.body.children[1]?.classList.contains('shown')).toBe(true)
+  expect(messages(room.parent, 'slide').at(-1)?.index).toBe(2)
+})
+
+test('a stale hash without activation never emits or acknowledges its target', async () => {
+  const doc = deckDocument([
+    element('section', { class: 'slide', id: 'one' }, element('h2', {}, 'One')),
+    element('section', { class: 'slide', id: 'two' }, element('h2', {}, 'Two')),
+  ])
+  const room = await mount(doc, {
+    presenting: 'preview',
+    prepare: (deck) => {
+      deck.location.hash = '#two'
+    },
+  })
+  expect(messages(room.parent, 'slide').some((message) => message.index === 2)).toBe(false)
+  send(room.guest, { forge: 1, type: 'goto', index: 2, preview: 1, revision: 4 })
+  await room.advance(10000)
+  expect(messages(room.parent, 'slide').some((message) => message.index === 2)).toBe(false)
+  expect(messages(room.parent, 'preview')).toEqual([])
+})
+
+test('a native hash listener activating only descendants reports the new slide without reload', async () => {
+  const first = element('div', { class: 'content visible' }, 'One')
+  const second = element('div', { class: 'content' }, 'Two')
+  const doc = deckDocument([
+    element('section', { class: 'slide', id: 'one' }, first),
+    element('section', { class: 'slide', id: 'café' }, second),
+  ])
+  let reloads = 0
+  const room = await mount(doc, {
+    presenting: true,
+    prepare(deck) {
+      deck.location.hash = '#one'
+      Object.assign(deck.location, {
+        reload: () => {
+          reloads++
+        },
+      })
+      for (const section of doc.body.children) {
+        Object.assign(section, {
+          offsetParent: doc.body,
+          offsetTop: 0,
+          offsetLeft: 0,
+          offsetWidth: 800,
+          offsetHeight: 600,
+        })
+        for (const child of section.children) {
+          Object.assign(child, {
+            offsetParent: section,
+            offsetTop: 0,
+            offsetLeft: 0,
+            offsetWidth: 800,
+            offsetHeight: 600,
+          })
+        }
+      }
+      Object.assign(doc.body, { offsetWidth: 800, offsetHeight: 600 })
+      Object.assign(doc.documentElement, { offsetWidth: 800, offsetHeight: 600 })
+      Object.assign(deck, {
+        innerWidth: 800,
+        innerHeight: 600,
+        getComputedStyle: (node: ElementNode) => {
+          const hidden = node.classList.contains('content') && !node.classList.contains('visible')
+          return {
+            position: node.classList.contains('slide') ? 'absolute' : 'static',
+            display: 'block',
+            visibility: hidden ? 'hidden' : 'visible',
+            opacity: hidden ? '0' : '1',
+            transform: 'none',
+          }
+        },
+      })
+      deck.addEventListener('hashchange', () => {
+        if (!deck.nativeHashEvent) return
+        const target = decodeURIComponent(deck.location.hash.slice(1))
+        const clock = deck as WindowNode & { setTimeout: (callback: () => void, delay: number) => void }
+        clock.setTimeout(() => {
+          first.classList.toggle('visible', target === 'one')
+          second.classList.toggle('visible', target === 'café')
+        }, 1100)
+      })
+    },
+  })
+  send(room.guest, { forge: 1, type: 'goto', index: 2 })
+  expect(second.classList.contains('visible')).toBe(false)
+  expect(messages(room.parent, 'slide').some((message) => message.index === 2)).toBe(false)
+  await room.advance(900)
+  expect(reloads).toBe(0)
+  expect(second.classList.contains('visible')).toBe(false)
+  expect(messages(room.parent, 'slide').some((message) => message.index === 2)).toBe(false)
+  await room.advance(1100)
+  expect(first.classList.contains('visible')).toBe(false)
+  expect(second.classList.contains('visible')).toBe(true)
+  expect(room.deck.location.hash).toBe('#caf%C3%A9')
+  expect(reloads).toBe(0)
+  expect(messages(room.parent, 'slide').at(-1)?.index).toBe(2)
+})
+
+test('preview waits for target and finite CSS and scripted changes without animation frames', async () => {
+  const doc = deckDocument([
+    element('section', { class: 'slide active', id: 'one' }, 'One'),
+    element('section', { class: 'slide', id: 'two' }, 'Two'),
+    element('section', { class: 'slide', id: 'three' }, 'Three'),
+  ])
+  const room = await mount(doc, { hash: true, presenting: 'preview' })
+  const entrance = {
+    playState: 'running',
+    playbackRate: 1,
+    currentTime: 0,
+    effect: { getTiming: () => ({ delay: 5600 }), getComputedTiming: () => ({ endTime: 6200 }) },
+    finish() {
+      this.playState = 'finished'
+    },
+  }
+  doc.animations = [entrance]
+  const liveDoc = deckDocument([
+    element('section', { class: 'slide active', id: 'one' }, 'One'),
+    element('section', { class: 'slide', id: 'two' }, 'Two'),
+  ])
+  const live = await mount(liveDoc, { hash: true, presenting: true })
+  const liveEntrance = { ...entrance }
+  liveDoc.animations = [liveEntrance]
+  send(live.guest, { forge: 1, type: 'goto', index: 2 })
+  await live.advance(100)
+  expect(liveEntrance.playState).toBe('running')
+  send(room.guest, { forge: 1, type: 'goto', index: 3, preview: 1, revision: 4 })
+  send(room.guest, { forge: 1, type: 'goto', index: 2, preview: 2, revision: 4 })
+  const clock = room.deck as WindowNode & { setTimeout: (callback: () => void, delay: number) => void }
+  clock.setTimeout(() => room.sections[1].classList.add('scripted-entrance'), 100)
+  clock.setTimeout(() => {
+    entrance.playState = 'finished'
+  }, 6200)
+  await room.advance(100)
+  expect(messages(room.parent, 'preview')).toEqual([])
+  expect(room.sections[1].classList.contains('scripted-entrance')).toBe(true)
+  await room.advance(50)
+  expect(messages(room.parent, 'preview')).toEqual([])
+  await room.advance(1000)
+  if (entrance.playState === 'running') expect(messages(room.parent, 'preview')).toEqual([])
+  await room.advance(10000)
+  expect(messages(room.parent, 'slide').at(-1)?.index).toBe(2)
+  expect(messages(room.parent, 'preview')).toEqual([
+    { forge: 1, type: 'preview', token: 2, revision: 4, index: 2 },
+  ])
+})
+
+test('an opaque hash-only deck preserves native navigation and reports preview unavailable', async () => {
+  const doc = deckDocument([
+    element('section', { class: 'slide', id: 'one' }, element('h2', {}, 'One')),
+    element('section', { class: 'slide', id: 'two' }, element('h2', {}, 'Two')),
+  ])
+  let reloads = 0
+  const hashes: string[] = []
+  const room = await mount(doc, {
+    presenting: 'preview',
+    prepare(deck) {
+      deck.location.hash = '#one'
+      Object.assign(deck.location, {
+        reload: () => {
+          reloads++
+        },
+      })
+      Object.assign(deck, {
+        innerWidth: 800,
+        innerHeight: 600,
+        getComputedStyle: () => ({
+          position: 'absolute',
+          display: 'block',
+          visibility: 'visible',
+          opacity: '1',
+          transform: 'none',
+        }),
+      })
+      deck.addEventListener('hashchange', () => hashes.push(deck.location.hash))
+    },
+  })
+  send(room.guest, { forge: 1, type: 'goto', index: 2, preview: 7, revision: 4 })
+  await room.advance(10000)
+  expect(hashes).toContain('#two')
+  expect(room.deck.location.hash).toBe('#two')
+  expect(reloads).toBe(0)
+  expect(messages(room.parent, 'slide').some((message) => message.index === 2)).toBe(false)
+  expect(messages(room.parent, 'preview')).toEqual([])
+  expect(messages(room.parent, 'preview-unavailable')).toEqual([
+    { forge: 1, type: 'preview-unavailable', token: 7, revision: 4, index: 2 },
+  ])
 })

@@ -100,22 +100,24 @@ export const guestDetectSource = `
     return value && slides.some((slide) => slide.el.id === value) ? 'id' : null;
   }
   function hashFor(slide, mode) {
-    if (mode === 'id' && slide.el.id) return '#' + slide.el.id;
+    if (mode === 'id' && slide.el.id) return '#' + encodeURIComponent(slide.el.id);
     if (mode === 'slash') return '#/' + slide.index;
     return '#' + slide.index;
   }
   function markerAt(model) {
     return model.slides.findIndex((slide) => markedCurrent(slide.el, model.classes));
   }
-  function currentAt(model, win) {
+  function explicitCurrent(model) {
     if (model.reveal && typeof model.reveal.getCurrentSlide === 'function') {
       const el = model.reveal.getCurrentSlide();
       const found = model.slides.findIndex((slide) => slide.el === el);
       if (found >= 0) return found;
     }
-    const marked = markerAt(model);
-    if (marked >= 0) return marked;
-    return hashIndex(win.location.hash, model.slides);
+    return markerAt(model);
+  }
+  function currentAt(model, win) {
+    const explicit = explicitCurrent(model);
+    return explicit < 0 ? hashIndex(win.location.hash, model.slides) : explicit;
   }
   function assignHash(win, value) {
     return new Promise((resolve) => {
@@ -139,12 +141,12 @@ export const guestDetectSource = `
     if (!target) return null;
     const previous = win.location.hash;
     const modes = [];
-    if (target.el.id && /^[A-Za-z_][A-Za-z0-9_-]*$/.test(target.el.id)) modes.push('id');
+    if (target.el.id && !/^\\/?\\d+$/.test(target.el.id)) modes.push('id');
     modes.push('index', 'slash');
     let found = null;
     for (const mode of modes) {
       const next = hashFor(target, mode);
-      if (next === win.location.hash) continue;
+      if (hashValue(next) === hashValue(win.location.hash)) continue;
       await assignHash(win, next);
       const after = markerAt(model);
       if (after === model.slides.indexOf(target) && after !== before) {
@@ -169,10 +171,18 @@ export const guestDetectSource = `
   function emit(room) {
     const model = room.model;
     if (!model || !model.slides.length) return;
-    const next = currentAt(model, room.win);
+    if (room.presenting && room.trip) return;
+    reportSlide(room, room.presenting ? shownSlide(room) : currentAt(model, room.win));
+  }
+  function reportSlide(room, next) {
+    const model = room.model;
     if (next === model.current) return;
     model.current = next;
     if (next >= 0) room.post(slideMessage(model.slides[next]));
+  }
+  function revealSlide(model, slide) {
+    const indices = typeof model.reveal.getIndices === 'function' ? model.reveal.getIndices(slide.el) : null;
+    model.reveal.slide(indices && Number.isInteger(indices.h) ? indices.h : slide.index - 1, indices && indices.v || 0);
   }
   function go(room, message) {
     const fields = ['index', 'key', 'anchor'].filter((key) => message[key] !== undefined);
@@ -193,10 +203,17 @@ export const guestDetectSource = `
       slide = model.slides[message.index - 1];
     }
     if (!slide) return;
-    if (model.reveal) {
-      const indices = typeof model.reveal.getIndices === 'function' ? model.reveal.getIndices(slide.el) : null;
-      model.reveal.slide(indices && Number.isInteger(indices.h) ? indices.h : slide.index - 1, indices && indices.v || 0);
-    } else if (model.hashMode) {
+    if (room.presenting) {
+      const token = message.preview;
+      if (room.presenting === 'preview') {
+        if (!Number.isSafeInteger(token) || token <= room.preview || message.revision !== room.revision) return;
+        room.preview = token;
+      } else if (token !== undefined) return;
+      beginMotion(room, slide, token);
+      return;
+    }
+    if (model.reveal) revealSlide(model, slide);
+    else if (model.hashMode) {
       room.win.location.hash = hashFor(slide, model.hashMode);
     }
     emit(room);

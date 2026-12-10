@@ -31,6 +31,7 @@ export async function guest(request: Request, pathname: string, runtime: Runtime
   const path = await revisionEntry(env.DB, artefact.id, artefact.revision, { cache: false })
   if (!path) return notFound(config, head)
 
+  const presenting = new URL(request.url).searchParams.get('presenting')
   const title = messages(config).read.openRoom
   const headers = readHeaders()
   const scriptSource = await guestScriptSource()
@@ -57,6 +58,7 @@ export async function guest(request: Request, pathname: string, runtime: Runtime
                 data-manage-origin={config.manageOrigin}
                 data-path={path}
                 data-revision={artefact.revision}
+                data-presenting={presenting === '1' || presenting === 'preview' ? presenting : undefined}
                 data-slide-classes={config.slideCurrentClasses.join(',')}
               >
                 <a href={`${config.manageOrigin}${roomPath(slug)}`}>{title}</a>
