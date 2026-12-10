@@ -1,7 +1,7 @@
 import type { Config } from '../../config'
 import { artefactTagMaxLength } from '../../core/artefact-tags'
 import type { CatalogueAccess, CatalogueCounts, CatalogueSort } from '../../core/catalogue'
-import { galleryQueryLimit } from '../../core/gallery-search'
+import { catalogueQueryLimit } from '../../core/catalogue-search'
 import type { GalleryView } from '../../gallery'
 import { type AdminTranslate, messages } from '../../i18n'
 import { audienceLabel } from './artefact-labels'
@@ -48,7 +48,7 @@ export function CatalogueControls({
               type="search"
               name="q"
               value={q}
-              maxlength={galleryQueryLimit}
+              maxlength={catalogueQueryLimit}
               placeholder={t('catalogueSearchHint')}
               data-forge-search=""
             />

@@ -45,12 +45,12 @@ export {
 } from './artefact-audience'
 export { canonicalRead, shareRead } from './artefact-delivery'
 export { checkPath, checkSlug, decodeCursor } from './artefact-head'
+export { listArtefacts } from './artefact-list'
 export {
   type ArtefactDetails,
   canReadArtefact,
   getArtefact,
   getArtefactDetails,
-  listArtefacts,
   listRevisions,
   readFile,
 } from './artefact-queries'

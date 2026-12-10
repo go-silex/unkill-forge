@@ -5,17 +5,15 @@ import { type AudiencePreset, audiencePreset, hasGroupGrantsSql } from './artefa
 import { isArtefactTag, unpackArtefactTags } from './artefact-tags'
 import { catalogueEligibleSql, catalogueState, hasActiveShareLinksSql } from './catalogue-consistency'
 import { encodeCatalogueCursor, readCatalogueContinuation } from './catalogue-cursor'
-import { gallerySearch } from './gallery-search'
+import { catalogueCountLimit, catalogueSearch, scanCataloguePage } from './catalogue-search'
 import type { Member } from './index'
-import { adminPageSize } from './pagination'
 import { cacheRevisionEntries, computeRevisionEntry, entryUrl, type RevisionEntry } from './revision-entry'
 
-const searchBatchSize = 100
 const shared = hasActiveShareLinksSql('a')
 const hasGroups = hasGroupGrantsSql('a')
 const groupsColumn = `CASE a.visibility WHEN 'private' THEN ${hasGroups} ELSE 0 END AS hasGroups`
 const columns = [
-  `id, slug, title AS rawTitle, catalogue_title AS title, visibility, internal_access AS internalAccess, ${groupsColumn},`,
+  `id, slug, catalogue_title AS displayTitle, visibility, internal_access AS internalAccess, ${groupsColumn},`,
   shared,
   `AS shared,
   (SELECT group_concat(tag, ',' ORDER BY tag) FROM artefact_tags WHERE artefact_id = a.id) AS tagList,
@@ -29,17 +27,17 @@ const orderedCandidates = (sort: 'recent' | 'title') => {
   const candidate = [
     'SELECT',
     columns,
-    title ? ", hex(lower(catalogue_title)) || '!' || id AS term" : '',
-    `FROM artefacts a INDEXED BY artefacts_catalogue_${title ? 'display_title' : 'recent'} WHERE`,
+    title ? ', a.display_title_key AS titleKey' : '',
+    `FROM artefacts a INDEXED BY artefacts_catalogue_${title ? 'title_seek' : 'recent'} WHERE`,
     eligible,
-    title ? 'AND term > ?3' : 'AND (updated_at, id) < (?3, ?4)',
+    title ? 'AND (a.display_title_key, a.id) > (?3, ?4)' : 'AND (updated_at, id) < (?3, ?4)',
   ].join(' ')
   return [
     candidate,
     'AND visibility = ?2 UNION ALL',
     candidate,
     'AND visibility = ?8',
-    title ? 'ORDER BY term LIMIT ?6' : 'ORDER BY updatedAt DESC, id DESC LIMIT ?6',
+    title ? 'ORDER BY titleKey, id LIMIT ?6' : 'ORDER BY updatedAt DESC, id DESC LIMIT ?6',
   ].join(' ')
 }
 export type CatalogueAccess = AudiencePreset | 'shared'
@@ -48,8 +46,7 @@ export type CatalogueCounts = Record<CatalogueAccess | 'all', number>
 type Row = {
   id: string
   slug: string
-  title: string
-  rawTitle: string
+  displayTitle: string
   tagList: string | null
   visibility: 'private' | 'public'
   internalAccess: InternalAccess
@@ -58,13 +55,12 @@ type Row = {
   revision: number
   updatedAt: number
 }
-export type CatalogueEntry = Pick<Row, 'id' | 'slug' | 'title' | 'revision' | 'updatedAt'> & {
+export type CatalogueEntry = Pick<Row, 'id' | 'slug' | 'revision' | 'updatedAt'> & {
+  title: string
   visibility: AudiencePreset
   shared: boolean
   tags: string[]
 }
-
-export const catalogueCountLimit = 1_000
 
 export async function catalogueCounts({ env: { DB: db } }: Runtime, member: Member) {
   requireMember(member)
@@ -141,21 +137,16 @@ export async function searchArtefacts(
   cursor?: string,
 ) {
   requireMember(member)
-  const { query, matches } = gallerySearch(params)
+  const search = catalogueSearch(params.get('q') ?? '')
   const tag = params.get('tag') || undefined
   if (tag !== undefined && !isArtefactTag(tag)) throw new ArtefactError('invalid_input', 'Invalid tag filter')
   const sort = params.get('sort') || 'recent'
   if (sort !== 'recent' && sort !== 'title')
     throw new ArtefactError('invalid_input', 'Invalid catalogue sort')
   const selected = access ?? null
-  const after = await readCatalogueContinuation(config, cursor, {
-    member: member.id,
-    query,
-    access: selected,
-    sort,
-    tag,
-  })
-  const result = { query, sort: sort as CatalogueSort, tag: tag ?? '', continued: after !== undefined }
+  const settings = { member: member.id, query: search.query, access: selected, sort, tag } as const
+  const after = await readCatalogueContinuation(config, cursor, settings)
+  const result = { query: search.query, sort, tag: tag ?? '', continued: after !== undefined } as const
   const restart = () => ({ ...result, artefacts: [], changed: true, nextCursor: undefined })
   const reader = await catalogueState(db, member.id)
   if (after && after.reader !== reader) return restart()
@@ -167,70 +158,38 @@ export async function searchArtefacts(
         ? ['private']
         : ['private', 'public']
   const statement = db.prepare(orderedCandidates(sort))
-  const artefacts: CatalogueEntry[] = []
-  let term = after?.term ?? ''
-  let updatedAt = after?.updatedAt ?? Number.MAX_SAFE_INTEGER
-  let id = after?.id ?? ''
-  let remaining = catalogueCountLimit
-  let hasMore = false
-  while (remaining > 0) {
-    const size = Math.min(query ? searchBatchSize : adminPageSize, remaining)
-    const { results } = await statement
-      .bind(
-        member.id,
-        scope,
-        sort === 'title' ? term : updatedAt,
-        id,
-        tag ?? null,
-        size + 1,
-        selected,
-        otherScope ?? null,
-      )
-      .all<Row & { term: string }>()
-    const candidates = Math.min(size, results.length)
-    let consumed = 0
-    while (consumed < candidates && artefacts.length < adminPageSize) {
-      const row = results[consumed++]
-      if (sort === 'title') term = row.term
-      else {
-        updatedAt = row.updatedAt
-        id = row.id
-      }
-      const tags = unpackArtefactTags(row.tagList)
-      if (!matches({ slug: row.slug, title: row.rawTitle, tags })) continue
-      artefacts.push({
-        id: row.id,
-        slug: row.slug,
-        title: row.title,
-        tags,
-        visibility: audiencePreset(row),
-        shared: row.shared === 1,
-        revision: row.revision,
-        updatedAt: row.updatedAt,
-      })
-    }
-    remaining -= consumed
-    if (consumed === results.length) break
-    if (artefacts.length === adminPageSize || remaining === 0) {
-      hasMore = true
-      break
-    }
-  }
-  // Access is checked on every seek. Do not mix pages if the reader's authority
-  // changed between the batched seeks, and never retry the scan in this request.
+  const { artefacts, next } = await scanCataloguePage(
+    search,
+    after,
+    async (position, limit) => {
+      const { results } = await statement
+        .bind(
+          member.id,
+          scope,
+          position?.order ?? (sort === 'title' ? '' : Number.MAX_SAFE_INTEGER),
+          position?.id ?? '',
+          tag ?? null,
+          limit,
+          selected,
+          otherScope ?? null,
+        )
+        .all<Row & { titleKey?: string }>()
+      return results
+    },
+    (row) => ({ reader, order: row.titleKey ?? row.updatedAt, id: row.id }),
+    (row, tags): CatalogueEntry => ({
+      id: row.id,
+      slug: row.slug,
+      title: row.displayTitle,
+      tags,
+      visibility: audiencePreset(row),
+      shared: row.shared === 1,
+      revision: row.revision,
+      updatedAt: row.updatedAt,
+    }),
+  )
+  // Every seek checks access. Discard the page if the reader's authority changed between seeks.
   if (reader !== (await catalogueState(db, member.id))) return restart()
-  const nextCursor = hasMore
-    ? await encodeCatalogueCursor(config, {
-        member: member.id,
-        query,
-        access: selected,
-        sort,
-        tag,
-        reader,
-        term,
-        updatedAt,
-        id,
-      })
-    : undefined
+  const nextCursor = next ? await encodeCatalogueCursor(config, settings, next) : undefined
   return { ...result, artefacts, changed: false, nextCursor }
 }

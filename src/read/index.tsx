@@ -49,7 +49,7 @@ async function home(runtime: Runtime, url: URL, head: boolean, ctx: ExecutionCon
     )
   }
   const params = url.searchParams
-  const { query: q, matches: matchesQuery } = gallerySearch(params)
+  const { query: q, matches: matchesQuery } = gallerySearch(params.get('q') ?? '')
   const view = galleryView(params.get('view'))
   const entries = await publicArtefacts(runtime, ctx)
   const requestedTag = params.get('tag') ?? ''
