@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.19.0 — 2026-12-10
 
 - Admins see each member's last sign-in in Manage › Members, as a relative date with the exact time on hover. Sign-in and silent revalidation both advance it.
 - The self-hosting guide documents a Cloudflare edge baseline: zone TLS settings, a scanner-probe rule, rate limiting by plan, a maintenance barrier for upgrades and the zone settings that break MCP clients. Forge reads no rate-limit binding; configure rate limiting at the edge.
@@ -10,6 +10,7 @@
 - The reading room follows a keyed deck, a reveal.js deck, a class-and-hash deck and a one-page. A selection still finds the same passage after a slide is inserted, and is reported orphaned when that passage is gone.
 - The reading room can present an artefact on one machine: Present opens a console with the current and next slides, a clock, a timer and keyboard navigation, and the console drives an audience window to move to a shared screen. Internal members also see the speaker notes of the revision the audience sees. Either window shows when the link to the other is lost.
 - The reading room lists the comment threads a member can see beside the document. A thread follows its slide or passage when a republish inserts slides, and moves to Orphaned when its target is gone. Members can comment on a selection, the current slide or the whole artefact, then reply, edit, resolve, reopen and delete under the same rules as MCP; the panel shows names, never email addresses.
+- Upgrade: `bun run deploy` applies migrations `0020` and `0021` before activating the Worker, and aborts unless the read and manage origins are distinct hostnames on the same site. `SLIDE_CURRENT_CLASSES` is optional. No new binding or secret. Do not start or resume a purge until the rollout is complete. A rollback to v2.18.0 keeps both migrations; that Worker ignores notes and comments, and its purge removes an artefact's comments with it. See the [upgrade guide](docs/self-hosting.md#upgrades-maintenance-and-backups).
 
 ## v2.18.0 — 2026-12-05
 
