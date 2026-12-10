@@ -13,13 +13,22 @@ export const shellStyle = `
   @media (hover: none) { .forge-search__key { display: none } }
 `
 export const roomStyle = `
+  .forge-content:has(.forge-room[data-deck]) { max-width: none }
   .forge-room { display: grid; grid-template-columns: minmax(0, 1fr) minmax(14rem, 24%); gap: calc(2 * var(--forge-space)); align-items: start }
   .forge-room__document { min-inline-size: 0 }
   .forge-room__frame { display: block; width: 100%; height: 70vh; height: 70dvh; min-height: 20rem; border: 1px solid var(--forge-hairline); background: white }
   .forge-room__status { display: block; color: var(--forge-muted); margin-block: var(--forge-space) }
+  .forge-room__status[data-state="ready"] { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0 }
+  .forge-room__comments-link { display: none }
+  .forge-room__navigation { display: flex; align-items: center; gap: var(--forge-space); margin-block-start: var(--forge-space) }
+  .forge-room__navigation[hidden], #forge-room-present[hidden], #forge-room-retry[hidden] { display: none }
   .forge-room__panel { min-inline-size: 0; padding: calc(2 * var(--forge-space)); border: 1px solid var(--forge-hairline); border-radius: var(--forge-radius); background: var(--forge-surface) }
-  .forge-room__panel h2 { margin-block-start: 0 }
-  @media (max-width: 66rem) { .forge-room { grid-template-columns: minmax(0, 1fr) } }
+  .forge-room__panel summary { cursor: pointer; font-weight: 600; margin-block-end: var(--forge-space) }
+  @media (min-width: 66.001rem) { .forge-room[data-deck] .forge-room__frame { height: auto; min-height: 0; aspect-ratio: 16 / 9; box-sizing: border-box } }
+  @media (max-width: 66rem) {
+    .forge-room { grid-template-columns: minmax(0, 1fr) }
+    .forge-room__comments-link { display: block; margin-block: var(--forge-space) }
+  }
 `
 
 // Console previews are sized and scaled by the console script through the CSSOM.

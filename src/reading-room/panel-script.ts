@@ -3,7 +3,7 @@ import { panelViewSource } from './panel-view'
 import { panelWireSource } from './panel-wire'
 
 // The room CSP allows this script by hash; scripts/comments-panel.test.ts checks the digest.
-export const commentsPanelScriptSource = "'sha256-XzLXzI7JDa7zHGiq5dr8X4ql0P2pjVDLRhpKMhMKWSI='"
+export const commentsPanelScriptSource = "'sha256-EmyvGY1FR4q4qB18ZYITRZKjHbT6CiSH9bvYC4TNE+M='"
 
 export const commentsPanelScript = `(() => {
 const root = document.getElementById('forge-comments-panel');
@@ -31,6 +31,8 @@ ${panelViewSource}
 const post = (message) => frame.contentWindow.postMessage(Object.assign({ forge: 1 }, message), readOrigin);
 const checked = (name) => root.querySelector('input[name="' + name + '"]:checked').value;
 const option = (name, value) => root.querySelector('input[name="' + name + '"][value="' + value + '"]');
+const targetControl = ui.composer.elements['forge-comment-target'];
+const scopeControl = ui.composer.elements['forge-comment-scope'];
 // Handles are per page load and never comment IDs; the guest only learns targets (§13).
 function handleOf(id) {
   let handle = state.handles.get(id);
@@ -49,6 +51,7 @@ function highlight() {
 }
 function render() {
   const slides = Boolean(state.doc && state.doc.slides.length);
+  root.querySelector('[data-filter="where"]').hidden = !slides;
   option('forge-comments-where', 'slide').disabled = !slides;
   if (!slides) option('forge-comments-where', 'all').checked = true;
   const places = new Map(state.threads.map((thread) =>
@@ -62,22 +65,29 @@ function render() {
   };
   show(ui.list, view.listed.map(nodeOf));
   show(ui.orphans, view.orphaned.map(nodeOf));
-  ui.empty.hidden = view.listed.length > 0;
+  ui.empty.hidden = view.listed.length > 0 || view.orphaned.length > 0;
   ui.orphanSection.hidden = view.orphaned.length === 0;
-  for (const [name, count] of [['here', view.here], ['all', view.all], ['orphaned', view.orphaned.length]])
+  for (const [name, count] of [['here', view.here], ['all', view.all], ['open', view.counts.open],
+    ['resolved', view.counts.resolved], ['orphaned', view.orphaned.length]])
     root.querySelector('[data-count="' + name + '"]').textContent = String(count);
+  for (const node of document.querySelectorAll('[data-count="comments-total"]')) node.textContent = String(view.all);
 }
 function syncComposer() {
-  option('forge-comment-target', 'selection').disabled = !state.selection;
-  option('forge-comment-target', 'slide').disabled = !(state.doc && state.current);
+  if (state.busy) return;
+  const slides = Boolean(state.doc && state.doc.slides.length);
+  const selection = targetControl.querySelector('option[value="selection"]');
+  const slide = targetControl.querySelector('option[value="slide"]');
+  selection.disabled = selection.hidden = !slides || !state.selection;
+  slide.disabled = slide.hidden = !slides || !state.current;
+  slide.textContent = state.current ? fill(labels.slide, { n: state.current.index }) : '';
+  if (targetControl.selectedOptions[0].disabled)
+    targetControl.value = !selection.disabled ? 'selection' : !slide.disabled ? 'slide' : 'artefact';
   ui.quote.textContent = state.selection ? state.selection.exact : '';
-  ui.quote.hidden = !state.selection;
-  const chosen = ui.composer.querySelector('input[name="forge-comment-target"]:checked');
-  if (!chosen || chosen.disabled)
-    option('forge-comment-target', state.selection ? 'selection' : state.doc && state.current ? 'slide' : 'artefact').checked = true;
+  ui.quote.hidden = targetControl.value !== 'selection';
   const internal = Boolean(state.viewer && state.viewer.affiliation === 'internal');
-  ui.composer.querySelector('[data-scope]').hidden = !internal;
-  ui.composer.querySelector('[data-shared]').hidden = !state.viewer || internal;
+  scopeControl.querySelector('option[value="internal"]').hidden = !internal;
+  targetControl.disabled = false;
+  scopeControl.disabled = !internal;
   ui.composer.querySelector('button[type="submit"]').disabled = !state.viewer;
 }
 function adopt() {
@@ -123,6 +133,10 @@ async function refresh() {
   const kept = new Set(threads.map((thread) => thread.id));
   const gone = state.threads.filter((thread) => !kept.has(thread.id) && state.handles.has(thread.id));
   if (gone.length && state.doc) post({ type: 'clear', handles: gone.map((thread) => state.handles.get(thread.id)) });
+  if (page.viewer && (!state.viewer || state.viewer.id !== page.viewer.id
+    || state.viewer.affiliation !== page.viewer.affiliation)) {
+    scopeControl.value = page.viewer.affiliation === 'internal' ? 'internal' : 'shared';
+  }
   state.viewer = page.viewer;
   state.missing = missing;
   state.threads = threads;
@@ -135,16 +149,25 @@ async function act(input, form) {
   if (state.busy) return;
   state.busy = true;
   root.setAttribute('aria-busy', 'true');
+  targetControl.disabled = true;
+  scopeControl.disabled = true;
+  ui.composer.elements.body.readOnly = true;
+  ui.composer.querySelector('button[type="submit"]').disabled = true;
   showError('');
   try {
     await call('POST', input);
-    if (form === ui.composer) form.elements.body.value = '';
-    else if (form) closeForm(form);
+    if (form === ui.composer) {
+      form.elements.body.value = '';
+      scopeControl.value = state.viewer.affiliation === 'internal' ? 'internal' : 'shared';
+    } else if (form) closeForm(form);
     await refresh();
   } catch (error) {
     showError(error.code || 'unavailable');
   } finally {
     state.busy = false;
+    targetControl.disabled = false;
+    ui.composer.elements.body.readOnly = false;
+    syncComposer();
     root.removeAttribute('aria-busy');
   }
 }
@@ -166,10 +189,11 @@ window.addEventListener('message', (event) => {
     state.results.clear();
     highlight();
   } else if (m.type === 'slide' && state.doc && slideMessage(m)) {
-    state.current = m.key === undefined ? { index: m.index } : { index: m.index, key: m.key };
+    const declared = state.doc.slides.find((slide) => slide.index === m.index);
+    state.current = declared ? { index: declared.index, ...(declared.key === undefined ? {} : { key: declared.key }) } : null;
   } else if (m.type === 'selection' && state.doc) {
-    state.selection = selectionInput(m.target);
-    if (state.selection) option('forge-comment-target', 'selection').checked = true;
+    state.selection = state.doc.slides.length ? selectionInput(m.target) : null;
+    if (state.selection && !state.busy) targetControl.value = 'selection';
   } else if (m.type === 'anchored' && anchoredResults(m)) {
     for (const item of m.results) {
       const id = state.byHandle.get(item.handle);
@@ -181,6 +205,7 @@ window.addEventListener('message', (event) => {
 });
 root.addEventListener('change', (event) => {
   if (/^forge-comments-(where|status)$/.test(event.target.name)) render();
+  else if (event.target === targetControl) syncComposer();
 });
 root.addEventListener('click', (event) => {
   const button = event.target.closest('button[data-action]');
@@ -202,14 +227,15 @@ root.addEventListener('click', (event) => {
 });
 root.addEventListener('submit', (event) => {
   event.preventDefault();
+  if (state.busy || !state.viewer) return;
   const form = event.target;
   const body = form.elements.body.value;
   if (form === ui.composer) {
     const input = { action: 'add', body };
-    const target = checked('forge-comment-target');
+    const target = targetControl.value;
     if (target === 'selection' && state.selection) input.target = state.selection;
     else if (target === 'slide' && state.doc && state.current) input.target = slideTarget(state.doc, state.current);
-    if (state.viewer && state.viewer.affiliation === 'internal') input.scope = checked('forge-comment-scope');
+    input.scope = scopeControl.value;
     act(input, form);
   } else act({ action: form.dataset.form, id: form.dataset.id, body }, form);
 });

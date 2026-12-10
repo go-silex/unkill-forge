@@ -16,6 +16,7 @@ export type ArtefactFile = { path: string; size: number; type: string; sha256: s
 
 export type ArtefactHead = {
   id: string
+  title: string
   revision: number
   deletedAt: number | null
   rank: number
@@ -96,7 +97,7 @@ export function canTransferSql(artefact: string, memberId: string) {
 
 export function head(db: D1Database, slug: string, memberId: string) {
   return db
-    .prepare(`SELECT id, current_revision AS revision, deleted_at AS deletedAt,
+    .prepare(`SELECT id, title, current_revision AS revision, deleted_at AS deletedAt,
       CASE WHEN a.deleted_at IS NULL THEN ${accessRankSql('a', '?2')} ELSE 0 END AS rank,
       CASE WHEN a.deleted_at IS NOT NULL THEN ${canTransferSql('a', '?2')} ELSE 0 END AS canTransfer
       FROM artefacts a WHERE slug = ?1`)

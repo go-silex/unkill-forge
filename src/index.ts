@@ -23,6 +23,7 @@ import { resumeConsent } from './manage/oauth/consent'
 import { localClientDocument, localClientPath } from './manage/oauth/local-client'
 import { checkManageOrigin, manageHeaders } from './manage/origin'
 import { manageUi } from './manage/ui'
+import { catalogueViewPath, setCatalogueView } from './manage/ui/catalogue-view'
 import { manageUpload } from './manage/upload'
 import { read } from './read'
 import { readHeaders } from './read/headers'
@@ -117,6 +118,7 @@ export default {
           ),
         )
       if (path === schemePath) return manageHeaders(await setScheme(request, url.origin, new Headers()))
+      if (path === catalogueViewPath) return manageHeaders(await setCatalogueView(request, url.origin))
       if (path === '/authorize' && (request.method === 'GET' || request.method === 'POST')) {
         runtime.config = manageVisitorConfig(request, instance)
         return managePage(await oauthFetch(request, runtime, ctx), runtime.config.locale)

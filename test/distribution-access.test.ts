@@ -74,7 +74,7 @@ it('filters and counts only readable artefacts with sharing independent of their
   const browse = await searchArtefacts(core, colleague, new URLSearchParams(), 'shared')
   expect(browse.artefacts.map(({ visibility }) => visibility).sort()).toEqual(['internal', 'public'])
   const search = await searchArtefacts(core, colleague, new URLSearchParams({ q: 'sample' }), 'shared')
-  expect(search.artefacts.map(({ slug, visibility, shared }) => [slug, visibility, shared])).toEqual([
+  expect(search.artefacts.map(({ slug, visibility, shared }) => [slug, visibility, shared]).sort()).toEqual([
     ['sample-internal', 'internal', true],
     ['sample-public', 'public', true],
   ])
