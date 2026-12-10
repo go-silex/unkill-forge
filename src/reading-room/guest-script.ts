@@ -75,6 +75,36 @@ ${guestHighlightSource}
       try { model.reveal.on('slidechanged', () => emit(room)); } catch { /* a deck may omit events */ }
     }
     doc.addEventListener('selectionchange', () => postSelection(room));
+    if (model.slides.length) {
+      let before;
+      let dragged = false;
+      win.addEventListener('pointerdown', (event) => {
+        const selection = win.getSelection();
+        before = selection?.isCollapsed === false ? {
+          anchor: selection.anchorNode, anchorOffset: selection.anchorOffset,
+          focus: selection.focusNode, focusOffset: selection.focusOffset,
+          id: event.pointerId, x: event.clientX, y: event.clientY,
+        } : null;
+        dragged = false;
+      }, true);
+      win.addEventListener('pointermove', (event) => {
+        if (before && event.pointerId === before.id &&
+            (Math.abs(event.clientX - before.x) > 2 || Math.abs(event.clientY - before.y) > 2)) dragged = true;
+      }, true);
+      win.addEventListener('click', (event) => {
+        if (!event.detail) return;
+        const selection = win.getSelection();
+        const previous = before;
+        before = null;
+        if (selection?.isCollapsed !== false) return;
+        // A later simple click can leave the old range in place until the click default runs.
+        if (event.detail === 1 && !dragged && previous &&
+            previous.anchor === selection.anchorNode && previous.anchorOffset === selection.anchorOffset &&
+            previous.focus === selection.focusNode && previous.focusOffset === selection.focusOffset) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }, true);
+    }
   });
   window.addEventListener('message', (event) => {
     if (event.source !== window.parent || event.origin !== room.manageOrigin) return;

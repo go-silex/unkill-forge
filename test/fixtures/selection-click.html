@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Click-to-advance slides</title>
+    <style>
+      body { margin: 0; font: 16px system-ui }
+      .slide { display: none; padding: 16px }
+      .slide.active { display: block }
+      #quote-1 { width: max-content; font: 16px monospace }
+    </style>
+  </head>
+  <body>
+    <section class="slide active" id="pane-1" data-forge-slide="opening">
+      <h1>Opening</h1>
+      <p id="quote-1">A passage to select.</p>
+    </section>
+    <section class="slide" id="pane-2" data-forge-slide="middle"><h1>Middle</h1></section>
+    <section class="slide" id="pane-3" data-forge-slide="closing"><h1>Closing</h1></section>
+    <script>
+      const slides = [...document.querySelectorAll('.slide')];
+      const current = () => slides.findIndex((slide) => slide.classList.contains('active'));
+      const followHash = () => {
+        const index = slides.findIndex((slide) => `#${slide.id}` === location.hash);
+        if (index >= 0) {
+          for (const [i, slide] of slides.entries()) slide.classList.toggle('active', i === index);
+        }
+      };
+      const advance = () => {
+        const next = slides[current() + 1];
+        if (next) location.hash = next.id;
+      };
+      window.currentN = () => current() + 1;
+      addEventListener('hashchange', followHash);
+      document.addEventListener('click', advance);
+      document.addEventListener('keydown', (event) => {
+        if (event.key === 'ArrowRight') advance();
+      });
+      followHash();
+    </script>
+  </body>
+</html>
