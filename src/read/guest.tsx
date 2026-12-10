@@ -6,7 +6,7 @@ import { readBoundSession } from '../core/handoffs'
 import { entryUrl, revisionEntry } from '../core/revision-entry'
 import { readCookie } from '../http'
 import { messages } from '../i18n'
-import { guestScript, guestScriptSource } from '../reading-room/guest-script'
+import inlineScripts from '../reading-room/generated/inline-scripts.json'
 import { framedSlug, guestPrefix, roomPath } from '../reading-room/paths'
 import { readSessionCookie } from './handoff'
 import { readHeaders } from './headers'
@@ -33,12 +33,11 @@ export async function guest(request: Request, pathname: string, runtime: Runtime
 
   const title = messages(config).read.openRoom
   const headers = readHeaders()
-  const scriptSource = await guestScriptSource()
   headers.set('Content-Type', 'text/html; charset=utf-8')
   headers.set('Content-Language', config.locale)
   headers.set(
     'Content-Security-Policy',
-    `default-src 'none'; script-src ${scriptSource}; style-src ${styleSource}; frame-src 'self'; frame-ancestors ${config.manageOrigin}; base-uri 'none'; form-action 'none'`,
+    `default-src 'none'; script-src ${inlineScripts.guest.hash}; style-src ${styleSource}; frame-src 'self'; frame-ancestors ${config.manageOrigin}; base-uri 'none'; form-action 'none'`,
   )
   return new Response(
     head
@@ -68,7 +67,7 @@ export async function guest(request: Request, pathname: string, runtime: Runtime
                   title={slug}
                 />
               </template>
-              <script>{raw(guestScript)}</script>
+              <script>{raw(inlineScripts.guest.code)}</script>
             </body>
           </html>
         )}`,

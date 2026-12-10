@@ -1,10 +1,9 @@
 import { html, raw } from 'hono/html'
 import type { Member } from '../../core'
 import { DocumentHead } from '../../head'
-import { audienceScript } from '../../reading-room/audience-script'
-import { guestPath, roomPath, roomSessionMarker } from '../../reading-room/paths'
-import { presenterScript } from '../../reading-room/presenter-script'
-import { roomScript } from '../../reading-room/room-script'
+import inlineScripts from '../../reading-room/generated/inline-scripts.json'
+import { guestPath, roomPath } from '../../reading-room/paths'
+import { roomSessionMarker } from '../../reading-room/room-marker'
 import { artefactLabels } from './artefact-labels'
 import type { UiContext } from './page'
 import { presenterLabels } from './presenter-labels'
@@ -136,8 +135,8 @@ export function presenterConsole(c: UiContext, slug: string, member: Member) {
               )}
             </aside>
           </main>
-          <script>{raw(roomScript)}</script>
-          <script>{raw(presenterScript)}</script>
+          <script>{raw(inlineScripts.room.code)}</script>
+          <script>{raw(inlineScripts.presenter.code)}</script>
         </body>
       </html>
     )}`,
@@ -161,7 +160,7 @@ export function audienceWindow(c: UiContext, slug: string) {
           <p class="forge-audience__link" id="forge-audience-link" role="status" hidden>
             {labels.audienceLost}
           </p>
-          <script>{raw(audienceScript)}</script>
+          <script>{raw(inlineScripts.audience.code)}</script>
         </body>
       </html>
     )}`,

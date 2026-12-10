@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:test'
 import { createHash } from 'node:crypto'
 import { expect, it } from 'vitest'
-import { commentsPanelScriptSource } from '../src/reading-room/panel-script'
+import inlineScripts from '../src/reading-room/generated/inline-scripts.json'
 import { apiAccess, forgeTools } from './audience-fixtures'
 import { addMember, createGroup, groupChange, groupFixture, identity } from './groups-helpers'
 import {
@@ -264,16 +264,16 @@ it('serves the panel in the reading room with a script the room policy allows by
     .map((part) => part.slice(0, part.indexOf('</script>')))
   const panel = scripts.filter((script) => script.includes('forge-comments-panel'))
   expect(panel).toHaveLength(1)
-  expect(`'sha256-${createHash('sha256').update(panel[0]).digest('base64')}'`).toBe(commentsPanelScriptSource)
+  expect(`'sha256-${createHash('sha256').update(panel[0]).digest('base64')}'`).toBe(inlineScripts.panel.hash)
   for (const script of scripts) {
     expect(policy).toContain(`'sha256-${createHash('sha256').update(script).digest('base64')}'`)
   }
-  expect(policy).toContain(commentsPanelScriptSource)
+  expect(policy).toContain(inlineScripts.panel.hash)
   const presenter = await fixture.owner.request(`/view/${slug}?mode=presenter&_forge_room=1`, {
     headers: navigation,
   })
   expect(presenter.status).toBe(200)
-  expect(presenter.headers.get('Content-Security-Policy')).not.toContain(commentsPanelScriptSource)
+  expect(presenter.headers.get('Content-Security-Policy')).not.toContain(inlineScripts.panel.hash)
   const labels = /data-labels="([^"]+)"/.exec(html)?.[1]?.replaceAll('&quot;', '"')
   expect(JSON.parse(labels ?? '')).toMatchObject({
     slide: 'Slide {n}',

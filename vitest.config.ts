@@ -1,24 +1,35 @@
 import { cloudflareTest, readD1Migrations } from '@cloudflare/vitest-plugin'
-import { configDefaults, defineConfig } from 'vitest/config'
-import coverageScope from './config/coverage-scope.json'
+import { defineConfig } from 'vitest/config'
+import coverageScope from './config/coverage-scope.json' with { type: 'json' }
 
 export default defineConfig({
-  plugins: [
-    cloudflareTest({
-      main: './src/index.ts',
-      miniflare: {
-        compatibilityDate: '2026-08-01',
-        compatibilityFlags: ['nodejs_compat', 'global_fetch_strictly_public'],
-        d1Databases: ['DB'],
-        r2Buckets: ['BLOBS'],
-        kvNamespaces: ['OAUTH_KV'],
-        bindings: { TEST_MIGRATIONS: await readD1Migrations('./migrations') },
-      },
-    }),
-  ],
   test: {
-    // Bun runs the tooling tests under scripts/.
-    exclude: [...configDefaults.exclude, 'scripts/**'],
+    projects: [
+      {
+        plugins: [
+          cloudflareTest({
+            main: './src/index.ts',
+            miniflare: {
+              compatibilityDate: '2026-08-01',
+              compatibilityFlags: ['nodejs_compat', 'global_fetch_strictly_public'],
+              d1Databases: ['DB'],
+              r2Buckets: ['BLOBS'],
+              kvNamespaces: ['OAUTH_KV'],
+              bindings: { TEST_MIGRATIONS: await readD1Migrations('./migrations') },
+            },
+          }),
+        ],
+        test: { name: 'worker', include: ['test/**/*.test.ts'], exclude: ['test/browser/**'] },
+      },
+      {
+        // Bun exercises the generated scripts; the same fixtures exercise instrumented TS here.
+        test: {
+          name: 'reading-room-browser',
+          alias: { 'bun:test': 'vitest' },
+          include: ['scripts/{guest-protocol,comments-panel}.test.ts', 'test/browser/**/*.test.ts'],
+        },
+      },
+    ],
     coverage: {
       // Workerd does not expose the V8 coverage profiler.
       provider: 'istanbul',

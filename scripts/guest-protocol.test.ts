@@ -1,15 +1,11 @@
 import { expect, test } from 'bun:test'
-import { guestScript } from '../src/reading-room/guest-script.ts'
-import { readyWire } from '../src/reading-room/wire.ts'
+import { startGuest } from '../src/reading-room/browser/guest-runtime.ts'
+import { ready } from '../src/reading-room/browser/wire.ts'
+import inlineScripts from '../src/reading-room/generated/inline-scripts.json'
 
 const manageOrigin = 'https://manage.forge.example'
 const readOrigin = 'https://read.forge.example'
 const entry = `${readOrigin}/a/deck/index.html`
-const ready = new Function(`${readyWire}; return ready`)() as (
-  event: { data: unknown; source: unknown; origin: string },
-  origin: string,
-  source: unknown,
-) => boolean
 
 class Observer {
   callback: () => void
@@ -52,6 +48,10 @@ class NodeBase {
   get textContent(): string {
     return this.childNodes.map((child) => child.textContent).join('')
   }
+  set textContent(value: string) {
+    this.childNodes = []
+    if (value) this.append(new TextNode(value))
+  }
   contains(node: NodeBase | null): boolean {
     let current = node
     while (current) {
@@ -86,6 +86,9 @@ class TextNode extends NodeBase {
   }
   get textContent() {
     return this.nodeValue
+  }
+  set textContent(value: string) {
+    this.nodeValue = value
   }
 }
 
@@ -437,12 +440,18 @@ async function mount(
       for (const node of nodes) root.append(node)
     },
   })
-  const run = new Function('window', 'document', 'MutationObserver', guestScript) as (
-    window: WindowNode,
-    document: DocumentNode,
-    observer: typeof Observer,
-  ) => void
-  run(guest, guestDoc, Observer)
+  if (typeof Bun === 'undefined') {
+    startGuest(
+      guest as unknown as Window,
+      guestDoc as unknown as Document,
+      Observer as unknown as typeof MutationObserver,
+    )
+  } else
+    new Function('window', 'document', 'MutationObserver', inlineScripts.guest.code)(
+      guest,
+      guestDoc,
+      Observer,
+    )
   await Promise.all(frame.dispatch('load'))
   return { parent, guest, deck, doc, sections, frame }
 }

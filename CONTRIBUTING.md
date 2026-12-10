@@ -7,6 +7,7 @@ bun install --frozen-lockfile
 bun run lint
 bun run check:file-length
 bun run check:migrations
+bun run check:reading-room
 bun run check:worker-scope
 bun run knip
 bun run typecheck
@@ -15,6 +16,12 @@ bun run test:coverage
 ```
 
 Tests run the Worker in `workerd` with isolated D1, R2 and KV bindings, not with a remote account. Add behaviour tests under `test/` when changing a policy or request flow. Use Biome for formatting and linting; CI requires the commands above to pass. Use Conventional Commit subjects (e.g. `fix: preserve revision metadata`) and update the changelog for user-facing changes.
+
+After editing `src/reading-room/browser/`, run `bun run build:reading-room` with the pinned Bun version
+and commit the generated JSON with the source change. CI and pre-push check that the JSON is current.
+The Worker serves those exact inline script bytes and their generated CSP hashes.
+The protocol fixtures run against the generated guest and panel scripts in Bun and against the TypeScript
+in the Vitest coverage run; the browser modules stay under the first-party coverage floors.
 
 Repository scripts and their tests (`bun test ./scripts`) are TypeScript run by Bun; the
 pre-push wrappers in `.lefthook/pre-push/` stay shell and `exec` a Bun gate; the tests wrapper
