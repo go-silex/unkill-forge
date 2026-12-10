@@ -1,79 +1,43 @@
-import { base64url } from 'jose'
-import { z } from 'zod'
 import type { Runtime } from '../config'
 import { accessRankSql, type InternalAccess, requireMember } from './artefact-access'
 import { ArtefactError } from './artefact-error'
 import { type AudiencePreset, audiencePreset, hasGroupGrantsSql } from './artefact-grants'
 import { isArtefactTag, unpackArtefactTags } from './artefact-tags'
+import {
+  catalogueChanged,
+  catalogueEligibleSql,
+  catalogueMarker,
+  hasActiveShareLinksSql,
+} from './catalogue-consistency'
+import { type CatalogueCursor, decodeCatalogueCursor, encodeCatalogueCursor } from './catalogue-cursor'
 import { gallerySearch } from './gallery-search'
 import type { Member } from './index'
 import { adminPageSize } from './pagination'
 import { cacheRevisionEntries, computeRevisionEntry, entryUrl, type RevisionEntry } from './revision-entry'
 
-const cursorAccess = z.enum(['private', 'internal', 'groups', 'shared', 'public']).nullable()
-const cursorTag = z.string().optional()
-const recentCursor = z.tuple([z.string(), cursorAccess, z.literal('recent'), z.int(), z.string(), cursorTag])
-const searchCursor = z.tuple([z.string(), cursorAccess, z.literal('slug-scan'), z.string(), cursorTag])
-const prefixCursor = z.tuple([z.string(), cursorAccess, z.enum(['slug', 'title']), z.string(), z.string()])
-const orderedRecentCursor = z.tuple([
-  z.string(),
-  cursorAccess,
-  z.literal('ordered'),
-  z.literal('recent'),
-  z.int(),
-  z.string(),
-  cursorTag,
-])
-const orderedTitleCursor = z.tuple([
-  z.string(),
-  cursorAccess,
-  z.literal('ordered'),
-  z.literal('title'),
-  z.string(),
-  cursorTag,
-])
-const cursorSchema = z.union([
-  recentCursor,
-  searchCursor,
-  prefixCursor,
-  orderedRecentCursor,
-  orderedTitleCursor,
-])
+export { hasActiveShareLinksSql } from './catalogue-consistency'
+
 const searchBatchSize = 100
-// Pin the active-link index so a share probe never walks an artefact's revocation history.
-export function hasActiveShareLinksSql(alias: string): string {
-  return `EXISTS (SELECT 1 FROM share_links INDEXED BY share_links_active_artefact
-    WHERE artefact_id = ${alias}.id AND revoked_at IS NULL)`
-}
 const shared = hasActiveShareLinksSql('a')
 const hasGroups = hasGroupGrantsSql('a')
 const groupsColumn = `CASE a.visibility WHEN 'private' THEN ${hasGroups} ELSE 0 END AS hasGroups`
 const columns = [
-  `id, slug, title, visibility, internal_access AS internalAccess, ${groupsColumn},`,
+  `id, slug, title AS rawTitle, catalogue_title AS title, visibility, internal_access AS internalAccess, ${groupsColumn},`,
   shared,
   `AS shared,
   (SELECT group_concat(tag, ',' ORDER BY tag) FROM artefact_tags WHERE artefact_id = a.id) AS tagList,
   current_revision AS revision, updated_at AS updatedAt`,
 ].join(' ')
 const readable = `${accessRankSql('a', '?1')} >= 1`
-const eligible = [
-  'deleted_at IS NULL AND',
-  readable,
-  `AND (?5 IS NULL OR EXISTS (SELECT 1 FROM artefact_tags WHERE artefact_id = a.id AND tag = ?5))
-  AND CASE ?7 WHEN 'private' THEN a.internal_access = 'none' AND NOT ${hasGroups}
-    WHEN 'internal' THEN a.internal_access <> 'none' AND NOT ${hasGroups}
-    WHEN 'groups' THEN ${hasGroups} WHEN 'shared' THEN`,
-  shared,
-  'ELSE 1 END',
-].join(' ')
+const eligible = catalogueEligibleSql
 // Merge both visibility index seeks before LIMIT, in the same order used for resumption.
 const orderedCandidates = (sort: 'recent' | 'title') => {
   const title = sort === 'title'
   const candidate = [
     'SELECT',
     columns,
-    title ? ", hex(lower(title)) || '!' || id AS term" : '',
-    `FROM artefacts a INDEXED BY artefacts_catalogue_${sort} WHERE`,
+    title ? ", hex(lower(catalogue_title)) || '!' || id AS term" : '',
+    `FROM artefacts a INDEXED BY artefacts_catalogue_${title ? 'display_title' : 'recent'} WHERE`,
     eligible,
     title ? 'AND term > ?3' : 'AND (updated_at, id) < (?3, ?4)',
   ].join(' ')
@@ -92,6 +56,7 @@ type Row = {
   id: string
   slug: string
   title: string
+  rawTitle: string
   tagList: string | null
   visibility: 'private' | 'public'
   internalAccess: InternalAccess
@@ -176,7 +141,7 @@ export async function publicArtefacts({ env: { DB: db }, config }: Runtime, ctx?
 }
 
 export async function searchArtefacts(
-  { env: { DB: db } }: Runtime,
+  { env: { DB: db }, config }: Runtime,
   member: Member,
   params: URLSearchParams,
   access?: CatalogueAccess,
@@ -192,27 +157,29 @@ export async function searchArtefacts(
   }
   const sort = requestedSort
   const selected = access ?? null
-  let after:
-    | z.infer<typeof recentCursor>
-    | z.infer<typeof orderedRecentCursor>
-    | z.infer<typeof orderedTitleCursor>
-    | undefined
+  let after: CatalogueCursor | undefined
+  let legacyRecent: [number, string] | undefined
   try {
     if (cursor !== undefined) {
-      if (cursor.length > 4096) throw new Error()
-      const decoded = cursorSchema.parse(JSON.parse(new TextDecoder().decode(base64url.decode(cursor))))
-      if (decoded[2] === 'ordered') {
-        const cursorTag = decoded[3] === 'recent' ? decoded[6] : decoded[5]
-        if (decoded[0] !== query || decoded[1] !== selected || decoded[3] !== sort || cursorTag !== tag)
+      const decoded = await decodeCatalogueCursor(config, cursor)
+      if (decoded.kind === 'current') {
+        const value = decoded.value
+        if (
+          value.member !== member.id ||
+          value.query !== query ||
+          value.access !== selected ||
+          value.sort !== sort ||
+          value.tag !== tag
+        )
           throw new Error()
-        after = decoded
-      } else if (decoded[2] === 'slug-scan' || (decoded[2] === 'recent' && !decoded[0])) {
-        const cursorTag = decoded[2] === 'recent' ? decoded[5] : decoded[4]
-        if (decoded[0] !== query || decoded[1] !== selected || cursorTag !== tag) throw new Error()
-        // Slug scans and recent cursors used with title order must start over.
-        if (decoded[2] === 'recent' && sort === 'recent') after = decoded
-      } else if (tag !== undefined) {
-        throw new Error()
+        after = value
+      } else {
+        const value = decoded.value
+        if (value[2] === 'slug-scan' || (value[2] === 'recent' && !value[0])) {
+          const cursorTag = value[2] === 'recent' ? value[5] : value[4]
+          if (value[0] !== query || value[1] !== selected || cursorTag !== tag) throw new Error()
+          if (value[2] === 'recent' && sort === 'recent') legacyRecent = [value[3], value[4]]
+        } else if (tag !== undefined) throw new Error()
       }
     }
   } catch {
@@ -224,10 +191,11 @@ export async function searchArtefacts(
       : access === 'private' || access === 'internal' || access === 'groups'
         ? ['private']
         : ['private', 'public']
+  const marker = await catalogueMarker(db)
   const artefacts: CatalogueEntry[] = []
   const collect = (row: Row) => {
     const tags = unpackArtefactTags(row.tagList)
-    if (!matches({ slug: row.slug, title: row.title, tags })) return
+    if (!matches({ slug: row.slug, title: row.rawTitle, tags })) return
     artefacts.push({
       id: row.id,
       slug: row.slug,
@@ -240,17 +208,11 @@ export async function searchArtefacts(
     })
   }
   const statement = db.prepare(orderedCandidates(sort))
-  let term = after?.[2] === 'ordered' && after[3] === 'title' ? after[4] : ''
-  let updatedAt =
-    after?.[2] === 'recent'
-      ? after[3]
-      : after?.[2] === 'ordered' && after[3] === 'recent'
-        ? after[4]
-        : Number.MAX_SAFE_INTEGER
-  let id =
-    after?.[2] === 'recent' ? after[4] : after?.[2] === 'ordered' && after[3] === 'recent' ? after[5] : ''
+  let term = after?.term ?? ''
+  let updatedAt = after?.updatedAt ?? legacyRecent?.[0] ?? Number.MAX_SAFE_INTEGER
+  let id = after?.id ?? legacyRecent?.[1] ?? ''
   let remaining = catalogueCountLimit
-  let nextCursor: string | undefined
+  let hasMore = false
   while (remaining > 0) {
     const size = Math.min(query ? searchBatchSize : adminPageSize, remaining)
     const { results } = await statement
@@ -279,20 +241,34 @@ export async function searchArtefacts(
     remaining -= consumed
     if (consumed === results.length) break
     if (artefacts.length === adminPageSize || remaining === 0) {
-      // Resume after the last candidate actually checked, not the end of the fetched batch.
-      const key = sort === 'title' ? [term] : [updatedAt, id]
-      nextCursor = base64url.encode(
-        JSON.stringify([query, selected, 'ordered', sort, ...key, ...(tag ? [tag] : [])]),
-      )
+      hasMore = true
       break
     }
   }
+  const changed =
+    after !== undefined &&
+    (await catalogueChanged(db, member.id, scopes, tag, selected, after.marker, sort, updatedAt, id))
+  const nextCursor =
+    !changed && hasMore
+      ? await encodeCatalogueCursor(config, {
+          member: member.id,
+          query,
+          access: selected,
+          sort,
+          tag,
+          marker,
+          term,
+          updatedAt,
+          id,
+        })
+      : undefined
   return {
-    artefacts,
+    artefacts: changed ? [] : artefacts,
     query,
     sort: sort as CatalogueSort,
     tag: tag ?? '',
-    continued: after !== undefined,
+    continued: after !== undefined || legacyRecent !== undefined,
+    changed,
     nextCursor,
   }
 }

@@ -34,7 +34,7 @@ export function CatalogueControls({
   view: GalleryView
   explicitView: GalleryView | undefined
   viewReturn: string
-  shown: number
+  shown: number | undefined
 }) {
   const labels = messages(config)
   const number = new Intl.NumberFormat(config.locale)
@@ -96,9 +96,11 @@ export function CatalogueControls({
         </form>
       </search>
       <div class="forge-catalogue-summary">
-        <p aria-live="polite">
-          {t('catalogueShown')} <span data-catalogue-count="">{number.format(shown)}</span>
-        </p>
+        {shown !== undefined && (
+          <p aria-live="polite">
+            {t('catalogueShown')} <span data-catalogue-count="">{number.format(shown)}</span>
+          </p>
+        )}
         <form
           class="forge-catalogue-views"
           action={catalogueViewPath}

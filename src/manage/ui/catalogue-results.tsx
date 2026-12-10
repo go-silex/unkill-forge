@@ -34,7 +34,6 @@ export function CatalogueResults({
   const entries = artefacts.map((entry) => ({
     ...entry,
     href: `/artefacts/${entry.slug}`,
-    title: entry.title.trim() || entry.slug,
     preview: previews.has(entry.slug) ? `${previewPrefix}${entry.slug}` : undefined,
     updated: time(config, entry.updatedAt),
     badge: <AudienceBadges config={config} scope={entry.visibility} shared={entry.shared} t={t} />,

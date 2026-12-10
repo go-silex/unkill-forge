@@ -882,29 +882,58 @@ it.each([
   expect(body).toContain(`value="${cleaned}" maxlength="100"`)
 })
 
-it('returns a match republished between pages exactly once', async () => {
-  const send = runtime()
-  const owner = await mockProvider().signedIn(send, admin)
-  const token = await issueToken(owner, 'Search publisher')
-  await publish(send, token, 'item-051-score', 'Weekly score z')
-  await db
-    .prepare(`WITH RECURSIVE numbers(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM numbers WHERE n < 50)
+it.each(['recent', 'title'])(
+  'offers to restart %s pagination after a readable artefact changes order',
+  async (sort) => {
+    const send = runtime()
+    const idp = mockProvider()
+    const owner = await idp.signedIn(send, admin)
+    const reader = await idp.signedIn(send, 'catalogue-reader')
+    const token = await issueToken(owner, 'Search publisher')
+    await publish(send, token, 'item-051-score', 'Weekly score z')
+    await db
+      .prepare(`WITH RECURSIVE numbers(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM numbers WHERE n < 50)
     INSERT INTO artefacts (id, slug, title, visibility, current_revision, created_by, created_at, updated_at)
     SELECT printf('10000000-0000-4000-8000-%012d', n), printf('item-%03d-score', n), 'Weekly score', visibility,
     current_revision, created_by, created_at, updated_at - 1
     FROM artefacts, numbers WHERE slug = 'item-051-score'`)
-    .run()
-  await db.prepare("UPDATE artefacts SET updated_at = updated_at - 2 WHERE slug = 'item-051-score'").run()
-  const first = await html(owner, '/artefacts?q=score&sort=title&view=list')
-  expect(first.match(/href="\/artefacts\/item-\d+-score"/g)).toHaveLength(50)
-  expect(first).not.toContain('href="/artefacts/item-051-score"')
-  const next = /href="([^"]+)"[^>]*>Next page<\/a>/.exec(first)?.[1]?.replaceAll('&amp;', '&')
-  if (!next) throw new Error('Expected catalogue continuation')
-  await publish(send, token, 'item-051-score', 'Weekly score z', 1, '<h1>Updated score</h1>')
-  const second = await html(owner, next)
-  expect(second.match(/href="\/artefacts\/item-\d+-score"/g)).toEqual(['href="/artefacts/item-051-score"'])
-  expect(second).not.toContain('Next page')
-})
+      .run()
+    await db.prepare("UPDATE artefacts SET updated_at = updated_at - 2 WHERE slug = 'item-051-score'").run()
+    await publish(send, token, 'hidden-score', 'A private score')
+    await post(owner, '/artefacts/hidden-score', {
+      action: 'access',
+      visibility: 'private',
+      internalAccess: 'none',
+      artefactId: await artefactId(owner, '/artefacts/hidden-score'),
+    })
+    const first = await html(reader, `/artefacts?q=score&sort=${sort}&view=list`)
+    expect(first.match(/href="\/artefacts\/item-\d+-score"/g)).toHaveLength(50)
+    expect(first).not.toContain('href="/artefacts/item-051-score"')
+    const next = /href="([^"]+)"[^>]*>Next page<\/a>/.exec(first)?.[1]?.replaceAll('&amp;', '&')
+    if (!next) throw new Error('Expected catalogue continuation')
+
+    await publish(send, token, 'hidden-score', 'A private score', 1, '<h1>Hidden update</h1>')
+    const unchanged = await html(reader, next)
+    expect(unchanged).not.toContain('Return to the first page')
+    expect(unchanged).not.toContain('href="/artefacts/hidden-score"')
+    expect(unchanged).toContain('>All access (51)</option>')
+    expect(unchanged.match(/href="\/artefacts\/item-\d+-score"/g)).toEqual([
+      'href="/artefacts/item-051-score"',
+    ])
+
+    await publish(send, token, 'item-051-score', 'A weekly score z', 1, '<h1>Readable update</h1>')
+    const changed = await html(reader, next)
+    expect(changed).toContain('The catalogue changed while you were browsing.')
+    expect(changed).not.toContain('data-catalogue-feed')
+    expect(changed).not.toContain('Next page')
+    const restart = /href="([^"]+)">Return to the first page<\/a>/
+      .exec(changed)?.[1]
+      ?.replaceAll('&amp;', '&')
+    expect(restart).toBe(`/artefacts?sort=${sort}&q=score&view=list`)
+    if (!restart) throw new Error('Expected the restart link')
+    expect(await html(reader, restart)).toContain('href="/artefacts/item-051-score"')
+  },
+)
 
 it('serves paginated catalogue hooks and allows only the emitted scripts in Manage CSP', async () => {
   const send = runtime({ PUBLIC_INDEX: 'true' })
@@ -1170,7 +1199,11 @@ it('paginates substring matches in update order across both visibility scopes', 
   ]) {
     const stale = new URL(path, manage)
     stale.searchParams.set('cursor', base64url.encode(JSON.stringify(oldCursor)))
-    expect(await html(owner, stale)).toBe(first)
+    const restarted = await html(owner, stale)
+    expect(restarted.match(/href="\/artefacts\/weekly-[^"]+"/g)).toEqual(
+      first.match(/href="\/artefacts\/weekly-[^"]+"/g),
+    )
+    expect(restarted).toContain('Next page')
   }
 })
 
@@ -1548,7 +1581,7 @@ it('uses bounded index seeks for missing and sparse matches in a large catalogue
   const plans = (await db.batch<{ detail: string }>(planStatements)).flatMap((result) =>
     result.results.map((row) => row.detail),
   )
-  for (const index of ['artefacts_catalogue_recent', 'artefacts_catalogue_title']) {
+  for (const index of ['artefacts_catalogue_recent', 'artefacts_catalogue_display_title']) {
     expect(plans.some((plan) => plan.startsWith('SEARCH ') && plan.includes(` USING INDEX ${index}`))).toBe(
       true,
     )

@@ -72,4 +72,37 @@ it('seeks through tied titles and timestamps across scopes, with or without sear
   await expect(searchArtefacts(core, member, new URLSearchParams({ sort: 'unknown' }))).rejects.toMatchObject(
     { code: 'invalid_input' },
   )
+
+  await db
+    .prepare(`UPDATE artefacts SET title = CASE
+    WHEN CAST(substr(slug, -3) AS INTEGER) <= 51 THEN char(9) || ' Alpha ' || char(9)
+    WHEN slug = 'item-052' THEN '   ' || char(9)
+    ELSE title END`)
+    .run()
+  const titleParams = new URLSearchParams({ sort: 'title' })
+  const firstTitle = await searchArtefacts(core, member, titleParams)
+  expect(firstTitle.artefacts.map((item) => item.slug)).toEqual(
+    Array.from({ length: 50 }, (_, i) => `item-${String(i + 1).padStart(3, '0')}`),
+  )
+  expect(firstTitle.artefacts.every((item) => item.title === 'Alpha')).toBe(true)
+  if (!firstTitle.nextCursor) throw new Error('Expected title cursor')
+  const secondTitle = await searchArtefacts(core, member, titleParams, undefined, firstTitle.nextCursor)
+  expect(secondTitle.artefacts.slice(0, 2).map(({ slug, title }) => [slug, title])).toEqual([
+    ['item-051', 'Alpha'],
+    ['item-052', 'item-052'],
+  ])
+  const parts = firstTitle.nextCursor.split('.')
+  parts[3] = (parts[3][0] === 'A' ? 'B' : 'A') + parts[3].slice(1)
+  await expect(searchArtefacts(core, member, titleParams, undefined, parts.join('.'))).rejects.toMatchObject({
+    code: 'invalid_input',
+  })
+  await db
+    .prepare(`INSERT INTO audit_log (id, at, member_id, action, artefact_id, detail_json)
+    SELECT 'catalogue-stale-audit', 2, ?, 'artefact.publish', id, '{}' FROM artefacts WHERE slug = 'item-051'`)
+    .bind(member.id)
+    .run()
+  const stale = await searchArtefacts(core, member, titleParams, undefined, firstTitle.nextCursor)
+  expect(stale.changed).toBe(true)
+  expect(stale.artefacts).toEqual([])
+  expect(stale.nextCursor).toBeUndefined()
 })
