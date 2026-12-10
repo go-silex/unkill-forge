@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The reading room shows the document title, gives decks a 16:9 frame on desktop, and puts comments within reach on phones. Readers can filter threads by slide and status and see the comment target and audience before posting.
+
 ## v2.19.0 — 2026-12-10
 
 - Admins see each member's last sign-in in Manage › Members, as a relative date with the exact time on hover. Sign-in and silent revalidation both advance it.

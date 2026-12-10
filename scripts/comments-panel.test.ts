@@ -25,7 +25,13 @@ const panel = new Function(
     places: Map<string, Place>,
     filter: { where: string; status: string },
     current: { index: number } | null,
-  ): { listed: Thread[]; orphaned: Thread[]; here: number; all: number }
+  ): {
+    listed: Thread[]
+    orphaned: Thread[]
+    here: number
+    all: number
+    counts: { open: number; resolved: number }
+  }
   may(viewer: Viewer, action: string, comment: Partial<Thread>): boolean
   replyId(thread: { id: string; deleted?: true; replies: { id: string }[] }): string | null
   slideTarget(doc: { path: string }, current: { index: number; key?: string }): Record<string, unknown>
@@ -124,7 +130,9 @@ test('a thread shows where the guest re-anchored it, never at its stored positio
     kind: 'artefact',
   })
 
-  const threads = [keyed, quoted, gone, lostDocument, otherDocument, whole]
+  const resolvedSlide: Thread = { id: 'g', status: 'resolved', target: { slide: { index: 3 } } }
+  const resolvedOrphan: Thread = { id: 'h', status: 'resolved', target: { slide: { index: 9 } } }
+  const threads = [keyed, quoted, gone, lostDocument, otherDocument, whole, resolvedSlide, resolvedOrphan]
   const places = new Map<string, Place>([
     ['a', { kind: 'slide', index: 3 }],
     ['b', { kind: 'slide', index: 2 }],
@@ -132,19 +140,37 @@ test('a thread shows where the guest re-anchored it, never at its stored positio
     ['d', { kind: 'orphaned' }],
     ['e', { kind: 'elsewhere', path: 'notes.html' }],
     ['f', { kind: 'artefact' }],
+    ['g', { kind: 'slide', index: 3 }],
+    ['h', { kind: 'orphaned' }],
   ])
   const ids = (list: Thread[]) => list.map(({ id }) => id)
   const onSlide = panel.arrange(threads, places, { where: 'slide', status: 'open' }, { index: 3 })
-  expect([ids(onSlide.listed), ids(onSlide.orphaned), onSlide.here, onSlide.all]).toEqual([
+  expect([ids(onSlide.listed), ids(onSlide.orphaned), onSlide.here, onSlide.all, onSlide.counts]).toEqual([
     ['a'],
-    ['c', 'd'],
-    1,
-    3,
+    [],
+    2,
+    8,
+    { open: 1, resolved: 1 },
+  ])
+  const resolvedHere = panel.arrange(threads, places, { where: 'slide', status: 'resolved' }, { index: 3 })
+  expect([ids(resolvedHere.listed), resolvedHere.here, resolvedHere.all, resolvedHere.counts]).toEqual([
+    ['g'],
+    2,
+    8,
+    { open: 1, resolved: 1 },
   ])
   const all = panel.arrange(threads, places, { where: 'all', status: 'open' }, { index: 3 })
-  expect(ids(all.listed)).toEqual(['a', 'b', 'f'])
-  expect(ids(panel.arrange(threads, places, { where: 'all', status: 'resolved' }, null).listed)).toEqual([
-    'e',
+  expect([ids(all.listed), ids(all.orphaned), all.counts]).toEqual([
+    ['a', 'b', 'f'],
+    ['c', 'd'],
+    { open: 5, resolved: 3 },
+  ])
+  const resolved = panel.arrange(threads, places, { where: 'all', status: 'resolved' }, null)
+  expect([ids(resolved.listed), ids(resolved.orphaned), resolved.counts, resolved.all]).toEqual([
+    ['e', 'g'],
+    ['h'],
+    { open: 5, resolved: 3 },
+    8,
   ])
   expect(panel.arrange(threads, places, { where: 'slide', status: 'open' }, null).listed).toEqual([])
 })
