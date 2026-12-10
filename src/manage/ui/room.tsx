@@ -98,7 +98,6 @@ roomPages.get(
               {presenter.next}
             </button>
           </nav>
-          <script>{raw(roomScript)}</script>
         </div>
         <aside class="forge-room__panel" aria-label={labels.roomPanel}>
           <details id="forge-comments" open>
@@ -106,6 +105,7 @@ roomPages.get(
             <CommentsPanel config={config} slug={slug} />
           </details>
         </aside>
+        <script>{raw(roomScript)}</script>
       </div>,
       {
         beforeTitle: (
