@@ -1,7 +1,7 @@
 import { roomSessionMarker } from './paths'
 import { readyWire, slideWire } from './wire'
 
-export const roomScriptSource = "'sha256-px5v2SSLuG9UdEsrfl3s6Y8eo2wabrCeV1Wm/5PLN6E='"
+export const roomScriptSource = "'sha256-9FUz5QZ29jqIk8P0OkomBiiUFsyyFJvSBpJ3m4XKeDA='"
 
 export const roomScript = `(() => {
 ${readyWire}
@@ -57,7 +57,7 @@ window.addEventListener('message', event => {
     const model = event.data;
     const deck = model.slides.length > 0;
     room.toggleAttribute('data-deck', deck);
-    present.hidden = !deck;
+    present.hidden = !deck && model.anchors.length === 0;
     total = deck && model.drivable && model.slides.every((item, i) => item.index === i + 1)
       ? model.slides.length : 0;
     current = 0;

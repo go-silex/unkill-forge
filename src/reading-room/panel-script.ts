@@ -3,7 +3,7 @@ import { panelViewSource } from './panel-view'
 import { panelWireSource } from './panel-wire'
 
 // The room CSP allows this script by hash; scripts/comments-panel.test.ts checks the digest.
-export const commentsPanelScriptSource = "'sha256-l/ScUlGiZyUREGBHyUowrzvcT9anw9W7zTblf3rFEJs='"
+export const commentsPanelScriptSource = "'sha256-EmyvGY1FR4q4qB18ZYITRZKjHbT6CiSH9bvYC4TNE+M='"
 
 export const commentsPanelScript = `(() => {
 const root = document.getElementById('forge-comments-panel');
@@ -86,7 +86,6 @@ function syncComposer() {
   ui.quote.hidden = targetControl.value !== 'selection';
   const internal = Boolean(state.viewer && state.viewer.affiliation === 'internal');
   scopeControl.querySelector('option[value="internal"]').hidden = !internal;
-  if (!internal) scopeControl.value = 'shared';
   targetControl.disabled = false;
   scopeControl.disabled = !internal;
   ui.composer.querySelector('button[type="submit"]').disabled = !state.viewer;
@@ -134,6 +133,10 @@ async function refresh() {
   const kept = new Set(threads.map((thread) => thread.id));
   const gone = state.threads.filter((thread) => !kept.has(thread.id) && state.handles.has(thread.id));
   if (gone.length && state.doc) post({ type: 'clear', handles: gone.map((thread) => state.handles.get(thread.id)) });
+  if (page.viewer && (!state.viewer || state.viewer.id !== page.viewer.id
+    || state.viewer.affiliation !== page.viewer.affiliation)) {
+    scopeControl.value = page.viewer.affiliation === 'internal' ? 'internal' : 'shared';
+  }
   state.viewer = page.viewer;
   state.missing = missing;
   state.threads = threads;
@@ -155,7 +158,7 @@ async function act(input, form) {
     await call('POST', input);
     if (form === ui.composer) {
       form.elements.body.value = '';
-      scopeControl.value = 'internal';
+      scopeControl.value = state.viewer.affiliation === 'internal' ? 'internal' : 'shared';
     } else if (form) closeForm(form);
     await refresh();
   } catch (error) {
@@ -224,6 +227,7 @@ root.addEventListener('click', (event) => {
 });
 root.addEventListener('submit', (event) => {
   event.preventDefault();
+  if (state.busy || !state.viewer) return;
   const form = event.target;
   const body = form.elements.body.value;
   if (form === ui.composer) {
