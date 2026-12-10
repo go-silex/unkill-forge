@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- The reading room shows the document title, gives decks a 16:9 frame on desktop, and puts comments within reach on phones. Readers can filter threads by slide and status and see the comment target and audience before posting.
+- Artefact pages put Read and comment, the effective audience, the canonical address and the active share-link count up front. The current revision appears before history and files; advanced settings are grouped separately.
 
 ## v2.19.0 — 2026-12-10
 

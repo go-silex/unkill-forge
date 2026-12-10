@@ -31,7 +31,6 @@ import {
 } from './artefact-head'
 import { unpackArtefactTags } from './artefact-tags'
 import { blobText, textSlice } from './blobs'
-import { hasActiveShareLinksSql } from './catalogue'
 import { cleanSearchQuery } from './gallery-search'
 import type { Member } from './index'
 import { trimLookahead } from './pagination'
@@ -117,7 +116,7 @@ export async function getArtefact(
     scope: _scope,
     internalAccess: _internalAccess,
     groups: _groups,
-    shared: _shared,
+    activeShareLinks: _activeShareLinks,
     grantSnapshot: _grantSnapshot,
     ...artefact
   } = await getArtefactDetails(runtime, member, slug, cursor, ctx, false)
@@ -139,12 +138,12 @@ export type ArtefactDetails = Pick<
   hasNotes?: boolean
   nextCursor?: string
   entryPath: string
-  revisionMeta: { author: string; createdAt: number; fileCount: number } | null
+  revisionMeta: { author: string; createdAt: number; fileCount: number; message: string | null } | null
   scope: AudiencePreset
   internalAccess: InternalAccess
   groups: GroupGrant[]
   grantSnapshot: string | null
-  shared: boolean
+  activeShareLinks: number
   canTransfer: boolean
 }
 
@@ -172,7 +171,8 @@ export async function getArtefactDetails(
     .prepare(`SELECT a.*,
       CASE WHEN ?3 OR rank = 3 THEN ${groupGrantsSql('a')} END AS grantsJson,
       CASE WHEN ?3 AND rank = 3 THEN ${groupGrantsSql('a', 'snapshot')} END AS grantSnapshot,
-      CASE WHEN ?3 THEN ${hasActiveShareLinksSql('a')} ELSE 0 END AS shared
+      CASE WHEN ?3 THEN (SELECT COUNT(*) FROM share_links INDEXED BY share_links_active_artefact
+        WHERE artefact_id = a.id AND revoked_at IS NULL) ELSE 0 END AS activeShareLinks
       FROM (SELECT a.id, a.slug, a.title, a.visibility, a.current_revision AS revision,
         a.created_by AS createdBy, a.created_at AS createdAt, a.updated_at AS updatedAt,
         a.internal_access AS internalAccess, ${artefactOwnerColumns}, ${tagsColumn},
@@ -186,7 +186,7 @@ export async function getArtefactDetails(
         Pick<ArtefactDetails, 'createdBy' | 'createdAt' | 'internalAccess' | 'grantSnapshot'> & {
           canTransfer: number
           grantsJson: string | null
-          shared: number
+          activeShareLinks: number
           hasNotes: number | null
         }
     >()
@@ -207,12 +207,12 @@ export async function getArtefactDetails(
     access === 'manager' ? shareLinkMetadata(db, id, member.id, ui) : undefined,
     ui
       ? db
-          .prepare(`SELECT m.name AS author, r.created_at AS createdAt,
+          .prepare(`SELECT m.name AS author, r.created_at AS createdAt, r.message,
             (SELECT COUNT(*) FROM (SELECT 1 FROM files WHERE artefact_id = ?1 AND revision = ?2 LIMIT 201)) AS fileCount
             FROM revisions r JOIN members m ON m.id = r.created_by
             WHERE r.artefact_id = ?1 AND r.number = ?2`)
           .bind(id, revision)
-          .first<{ author: string; createdAt: number; fileCount: number }>()
+          .first<NonNullable<ArtefactDetails['revisionMeta']>>()
       : null,
   ])
   if (!path) throw new Error('Artefact head has no entry file')
@@ -242,11 +242,12 @@ export async function getArtefactDetails(
     internalAccess,
     groups,
     grantSnapshot: row.grantSnapshot,
-    shared: !!row.shared,
+    activeShareLinks: row.activeShareLinks,
     canTransfer: !!row.canTransfer,
   }
 }
 
+export type RevisionSummary = { number: number; author: string; createdAt: number; message: string | null }
 export async function listRevisions(
   { env: { DB: db }, config }: Runtime,
   member: Member,
@@ -269,14 +270,13 @@ export async function listRevisions(
       after?.[1] ?? null,
       Number(expectedId !== undefined),
     )
-    .all<{ number: number; author: string; createdAt: number; message: string | null }>()
+    .all<RevisionSummary>()
   const last = trimLookahead(results, 20)
   return {
     revisions: results,
     nextCursor: last ? base64url.encode(JSON.stringify([artefact.id, last.number])) : undefined,
   }
 }
-
 export async function readFile(
   { env: { DB: db, BLOBS: blobs }, config }: Runtime,
   member: Member,
