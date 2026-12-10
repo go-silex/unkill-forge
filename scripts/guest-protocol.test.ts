@@ -127,6 +127,7 @@ class ElementNode extends NodeBase {
   attributes: Record<string, string>
   id: string
   classList: ClassList
+  style = { opacity: '' }
   scrolled = false
   content?: { firstElementChild: ElementNode }
   src = ''
@@ -2249,4 +2250,162 @@ test('a fallback without document revision proof cannot attest its preview', asy
   expect(messages(room.parent, 'preview-unavailable')).toEqual([
     { forge: 1, type: 'preview-unavailable', token: 1, revision: 4, index: 2 },
   ])
+})
+
+test('a preview lease reveals only after attestation and is revoked synchronously on pagehide', async () => {
+  const doc = deckDocument([
+    element('section', { class: 'slide active', id: 'one' }, 'One'),
+    element('section', { class: 'slide', id: 'two' }, 'Two'),
+  ])
+  const room = await mount(doc, { hash: true, presenting: 'preview', probeClock: true })
+  expect(room.frame.style.opacity).toBe('0')
+  send(room.guest, { forge: 1, type: 'goto', index: 2, preview: 1, revision: 5 })
+  await room.advance(1000)
+  expect(room.frame.style.opacity).toBe('0')
+  expect(messages(room.parent, 'preview')).toEqual([])
+  send(room.guest, { forge: 1, type: 'goto', index: 2, preview: 1, revision: 4 })
+  expect(room.frame.style.opacity).toBe('0')
+  await room.advance(100)
+  expect(messages(room.parent, 'preview')).toEqual([])
+  expect(room.frame.style.opacity).toBe('0')
+  await room.advance(1000)
+  expect(messages(room.parent, 'preview')).toEqual([
+    { forge: 1, type: 'preview', token: 1, revision: 4, index: 2 },
+  ])
+  expect(room.frame.style.opacity).toBe('')
+
+  room.deck.dispatch('pagehide')
+  expect(room.frame.style.opacity).toBe('0')
+  expect(messages(room.parent, 'preview-revoked')).toEqual([
+    { forge: 1, type: 'preview-revoked', token: 1, revision: 4, index: 2 },
+  ])
+  room.deck.dispatch('pagehide')
+  expect(messages(room.parent, 'preview-revoked')).toHaveLength(1)
+  room.deck.dispatch('pageshow', { persisted: true } as unknown as MessageEventLike)
+  await room.advance(1000)
+  expect(room.frame.style.opacity).toBe('0')
+  expect(messages(room.parent, 'preview')).toHaveLength(1)
+
+  const next = deckDocument([
+    element('section', { class: 'slide', id: 'one' }, 'One'),
+    element('section', { class: 'slide active', id: 'two' }, 'Two'),
+  ])
+  const nextDeck = new WindowNode(next)
+  nextDeck.location.href = room.deck.location.href
+  followHash(nextDeck, next.body.children)
+  room.frame.contentDocument = next
+  room.frame.contentWindow = nextDeck
+  expect(room.frame.style.opacity).toBe('0')
+  await Promise.all(room.frame.dispatch('load'))
+  await room.advance(1000)
+  expect(room.frame.style.opacity).toBe('0')
+  expect(messages(room.parent, 'preview')).toHaveLength(1)
+  send(room.guest, { forge: 1, type: 'goto', index: 1, preview: 2, revision: 4 })
+  expect(room.frame.style.opacity).toBe('0')
+  await room.advance(1000)
+  expect(messages(room.parent, 'preview').at(-1)).toEqual({
+    forge: 1,
+    type: 'preview',
+    token: 2,
+    revision: 4,
+    index: 1,
+  })
+  expect(room.frame.style.opacity).toBe('')
+  room.deck.dispatch('pagehide')
+  expect(room.frame.style.opacity).toBe('')
+  expect(messages(room.parent, 'preview-revoked')).toHaveLength(1)
+})
+
+test('a pending startup-only preview stays hidden across fallback until its replacement is attested', async () => {
+  const doc = deckDocument([
+    element('section', { class: 'slide shown', id: 'one' }, 'One'),
+    element('section', { class: 'slide', id: 'two' }, 'Two'),
+  ])
+  let replacement: WindowNode | undefined
+  const room = await mount(doc, {
+    classes: 'shown',
+    presenting: 'preview',
+    prepare(deck) {
+      deck.location.hash = '#one'
+      Object.assign(deck.location, {
+        reload() {
+          deck.dispatch('pagehide')
+          const next = deckDocument([
+            element('section', { class: 'slide', id: 'one' }, 'One'),
+            element('section', { class: 'slide shown', id: 'two' }, 'Two'),
+          ])
+          replacement = new WindowNode(next)
+          replacement.location.href = deck.location.href
+          room.frame.contentDocument = next
+          room.frame.contentWindow = replacement
+        },
+      })
+    },
+  })
+  expect(room.frame.style.opacity).toBe('0')
+  send(room.guest, { forge: 1, type: 'goto', index: 2, preview: 1, revision: 4 })
+  expect(room.frame.style.opacity).toBe('0')
+  await room.advance(2200)
+  expect(replacement).toBeDefined()
+  expect(room.frame.style.opacity).toBe('0')
+  expect(messages(room.parent, 'preview')).toEqual([])
+  expect(messages(room.parent, 'preview-revoked')).toEqual([])
+  await room.advance(300)
+  expect(room.frame.style.opacity).toBe('0')
+  await Promise.all(room.frame.dispatch('load'))
+  expect(room.frame.style.opacity).toBe('0')
+  await room.advance(1000)
+  expect(messages(room.parent, 'preview')).toEqual([
+    { forge: 1, type: 'preview', token: 1, revision: 4, index: 2 },
+  ])
+  expect(room.frame.style.opacity).toBe('')
+})
+
+test('live presentation never changes the inner iframe opacity', async () => {
+  const doc = deckDocument([
+    element('section', { class: 'slide active', id: 'one' }, 'One'),
+    element('section', { class: 'slide', id: 'two' }, 'Two'),
+  ])
+  const room = await mount(doc, { hash: true, presenting: true, probeClock: true })
+  expect(room.frame.style.opacity).toBe('')
+  send(room.guest, { forge: 1, type: 'goto', index: 2 })
+  await room.advance(1000)
+  expect(room.frame.style.opacity).toBe('')
+  room.deck.dispatch('pagehide')
+  expect(room.frame.style.opacity).toBe('')
+  expect(messages(room.parent, 'preview-revoked')).toEqual([])
+})
+
+test('a persisted pageshow requires a fresh preview lease before revealing again', async () => {
+  const doc = deckDocument([
+    element('section', { class: 'slide active', id: 'one' }, 'One'),
+    element('section', { class: 'slide', id: 'two' }, 'Two'),
+  ])
+  const room = await mount(doc, { hash: true, presenting: 'preview', probeClock: true })
+  send(room.guest, { forge: 1, type: 'goto', index: 2, preview: 1, revision: 4 })
+  await room.advance(1000)
+  expect(room.frame.style.opacity).toBe('')
+  expect(messages(room.parent, 'preview').at(-1)).toMatchObject({ token: 1, revision: 4, index: 2 })
+
+  room.deck.dispatch('pagehide', { persisted: true } as unknown as MessageEventLike)
+  room.deck.dispatch('pageshow', { persisted: true } as unknown as MessageEventLike)
+  expect(room.frame.style.opacity).toBe('0')
+  expect(messages(room.parent, 'preview-revoked')).toEqual([
+    { forge: 1, type: 'preview-revoked', token: 1, revision: 4, index: 2 },
+  ])
+  send(room.guest, { forge: 1, type: 'goto', index: 2, preview: 1, revision: 4 })
+  await room.advance(1000)
+  expect(room.frame.style.opacity).toBe('0')
+  expect(messages(room.parent, 'preview')).toHaveLength(1)
+  send(room.guest, { forge: 1, type: 'goto', index: 2, preview: 2, revision: 4 })
+  expect(room.frame.style.opacity).toBe('0')
+  await room.advance(1000)
+  expect(messages(room.parent, 'preview').at(-1)).toEqual({
+    forge: 1,
+    type: 'preview',
+    token: 2,
+    revision: 4,
+    index: 2,
+  })
+  expect(room.frame.style.opacity).toBe('')
 })

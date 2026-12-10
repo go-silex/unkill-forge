@@ -76,10 +76,10 @@ export const guestMotionSource = `
   function endMotion(room, trip, ready) {
     if (room.trip !== trip) return;
     stopMotion(room);
-    if (trip.token) room.post({
-      forge: 1, type: ready ? 'preview' : 'preview-unavailable',
-      token: trip.token, revision: room.revision, index: trip.index,
-    });
+    if (!trip.token) return;
+    const approval = { token: trip.token, revision: room.revision, index: trip.index };
+    const visible = ready && room.paint.reveal(trip.document, approval);
+    room.post({ forge: 1, type: visible ? 'preview' : 'preview-unavailable', ...approval });
   }
   function includesEffect(el, target) {
     return el && (el === target || el.contains(target) || target.contains?.(el));
@@ -100,11 +100,13 @@ export const guestMotionSource = `
     const previous = observed >= 0 ? observed : hashIndex(win.location.hash, model.slides);
     const from = model.slides[previous]?.el;
     stopMotion(room);
+    room.paint?.cover();
     const hash = model.hashMode ? hashFor(slide, model.hashMode) : '';
     const routed = hash && hashValue(win.location.hash) !== hashValue(hash);
     const now = performance.now();
     const trip = {
       index: slide.index, token, previous, from, to: slide.el, hash, routed,
+      document: room.doc,
       timer: 0, observer: null, phase: 'activate', started: now,
       sourceSince: observed >= 0 ? now : null,
     };
@@ -136,7 +138,7 @@ export const guestMotionSource = `
       trip.observer?.observe(trip.from, sourceObservations);
   }
   function checkMotion(room, trip) {
-    if (room.trip !== trip || !room.model) return;
+    if (room.trip !== trip || !room.model || room.doc !== trip.document) return;
     const now = performance.now();
     const slide = room.model.slides[trip.index - 1];
     if (!slide || room.documentRevision !== room.revision) return endMotion(room, trip, false);

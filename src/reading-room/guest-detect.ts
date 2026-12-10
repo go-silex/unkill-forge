@@ -200,7 +200,10 @@ export const guestDetectSource = `
     if (fields[0] === 'anchor') {
       if (model.kind !== 'page' || typeof message.anchor !== 'string' || message.anchor.length < 1 || message.anchor.length > 512) return;
       const anchor = model.anchors.find((item) => item.id === message.anchor);
-      if (anchor) anchor.el.scrollIntoView({ block: 'start', inline: 'nearest' });
+      if (anchor) {
+        anchor.el.scrollIntoView({ block: 'start', inline: 'nearest' });
+        if (room.documentRevision === room.revision) room.paint?.reveal(room.doc);
+      }
       return;
     }
     if (!model.drivable) return;

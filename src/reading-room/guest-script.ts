@@ -2,12 +2,14 @@ import { guestAnchorSource } from './guest-anchor'
 import { guestDetectSource } from './guest-detect'
 import { guestHighlightSource } from './guest-highlight'
 import { guestMotionSource } from './guest-motion'
+import { guestPreviewSource } from './guest-preview'
 export const guestScript = `(() => {
   if (window.parent === window) return;
 ${guestDetectSource}
 ${guestAnchorSource}
 ${guestHighlightSource}
 ${guestMotionSource}
+${guestPreviewSource}
   const root = document.getElementById('forge-guest');
   const frame = document.getElementById('forge-guest-frame').content.firstElementChild;
   const room = {
@@ -32,12 +34,23 @@ ${guestMotionSource}
       window.parent.postMessage(message, room.manageOrigin);
     },
   };
-  frame.addEventListener('load', async () => {
+  if (room.presenting === 'preview') room.paint = guestPreview(frame, room.post);
+  frame.addEventListener('load', loaded);
+  function departed(doc) {
+    if (room.doc !== doc) return;
+    room.observer?.disconnect();
+    if (room.trip?.phase !== 'reload') stopMotion(room);
+    room.doc = null;
+    room.model = null;
+  }
+  async function loaded() {
     const win = frame.contentWindow;
     const doc = frame.contentDocument;
     if (!win || !doc || !doc.body || !inArtefact(win, room.prefix)) return;
     if (room.observer) room.observer.disconnect();
     room.model = null;
+    room.doc = doc;
+    room.paint?.watch(doc, win, departed, loaded);
     if (room.presenting) {
       // Bind the bytes to the document's own response, even on a same-path reload.
       const timing = win.performance.getEntriesByType('navigation')[0]?.serverTiming;
@@ -52,7 +65,6 @@ ${guestMotionSource}
     const reload = room.trip?.phase === 'reload' && path === room.shown ? room.trip : null;
     if (!reload) stopMotion(room);
     room.win = win;
-    room.doc = doc;
     room.highlights = new Map();
     room.shown = path;
     const model = detect(doc, win, room.classes);
@@ -96,6 +108,7 @@ ${guestMotionSource}
       reload.from = null;
       reload.to = model.slides[reload.index - 1]?.el;
       reload.effects = null;
+      reload.document = doc;
       reload.started = performance.now();
       checkMotion(room, reload);
     } else reportSlide(room, current);
@@ -117,7 +130,7 @@ ${guestMotionSource}
       try { model.reveal.on('slidechanged', () => emit(room)); } catch { /* a deck may omit events */ }
     }
     doc.addEventListener('selectionchange', () => postSelection(room));
-  });
+  }
   window.addEventListener('message', (event) => {
     if (event.source !== window.parent || event.origin !== room.manageOrigin) return;
     const message = event.data;

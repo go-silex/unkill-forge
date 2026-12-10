@@ -3,7 +3,7 @@ import { presenterNotesSource } from './presenter-notes-script'
 import { presenterPreviewSource } from './presenter-preview'
 import { readyWire, slideWire } from './wire'
 
-export const presenterScriptSource = "'sha256-KtfEn4sVPNVbybW2wvVMKqygHO+bwkxL22SpSeeiafo='"
+export const presenterScriptSource = "'sha256-g8I8rCAggNiDhuYdEspYrcpdFgIgHBtfFGpa3737Los='"
 
 // The console (§11). The next slide frame receives a revision-bound preview request;
 // notes come from the manage endpoint and stay in this document.
