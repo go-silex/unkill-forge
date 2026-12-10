@@ -34,8 +34,12 @@ export const presenterIntentsSource = `const makeIntents = () => {
         if (typeof intent === 'number' && !index) return null;
         index = target(intent, index, length);
       }
+      if (sameScope && attempted.index === index) {
+        attempted.tail = latest;
+        return null;
+      }
       const request = reserve();
-      attempted = { scope, request, base, tail: latest };
+      attempted = { scope, request, base, index, tail: latest };
       return { request, index };
     },
     confirm(request) {

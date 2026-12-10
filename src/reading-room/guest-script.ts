@@ -49,6 +49,7 @@ ${guestLiveSource}
     if (mode) {
       room.explicit = true;
       room.live = attachLive(room, model, win, doc, mode);
+      if (room.live) room.shown = room.live.path;
       model.drivable = Boolean(room.live);
     } else if (model.reveal) model.drivable = true;
     else if (model.slides.length) {
@@ -144,7 +145,7 @@ ${guestLiveSource}
     if (!message || message.forge !== 1) return;
     if (message.type === 'goto') {
       if (room.explicit) room.live?.goto(message);
-      else go(room, message);
+      else if (!('document' in message) && !('revision' in message) && !('request' in message)) go(room, message);
     }
     else if (message.type === 'highlight') highlight(room, message);
     else if (message.type === 'clear') clearHighlights(room, message);

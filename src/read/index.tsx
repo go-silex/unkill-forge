@@ -213,7 +213,10 @@ export async function read(
           (served.status === 200 || served.status === 206 || served.status === 304) &&
           decision.file.type.split(';', 1)[0].trim().toLowerCase() === 'text/html'
         ) {
-          served.headers.set('Server-Timing', `forge-revision;desc="${decision.revision}"`)
+          served.headers.set(
+            'Server-Timing',
+            `forge-revision;desc="${decision.revision}", forge-page;desc="${encodeURIComponent(decision.file.path)}"`,
+          )
         }
         if ('shareId' in decision) countShareVisit(runtime, ctx, decision.shareId, request, served)
         return served

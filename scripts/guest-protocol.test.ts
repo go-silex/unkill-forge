@@ -427,6 +427,7 @@ async function mount(
     marker?: string
     live?: boolean
     receipt?: string
+    page?: string | null
     slashOnly?: boolean
   } = {},
 ) {
@@ -436,7 +437,10 @@ async function mount(
   if (receipt !== undefined) {
     deck.performance.getEntriesByType = () => {
       deck.performanceReads++
-      return [{ serverTiming: [{ name: 'forge-revision', description: receipt }] }]
+      const serverTiming = [{ name: 'forge-revision', description: receipt }]
+      if (options.page !== null)
+        serverTiming.push({ name: 'forge-page', description: options.page ?? 'index.html' })
+      return [{ serverTiming }]
     }
   }
   if (options.hash) followHash(deck, sections, options.marker, options.slashOnly)
@@ -1723,9 +1727,9 @@ test('explicit activation rejects ambiguous signals and stale requests or docume
   goto(1, 3, opened.document, 4)
   expect(room.deck.location.hash).toBe('#3')
   sections[0].classList.remove('active')
-  expect(messages(room.parent, 'live-position')).toHaveLength(0)
+  expect(messages(room.parent, 'live-position').at(-1)).toMatchObject({ index: 2, request: 0 })
   sections[1].classList.remove('active')
-  expect(messages(room.parent, 'live-position')).toHaveLength(0)
+  expect(messages(room.parent, 'live-position')).toHaveLength(1)
   sections[2].classList.add('active')
   expect(messages(room.parent, 'live-position').at(-1)).toMatchObject({ index: 3, request: 2 })
   room.deck.dispatch('pagehide')
@@ -1825,7 +1829,14 @@ test('a replaced document invalidates its scope and rejects stale commands', asy
   ])
   nextDoc.head.append(element('meta', { name: 'forge-live-navigation', content: 'hash-index' }))
   const next = new WindowNode(nextDoc)
-  next.performance.getEntriesByType = () => [{ serverTiming: [{ name: 'forge-revision', description: '7' }] }]
+  next.performance.getEntriesByType = () => [
+    {
+      serverTiming: [
+        { name: 'forge-revision', description: '7' },
+        { name: 'forge-page', description: 'index.html' },
+      ],
+    },
+  ]
   room.frame.contentDocument = nextDoc
   room.frame.contentWindow = next
   await Promise.all(room.frame.dispatch('load'))
@@ -1863,8 +1874,91 @@ test('rapid reversal cannot confirm the old marker while the earlier transition 
   expect(messages(room.parent, 'live-position')).toHaveLength(1)
   sections[0].classList.remove('active')
   sections[1].classList.add('active')
-  expect(messages(room.parent, 'live-position')).toHaveLength(1)
+  expect(messages(room.parent, 'live-position').at(-1)).toMatchObject({ index: 2, request: 0 })
   sections[1].classList.remove('active')
   sections[0].classList.add('active')
   expect(messages(room.parent, 'live-position').at(-1)).toMatchObject({ index: 1, request: 2 })
+})
+
+test('repeated pending targets are not mistaken for the newest request', async () => {
+  const sections = [
+    element('section', { class: 'slide active' }),
+    element('section', { class: 'slide' }),
+    element('section', { class: 'slide' }),
+    element('section', { class: 'slide' }),
+  ]
+  const doc = deckDocument(sections)
+  doc.head.append(element('meta', { name: 'forge-live-navigation', content: 'hash-index' }))
+  const room = await mount(doc, { live: true, receipt: '13' })
+  const opened = messages(room.parent, 'ready')[0]
+  const goto = (index: number, request: number) =>
+    send(room.guest, { forge: 1, type: 'goto', index, request, revision: 13, document: opened.document })
+  goto(2, 1)
+  goto(3, 2)
+  goto(2, 3)
+  sections[0].classList.remove('active')
+  sections[1].classList.add('active')
+  expect(messages(room.parent, 'live-position').at(-1)).toMatchObject({ index: 2, request: 0 })
+  expect(messages(room.parent, 'live-position').some((message) => message.request === 3)).toBe(false)
+  goto(4, 4)
+  sections[1].classList.remove('active')
+  sections[3].classList.add('active')
+  expect(messages(room.parent, 'live-position').at(-1)).toMatchObject({ index: 4, request: 4 })
+})
+
+test('a scoped goto cannot cross from a replaced live document into legacy routing', async () => {
+  const doc = deckDocument([
+    element('section', { class: 'slide active' }),
+    element('section', { class: 'slide' }),
+  ])
+  doc.head.append(element('meta', { name: 'forge-live-navigation', content: 'hash-index' }))
+  const room = await mount(doc, { live: true, receipt: '6' })
+  const old = messages(room.parent, 'ready')[0]
+  const sections = [element('section', { class: 'slide active' }), element('section', { class: 'slide' })]
+  const nextDoc = deckDocument(sections)
+  const next = new WindowNode(nextDoc)
+  followHash(next, sections, 'active', true)
+  room.frame.contentDocument = nextDoc
+  room.frame.contentWindow = next
+  await Promise.all(room.frame.dispatch('load'))
+  expect(messages(room.parent, 'ready').at(-1)).toMatchObject({ drivable: true })
+  const originalHash = next.location.hash
+  send(room.guest, { forge: 1, type: 'goto', index: 2, document: old.document, revision: 6, request: 1 })
+  send(room.guest, { forge: 1, type: 'goto', index: 2, request: undefined })
+  send(room.guest, { forge: 1, type: 'goto', index: 2, document: undefined })
+  send(room.guest, { forge: 1, type: 'goto', index: 2, revision: undefined })
+  expect(next.location.hash).toBe(originalHash)
+  send(room.guest, { forge: 1, type: 'goto', index: 2 })
+  expect(next.location.hash).toBe('#/2')
+  expect(messages(room.parent, 'slide').at(-1)).toMatchObject({ index: 2 })
+})
+
+test('live ready uses the canonical page receipt rather than the visible URL', async () => {
+  const doc = deckDocument([
+    element('section', { class: 'slide active' }),
+    element('section', { class: 'slide' }),
+  ])
+  doc.head.append(element('meta', { name: 'forge-live-navigation', content: 'hash-index' }))
+  const room = await mount(doc, { live: true, receipt: '6', page: 'chapter%2Fcaf%C3%A9%25.html' })
+  expect(room.deck.location.pathname).toBe('/a/deck/index.html')
+  expect(messages(room.parent, 'ready')[0]).toMatchObject({
+    liveReady: true,
+    path: 'chapter/café%.html',
+    revision: 6,
+  })
+})
+
+test('missing or malformed canonical page receipts disable explicit navigation', async () => {
+  for (const page of [null, '%', '..%2Fprivate.html']) {
+    const doc = deckDocument([
+      element('section', { class: 'slide active' }),
+      element('section', { class: 'slide' }),
+    ])
+    doc.head.append(element('meta', { name: 'forge-live-navigation', content: 'hash-index' }))
+    const room = await mount(doc, { live: true, receipt: '6', page, hash: true })
+    expect(messages(room.parent, 'ready')[0]).toMatchObject({ liveReady: false, drivable: false })
+    expect(room.deck.location.hash).toBe('')
+    send(room.guest, { forge: 1, type: 'goto', index: 2 })
+    expect(room.deck.location.hash).toBe('')
+  }
 })

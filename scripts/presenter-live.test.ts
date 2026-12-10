@@ -147,7 +147,14 @@ function harness() {
   const audience = windowHarness('audience')
   // The audience's initial hello links both peers; messages are delivered asynchronously.
   drain()
-  return { console, audience, drain, notesCalls }
+  return {
+    console,
+    audience,
+    drain,
+    notesCalls,
+    inject: (message: Message) =>
+      required(channels[0]).postMessage({ forge: 1, role: 'console', ...message }),
+  }
 }
 
 const ready = (revision: number, length: number, extra: Message = {}) => ({
@@ -168,6 +175,169 @@ const live = (document: string, revision: number, index: number, request = 0) =>
   revision,
   index,
   request,
+})
+
+test('relative Next uses the new audience position rather than the outgoing slide', () => {
+  const h = harness()
+  h.console.guest(ready(1, 3))
+  h.audience.guest(ready(1, 3))
+  h.audience.guest({ forge: 1, type: 'slide', index: 2 })
+  h.drain()
+  h.console.sent.length = 0
+  h.audience.sent.length = 0
+  h.audience.guest(ready(2, 3, { liveReady: true, document: audienceDoc }))
+  h.audience.guest(live(audienceDoc, 2, 1))
+  h.drain()
+  h.console.key('ArrowRight')
+  expect(h.console.sent).toEqual([])
+  h.console.guest(ready(2, 3, { liveReady: true, document: consoleDoc }))
+  h.drain()
+  expect(required(h.console.sent.filter((m) => m.type === 'goto').at(-1)).index).toBe(2)
+  expect(required(h.audience.sent.filter((m) => m.type === 'goto').at(-1)).index).toBe(2)
+})
+
+test('different pages at the same revision cannot share an ordinal until inventories match', async () => {
+  const h = harness()
+  const remoteReplacement = 'c'.repeat(32)
+  const replacement = 'd'.repeat(32)
+  h.console.guest(ready(2, 3, { path: 'a.html', liveReady: true, document: consoleDoc }))
+  h.console.guest(live(consoleDoc, 2, 1))
+  h.audience.guest(ready(2, 3, { path: 'a.html', liveReady: true, document: audienceDoc }))
+  h.audience.guest(live(audienceDoc, 2, 1))
+  h.drain()
+  for (let i = 0; i < 6; i++) await Promise.resolve()
+  expect(h.console.element('forge-presenter-slide-notes').innerHTML).toBe('first note')
+  h.audience.guest(ready(2, 3, { path: 'b.html', liveReady: true, document: remoteReplacement }))
+  h.audience.guest(live(remoteReplacement, 2, 2))
+  h.drain()
+  expect(h.console.element('forge-presenter-slide-notes').innerHTML).toBe('first note')
+  expect(h.console.element('forge-presenter-position').textContent).toBe('1/3')
+  h.console.key('End')
+  h.drain()
+  expect(h.console.sent).toEqual([])
+  expect(h.audience.sent).toEqual([])
+  h.console.guest(ready(2, 3, { path: 'b.html', liveReady: true, document: replacement }))
+  h.drain()
+  expect(required(h.console.sent.filter((m) => m.type === 'goto').at(-1)).index).toBe(3)
+  expect(required(h.audience.sent.filter((m) => m.type === 'goto').at(-1)).index).toBe(3)
+})
+
+test('native audience navigation mirrors only the current frame and waits for its activation', () => {
+  const h = harness()
+  h.console.guest(ready(2, 3, { liveReady: true, document: consoleDoc }))
+  h.console.guest(live(consoleDoc, 2, 1))
+  h.audience.guest(ready(2, 3, { liveReady: true, document: audienceDoc }))
+  h.audience.guest(live(audienceDoc, 2, 1))
+  h.drain()
+  h.console.key('Home')
+  h.drain()
+  expect(h.console.sent).toEqual([])
+  expect(h.audience.sent).toEqual([])
+  h.audience.guest(live(audienceDoc, 2, 2))
+  h.drain()
+  const command = required(h.console.sent.filter((m) => m.type === 'goto').at(-1))
+  expect(command.index).toBe(2)
+  expect(h.audience.sent).toEqual([])
+  expect(h.console.element('forge-presenter-position').textContent).toBe('1/3')
+  h.console.guest(live(consoleDoc, 2, 2, command.request))
+  expect(h.console.element('forge-presenter-position').textContent).toBe('2/3')
+  const replacement = 'c'.repeat(32)
+  h.console.guest(ready(2, 3, { liveReady: true, document: replacement }))
+  h.console.guest(live(replacement, 2, 1))
+  const catchup = required(h.console.sent.filter((m) => m.type === 'goto').at(-1))
+  expect(catchup).toMatchObject({ document: replacement, index: 2 })
+  expect(h.console.element('forge-presenter-position').textContent).toBe('2/3')
+  h.audience.guest(live(audienceDoc, 2, 2))
+  h.drain()
+  expect(h.console.element('forge-presenter-position').textContent).toBe('2/3')
+  expect(h.console.sent.filter((m) => m.type === 'goto')).toHaveLength(2)
+  expect(h.audience.sent).toEqual([])
+  h.console.guest(live(replacement, 2, 2, catchup.request))
+  expect(h.console.element('forge-presenter-position').textContent).toBe('2/3')
+})
+
+test('invalidation never confirms an intent even when the audience disconnects', () => {
+  const h = harness()
+  const replacement = 'c'.repeat(32)
+  h.console.guest(ready(2, 3, { liveReady: true, document: consoleDoc }))
+  h.audience.guest(ready(2, 3, { liveReady: true, document: audienceDoc }))
+  h.drain()
+  h.console.key('End')
+  h.drain()
+  const command = required(h.console.sent.filter((m) => m.type === 'goto').at(-1))
+  h.console.guest(live(consoleDoc, 2, 0, command.request))
+  h.audience.emit('pagehide', {})
+  h.drain()
+  h.console.guest(ready(2, 3, { liveReady: true, document: replacement }))
+  const retried = required(h.console.sent.filter((m) => m.type === 'goto').at(-1))
+  expect(retried).toMatchObject({ document: replacement, index: 3 })
+  expect(retried.request).toBeGreaterThan(required(command.request))
+})
+
+test('closing a newer audience retains the revision barrier over an explicit outgoing frame', () => {
+  const h = harness()
+  const replacement = 'c'.repeat(32)
+  h.console.guest(ready(1, 3, { liveReady: true, document: consoleDoc }))
+  h.console.guest(live(consoleDoc, 1, 2))
+  h.audience.guest(ready(2, 3, { liveReady: true, document: audienceDoc }))
+  h.audience.guest(live(audienceDoc, 2, 1))
+  h.drain()
+  h.console.key('End')
+  h.audience.emit('pagehide', {})
+  h.drain()
+  expect(h.console.sent).toEqual([])
+  h.console.guest(ready(2, 3, { liveReady: true, document: replacement }))
+  expect(required(h.console.sent.filter((m) => m.type === 'goto').at(-1))).toMatchObject({
+    document: replacement,
+    index: 3,
+  })
+})
+
+test('closing after the local activation preserves its proof without replay', () => {
+  const h = harness()
+  h.console.guest(ready(2, 3, { liveReady: true, document: consoleDoc }))
+  h.audience.guest(ready(2, 3, { liveReady: true, document: audienceDoc }))
+  h.drain()
+  h.console.key('End')
+  h.drain()
+  const command = required(h.console.sent.filter((m) => m.type === 'goto').at(-1))
+  h.console.guest(live(consoleDoc, 2, 3, command.request))
+  h.audience.emit('pagehide', {})
+  h.drain()
+  expect(h.console.sent.filter((m) => m.type === 'goto')).toHaveLength(1)
+  expect(h.console.element('forge-presenter-position').textContent).toBe('3/3')
+  h.console.key('End')
+  expect(h.console.sent.filter((m) => m.type === 'goto')).toHaveLength(1)
+})
+
+test('a delayed scoped channel command cannot become a legacy goto', () => {
+  const h = harness()
+  h.inject({ type: 'goto', index: 2, document: audienceDoc, revision: 2, request: 1 })
+  h.drain()
+  h.audience.guest(ready(2, 3))
+  h.drain()
+  h.inject({ type: 'goto', index: 2, document: audienceDoc, revision: 2, request: 1 })
+  h.inject({ type: 'goto', index: 2, request: 1 })
+  h.drain()
+  expect(h.audience.sent).toEqual([])
+})
+
+test('duplicate End shares an in-flight local request and its acknowledgement retires it', () => {
+  const h = harness()
+  h.audience.emit('pagehide', {})
+  h.drain()
+  h.console.guest(ready(2, 3, { liveReady: true, document: consoleDoc }))
+  h.console.guest(live(consoleDoc, 2, 1))
+  h.console.key('End')
+  h.console.key('End')
+  expect(h.console.sent).toHaveLength(1)
+  const command = required(h.console.sent[0])
+  h.console.guest(live(consoleDoc, 2, 3, command.request))
+  h.console.key('End')
+  expect(h.console.sent).toHaveLength(1)
+  h.console.key('ArrowLeft')
+  expect(h.console.sent).toHaveLength(2)
+  expect(required(h.console.sent[1]).index).toBe(2)
 })
 
 test('opening a live audience waits for its first position and syncs only a difference', () => {

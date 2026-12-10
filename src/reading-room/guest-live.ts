@@ -23,11 +23,16 @@ export const guestLiveSource = `
     const value = receipts?.length === 1 ? receipts[0].description : '';
     const revision = /^[1-9][0-9]*$/.test(value) ? Number(value) : 0;
     if (!Number.isSafeInteger(revision) || !revision) return null;
+    const pages = navigation?.serverTiming?.filter((item) => item.name === 'forge-page');
+    let path;
+    try { path = pages?.length === 1 && typeof pages[0].description === 'string' ? decodeURIComponent(pages[0].description) : ''; }
+    catch { return null; }
+    if (!validPath(path)) return null;
     const document = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
     const scope = { document, revision };
     let last = 0;
     let wanted = null;
-    let awaitingDeparture = false;
+    const pending = new Map();
     let active = true;
     let previous = -1;
     const current = () => active && room.frame.contentDocument === doc && room.win === win;
@@ -41,11 +46,16 @@ export const guestLiveSource = `
       if (!current()) return;
       const index = liveIndex(model, mode);
       if (index < 0) return;
-      if (wanted && index !== wanted.index - 1) awaitingDeparture = false;
-      if (wanted && (index !== wanted.index - 1 || awaitingDeparture)) return;
-      if (wanted || index !== previous) report(index, wanted ? last : 0);
+      for (const [target, entry] of pending) {
+        if (target !== index) entry.blocked = false;
+      }
+      const entry = pending.get(index);
+      const matched = entry && entry.count === 1 && !entry.blocked;
+      if (matched) pending.delete(index);
+      const acknowledged = matched && wanted && wanted.index - 1 === index;
+      if (acknowledged || index !== previous) report(index, acknowledged ? last : 0);
       previous = index;
-      wanted = null;
+      if (acknowledged) wanted = null;
     };
     const close = () => {
       if (!active) return;
@@ -58,14 +68,20 @@ export const guestLiveSource = `
     if (mode === 'reveal' && typeof model.reveal.on === 'function') model.reveal.on('slidechanged', sample);
     win.addEventListener('pagehide', close, { once: true });
     return {
-      scope, close, sample,
+      scope, path, close, sample,
       goto(message) {
         if (!current() || Object.keys(message).sort().join(',') !== 'document,forge,index,request,revision,type' ||
             message.document !== document || message.revision !== revision || !Number.isSafeInteger(message.request) ||
             message.request <= last || !Number.isSafeInteger(message.index)) return;
         const slide = model.slides[message.index - 1];
         if (!slide) return;
-        awaitingDeparture = Boolean(wanted && liveIndex(model, mode) === slide.index - 1);
+        const index = slide.index - 1;
+        const entry = pending.get(index);
+        const blocked = pending.size > 0 && liveIndex(model, mode) === index;
+        if (entry) {
+          entry.count = 2;
+          entry.blocked ||= blocked;
+        } else pending.set(index, { count: 1, blocked });
         last = message.request;
         wanted = slide;
         if (mode === 'reveal') {

@@ -1,7 +1,7 @@
 import { presenterLinkSource } from './presenter-link'
 import { liveReadyWire, liveWire, readyWire, slideWire } from './wire'
 
-export const audienceScriptSource = "'sha256-jXN0CNmIuFS5KkZm82jMhyPqmr/t4LEQ5xuha53ZBXY='"
+export const audienceScriptSource = "'sha256-rfzDeqJrUc59XaVMRD/EGK5dYgLm6pJYA59D4+bHBRY='"
 
 // The audience window (§11) is the source of truth: it applies `goto` to its guest and reports the
 // position the guest shows. It never loads notes or comments. Index 0 means its document has just
@@ -18,6 +18,11 @@ const status = document.getElementById('forge-audience-link');
 const readOrigin = new URL(frame.src).origin;
 const state = { model: null, index: 0, key: undefined, pending: 0, request: 0, reported: 0 };
 let link = null;
+const announce = () => {
+  if (!link || !link.linked() || !state.model?.document || state.model.invalidated) return;
+  const { path, revision, slides, anchors, drivable, keyed, document } = state.model;
+  link.post({ type: 'inventory', path, revision, slides, anchors, drivable, keyed, document, liveReady: true });
+};
 const report = () => {
   if (!link || !link.linked() || !state.model) return;
   const message = { type: 'position', index: state.index, revision: state.model.revision, viewport: { width: innerWidth, height: innerHeight } };
@@ -27,18 +32,21 @@ const report = () => {
   if (state.key !== undefined) message.key = state.key;
   link.post(message);
 };
-const go = (index, document, revision, request) => {
+const go = (index, document, revision, request, scoped) => {
   const model = state.model;
+  if (scoped && (!model?.document || model.invalidated)) return;
   if (!model) {
     state.pending = index;
     return;
   }
   if (model.document && !model.invalidated) {
+    if (!scoped) return;
     if (document !== model.document || revision !== model.revision || !Number.isSafeInteger(request) || request <= state.request) return;
     state.request = request;
     frame.contentWindow.postMessage({ forge: 1, type: 'goto', index, document, revision, request }, readOrigin);
     return;
   }
+  if (scoped) return;
   if (model.liveReady !== undefined) return;
   if (model.slides.length) {
     if (model.drivable && index <= model.slides.length) frame.contentWindow.postMessage({ forge: 1, type: 'goto', index }, readOrigin);
@@ -53,11 +61,12 @@ const go = (index, document, revision, request) => {
 addEventListener('message', (event) => {
   if (liveReady(event, readOrigin, frame.contentWindow)) {
     const m = event.data;
-    state.model = { revision: m.revision, slides: m.slides, anchors: m.anchors, drivable: m.drivable, document: m.document, liveReady: m.liveReady };
+    state.model = { path: m.path, revision: m.revision, slides: m.slides, anchors: m.anchors, drivable: m.drivable, keyed: m.keyed, document: m.document, liveReady: m.liveReady };
     state.index = 0;
     state.key = undefined;
     state.request = 0;
     state.reported = 0;
+    announce();
     report();
     if (state.pending) go(state.pending);
     state.pending = 0;
@@ -77,13 +86,13 @@ addEventListener('message', (event) => {
 });
 const show = (linkState) => {
   status.hidden = linkState !== 'lost';
-  if (linkState === 'linked') report();
+  if (linkState === 'linked') { announce(); report(); }
 };
 const id = location.hash.slice(1);
 if (/^[0-9a-f]{32}$/.test(id))
   link = presenterLink(id, 'audience', show, (m) => {
     if (m.type === 'goto' && Number.isSafeInteger(m.index) && m.index > 0 && m.index <= 1000)
-      go(m.index, m.document, m.revision, m.request);
+      go(m.index, m.document, m.revision, m.request, 'document' in m || 'revision' in m || 'request' in m);
   });
 else show('lost');
 // A new console reuses this window by name and changes only the fragment: reload to join its channel.

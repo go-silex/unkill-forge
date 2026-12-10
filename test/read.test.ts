@@ -86,6 +86,8 @@ async function fixture(send: Handle = runtime()) {
         { path: 'section/index.html', content: 'directory' },
         { path: 'section.html', content: 'extension' },
         { path: 'only.html', content: 'extension only' },
+        { path: 'chapter/index.html', content: 'chapter' },
+        { path: 'page name.html', content: 'named page' },
         { path: 'a b.txt', content: 'encoded' },
         { path: 'file.txt', content: '0123456789' },
         { path: 'empty.txt', content: '' },
@@ -1156,16 +1158,30 @@ it('sends the specified security and conditional cache headers only after access
 it('receipts only authorized current canonical HTML, including revalidation and spaced MIME', async () => {
   const { send, call, owner } = await fixture()
   const initial = await send(publicUrl)
-  expect(initial.headers.get('Server-Timing')).toBe('forge-revision;desc="1"')
+  expect(initial.headers.get('Server-Timing')).toBe('forge-revision;desc="1", forge-page;desc="index.html"')
   expect((await send(publicUrl, { method: 'HEAD' })).headers.get('Server-Timing')).toBe(
-    'forge-revision;desc="1"',
+    'forge-revision;desc="1", forge-page;desc="index.html"',
   )
   expect((await send(`${publicUrl}file.txt`)).headers.has('Server-Timing')).toBe(false)
   expect((await send(privateUrl)).headers.has('Server-Timing')).toBe(false)
+  const alias = await send(`${publicUrl}page%20name`)
+  const filename = await send(`${publicUrl}page%20name.html`)
+  const aliasReceipt = alias.headers.get('Server-Timing')
+  expect(aliasReceipt).toBe('forge-revision;desc="1", forge-page;desc="page%20name.html"')
+  expect(filename.headers.get('Server-Timing')).toBe(aliasReceipt)
+  expect(decodeURIComponent(/forge-page;desc="([^"]+)"/.exec(aliasReceipt ?? '')?.[1] ?? '')).toBe(
+    'page name.html',
+  )
+  const chapter = await send(`${publicUrl}chapter/`)
+  expect(chapter.headers.get('Server-Timing')).toBe(
+    'forge-revision;desc="1", forge-page;desc="chapter%2Findex.html"',
+  )
 
   const reader = new Browser(send)
   await acquire(reader, owner)
-  expect((await reader.request(privateUrl)).headers.get('Server-Timing')).toBe('forge-revision;desc="1"')
+  expect((await reader.request(privateUrl)).headers.get('Server-Timing')).toBe(
+    'forge-revision;desc="1", forge-page;desc="index.html"',
+  )
   const link = (await call('create_share_link', { slug: 'private' }))?.url
   if (!link) throw new Error('Expected a share URL')
   expect((await send(link)).headers.has('Server-Timing')).toBe(false)
@@ -1192,19 +1208,21 @@ it('receipts only authorized current canonical HTML, including revalidation and 
     files: [{ path: file.path, uploadId: file.uploadId }],
   })
   const spaced = await send(`${publicUrl}spaced.html`)
-  expect(spaced.headers.get('Server-Timing')).toBe('forge-revision;desc="2"')
+  expect(spaced.headers.get('Server-Timing')).toBe('forge-revision;desc="2", forge-page;desc="spaced.html"')
   expect(await spaced.text()).toBe('hello')
   const tag = initial.headers.get('ETag')
   if (!tag) throw new Error('Expected ETag')
   const revalidated = await send(`${publicUrl}?revision=1`, { headers: { 'If-None-Match': tag } })
   expect(revalidated.status).toBe(304)
-  expect(revalidated.headers.get('Server-Timing')).toBe('forge-revision;desc="2"')
+  expect(revalidated.headers.get('Server-Timing')).toBe(
+    'forge-revision;desc="2", forge-page;desc="index.html"',
+  )
   const head304 = await send(publicUrl, { method: 'HEAD', headers: { 'If-None-Match': tag } })
   expect(head304.status).toBe(304)
-  expect(head304.headers.get('Server-Timing')).toBe('forge-revision;desc="2"')
+  expect(head304.headers.get('Server-Timing')).toBe('forge-revision;desc="2", forge-page;desc="index.html"')
   const partial = await send(publicUrl, { headers: { Range: 'bytes=0-1' } })
   expect(partial.status).toBe(206)
-  expect(partial.headers.get('Server-Timing')).toBe('forge-revision;desc="2"')
+  expect(partial.headers.get('Server-Timing')).toBe('forge-revision;desc="2", forge-page;desc="index.html"')
   const invalidRange = await send(publicUrl, { headers: { Range: 'bytes=1000-' } })
   expect(invalidRange.status).toBe(416)
   expect(invalidRange.headers.has('Server-Timing')).toBe(false)
@@ -1216,7 +1234,7 @@ it('receipts only authorized current canonical HTML, including revalidation and 
     newText: 'Current',
   })
   const current = await send(`${publicUrl}?revision=1`)
-  expect(current.headers.get('Server-Timing')).toBe('forge-revision;desc="3"')
+  expect(current.headers.get('Server-Timing')).toBe('forge-revision;desc="3", forge-page;desc="index.html"')
   expect(await current.text()).toBe('<h1>Current</h1>')
 })
 

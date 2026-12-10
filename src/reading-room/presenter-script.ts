@@ -1,14 +1,15 @@
+import { presenterCohortSource } from './presenter-cohort'
 import { presenterIntentsSource } from './presenter-intents'
 import { presenterLinkSource } from './presenter-link'
-import { presenterSyncSource } from './presenter-sync'
 import { liveReadyWire, liveWire, readyWire, slideWire } from './wire'
-export const presenterScriptSource = "'sha256-yuO8fzQI+VgLeo6aH0GLFgIALKZrqYL7fvejopjVFDM='"
+export const presenterScriptSource = "'sha256-+A9OchNB3cLw6h1sHxqHm1hWoBeu5xj33Oz4+vCFTXQ='"
 export const presenterScript = `(() => {
 ${readyWire}
 ${liveReadyWire}
 ${slideWire}
 ${liveWire}
 ${presenterIntentsSource}
+${presenterCohortSource}
 ${presenterLinkSource}
 const root = document.getElementById('forge-presenter');
 const text = root.dataset;
@@ -22,11 +23,10 @@ const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte
 const state = {
   model: null, nextReady: false, index: 0, key: undefined, shown: 0, nextShown: 0, audience: 0, reloaded: 0,
   viewport: { width: 1280, height: 720 }, settle: 0, held: null, hold: 0, started: 0, notes: new Map(),
-  audienceModel: null, localIndex: 0, localKey: undefined, localRequest: 0, audienceRequest: 0, syncDocument: null, retired: new Set(), localRetired: new Set(),
+  visualModel: null,
 };
-const intents = makeIntents();
 const fill = (template, values) => template.replace(/\\{(\\w+)\\}/g, (_, name) => String(values[name]));
-const items = () => (state.model ? (state.model.slides.length ? state.model.slides : state.model.anchors) : []);
+const items = () => { const model = state.visualModel || state.model; return model ? (model.slides.length ? model.slides : model.anchors) : []; };
 const drivable = () => Boolean(state.model) && (state.model.slides.length ? state.model.drivable : state.model.anchors.length > 0);
 const command = (frame, index) => {
   const item = items()[index - 1];
@@ -36,7 +36,7 @@ const command = (frame, index) => {
 };
 const place = () => {
   if (!state.model) return;
-  if (state.model.liveReady === undefined && !(link.linked() && state.audienceModel?.liveReady !== undefined && state.audienceModel.revision !== state.model.revision) && drivable() && state.index && state.shown !== state.index) {
+  if (!cohort.active() && drivable() && state.index && state.shown !== state.index) {
     command(current, state.index);
     state.shown = state.index;
   }
@@ -59,7 +59,7 @@ const resize = () => {
 const fit = () => {
   for (const frame of [current, next]) frame.style.transform = 'scale(' + frame.parentElement.clientWidth / state.viewport.width + ')';
 };
-const displayed = () => (link.linked() && state.audience ? state.audience : state.model ? state.model.revision : 0);
+const displayed = () => (cohort.active() ? state.visualModel?.revision || 0 : link.linked() && state.audience ? state.audience : state.model ? state.model.revision : 0);
 const loadNotes = (revision) => {
   if (!text.notes || !revision || state.notes.has(revision)) return;
   state.notes.set(revision, null);
@@ -81,10 +81,11 @@ const showNotes = (box, html, empty) => {
   else box.textContent = empty;
 };
 const render = () => {
+  const model = state.visualModel || state.model;
   const list = items();
   const item = list[state.index - 1];
   view.position.textContent = item
-    ? fill(state.model.slides.length ? text.slide : text.section, { index: state.index, total: list.length }) + (item.title ? ' · ' + item.title : '')
+    ? fill(model.slides.length ? text.slide : text.section, { index: state.index, total: list.length }) + (item.title ? ' · ' + item.title : '')
     : text.unknown;
   view.hint.hidden = !state.model || drivable();
   const revision = displayed();
@@ -97,7 +98,7 @@ const render = () => {
     const note = state.index ? notes.slides.find((entry) => entry.key === (state.key === undefined ? state.index : state.key)) : null;
     showNotes(view['slide-notes'], note && note.html, text.noSlideNotes);
     showNotes(view['global-notes'], notes.global, text.noGlobalNotes);
-    const keys = new Set(list.map((entry, index) => (state.model.keyed ? entry.key : index + 1)));
+    const keys = new Set(list.map((entry, index) => (model.keyed ? entry.key : index + 1)));
     if (!warning && state.model && notes.slides.length && (notes.slides.length !== list.length || notes.slides.some((entry) => !keys.has(entry.key))))
       warning = fill(text.mismatch, { slides: list.length, notes: notes.slides.length });
   } else if (view['slide-notes'] && notes === null) {
@@ -116,44 +117,20 @@ const move = (index, key, timed) => {
   place();
   render();
 };
+const cohort = makeCohort({
+  sendLocal: message => current.contentWindow.postMessage(message, readOrigin),
+  sendRemote: message => link.post(message),
+  showLocal: model => { state.visualModel = model; move(model.index, model.key, state.index !== 0); render(); },
+});
 const goto = (index) => {
   link.post({ type: 'goto', index });
   state.settle = Date.now() + 500;
 };
-const inventory = () => {
-  const model = state.model, remote = link.linked() && state.audienceModel;
-  if (!model || model.liveReady === false || (remote && remote.liveReady === false)) return null;
-  if (remote && remote.revision !== model.revision && (remote.liveReady !== undefined || model.liveReady !== undefined)) return null;
-  if (remote?.liveReady === true && model.liveReady !== true) return null;
-  return { scope: (model.document || 'legacy') + ':' + model.revision,
-    drivable: drivable(), length: items().length, index: state.index, legacy: model.liveReady === undefined && (!remote || remote.liveReady === undefined) };
-};
-${presenterSyncSource}
-const scopedSend = (index, request) => {
-  const model = state.model, remote = link.linked() && state.audienceModel;
-  if (model.document) {
-    state.localRequest = request;
-    current.contentWindow.postMessage({ forge: 1, type: 'goto', index, document: model.document, revision: model.revision, request }, readOrigin);
-  } else command(current, index);
-  if (remote?.document) {
-    state.audienceRequest = request;
-    link.post({ type: 'goto', index, document: remote.document, revision: remote.revision, request });
-  } else if (remote) link.post({ type: 'goto', index });
-};
-const flush = (direct = false) => {
-  const candidate = inventory();
-  const plan = intents.plan(candidate, direct);
-  if (!plan) return false;
-  if (candidate.legacy) {
-    if (plan.index === state.index) return true;
-    if (link.linked()) goto(plan.index);
-    move(plan.index, items()[plan.index - 1].key, true);
-  } else scopedSend(plan.index, plan.request);
-  return true;
-};
 const navigate = (intent) => {
-  intents.capture(intent);
-  flush(true);
+  const plan = cohort.capture(intent, state.model && { scope: 'legacy', drivable: drivable(), length: items().length, index: state.index, legacy: true });
+  if (!plan || plan.index === state.index) return;
+  if (link.linked()) goto(plan.index);
+  move(plan.index, items()[plan.index - 1].key, true);
 };
 const apply = (m) => {
   if (m.viewport.width !== state.viewport.width || m.viewport.height !== state.viewport.height) {
@@ -166,11 +143,8 @@ const apply = (m) => {
     state.nextReady = false;
     for (const frame of [current, next]) frame.src = frame.src;
   }
-  if (m.index && (m.liveReady === undefined || inventory())) {
-    if (m.document && m.request) intents.confirm(m.request);
-    move(m.index, m.key, state.index !== 0);
-  } else render();
-  return flush();
+  if (m.index) move(m.index, m.key, state.index !== 0);
+  else render();
 };
 const release = () => {
   const wait = state.settle - Date.now();
@@ -192,75 +166,58 @@ const position = (m) =>
 const link = presenterLink(id, 'console', (linkState) => {
   view.link.textContent = text[linkState];
   view.link.dataset.state = linkState;
-  if (linkState === 'lost') {
-    state.audienceModel = null;
-    state.audience = 0;
-    if (state.model?.document && state.localIndex) move(state.localIndex, state.localKey, false);
-    flush();
-  }
+  if (linkState === 'linked') cohort.connect(true);
+  if (linkState === 'lost') { state.audience = 0; cohort.connect(false); }
   render();
 }, (m) => {
   if (m.type === 'key' && steps.has(m.key)) return press(m.key);
+  if (m.type === 'inventory') {
+    if (!liveReady({ source: m, origin: '', data: { ...m, type: 'ready' } }, '', m) || m.liveReady !== true) return;
+    if (cohort.remoteReady(m)) apply({ ...m, index: 0, viewport: state.viewport });
+    return;
+  }
   if (!position(m)) return;
-  const previous = state.audienceModel;
-  if (m.document && (state.retired.has(m.document) || (previous?.document === m.document && previous.liveReady === false))) return;
-  if (previous?.document && previous.document !== m.document) state.retired.add(previous.document);
-  if (previous?.document === m.document && m.document && m.request && m.request !== state.audienceRequest) return;
-  prepareAudience(previous, m);
-  const copy = { index: m.index, key: m.key, revision: m.revision, document: m.document, liveReady: m.liveReady, request: m.request,
-    viewport: { width: m.viewport.width, height: m.viewport.height } };
-  if (m.invalidated) copy.liveReady = false;
-  state.audienceModel = copy;
-  if (m.liveReady !== undefined) {
-    apply(copy); syncAudience();
-  } else {
-    if (!copy.index && state.index && drivable()) goto(state.index);
-    if (Date.now() >= state.settle) apply(copy);
-    else {
-      state.held = copy;
-      if (!state.hold) release();
-    }
+  if (m.liveReady === true) {
+    if (m.viewport.width !== state.viewport.width || m.viewport.height !== state.viewport.height) { state.viewport = m.viewport; resize(); }
+    cohort.remotePosition(m);
+    return;
+  }
+  cohort.legacyRemote(m);
+  if (m.liveReady === false || cohort.active()) { render(); return; }
+  const copy = { index: m.index, key: m.key, revision: m.revision, viewport: { width: m.viewport.width, height: m.viewport.height } };
+  if (!copy.index && state.index && drivable()) goto(state.index);
+  if (Date.now() >= state.settle) apply(copy);
+  else {
+    state.held = copy;
+    if (!state.hold) release();
   }
 });
 addEventListener('message', (event) => {
   if (liveReady(event, readOrigin, current.contentWindow)) {
     const m = event.data;
-    if (m.document && state.localRetired.has(m.document)) return;
-    if (state.model?.document && state.model.document !== m.document) state.localRetired.add(state.model.document);
-    state.model = { revision: m.revision, slides: m.slides, anchors: m.anchors, drivable: m.drivable, keyed: m.keyed, document: m.document, liveReady: m.liveReady };
-    state.localIndex = 0;
-    state.localKey = undefined;
-    state.localRequest = 0;
+    if (!cohort.localReady(m)) return;
+    if (m.liveReady !== undefined && !state.visualModel && state.model && state.index) state.visualModel = state.model;
+    state.model = { path: m.path, revision: m.revision, slides: m.slides, anchors: m.anchors, drivable: m.drivable, keyed: m.keyed, document: m.document, liveReady: m.liveReady };
     state.shown = 0;
-    if (!link.linked()) {
-      state.index = m.slides.length || !m.anchors.length ? 0 : 1;
-      state.key = undefined;
-      state.shown = state.index;
+    if (!cohort.active()) {
+      state.visualModel = null;
+      if (!link.linked()) {
+        state.index = m.slides.length || !m.anchors.length ? 0 : 1;
+        state.key = undefined;
+        state.shown = state.index;
+      }
     }
     place();
     render();
-    flush();
   } else if (ready(event, readOrigin, next.contentWindow)) {
     state.nextReady = true;
     state.nextShown = 0;
     place();
   } else if (livePosition(event, readOrigin, current.contentWindow, state.model)) {
-    const m = event.data;
-    if (m.request && m.request !== state.localRequest) return;
-    state.localIndex = m.index;
-    state.localKey = m.key;
-    if (!m.index) state.model.liveReady = false;
-    if (!link.linked() || !state.audienceModel?.document) {
-      if (m.request) intents.confirm(m.request);
-      if (m.index) move(m.index, m.key, state.index !== 0);
-      else if (!link.linked()) move(0, undefined, false);
-      flush();
-    }
-    syncAudience();
+    cohort.localPosition(event.data);
   } else if (state.model?.liveReady === undefined && slide(event, readOrigin, current.contentWindow)) {
     state.shown = event.data.index;
-    state.localIndex = event.data.index;
-    state.localKey = event.data.key;
+    if (cohort.active()) return;
     if (!link.linked()) move(event.data.index, event.data.key, state.index !== 0);
     else place();
   }
