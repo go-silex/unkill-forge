@@ -883,6 +883,27 @@ it.each([
   expect(body).toContain(`value="${cleaned}" maxlength="${inManage ? 200 : 100}"`)
 })
 
+it('accepts and uses the distinguishing suffix of a long Manage tray search', async () => {
+  const send = runtime()
+  const owner = await mockProvider().signedIn(send, admin)
+  const token = await issueToken(owner, 'Long search publisher')
+  const prefix = 'Repeated '.repeat(12)
+  await publish(send, token, 'accented-report', `${prefix}Café`)
+  await publish(send, token, 'unaccented-report', `${prefix}Cafe`)
+
+  const connect = await html(owner, '/connect')
+  expect(connect).toMatch(
+    /<form class="forge-search" action="\/artefacts" method="get">.*?name="q" maxlength="200"/s,
+  )
+
+  const results = await html(
+    owner,
+    `/artefacts?${new URLSearchParams({ q: `${prefix}CAFE\u0301`, view: 'list' })}`,
+  )
+  expect(results).toContain('href="/artefacts/accented-report"')
+  expect(results).not.toContain('href="/artefacts/unaccented-report"')
+})
+
 it.each(['recent', 'title'])(
   'continues %s pagination when a readable artefact moves before the cursor',
   async (sort) => {

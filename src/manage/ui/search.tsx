@@ -1,4 +1,4 @@
-import { galleryQueryLimit } from '../../core/gallery-search'
+import { catalogueQueryLimit } from '../../core/catalogue-search'
 import { NavIcon } from './nav-icons'
 
 // A plain GET form, so search works without JavaScript; the page script only adds the shortcut.
@@ -11,7 +11,7 @@ export function TraySearch({ label, placeholder }: { label: string; placeholder:
           class="forge-search__input"
           type="search"
           name="q"
-          maxlength={galleryQueryLimit}
+          maxlength={catalogueQueryLimit}
           placeholder={placeholder}
           aria-label={label}
           data-forge-search=""
