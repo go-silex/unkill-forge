@@ -80,7 +80,11 @@ function harness(script: string) {
   }
   const document = {
     getElementById: node,
-    addEventListener() {},
+    addEventListener(name: string, listener: (event: object) => void) {
+      const handlers = events[name] ?? []
+      handlers.push(listener)
+      events[name] = handlers
+    },
     documentElement: { lang: 'en' },
     visibilityState: 'visible',
   }
@@ -187,6 +191,76 @@ test('native audience activation follows locally and closure selects only verifi
   expect(h.node('forge-presenter-slide-notes').innerHTML).toBe('first note')
   fromFrame(h, live(localDoc, 2, 2, command?.request))
   expect(h.node('forge-presenter-position').textContent).toContain('Second')
+})
+
+test('closing the audience preserves a pending local target so Home reverses it', () => {
+  const h = harness(presenterScript)
+  fromFrame(h, ready(localDoc, 2))
+  fromFrame(h, live(localDoc, 2, 1))
+  peer(h, { type: 'hello' })
+  peer(h, position(remoteDoc, 2, 1))
+  const catchup = h.channel.messages.findLast((m) => m.type === 'goto')
+  peer(h, position(remoteDoc, 2, 1, catchup?.request))
+  peer(h, position(remoteDoc, 2, 2))
+  const pending = h.sent.at(-1)
+  expect(pending).toMatchObject({ type: 'goto', index: 2 })
+  peer(h, { type: 'bye' })
+  expect(h.node('forge-presenter-position').textContent).toContain('First')
+  h.emit('keydown', { key: 'Home', preventDefault() {} })
+  const reverse = h.sent.at(-1)
+  expect(reverse).toMatchObject({ type: 'goto', index: 1 })
+  expect(reverse?.request).not.toBe(pending?.request)
+  fromFrame(h, live(localDoc, 2, 2, pending?.request))
+  expect(h.node('forge-presenter-position').textContent).toContain('First')
+  fromFrame(h, live(localDoc, 2, 1, reverse?.request))
+  expect(h.node('forge-presenter-position').textContent).toContain('First')
+})
+
+test('End during catch-up uses the new inventory length', () => {
+  const h = harness(presenterScript)
+  const newDoc = 'd'.repeat(32)
+  fromFrame(h, ready(localDoc, 1))
+  fromFrame(h, live(localDoc, 1, 1))
+  peer(h, { type: 'hello' })
+  peer(h, position(remoteDoc, 2, 0))
+  peer(h, { type: 'key', key: 'End' })
+  peer(h, position(remoteDoc, 2, 1))
+  fromFrame(h, { ...ready(newDoc, 2), slides: [...slides, { index: 3, title: 'Third' }] })
+  expect(h.sent.at(-1)).toMatchObject({ document: newDoc, index: 3, revision: 2 })
+  expect(h.channel.messages.findLast((m) => m.type === 'goto')).toMatchObject({
+    document: remoteDoc,
+    index: 3,
+    revision: 2,
+  })
+})
+
+test('catch-up resolves rapid End and arrow intentions against the new inventory', () => {
+  const h = harness(presenterScript)
+  const newDoc = 'd'.repeat(32)
+  fromFrame(h, ready(localDoc, 1))
+  fromFrame(h, live(localDoc, 1, 1))
+  peer(h, { type: 'hello' })
+  peer(h, position(remoteDoc, 2, 0))
+  for (const key of ['End', 'ArrowRight', 'ArrowLeft']) peer(h, { type: 'key', key })
+  peer(h, position(remoteDoc, 2, 1))
+  fromFrame(h, { ...ready(newDoc, 2), slides: [...slides, { index: 3, title: 'Third' }] })
+  expect(h.sent.at(-1)).toMatchObject({ document: newDoc, index: 2, revision: 2 })
+  expect(h.channel.messages.findLast((m) => m.type === 'goto')).toMatchObject({
+    document: remoteDoc,
+    index: 2,
+    revision: 2,
+  })
+})
+
+test('navigation on a single slide does not send redundant commands', () => {
+  const h = harness(presenterScript)
+  fromFrame(h, { ...ready(localDoc, 1), slides: [slides[0]] })
+  fromFrame(h, live(localDoc, 1, 1))
+  const before = h.sent.length
+  for (const key of ['End', 'ArrowRight', 'ArrowLeft', 'Home']) {
+    h.emit('keydown', { key, preventDefault() {} })
+  }
+  expect(h.sent).toHaveLength(before)
 })
 
 test('audience positions from another revision do not drive the local frame', () => {

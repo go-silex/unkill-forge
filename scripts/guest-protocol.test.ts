@@ -157,13 +157,17 @@ class ElementNode extends NodeBase {
   getAttribute(name: string) {
     return Object.hasOwn(this.attributes, name) ? this.attributes[name] : null
   }
+  hasAttribute(name: string) {
+    return Object.hasOwn(this.attributes, name)
+  }
   setAttribute(name: string, value: string) {
     this.attributes[name] = value
     if (name === 'id') this.id = value
-    if (name === 'class' || name === 'aria-current') this.ownerDocument?.notify()
+    this.ownerDocument?.notify()
   }
   removeAttribute(name: string) {
     delete this.attributes[name]
+    this.ownerDocument?.notify()
   }
   scrollIntoView() {
     this.scrolled = true
@@ -523,12 +527,19 @@ function nativeDeck() {
   const sections = ids.map((id, index) => {
     const heading = element('h2', {}, `Slide ${index + 1}`)
     heading.style.display = 'none'
-    return element('section', { class: 'slide', id }, heading, panes[index])
+    return element(
+      'section',
+      { class: 'slide', id, ...(index === 0 ? {} : { inert: '' }) },
+      heading,
+      panes[index],
+    )
   })
   function show(index: number) {
     for (const [item, pane] of panes.entries()) {
       pane.style.display = item === index ? 'block' : 'none'
       pane.classList.toggle('active', item === index)
+      if (item === index) sections[item].removeAttribute('inert')
+      else sections[item].setAttribute('inert', '')
     }
   }
   const overlay = element('div', { class: 'transition-overlay' })
@@ -570,7 +581,7 @@ function waitForNative(milliseconds: number) {
   return promise
 }
 
-test('live native deck confirms accented and percent routes only after visible descendant changes', async () => {
+test('live native deck confirms accented and percent routes after native inert and descendant changes', async () => {
   const fixture = nativeDeck()
   const room = await mount(fixture.doc, { live: true, setup: (deck) => nativeListener(deck, fixture) })
   const opened = messages(room.parent, 'ready')[0]
@@ -626,17 +637,84 @@ test('live hash alone never confirms a target when the native page stays silent'
   expect(room.frame.contentDocument).toBe(fixture.doc)
 })
 
-test('live waits for a shared exit overlay to release the native target', async () => {
+test('DOM exposure and transforms beneath an opaque cover never acknowledge a target', async () => {
   const fixture = nativeDeck()
-  const room = await mount(fixture.doc, { live: true, setup: (deck) => nativeListener(deck, fixture, 120) })
+  for (const section of fixture.sections) section.setAttribute('inert', '')
+  fixture.overlay.style.opacity = '1'
+  const room = await mount(fixture.doc, { live: true })
   const document = messages(room.parent, 'ready')[0]?.document
+  const source = room.frame.src
+  expect(messages(room.parent, 'live-position')).toHaveLength(0)
   send(room.guest, liveCommand(document, 2, 1))
-  expect(fixture.overlay.classList.contains('active')).toBe(true)
-  expect(messages(room.parent, 'live-position').at(-1)?.index).toBe(1)
-  await waitForNative(160)
-  expect(fixture.overlay.classList.contains('active')).toBe(false)
-  expect(messages(room.parent, 'live-position').at(-1)).toMatchObject({ document, index: 2, request: 1 })
+  fixture.panes[1].style.display = 'block'
+  Object.assign(fixture.panes[1].style, { transform: 'translateX(0)', zIndex: '1' })
+  Object.assign(fixture.overlay.style, { position: 'fixed', zIndex: '2' })
+  fixture.panes[1].classList.add('exposed')
+  room.deck.dispatch('transitionend')
+  await Promise.resolve()
+  expect(messages(room.parent, 'live-position')).toHaveLength(0)
+  expect(room.frame.src).toBe(source)
   expect(room.frame.contentDocument).toBe(fixture.doc)
+})
+
+test('ambiguous inert topology and a late superseded transition cannot acknowledge either request', async () => {
+  const fixture = nativeDeck()
+  const room = await mount(fixture.doc, { live: true })
+  const document = messages(room.parent, 'ready')[0]?.document
+  await Promise.resolve()
+  const baseline = messages(room.parent, 'live-position').length
+  fixture.sections[0].setAttribute('inert', '')
+  send(room.guest, liveCommand(document, 2, 1))
+  await Promise.resolve()
+  expect(messages(room.parent, 'live-position')).toHaveLength(baseline)
+  fixture.sections[0].removeAttribute('inert')
+  fixture.sections[1].removeAttribute('inert')
+  send(room.guest, liveCommand(document, 3, 2))
+  await Promise.resolve()
+  expect(messages(room.parent, 'live-position')).toHaveLength(baseline)
+  fixture.show(1)
+  await Promise.resolve()
+  expect(messages(room.parent, 'live-position')).toHaveLength(baseline)
+  fixture.show(2)
+  await Promise.resolve()
+  expect(messages(room.parent, 'live-position').slice(baseline)).toEqual([
+    expect.objectContaining({ document, revision: 4, index: 3, request: 2 }),
+  ])
+})
+
+test('replacing a document during an ambiguous transition rejects the retired scope', async () => {
+  const old = nativeDeck()
+  const room = await mount(old.doc, { live: true })
+  const oldDocument = messages(room.parent, 'ready')[0]?.document
+  old.sections[0].setAttribute('inert', '')
+  send(room.guest, liveCommand(oldDocument, 2, 1))
+  await Promise.resolve()
+  const fresh = nativeDeck()
+  const newDeck = new WindowNode(fresh.doc)
+  newDeck.performance.getEntriesByType = () => [
+    { serverTiming: [{ name: 'forge-revision', description: '5' }] },
+  ]
+  nativeListener(newDeck, fresh)
+  room.frame.contentDocument = fresh.doc
+  room.frame.contentWindow = newDeck
+  await Promise.all(room.frame.dispatch('load'))
+  await Promise.resolve()
+  const newDocument = messages(room.parent, 'ready').at(-1)?.document
+  expect(newDocument).not.toBe(oldDocument)
+  expect(messages(room.parent, 'ready').at(-1)).toMatchObject({ document: newDocument, revision: 5 })
+  const baseline = messages(room.parent, 'live-position').length
+  old.show(1)
+  send(room.guest, liveCommand(oldDocument, 2, 2, 4))
+  send(room.guest, liveCommand(newDocument, 2, 2, 4))
+  send(room.guest, liveCommand(oldDocument, 2, 2, 5))
+  await Promise.resolve()
+  expect(newDeck.location.hash).toBe('')
+  expect(messages(room.parent, 'live-position')).toHaveLength(baseline)
+  send(room.guest, liveCommand(newDocument, 3, 1, 5))
+  await Promise.resolve()
+  expect(messages(room.parent, 'live-position').slice(baseline)).toEqual([
+    expect.objectContaining({ document: newDocument, revision: 5, index: 3, request: 1 }),
+  ])
 })
 
 test('live rapid next then back confirms the latest actual target after a delayed native transition', async () => {
@@ -680,6 +758,27 @@ test('live document receipt is required and must identify the actual canonical r
     ).toBe(false)
     expect(fixture.panes[0].classList.contains('active')).toBe(true)
   }
+})
+
+test('an unfragmented positional deck requests only the canonical numeric route and waits for its marker', async () => {
+  const sections = [
+    element('section', { class: 'slide active' }, 'One'),
+    element('section', { class: 'slide' }, 'Two'),
+  ]
+  const room = await mount(deckDocument(sections), { live: true })
+  const document = messages(room.parent, 'ready')[0]?.document
+  await Promise.resolve()
+  const baseline = messages(room.parent, 'live-position').length
+  send(room.guest, liveCommand(document, 2, 1))
+  await Promise.resolve()
+  expect(room.deck.location.hash).toBe('#2')
+  expect(messages(room.parent, 'live-position')).toHaveLength(baseline)
+  sections[0].classList.remove('active')
+  sections[1].classList.add('active')
+  await Promise.resolve()
+  expect(messages(room.parent, 'live-position').slice(baseline)).toEqual([
+    expect.objectContaining({ document, revision: 4, index: 2, request: 1 }),
+  ])
 })
 
 test('live positional routes retain the authored numeric syntax', async () => {

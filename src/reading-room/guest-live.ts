@@ -13,45 +13,37 @@ export const guestLiveSource = String.raw`
     const ids = model.slides.map((slide) => slide.el.id);
     const idMode = ids.length > 1 && ids.every((id) => id && !/^\/?\d+$/.test(id)) && new Set(ids).size === ids.length;
     const hashed = hashIndex(win.location.hash, model.slides);
-    const mode = hashed >= 0 ? hashModeOf(win.location.hash, model.slides) : idMode ? 'id' : null;
+    const positional = ids.length > 1 && ids.every((id) => !id) && !model.keyed && markerAt(model) >= 0;
+    const mode = hashed >= 0 ? hashModeOf(win.location.hash, model.slides) : idMode ? 'id' : positional ? 'index' : null;
     model.drivable = Boolean(model.reveal || mode);
     let last = 0;
     let wanted = null;
-    let scheduled = 0;
     let active = true;
     const current = () => active && room.frame.contentDocument === doc;
     const report = (index, request) => {
       const slide = model.slides[index];
       room.post({ forge: 1, type: 'live-position', ...scope, index: slide?.index || 0, key: slide?.key, request });
     };
-    const observe = () => {
-      if (!current()) return;
-      const index = liveIndex(model, win);
+    const sample = () => {
+      if (!current() || !model.slides.length) return;
+      const index = liveIndex(model);
       if (index < 0 || (wanted && index !== wanted.index - 1)) return;
       if (wanted || index !== model.current) report(index, wanted ? last : 0);
       model.current = index;
       wanted = null;
     };
-    const sample = () => {
-      if (!current() || scheduled || !model.slides.length) return;
-      scheduled = win.requestAnimationFrame(() => {
-        scheduled = 0;
-        observe();
-      });
-    };
-    const events = ['hashchange', 'animationstart', 'animationend', 'animationcancel', 'transitionrun', 'transitionstart', 'transitionend', 'transitioncancel', 'resize'];
+    // A native fragment event can prompt a fresh read but cannot confirm the position.
     const close = () => {
       if (!active) return;
       active = false;
-      if (scheduled) win.cancelAnimationFrame(scheduled);
-      for (const event of events) win.removeEventListener(event, sample, true);
+      win.removeEventListener('hashchange', sample);
       if (typeof model.reveal?.off === 'function') {
         try { model.reveal.off('slidechanged', sample); } catch { /* a deck may omit events */ }
       }
       report(-1, last);
     };
     if (model.slides.length) {
-      for (const event of events) win.addEventListener(event, sample, true);
+      win.addEventListener('hashchange', sample);
       if (typeof model.reveal?.on === 'function') {
         try { model.reveal.on('slidechanged', sample); } catch { /* a deck may omit events */ }
       }
@@ -77,17 +69,25 @@ export const guestLiveSource = String.raw`
         if (model.reveal) {
           const indices = model.reveal.getIndices?.(slide.el);
           model.reveal.slide(Number.isInteger(indices?.h) ? indices.h : slide.index - 1, indices?.v || 0);
-        } else changeLiveFragment(win, doc, hash);
+        } else changeLiveFragment(win, doc, model.slides, hash);
         sample();
       },
     };
   }
 
-  function changeLiveFragment(win, doc, hash) {
-    // Keep the native hashchange, but not the browser scrolling a deck to the ID as if it were a page anchor.
+  function changeLiveFragment(win, doc, slides, hash) {
     if (win.location.hash === hash) return;
     const anchor = doc.getElementById(hashValue(hash));
     if (!anchor) { win.location.hash = hash; return; }
+    const first = slides[0].el;
+    const position = win.getComputedStyle(first).position;
+    // A native anchor should scroll a flow deck. Only suppress that scroll for an explicit layout stack,
+    // with an identical layout origin before transforms; this says nothing about slide activation.
+    const stacked = (position === 'absolute' || position === 'fixed') && slides.every(({ el }) =>
+      el.parentElement === first.parentElement && el.offsetParent === first.offsetParent &&
+      el.offsetTop === first.offsetTop && el.offsetLeft === first.offsetLeft &&
+      win.getComputedStyle(el).position === position);
+    if (!stacked) { win.location.hash = hash; return; }
     const x = win.scrollX;
     const y = win.scrollY;
     const offsets = [];
@@ -105,7 +105,7 @@ export const guestLiveSource = String.raw`
     }
   }
 
-  function liveIndex(model, win) {
+  function liveIndex(model) {
     const reveal = model.reveal?.getCurrentSlide?.();
     if (reveal) return model.slides.findIndex((slide) => slide.el === reveal);
     const only = (matches) => {
@@ -118,40 +118,9 @@ export const guestLiveSource = String.raw`
       return found;
     };
     const marker = only((el) => markedCurrent(el, model.classes));
-    return marker >= 0 ? marker : only((el) => hasLiveContent(el, win));
-  }
-
-  function hasLiveContent(slide, win) {
-    // A slide's box can be on screen while all its actual content is still hidden.
-    const renderable = (style) => style.display !== 'none' && style.contentVisibility !== 'hidden' && style.opacity !== '0';
-    const clip = (el, style, rect) => {
-      if (style.overflowX === 'visible' && style.overflowY === 'visible') return rect;
-      const bounds = el.getBoundingClientRect();
-      return {
-        left: style.overflowX === 'visible' ? rect.left : Math.max(rect.left, bounds.left),
-        right: style.overflowX === 'visible' ? rect.right : Math.min(rect.right, bounds.right),
-        top: style.overflowY === 'visible' ? rect.top : Math.max(rect.top, bounds.top),
-        bottom: style.overflowY === 'visible' ? rect.bottom : Math.min(rect.bottom, bounds.bottom),
-      };
-    };
-    const visit = (el, style, rect) => {
-      if (!renderable(style) || rect.left >= rect.right || rect.top >= rect.bottom) return false;
-      if (style.visibility === 'visible' && (/^(IMG|SVG|CANVAS|VIDEO|IFRAME)$/i.test(el.tagName) ||
-          Array.prototype.some.call(el.childNodes, (node) => node.nodeType === 3 && node.textContent.trim()))) {
-        const box = el.getBoundingClientRect();
-        if (box.left < rect.right && box.right > rect.left && box.top < rect.bottom && box.bottom > rect.top &&
-            box.left < box.right && box.top < box.bottom) return true;
-      }
-      const inner = clip(el, style, rect);
-      for (const child of el.children) if (visit(child, win.getComputedStyle(child), inner)) return true;
-      return false;
-    };
-    let rect = { left: 0, top: 0, right: win.innerWidth, bottom: win.innerHeight };
-    for (let el = slide.parentElement; el; el = el.parentElement) {
-      const style = win.getComputedStyle(el);
-      if (!renderable(style)) return false;
-      rect = clip(el, style, rect);
-    }
-    return visit(slide, win.getComputedStyle(slide), rect);
+    if (marker >= 0) return marker;
+    // When the author makes all but one slide inert, the remaining slide is the active one.
+    // This is an activation signal, not a claim about occlusion or completed animation.
+    return model.slides.length > 1 ? only((el) => el.getAttribute('inert') === null) : -1;
   }
 `

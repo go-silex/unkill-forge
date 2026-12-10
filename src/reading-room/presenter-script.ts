@@ -1,7 +1,7 @@
 import { presenterLinkSource } from './presenter-link'
 import { liveWire, readyWire } from './wire'
 
-export const presenterScriptSource = "'sha256-S/WmQGTVxbQHm10RrKTPQVt90bjB6m86TQF1v1c7t2I='"
+export const presenterScriptSource = "'sha256-Vcdxj+zhXICLjRrVHGkosWmfTJjukEfz/Yv/QsvsdTA='"
 
 // The console (§11). Its frames receive only `goto`; notes come from the manage endpoint for the
 // revision on display and stay in this document.
@@ -129,15 +129,31 @@ const select = (m) => {
   place();
   render();
 };
+const resolveTarget = (target) => {
+  const clamp = (index) => Math.min(Math.max(index, 1), items().length);
+  if (typeof target === 'number') return clamp(target);
+  let index = clamp(target.base);
+  for (const move of target.moves)
+    index = clamp(typeof move === 'number' ? move : move.end ? items().length : index + move.step);
+  return index;
+};
 const navigate = (target) => {
-  const list = items();
-  if (!list.length || !drivable()) return;
-  const index = Math.min(Math.max(target, 1), list.length);
+  if (!items().length || !drivable()) return;
+  if (state.audience && state.model.revision !== state.audience.revision) {
+    if (typeof state.desired !== 'object') state.desired = { base: state.desired || state.index || 1, moves: [] };
+    state.desired.moves.push(target);
+    return;
+  }
+  const index = resolveTarget(typeof target === 'object' ? { base: state.desired || state.index || 1, moves: [target] } : target);
   if (index === state.desired) return;
   state.desired = index;
   const request = ++state.request;
   sendLocal(index, request);
   sendAudience(index, request);
+};
+const step = (amount) => {
+  if (state.audience && state.model?.revision !== state.audience.revision) return navigate({ step: amount });
+  navigate(Math.max((state.desired || state.index || 1) + amount, 1));
 };
 const position = (m) =>
   m.type === 'position' && Number.isSafeInteger(m.index) && m.index >= 0 && m.index <= 1000
@@ -154,7 +170,7 @@ const link = presenterLink(id, 'console', (linkState) => {
     state.audiencePending = 0;
     const local = state.local;
     select(local && state.model && local.document === state.document && local.revision === state.model.revision ? local : null);
-    state.desired = state.index;
+    state.desired = state.localPending ? state.localTarget : state.index;
   } else select(state.audience);
 }, (m) => {
   if (m.type === 'key' && steps.has(m.key)) return press(m.key);
@@ -212,7 +228,7 @@ addEventListener('message', (event) => {
     const matchingAudience = state.audience?.revision === m.revision ? state.audience : null;
     const wanted = state.desired || matchingAudience?.index;
     if (wanted && drivable()) {
-      state.desired = Math.min(wanted, items().length);
+      state.desired = resolveTarget(wanted);
       const request = ++state.request;
       sendLocal(state.desired, request);
       if (matchingAudience && matchingAudience.index !== state.desired && !state.audiencePending) sendAudience(state.desired, request);
@@ -241,14 +257,14 @@ addEventListener('message', (event) => {
   }
 });
 const steps = new Map([['ArrowRight', 1], ['ArrowDown', 1], ['PageDown', 1], [' ', 1], ['ArrowLeft', -1], ['ArrowUp', -1], ['PageUp', -1], ['Home', 0], ['End', 0]]);
-const press = (key) => navigate(key === 'Home' ? 1 : key === 'End' ? items().length : (state.desired || state.index || 1) + steps.get(key));
+const press = (key) => key === 'Home' ? navigate(1) : key === 'End' ? navigate({ end: true }) : step(steps.get(key));
 document.addEventListener('keydown', (event) => {
   if (event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented || !steps.has(event.key)) return;
   event.preventDefault();
   press(event.key);
 });
-document.getElementById('forge-presenter-previous').addEventListener('click', () => navigate((state.desired || state.index || 1) - 1));
-document.getElementById('forge-presenter-next-slide').addEventListener('click', () => navigate((state.desired || state.index || 1) + 1));
+document.getElementById('forge-presenter-previous').addEventListener('click', () => step(-1));
+document.getElementById('forge-presenter-next-slide').addEventListener('click', () => step(1));
 document.getElementById('forge-presenter-reset').addEventListener('click', () => {
   state.started = 0;
   view.timer.textContent = '0:00';

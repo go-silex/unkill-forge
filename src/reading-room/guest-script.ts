@@ -83,10 +83,10 @@ ${guestLiveSource}
     if (!live) win.addEventListener('hashchange', update);
     if (typeof MutationObserver === 'function') {
       room.observer = new MutationObserver(update);
-      room.observer.observe(doc.documentElement || doc.body, live ? {
-        attributes: true, subtree: true, childList: true, characterData: true,
-      } : {
-        attributes: true, subtree: true, attributeFilter: ['class', 'aria-current'],
+      room.observer.observe(doc.documentElement || doc.body, {
+        attributes: true,
+        subtree: true,
+        attributeFilter: live ? ['class', 'aria-current', 'inert'] : ['class', 'aria-current'],
       });
     }
     if (!live && model.reveal && typeof model.reveal.on === 'function') {

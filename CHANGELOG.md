@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- The presenter’s live frames play supported decks’ animations and update the position and notes only when the deck shows the requested slide. A deck that ignores live navigation is not forcibly reloaded.
+- The presenter’s live frames let decks play their own animations and update the position and notes only after the runtime confirms activation. A deck that ignores live navigation is not forcibly reloaded.
 
 ## v2.20.0 — 2026-12-10
 
