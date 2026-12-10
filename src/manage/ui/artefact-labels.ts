@@ -31,7 +31,6 @@ const en = {
   ownershipTransferred: 'Ownership transferred.',
   visibilityHelp:
     'Anyone can read public artefacts. For internal members, group grants can add to internal access.',
-  emptyShares: 'No active share links.',
   revokeAll: 'Revoke all',
   revokeAllTitle: 'Revoke all active share links?',
   revokeAllBody: (count: number) =>
@@ -71,7 +70,6 @@ const fr: typeof en = {
   ownershipTransferred: 'Propriété transférée.',
   visibilityHelp:
     'Tout le monde peut lire un artefact public. Pour les membres internes, les groupes peuvent donner plus de droits que l’accès interne seul.',
-  emptyShares: 'Aucun lien de partage actif.',
   revokeAll: 'Tout révoquer',
   revokeAllTitle: 'Révoquer tous les liens de partage actifs ?',
   revokeAllBody: (count) =>
