@@ -138,7 +138,7 @@ it('fills a missing gallery cover from the exact committed head without changing
     ],
   ])
   expect(await (await send(read)).text()).toContain(`src="${preview}"`)
-  expect(await (await owner.request('/artefacts')).text()).toContain(`src="${preview}"`)
+  expect(await (await owner.request('/artefacts?view=grid')).text()).toContain(`src="${preview}"`)
   await expectImage(await send(publicPreview), jpeg)
   const manageCover = await owner.request(preview, image)
   expect(manageCover.headers.get('Content-Disposition')).toBe('attachment')
@@ -258,7 +258,7 @@ it('rechecks live visibility, session policy and deletion when serving a generat
   await call('delete_artefact', { slug })
   expect((await send(publicPreview)).status).toBe(404)
   expect((await owner.request(preview, image)).status).toBe(404)
-  expect(await (await owner.request('/artefacts')).text()).not.toContain(`src="${preview}"`)
+  expect(await (await owner.request('/artefacts?view=grid')).text()).not.toContain(`src="${preview}"`)
 })
 
 it('never serves the previous cover or an in-flight render after the head changes', async () => {

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Manage opens the compact artefact list by default and remembers List or Grid. Search, filter by access or tag, and sort by last update or displayed title; the URL keeps these settings across pages. Clear filters returns an empty search to the full catalogue. Apply migration `0022` before activating the Worker; the previous Worker is compatible with the new index.
 - Artefact pages put Read and comment, the effective audience, the canonical address and the active share-link count up front. The current revision appears before history and files; advanced settings are grouped separately.
 
 ## v2.19.0 — 2026-12-10
