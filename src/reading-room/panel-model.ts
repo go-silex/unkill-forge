@@ -32,20 +32,19 @@ const arrange = (threads, places, filter, current) => {
   const listed = [];
   const orphaned = [];
   let here = 0;
-  let all = 0;
+  const all = threads.length;
+  const counts = { open: 0, resolved: 0 };
   for (const thread of threads) {
-    if (thread.status !== filter.status) continue;
     const place = places.get(thread.id);
-    if (place.kind === 'orphaned') {
-      orphaned.push(thread);
-      continue;
-    }
-    all += 1;
     const onSlide = place.kind === 'slide' && current !== null && place.index === current.index;
     if (onSlide) here += 1;
-    if (filter.where === 'all' || onSlide) listed.push(thread);
+    if (filter.where !== 'all' && !onSlide) continue;
+    counts[thread.status] += 1;
+    if (thread.status !== filter.status) continue;
+    if (place.kind === 'orphaned') orphaned.push(thread);
+    else listed.push(thread);
   }
-  return { listed, orphaned, here, all };
+  return { listed, orphaned, here, all, counts };
 };
 const slideTarget = (doc, current) => {
   const target = { type: 'slide', index: current.index, path: doc.path };
