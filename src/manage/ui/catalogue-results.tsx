@@ -10,7 +10,7 @@ import { roomPath } from '../../reading-room/paths'
 import { TagChips } from '../../tag-chips'
 import { artefactLabels } from './artefact-labels'
 import { catalogueScrollScript } from './catalogue-scroll'
-import { AudienceBadges, Fold, Table } from './page'
+import { AudienceBadges } from './page'
 
 export function CatalogueResults({
   artefacts,
@@ -20,6 +20,7 @@ export function CatalogueResults({
   view,
   next,
   empty,
+  clear,
 }: {
   artefacts: readonly CatalogueEntry[]
   previews: ReadonlySet<string>
@@ -28,6 +29,7 @@ export function CatalogueResults({
   view: GalleryView
   next: Child
   empty: string
+  clear?: string
 }) {
   const entries = artefacts.map((entry) => ({
     ...entry,
@@ -41,47 +43,54 @@ export function CatalogueResults({
     <div data-catalogue-feed={view}>
       <div data-catalogue-results="" tabindex={-1}>
         {!entries.length ? (
-          <p class="forge-empty">{empty}</p>
+          <p class="forge-empty">
+            {empty}
+            {clear !== undefined && (
+              <>
+                {' '}
+                <a href={clear}>{t('catalogueClear')}</a>
+              </>
+            )}
+          </p>
         ) : view === 'list' ? (
-          <Table
-            columns={[
-              t('title'),
-              { folded: t('slug') },
-              { folded: t('visibility') },
-              { folded: t('revision') },
-              { folded: t('updated') },
-            ]}
-          >
-            {entries.map(({ id, href, slug, title, preview, updated, badge, revision, tags }) => (
-              <tr data-artefact-id={id}>
-                <td title={title}>
-                  <a class="forge-catalogue-link" href={href}>
-                    {preview && <img class="forge-thumb" src={preview} alt="" loading="lazy" />}
-                    <span>{title}</span>
-                  </a>
-                  <a href={roomPath(slug)}>{artefactLabels(config).readingRoom}</a>
-                  <TagChips tags={tags} />
-                  <Fold>
-                    <code>{slug}</code>
-                  </Fold>
-                  <Fold>
-                    <span class="forge-catalogue-meta">
-                      <span>
-                        {updated} · v{revision}
-                      </span>
-                      {badge}
-                    </span>
-                  </Fold>
-                </td>
-                <td class="forge-col--folded" title={slug}>
-                  <code>{slug}</code>
-                </td>
-                <td class="forge-col--folded">{badge}</td>
-                <td class="forge-col--folded">v{revision}</td>
-                <td class="forge-col--folded">{updated}</td>
+          <table class="forge-table forge-catalogue-table">
+            <thead>
+              <tr>
+                <th scope="col">{t('title')}</th>
+                <th scope="col">{t('catalogueAccess')}</th>
+                <th scope="col" class="forge-catalogue-extra">
+                  {t('revision')}
+                </th>
+                <th scope="col" class="forge-catalogue-extra">
+                  {t('updated')}
+                </th>
+                <th scope="col">{t('actions')}</th>
               </tr>
-            ))}
-          </Table>
+            </thead>
+            <tbody>
+              {entries.map(({ id, href, slug, title, updated, badge, revision, tags }) => (
+                <tr data-artefact-id={id}>
+                  <td class="forge-catalogue-name">
+                    <a class="forge-catalogue-title" href={href}>
+                      <span>{title}</span>
+                    </a>
+                    <div class="forge-catalogue-secondary">
+                      <span>{slug}</span>
+                      <TagChips tags={tags} />
+                    </div>
+                  </td>
+                  <td class="forge-catalogue-access">{badge}</td>
+                  <td class="forge-catalogue-extra">v{revision}</td>
+                  <td class="forge-catalogue-extra">{updated}</td>
+                  <td class="forge-catalogue-action">
+                    <a href={roomPath(slug)} aria-label={`${t('catalogueRead')} — ${title}`}>
+                      {t('catalogueRead')}
+                    </a>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         ) : (
           <Gallery
             label={t('artefacts')}

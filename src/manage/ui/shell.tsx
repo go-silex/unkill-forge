@@ -55,7 +55,7 @@ export function ManageShell({
   const t = messages(config)
   const navigation = member.status === 'active' && (
     <>
-      <TraySearch label={t.tray.search} placeholder={t.tray.searchPlaceholder} />
+      {path !== '/artefacts' && <TraySearch label={t.tray.search} placeholder={t.tray.searchPlaceholder} />}
       <nav class="forge-nav" aria-label={t.navigation}>
         {navGroups.map(([group, links]) => {
           const visible = links.filter(

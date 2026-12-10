@@ -4,6 +4,8 @@ import { assetHeaders, fetchThemeAsset } from './brand-response'
 import { narrowShellStyle, presenterStyle, roomStyle, shellNavStyle, shellStyle } from './brand-shell'
 import { commentsStyle } from './comments-style'
 import type { Config } from './config'
+import { catalogueControlsStyle } from './manage/ui/catalogue-controls-style'
+import { catalogueStyle } from './manage/ui/catalogue-style'
 
 const darkTokens = `
     --forge-page: #14161d;
@@ -298,6 +300,8 @@ const style = `
     :where(.forge-table td:has(.forge-action)) { white-space: normal }
     :where(.forge-table td) > .forge-row-actions { flex-wrap: wrap }
   }
+  ${catalogueStyle}
+  ${catalogueControlsStyle}
   @media (max-width: 30rem) {
     .forge-copy { flex-direction: column }
     :where(.forge-sheet__actions) > .forge-button { flex: 1 1 100%; justify-content: center }

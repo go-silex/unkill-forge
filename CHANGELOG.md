@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Manage opens the compact artefact list by default and remembers List or Grid. Search, filter by access or tag, and sort by last update or title; the URL keeps these settings across pages. Clear filters returns an empty search to the full catalogue.
+
 ## v2.19.0 — 2026-12-10
 
 - Admins see each member's last sign-in in Manage › Members, as a relative date with the exact time on hover. Sign-in and silent revalidation both advance it.

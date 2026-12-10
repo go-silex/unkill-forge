@@ -1,0 +1,95 @@
+import { z } from 'zod'
+import { catalogueCounts, searchArtefacts } from '../../core/catalogue'
+import { galleryPreviewSlugs } from '../../core/gallery-previews'
+import type { BrowserSession, Member } from '../../core/index'
+import type { AdminTranslate } from '../../i18n'
+import { manageError } from '../access'
+import { CatalogueControls } from './catalogue-controls'
+import { CatalogueResults } from './catalogue-results'
+import { catalogueView, isCatalogueView } from './catalogue-view'
+import { page, pageLink, type UiContext } from './page'
+
+export const cataloguePath = '/artefacts'
+const access = z.enum(['private', 'internal', 'groups', 'shared', 'public'])
+const url = (params: URLSearchParams) => (params.size ? `${cataloguePath}?${params}` : cataloguePath)
+const noPreviews: ReadonlySet<string> = new Set()
+
+export async function cataloguePage(c: UiContext, session: BrowserSession, actor: Member, t: AdminTranslate) {
+  const { config } = c.env
+  const { searchParams } = new URL(c.req.url)
+  const visibility = searchParams.get('visibility')
+  const { data: selected, success } = access.safeParse(visibility)
+  if (visibility && !success) return manageError(config, 400, t('malformed'), { home: cataloguePath })
+  const cursor = searchParams.get('cursor') ?? undefined
+  const rawView = searchParams.get('view')
+  const explicitView = isCatalogueView(rawView) ? rawView : undefined
+  const view = catalogueView(c.req.raw, explicitView)
+  const [{ artefacts, query: q, tag, sort, continued, nextCursor }, counts] = await Promise.all([
+    searchArtefacts(c.env, actor, searchParams, selected, cursor),
+    catalogueCounts(c.env, actor),
+  ])
+  const previews =
+    view === 'grid' && artefacts.length
+      ? await galleryPreviewSlugs(
+          c.env,
+          artefacts.map(({ slug }) => slug),
+          actor,
+        )
+      : noPreviews
+  const params = new URLSearchParams()
+  if (sort === 'title' || searchParams.get('sort') === 'recent') params.set('sort', sort)
+  const unfiltered = new URLSearchParams(params)
+  if (explicitView) unfiltered.set('view', explicitView)
+  if (q) params.set('q', q)
+  if (selected) params.set('visibility', selected)
+  if (tag) params.set('tag', tag)
+  const viewParams = new URLSearchParams(params)
+  if (continued && cursor) viewParams.set('cursor', cursor)
+  // Pin the rendered view on continuation links, even if another tab changes the cookie.
+  const nextParams = new URLSearchParams(params)
+  nextParams.set('view', view)
+  if (nextCursor) nextParams.set('cursor', nextCursor)
+  const emptyCatalogue = counts?.all === 0
+  const filtered = !!(q || selected || tag)
+  const empty = emptyCatalogue
+    ? 'catalogueEmpty'
+    : nextCursor
+      ? 'noNewMatches'
+      : filtered
+        ? 'noResults'
+        : continued
+          ? 'noMoreResults'
+          : 'catalogueEmpty'
+  return page(
+    c,
+    session,
+    t('artefacts'),
+    <>
+      <CatalogueControls
+        path={cataloguePath}
+        config={config}
+        t={t}
+        q={q}
+        access={selected}
+        choices={access.options}
+        counts={counts}
+        tag={tag}
+        sort={sort}
+        view={view}
+        explicitView={explicitView}
+        viewReturn={url(viewParams)}
+        shown={artefacts.length}
+      />
+      <CatalogueResults
+        artefacts={artefacts}
+        previews={previews}
+        config={config}
+        t={t}
+        view={view}
+        next={nextCursor ? pageLink(url(nextParams), t('next')) : null}
+        empty={t(empty)}
+        clear={filtered && !emptyCatalogue ? url(unfiltered) : undefined}
+      />
+    </>,
+  )
+}
