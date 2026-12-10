@@ -1,7 +1,8 @@
 import { presenterLinkSource } from './presenter-link'
+import { presenterPreviewSource } from './presenter-preview'
 import { readyWire, slideWire } from './wire'
 
-export const presenterScriptSource = "'sha256-+5EwvXQffE5Xm2VFcspyv+OjK1OMRnfnCg6IypLSzbA='"
+export const presenterScriptSource = "'sha256-vFjX8h2pbRve+VT1RtS+ei6bEjy6XsP6Hi0W2WffysA='"
 
 // The console (§11). The next slide frame receives a revision-bound preview request;
 // notes come from the manage endpoint and stay in this document.
@@ -9,6 +10,7 @@ export const presenterScript = `(() => {
 ${readyWire}
 ${slideWire}
 ${presenterLinkSource}
+${presenterPreviewSource}
 const root = document.getElementById('forge-presenter');
 const text = root.dataset;
 const current = document.getElementById('forge-room-guest');
@@ -17,31 +19,25 @@ const readOrigin = new URL(current.src).origin;
 const view = {};
 for (const name of ['position', 'hint', 'clock', 'timer', 'link', 'warning', 'next-box', 'preview-unavailable', 'slide-notes', 'global-notes'])
   view[name] = document.getElementById('forge-presenter-' + name);
+const preview = presenterPreview(next, view['preview-unavailable'], readOrigin);
 const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
 const state = {
-  model: null, nextReady: null, index: 0, key: undefined, routeOnly: false, awaiting: 0, generation: 0, attestedRevision: 0, shown: 0, nextShown: 0, token: 0, pending: null, audience: 0, reloaded: 0, minRevision: 0,
+  model: null, nextReady: null, index: 0, key: undefined, routeOnly: false, awaiting: 0, generation: 0, attestedRevision: 0, shown: 0, nextShown: 0, audience: 0, reloaded: 0, minRevision: 0,
   viewport: { width: 1280, height: 720 }, settle: 0, held: null, hold: 0, started: 0, notes: new Map(),
 };
 const fill = (template, values) => template.replace(/\\{(\\w+)\\}/g, (_, name) => String(values[name]));
 const items = () => (state.model ? (state.model.slides.length ? state.model.slides : state.model.anchors) : []);
 const drivable = () => Boolean(state.model) && (state.model.slides.length ? state.model.drivable : state.model.anchors.length > 0);
 const invalidate = () => {
-  state.pending = null;
   state.nextShown = 0;
-  next.style.opacity = '0';
-  next.style.position = 'fixed';
-  view['preview-unavailable'].hidden = true;
+  preview.reset();
 };
 const command = (frame, index) => {
   const item = items()[index - 1];
   if (!item || !frame.contentWindow) return;
   const message = state.model.slides.length ? { forge: 1, type: 'goto', index } : { forge: 1, type: 'goto', anchor: item.id };
-  if (frame === next && state.model.slides.length) {
-    state.pending = { token: ++state.token, revision: state.model.revision, index };
-    message.preview = state.pending.token;
-    message.revision = state.pending.revision;
-  }
-  frame.contentWindow.postMessage(message, readOrigin);
+  if (frame === next) preview.request(message, state.model.slides.length ? state.model.revision : 0);
+  else frame.contentWindow.postMessage(message, readOrigin);
 };
 const place = () => {
   if (!state.model) return;
@@ -60,10 +56,6 @@ const place = () => {
   if (state.model.revision >= state.minRevision && state.nextReady && state.nextReady.revision === state.model.revision && state.nextReady.path === state.model.path) {
     command(next, state.index + 1);
     state.nextShown = state.index + 1;
-    if (!state.model.slides.length) {
-      next.style.opacity = '';
-      next.style.position = '';
-    }
   }
 };
 const resize = () => {
@@ -259,15 +251,7 @@ addEventListener('message', (event) => {
     invalidate();
     state.nextReady = { path: event.data.path, revision: event.data.revision };
     place();
-  } else if (event.source === next.contentWindow && event.origin === readOrigin && state.pending &&
-      event.data?.forge === 1 && (event.data.type === 'preview' || event.data.type === 'preview-unavailable') &&
-      event.data.token === state.pending.token && event.data.revision === state.pending.revision &&
-      event.data.index === state.pending.index) {
-    state.pending = null;
-    next.style.position = '';
-    if (event.data.type === 'preview') next.style.opacity = '';
-    else view['preview-unavailable'].hidden = false;
-  } else if (slide(event, readOrigin, current.contentWindow)) {
+  } else if (!preview.accept(event) && slide(event, readOrigin, current.contentWindow)) {
     state.shown = event.data.index;
     if (!link.linked() && state.model && state.model.revision >= state.minRevision &&
         (!state.awaiting || state.awaiting === event.data.index)) {
