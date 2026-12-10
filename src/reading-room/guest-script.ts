@@ -74,33 +74,37 @@ ${guestHighlightSource}
     if (model.reveal && typeof model.reveal.on === 'function') {
       try { model.reveal.on('slidechanged', () => emit(room)); } catch { /* a deck may omit events */ }
     }
-    doc.addEventListener('selectionchange', () => postSelection(room));
+    let before;
+    let selectionStart;
+    let selectionChanged = false;
+    const sameSelection = (selection) => before && selection &&
+      before.anchor === selection.anchorNode && before.anchorOffset === selection.anchorOffset &&
+      before.focus === selection.focusNode && before.focusOffset === selection.focusOffset;
+    doc.addEventListener('selectionchange', () => {
+      if (before && !selectionChanged && !sameSelection(win.getSelection())) selectionChanged = true;
+      postSelection(room);
+    });
     if (model.slides.length) {
-      let before;
-      let dragged = false;
-      win.addEventListener('pointerdown', (event) => {
+      win.addEventListener('pointerdown', () => {
         const selection = win.getSelection();
         before = selection?.isCollapsed === false ? {
           anchor: selection.anchorNode, anchorOffset: selection.anchorOffset,
           focus: selection.focusNode, focusOffset: selection.focusOffset,
-          id: event.pointerId, x: event.clientX, y: event.clientY,
         } : null;
-        dragged = false;
+        selectionStart = null;
+        selectionChanged = false;
       }, true);
-      win.addEventListener('pointermove', (event) => {
-        if (before && event.pointerId === before.id &&
-            (Math.abs(event.clientX - before.x) > 2 || Math.abs(event.clientY - before.y) > 2)) dragged = true;
+      win.addEventListener('selectstart', (event) => {
+        if (before) selectionStart = event;
       }, true);
       win.addEventListener('click', (event) => {
         if (!event.detail) return;
         const selection = win.getSelection();
-        const previous = before;
+        // Browsers can keep the old range through a plain click, or coalesce a re-selection's changes.
+        const keptRange = event.detail === 1 && !selectionChanged &&
+          (!selectionStart || selectionStart.defaultPrevented) && sameSelection(selection);
         before = null;
-        if (selection?.isCollapsed !== false) return;
-        // A later simple click can leave the old range in place until the click default runs.
-        if (event.detail === 1 && !dragged && previous &&
-            previous.anchor === selection.anchorNode && previous.anchorOffset === selection.anchorOffset &&
-            previous.focus === selection.focusNode && previous.focusOffset === selection.focusOffset) return;
+        if (selection?.isCollapsed !== false || keptRange) return;
         event.preventDefault();
         event.stopImmediatePropagation();
       }, true);

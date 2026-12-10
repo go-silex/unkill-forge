@@ -294,8 +294,7 @@ class DocumentNode {
 type GuestMessage = { type: string } & Record<string, unknown>
 type MessageEventLike = { data: unknown; origin: string; source: WindowNode }
 type ClickEventLike = { detail: number; preventDefault: () => void; stopImmediatePropagation: () => void }
-type PointerEventLike = { pointerId: number; clientX: number; clientY: number }
-type WindowEventLike = MessageEventLike | ClickEventLike | PointerEventLike
+type WindowEventLike = MessageEventLike | ClickEventLike | { defaultPrevented: boolean }
 
 class WindowNode {
   document: DocumentNode
@@ -635,8 +634,7 @@ test('a pointer click after selecting text stays on its slide, but a plain click
     })
     if (!stopped) room.deck.location.hash = '#two'
   }
-  const pointer = { pointerId: 1, clientX: 10, clientY: 10 }
-  room.deck.dispatch('pointerdown', pointer)
+  room.deck.dispatch('pointerdown')
   select(room.deck, node, 0, passage.length)
   room.doc.dispatch('selectionchange')
   deckClick()
@@ -646,13 +644,21 @@ test('a pointer click after selecting text stays on its slide, but a plain click
     slide: { index: 1 },
   })
 
-  room.deck.dispatch('pointerdown', pointer)
-  room.deck.dispatch('pointermove', { ...pointer, clientX: 85 })
+  room.deck.dispatch('pointerdown')
+  room.deck.dispatch('selectstart', { defaultPrevented: false })
   select(room.deck, node, 0, passage.length)
   deckClick()
   expect(messages(room.parent, 'slide').at(-1)?.index).toBe(1)
 
-  room.deck.dispatch('pointerdown', pointer)
+  room.deck.dispatch('pointerdown')
+  select(room.deck, node, 0, passage.length - 1)
+  room.doc.dispatch('selectionchange')
+  select(room.deck, node, 0, passage.length)
+  deckClick()
+  expect(messages(room.parent, 'slide').at(-1)?.index).toBe(1)
+
+  room.deck.dispatch('pointerdown')
+  room.deck.dispatch('pointermove')
   deckClick()
   expect(messages(room.parent, 'slide').at(-1)?.index).toBe(2)
 
@@ -662,7 +668,7 @@ test('a pointer click after selecting text stays on its slide, but a plain click
 
   room.deck.location.hash = '#one'
   select(room.deck, node, 0, 0)
-  room.deck.dispatch('pointerdown', pointer)
+  room.deck.dispatch('pointerdown')
   deckClick()
   expect(messages(room.parent, 'slide').at(-1)?.index).toBe(2)
 })
