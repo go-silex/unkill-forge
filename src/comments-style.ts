@@ -11,9 +11,10 @@ export const commentsStyle = `
   .forge-comments__filter > label:has(input:checked) { border-color: var(--forge-accent); background: var(--forge-page) }
   .forge-comments__filter > label:focus-within { outline: 2px solid var(--forge-accent); outline-offset: 2px }
   .forge-comments__composer [data-selection] { max-height: 5em; overflow: auto }
-  .forge-comments__composer-footer { display: flex; flex-wrap: wrap; align-items: end; gap: var(--forge-space) }
-  .forge-comments__composer-footer label { display: grid; flex: 1 1 8rem; min-width: 0; gap: calc(.5 * var(--forge-space)); color: var(--forge-muted); font-size: var(--forge-text-small) }
-  .forge-comments__composer-footer select { width: 100%; min-width: 0; font: inherit; color: var(--forge-ink) }
+  .forge-comments__composer-footer { display: grid; gap: var(--forge-space) }
+  .forge-comments__composer-footer label { display: grid; gap: calc(.5 * var(--forge-space)); color: var(--forge-muted); font-size: var(--forge-text-small) }
+  .forge-comments__composer-footer label > select { width: 100%; min-width: 0; padding-inline: var(--forge-space) calc(2 * var(--forge-space)); font: inherit; color: var(--forge-ink) }
+  .forge-comments__composer-footer button { justify-self: end }
   .forge-comments__composer-footer select:disabled { opacity: 1 }
   .forge-comment__actions .forge-button, .forge-thread__actions .forge-button { color: var(--forge-muted); font-size: var(--forge-text-small) }
   .forge-comments textarea { inline-size: 100%; resize: vertical }

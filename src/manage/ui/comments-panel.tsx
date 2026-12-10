@@ -62,7 +62,7 @@ export function CommentsPanel({ config, slug }: { config: Config; slug: string }
         <h3>{labels.composer}</h3>
         <label>
           {labels.body}
-          <textarea name="body" rows={4} maxlength={5000} required />
+          <textarea name="body" rows={3} maxlength={5000} required />
         </label>
         <blockquote class="forge-thread__quote" data-selection="" hidden />
         <div class="forge-comments__composer-footer">
