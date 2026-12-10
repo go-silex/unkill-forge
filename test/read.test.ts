@@ -657,7 +657,7 @@ it('serves current raster previews without exposing private artefacts or active 
   const publicGallery = await (await send(read)).text()
   expect(src(publicGallery, 'private')).toBeUndefined()
   const publicImage = new URL(src(publicGallery, 'public') ?? '/missing-image', read)
-  const catalogue = await (await viewer.request('/artefacts')).text()
+  const catalogue = await (await viewer.request('/artefacts?view=grid')).text()
   const privateImage = new URL(src(catalogue, 'private') ?? '/missing-image', manage)
 
   const image = { headers: { 'Sec-Fetch-Site': 'same-origin', 'Sec-Fetch-Dest': 'image' } }

@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 import { panelModelSource } from '../src/reading-room/panel-model.ts'
+import { commentsPanelScript } from '../src/reading-room/panel-script.ts'
 import { panelWireSource } from '../src/reading-room/panel-wire.ts'
 
 type Target = Record<string, unknown> | null
@@ -25,7 +26,13 @@ const panel = new Function(
     places: Map<string, Place>,
     filter: { where: string; status: string },
     current: { index: number } | null,
-  ): { listed: Thread[]; orphaned: Thread[]; here: number; all: number }
+  ): {
+    listed: Thread[]
+    orphaned: Thread[]
+    here: number
+    all: number
+    counts: { open: number; resolved: number }
+  }
   may(viewer: Viewer, action: string, comment: Partial<Thread>): boolean
   replyId(thread: { id: string; deleted?: true; replies: { id: string }[] }): string | null
   slideTarget(doc: { path: string }, current: { index: number; key?: string }): Record<string, unknown>
@@ -124,7 +131,9 @@ test('a thread shows where the guest re-anchored it, never at its stored positio
     kind: 'artefact',
   })
 
-  const threads = [keyed, quoted, gone, lostDocument, otherDocument, whole]
+  const resolvedSlide: Thread = { id: 'g', status: 'resolved', target: { slide: { index: 3 } } }
+  const resolvedOrphan: Thread = { id: 'h', status: 'resolved', target: { slide: { index: 9 } } }
+  const threads = [keyed, quoted, gone, lostDocument, otherDocument, whole, resolvedSlide, resolvedOrphan]
   const places = new Map<string, Place>([
     ['a', { kind: 'slide', index: 3 }],
     ['b', { kind: 'slide', index: 2 }],
@@ -132,19 +141,37 @@ test('a thread shows where the guest re-anchored it, never at its stored positio
     ['d', { kind: 'orphaned' }],
     ['e', { kind: 'elsewhere', path: 'notes.html' }],
     ['f', { kind: 'artefact' }],
+    ['g', { kind: 'slide', index: 3 }],
+    ['h', { kind: 'orphaned' }],
   ])
   const ids = (list: Thread[]) => list.map(({ id }) => id)
   const onSlide = panel.arrange(threads, places, { where: 'slide', status: 'open' }, { index: 3 })
-  expect([ids(onSlide.listed), ids(onSlide.orphaned), onSlide.here, onSlide.all]).toEqual([
+  expect([ids(onSlide.listed), ids(onSlide.orphaned), onSlide.here, onSlide.all, onSlide.counts]).toEqual([
     ['a'],
-    ['c', 'd'],
-    1,
-    3,
+    [],
+    2,
+    8,
+    { open: 1, resolved: 1 },
+  ])
+  const resolvedHere = panel.arrange(threads, places, { where: 'slide', status: 'resolved' }, { index: 3 })
+  expect([ids(resolvedHere.listed), resolvedHere.here, resolvedHere.all, resolvedHere.counts]).toEqual([
+    ['g'],
+    2,
+    8,
+    { open: 1, resolved: 1 },
   ])
   const all = panel.arrange(threads, places, { where: 'all', status: 'open' }, { index: 3 })
-  expect(ids(all.listed)).toEqual(['a', 'b', 'f'])
-  expect(ids(panel.arrange(threads, places, { where: 'all', status: 'resolved' }, null).listed)).toEqual([
-    'e',
+  expect([ids(all.listed), ids(all.orphaned), all.counts]).toEqual([
+    ['a', 'b', 'f'],
+    ['c', 'd'],
+    { open: 5, resolved: 3 },
+  ])
+  const resolved = panel.arrange(threads, places, { where: 'all', status: 'resolved' }, null)
+  expect([ids(resolved.listed), ids(resolved.orphaned), resolved.counts, resolved.all]).toEqual([
+    ['e', 'g'],
+    ['h'],
+    { open: 5, resolved: 3 },
+    8,
   ])
   expect(panel.arrange(threads, places, { where: 'slide', status: 'open' }, null).listed).toEqual([])
 })
@@ -167,4 +194,117 @@ test('controls mirror the comment rules for authors, editors and managers', () =
   expect(panel.may(viewer('author', 'manager'), 'delete', { ...comment, deleted: true })).toBe(false)
   expect(panel.replyId({ id: 'root', replies: [] })).toBe('root')
   expect(panel.replyId({ id: 'root', deleted: true, replies: [{ id: 'r1' }, { id: 'r2' }] })).toBe('r2')
+})
+
+test('guest readiness before comments load cannot change the first internal audience', async () => {
+  const listeners: Record<string, (event: unknown) => void> = {}
+  const frameWindow = { postMessage() {} }
+  const frame = { src: readOrigin, contentWindow: frameWindow }
+  const choices: Record<string, { checked?: boolean }> = {
+    'forge-comments-where:slide': {},
+    'forge-comments-where:all': { checked: true },
+    'forge-comments-status:open': { checked: true },
+  }
+  const targetOptions: Record<string, { disabled: boolean }> = {
+    artefact: { disabled: false },
+    slide: { disabled: true },
+    selection: { disabled: true },
+  }
+  const target = {
+    value: 'artefact',
+    querySelector: (selector: string) => targetOptions[selector.match(/value="([^"]+)"/)?.[1] ?? ''],
+    get selectedOptions() {
+      return [targetOptions[this.value]]
+    },
+  }
+  const scope = { value: 'internal', querySelector: () => ({}) }
+  const enabled = Promise.withResolvers<void>()
+  const button = {
+    value: true,
+    get disabled() {
+      return this.value
+    },
+    set disabled(value: boolean) {
+      this.value = value
+      if (!value) enabled.resolve()
+    },
+  }
+  const form = {
+    elements: { 'forge-comment-target': target, 'forge-comment-scope': scope, body: { value: 'Hello' } },
+    querySelector: () => button,
+  }
+  const node = () => ({ hidden: false, textContent: '', children: [], replaceChildren() {} })
+  const nodes: Record<string, unknown> = {
+    '.forge-comments__threads': node(),
+    '.forge-comments__empty': node(),
+    '.forge-comments__orphans': node(),
+    '.forge-comments__orphans ol': node(),
+    '.forge-comments__error': node(),
+    '.forge-comments__status': node(),
+    '.forge-comments__composer': form,
+    '[data-selection]': node(),
+    '[data-filter="where"]': node(),
+  }
+  const root = {
+    dataset: {
+      labels: JSON.stringify({ loading: 'Loading', slide: 'Slide {n}', errors: {} }),
+      endpoint: '/comments',
+    },
+    querySelector(selector: string) {
+      if (nodes[selector]) return nodes[selector]
+      const radio = selector.match(/input\[name="([^"]+)"\](?::checked|\[value="([^"]+)"\])/)
+      if (radio) return choices[`${radio[1]}:${radio[2] || (radio[1].endsWith('where') ? 'all' : 'open')}`]
+      if (selector.startsWith('[data-count=')) return node()
+      throw new Error(`Unexpected selector: ${selector}`)
+    },
+    addEventListener(type: string, handler: (event: unknown) => void) {
+      listeners[type] = handler
+    },
+    setAttribute() {},
+    removeAttribute() {},
+  }
+  const document = {
+    getElementById: (id: string) => (id === 'forge-comments-panel' ? root : frame),
+    querySelectorAll: () => [],
+  }
+  const window = {
+    addEventListener(type: string, handler: (event: unknown) => void) {
+      listeners[type] = handler
+    },
+  }
+  const get = Promise.withResolvers<{ ok: boolean; json: () => Promise<unknown> }>()
+  let posted: unknown
+  const fetch = (_url: string, init: { method: string; body: string }) => {
+    if (init.method === 'GET') return get.promise
+    posted = JSON.parse(init.body)
+    return Promise.withResolvers<never>().promise
+  }
+  new Function('document', 'window', 'fetch', commentsPanelScript)(document, window, fetch)
+  listeners.message({
+    source: frameWindow,
+    origin: readOrigin,
+    data: {
+      forge: 1,
+      type: 'ready',
+      path: 'index.html',
+      revision: 1,
+      drivable: false,
+      keyed: false,
+      slides: [],
+      anchors: [],
+    },
+  })
+  expect(button.disabled).toBe(true)
+  get.resolve({
+    ok: true,
+    json: async () => ({
+      viewer: { id: 'member', affiliation: 'internal', access: 'reader' },
+      threads: [],
+      missingPaths: [],
+    }),
+  })
+  await enabled.promise
+  expect(button.disabled).toBe(false)
+  listeners.submit({ preventDefault() {}, target: form })
+  expect(posted).toMatchObject({ action: 'add', body: 'Hello', scope: 'internal' })
 })

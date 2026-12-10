@@ -55,14 +55,18 @@ it('gives an external group reader precisely its private artefact and keeps exis
   expect(await own('create_share_link', { slug: hidden })).toMatchObject({ id: expect.any(String) })
 
   const ownerPage = await page(owner, detail(slug))
-  expect(ownerPage).toContain('>Groups<')
-  expect(ownerPage).toContain('partner-review reader')
+  expect(ownerPage).toContain('Effective audience')
+  expect(ownerPage).toMatch(/<summary>Manage audience<\/summary>[\s\S]*?partner-review reader/)
   expect(ownerPage).toContain('Secret link label')
   const guestPage = await page(guest.browser, detail(slug))
   expect(guestPage).toContain(`href="${canonical(slug)}"`)
   expect(guestPage).toContain('<code>partner-review</code> · Reader')
-  expect(guestPage).toContain('Internal access: None')
-  expect(guestPage).not.toMatch(/Secret link label|create-share|other-review|name="(?:groups|grantSnapshot)"/)
+  expect(guestPage).toContain('1 active share link')
+  expect(guestPage).toContain('<dt>Your access</dt><dd>Reader</dd>')
+  expect(guestPage).toContain('<dt>Internal access</dt><dd>None</dd>')
+  expect(guestPage).not.toMatch(
+    /Secret link label|create-share|reveal-share|revoke-share|other-review|name="(?:groups|grantSnapshot)"/,
+  )
   expect(guestPage).not.toContain(share.url)
   expect((await guest.browser.request(`${detail(slug)}/share-links/${share.id}`)).status).toBe(404)
   expect(listed(await page(owner, catalogue('visibility=groups&q=brief')))).toEqual([hidden, slug])

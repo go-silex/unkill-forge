@@ -1,4 +1,4 @@
-export const catalogueScrollScriptSource = "'sha256-dWrsf/FRx1v7Rmi1Aej9Q7WaZ1wsIVzjMQ6wYyJvM5I='"
+export const catalogueScrollScriptSource = "'sha256-KlmC7Qda4W8Rah4seq5ymAwwgNE0qJSNO+XqygWBTL4='"
 
 // The Manage CSP test hashes the exact script emitted in a catalogue response.
 export const catalogueScrollScript = `(() => {
@@ -9,6 +9,8 @@ export const catalogueScrollScript = `(() => {
   const selector = feed.dataset.catalogueFeed === 'list' ? '.forge-table tbody' : '.forge-gallery';
   const itemLink = (item) => item?.querySelector('a[href]');
   const shown = new Map(Array.from(results.querySelectorAll('[data-artefact-id]'), (item) => [item.dataset.artefactId, item]));
+  const count = document.querySelector('[data-catalogue-count]');
+  const number = new Intl.NumberFormat(document.documentElement.lang || undefined);
   let busy = false;
   const observer = new IntersectionObserver(async (entries) => {
     if (!entries.at(-1)?.isIntersecting || busy) return;
@@ -44,6 +46,7 @@ export const catalogueScrollScript = `(() => {
           shown.set(id, item);
         }
       }
+      if (count) count.textContent = number.format(shown.size);
       if (document.activeElement === link) {
         if (firstAppended) {
           itemLink(firstAppended)?.focus({ preventScroll: true });

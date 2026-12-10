@@ -6,6 +6,10 @@ const en = {
   roomLoading: 'Loading document…',
   roomReady: 'Document ready',
   roomPanel: 'Comments',
+  roomBack: 'Back to artefacts',
+  roomDetails: 'Details',
+  roomUnavailable: 'The document is taking longer than expected to load.',
+  roomRetry: 'Try again',
   roomEmpty: 'No comments yet.',
   internal: 'Internal',
   groups: 'Groups',
@@ -31,7 +35,6 @@ const en = {
   ownershipTransferred: 'Ownership transferred.',
   visibilityHelp:
     'Anyone can read public artefacts. For internal members, group grants can add to internal access.',
-  emptyShares: 'No active share links.',
   revokeAll: 'Revoke all',
   revokeAllTitle: 'Revoke all active share links?',
   revokeAllBody: (count: number) =>
@@ -46,6 +49,10 @@ const fr: typeof en = {
   roomLoading: 'Chargement du document…',
   roomReady: 'Document prêt',
   roomPanel: 'Commentaires',
+  roomBack: 'Retour aux artefacts',
+  roomDetails: 'Détails',
+  roomUnavailable: 'Le chargement du document prend plus de temps que prévu.',
+  roomRetry: 'Réessayer',
   roomEmpty: 'Aucun commentaire pour le moment.',
   internal: 'Interne',
   groups: 'Groupes',
@@ -71,7 +78,6 @@ const fr: typeof en = {
   ownershipTransferred: 'Propriété transférée.',
   visibilityHelp:
     'Tout le monde peut lire un artefact public. Pour les membres internes, les groupes peuvent donner plus de droits que l’accès interne seul.',
-  emptyShares: 'Aucun lien de partage actif.',
   revokeAll: 'Tout révoquer',
   revokeAllTitle: 'Révoquer tous les liens de partage actifs ?',
   revokeAllBody: (count) =>

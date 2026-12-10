@@ -129,7 +129,41 @@ ${guestPreviewSource}
     if (model.reveal && typeof model.reveal.on === 'function') {
       try { model.reveal.on('slidechanged', () => emit(room)); } catch { /* a deck may omit events */ }
     }
-    doc.addEventListener('selectionchange', () => postSelection(room));
+    let before;
+    let selectionStart;
+    let selectionChanged = false;
+    const sameSelection = (selection) => before && selection &&
+      before.anchor === selection.anchorNode && before.anchorOffset === selection.anchorOffset &&
+      before.focus === selection.focusNode && before.focusOffset === selection.focusOffset;
+    doc.addEventListener('selectionchange', () => {
+      if (before && !selectionChanged && !sameSelection(win.getSelection())) selectionChanged = true;
+      postSelection(room);
+    });
+    if (model.slides.length) {
+      win.addEventListener('pointerdown', () => {
+        const selection = win.getSelection();
+        before = selection?.isCollapsed === false ? {
+          anchor: selection.anchorNode, anchorOffset: selection.anchorOffset,
+          focus: selection.focusNode, focusOffset: selection.focusOffset,
+        } : null;
+        selectionStart = null;
+        selectionChanged = false;
+      }, true);
+      win.addEventListener('selectstart', (event) => {
+        if (before) selectionStart = event;
+      }, true);
+      win.addEventListener('click', (event) => {
+        if (!event.detail) return;
+        const selection = win.getSelection();
+        // Browsers can keep the old range through a plain click, or coalesce a re-selection's changes.
+        const keptRange = event.detail === 1 && !selectionChanged &&
+          (!selectionStart || selectionStart.defaultPrevented) && sameSelection(selection);
+        before = null;
+        if (selection?.isCollapsed !== false || keptRange) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }, true);
+    }
   }
   window.addEventListener('message', (event) => {
     if (event.source !== window.parent || event.origin !== room.manageOrigin) return;

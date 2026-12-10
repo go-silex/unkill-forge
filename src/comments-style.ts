@@ -6,6 +6,17 @@ export const commentsStyle = `
   .forge-comments legend { padding: 0; margin-block-end: calc(.5 * var(--forge-space)); color: var(--forge-muted); font-size: var(--forge-text-small) }
   .forge-comments fieldset > label { display: flex; align-items: center; gap: calc(.5 * var(--forge-space)); cursor: pointer }
   .forge-comments input[type="radio"] { flex: none; min-height: 0; margin: 0; padding: 0; accent-color: var(--forge-accent) }
+  .forge-comments .forge-comments__filter { gap: calc(.5 * var(--forge-space)) }
+  .forge-comments__filter > label { padding: calc(.5 * var(--forge-space)) var(--forge-space); border: 1px solid var(--forge-hairline); border-radius: var(--forge-radius); font-size: var(--forge-text-small) }
+  .forge-comments__filter > label:has(input:checked) { border-color: var(--forge-accent); background: var(--forge-page) }
+  .forge-comments__filter > label:focus-within { outline: 2px solid var(--forge-accent); outline-offset: 2px }
+  .forge-comments__composer [data-selection] { max-height: 5em; overflow: auto }
+  .forge-comments__composer-footer { display: grid; gap: var(--forge-space) }
+  .forge-comments__composer-footer label { display: grid; gap: calc(.5 * var(--forge-space)); color: var(--forge-muted); font-size: var(--forge-text-small) }
+  .forge-comments__composer-footer label > select { width: 100%; min-width: 0; padding-inline: var(--forge-space) calc(2 * var(--forge-space)); font: inherit; color: var(--forge-ink) }
+  .forge-comments__composer-footer button { justify-self: end }
+  .forge-comments__composer-footer select:disabled { opacity: 1 }
+  .forge-comment__actions .forge-button, .forge-thread__actions .forge-button { color: var(--forge-muted); font-size: var(--forge-text-small) }
   .forge-comments textarea { inline-size: 100%; resize: vertical }
   .forge-comments .forge-button { min-height: 2rem; padding-block: calc(.5 * var(--forge-space)) }
   .forge-comments__status:empty { display: none }

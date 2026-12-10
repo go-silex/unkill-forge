@@ -338,11 +338,13 @@ class DocumentNode {
 
 type GuestMessage = { type: string } & Record<string, unknown>
 type MessageEventLike = { data: unknown; origin: string; source: WindowNode }
+type ClickEventLike = { detail: number; preventDefault: () => void; stopImmediatePropagation: () => void }
+type WindowEventLike = MessageEventLike | ClickEventLike | { defaultPrevented: boolean }
 
 class WindowNode {
   document: DocumentNode
   parent: WindowNode
-  listeners = new Map<string, Array<(event?: MessageEventLike) => void>>()
+  listeners = new Map<string, Array<(event?: WindowEventLike) => void>>()
   messages: Array<{ data: unknown; origin: string }> = []
   location: { href: string; origin: string; pathname: string; hash: string }
   nativeHashEvent = false
@@ -362,6 +364,10 @@ class WindowNode {
         : [],
   }
   selection: {
+    anchorNode: NodeBase
+    anchorOffset: number
+    focusNode: NodeBase
+    focusOffset: number
     isCollapsed: boolean
     rangeCount: number
     getRangeAt: (index: number) => RangeNode
@@ -408,19 +414,19 @@ class WindowNode {
       },
     })
   }
-  addEventListener(type: string, listener: (event?: MessageEventLike) => void) {
+  addEventListener(type: string, listener: (event?: WindowEventLike) => void) {
     const list = this.listeners.get(type) ?? []
     list.push(listener)
     this.listeners.set(type, list)
   }
-  removeEventListener(type: string, listener: (event?: MessageEventLike) => void) {
+  removeEventListener(type: string, listener: (event?: WindowEventLike) => void) {
     const list = this.listeners.get(type) ?? []
     this.listeners.set(
       type,
       list.filter((item) => item !== listener),
     )
   }
-  dispatch(type: string, event?: MessageEventLike) {
+  dispatch(type: string, event?: WindowEventLike) {
     for (const listener of this.listeners.get(type) ?? []) listener(event)
   }
   dispatchEvent(event: { type: string }) {
@@ -622,6 +628,10 @@ function select(deck: WindowNode, node: TextNode, start: number, end: number) {
   range.setStart(node, start)
   range.setEnd(node, end)
   deck.selection = {
+    anchorNode: node,
+    anchorOffset: start,
+    focusNode: node,
+    focusOffset: end,
     isCollapsed: start === end,
     rangeCount: 1,
     getRangeAt: () => range,
@@ -640,6 +650,10 @@ function selectAcross(
   range.setStart(startNode, startOffset)
   range.setEnd(endNode, endOffset)
   deck.selection = {
+    anchorNode: startNode,
+    anchorOffset: startOffset,
+    focusNode: endNode,
+    focusOffset: endOffset,
     isCollapsed: false,
     rangeCount: 1,
     getRangeAt: () => range,
@@ -757,6 +771,66 @@ test('reports one-page anchors and scrolls to a goto anchor', async () => {
   })
   send(room.guest, { forge: 1, type: 'goto', anchor: 'end' })
   expect(room.sections[1]?.scrolled).toBe(true)
+})
+
+test('a pointer click after selecting text stays on its slide, but a plain click still advances', async () => {
+  const passage = 'Select this passage'
+  const room = await mount(
+    deckDocument([
+      element('section', { class: 'slide active', id: 'one' }, element('p', {}, passage)),
+      element('section', { class: 'slide', id: 'two' }, 'Next'),
+    ]),
+    { hash: true },
+  )
+  const node = findText(room.doc, passage)
+  const deckClick = (detail = 1) => {
+    let stopped = false
+    room.deck.dispatch('click', {
+      detail,
+      preventDefault() {},
+      stopImmediatePropagation() {
+        stopped = true
+      },
+    })
+    if (!stopped) room.deck.location.hash = '#two'
+  }
+  room.deck.dispatch('pointerdown')
+  select(room.deck, node, 0, passage.length)
+  room.doc.dispatch('selectionchange')
+  deckClick()
+  expect(messages(room.parent, 'slide').at(-1)?.index).toBe(1)
+  expect(messages(room.parent, 'selection').at(-1)?.target).toMatchObject({
+    quote: { exact: passage },
+    slide: { index: 1 },
+  })
+
+  room.deck.dispatch('pointerdown')
+  room.deck.dispatch('selectstart', { defaultPrevented: false })
+  select(room.deck, node, 0, passage.length)
+  deckClick()
+  expect(messages(room.parent, 'slide').at(-1)?.index).toBe(1)
+
+  room.deck.dispatch('pointerdown')
+  select(room.deck, node, 0, passage.length - 1)
+  room.doc.dispatch('selectionchange')
+  select(room.deck, node, 0, passage.length)
+  deckClick()
+  expect(messages(room.parent, 'slide').at(-1)?.index).toBe(1)
+
+  room.deck.dispatch('pointerdown')
+  room.deck.dispatch('pointermove')
+  deckClick()
+  expect(messages(room.parent, 'slide').at(-1)?.index).toBe(2)
+
+  room.deck.location.hash = '#one'
+  deckClick(0)
+  expect(messages(room.parent, 'slide').at(-1)?.index).toBe(2)
+
+  room.deck.location.hash = '#one'
+  select(room.deck, node, 0, 0)
+  room.deck.dispatch('pointerdown')
+  deckClick()
+  expect(messages(room.parent, 'slide').at(-1)?.index).toBe(2)
 })
 
 test('a selection resolves to the same passage after a slide is inserted, and is orphaned when it is gone', async () => {
@@ -1219,15 +1293,7 @@ test('a paragraph selection ending on the next element stays inside the slide', 
   const paragraph = first.sections[0].children[1]
   const text = paragraph.childNodes[0]
   if (!(text instanceof TextNode)) throw new Error('missing text')
-  const range = first.doc.createRange()
-  range.setStart(text, 0)
-  range.setEnd(first.sections[0].children[2], 0)
-  first.deck.getSelection = () => ({
-    rangeCount: 1,
-    isCollapsed: false,
-    getRangeAt: () => range,
-    toString: () => range.toString(),
-  })
+  selectAcross(first.deck, text, 0, first.sections[0].children[2], 0)
   first.doc.dispatch('selectionchange')
   const target = messages(first.parent, 'selection').at(-1)?.target as {
     quote?: { exact?: string; prefix?: string; suffix?: string }
@@ -1618,15 +1684,7 @@ test('a selection ending on the next slide does not store the current slide as s
   const paragraph = first.sections[0].children[1]
   const text = paragraph.childNodes[0]
   if (!(text instanceof TextNode)) throw new Error('missing text')
-  const range = first.doc.createRange()
-  range.setStart(text, 0)
-  range.setEnd(first.sections[1], 0)
-  first.deck.getSelection = () => ({
-    rangeCount: 1,
-    isCollapsed: false,
-    getRangeAt: () => range,
-    toString: () => range.toString(),
-  })
+  selectAcross(first.deck, text, 0, first.sections[1], 0)
   first.doc.dispatch('selectionchange')
   const target = messages(first.parent, 'selection').at(-1)?.target as {
     quote?: { exact?: string; prefix?: string; suffix?: string }
