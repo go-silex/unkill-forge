@@ -136,6 +136,7 @@ async function publish(
   title: string,
   count = 1,
   entry = '<h1>Report</h1>',
+  entryPath = 'index.html',
 ) {
   const response = await send('/mcp', {
     method: 'POST',
@@ -156,7 +157,7 @@ async function publish(
           title,
           mode: 'replace',
           files: [
-            { path: 'index.html', content: entry },
+            { path: entryPath, content: entry },
             ...Array.from({ length: count - 1 }, (_, i) => ({
               path: `asset-${i}.txt`,
               content: `Different bytes ${i}`,
@@ -1658,7 +1659,10 @@ it.each(['en', 'fr'] as const)(
     const owner = await idp.signedIn(send, admin)
     const reader = await idp.signedIn(send, 'detail-reader')
     const token = await issueToken(owner, 'Detail publisher')
-    await publish(send, token, slug, 'Quarterly report')
+    const entry = '<h1>Quarterly report</h1>'
+    const entryPath = 'report/overview.html'
+    const canonical = `${read}/a/${slug}/${entryPath}`
+    await publish(send, token, slug, 'Quarterly report', 1, entry, entryPath)
     await createGroup(owner, 'review-team', 'Review team')
     const identity = { artefactId: await artefactId(owner) }
     await post(owner, detail, {
@@ -1687,7 +1691,8 @@ it.each(['en', 'fr'] as const)(
       : 'Anyone can read the current revision at this address.'
     for (const document of [manager, nonManager]) {
       expect(document).toMatch(new RegExp(`href="/view/${slug}"[^>]*>${readLabel}</a>`))
-      expect(document).toMatch(new RegExp(`href="${read}/a/${slug}/"[^>]*>${canonicalLabel}</a>`))
+      expect(document).toContain(`href="${canonical}">${canonicalLabel}</a>`)
+      expect(document).toContain(`<code>${canonical}</code><button`)
       expect(document).toContain(french ? 'Audience effective' : 'Effective audience')
       expect(document).toContain(french ? 'Adresse canonique' : 'Canonical address')
       expect(document).toContain(count)
@@ -1736,6 +1741,9 @@ it.each(['en', 'fr'] as const)(
       expect(document).toContain(publicExplanation)
       expect(document).not.toContain(restricted)
     }
+    const response = await send(canonical)
+    expect(response.status).toBe(200)
+    expect(await response.text()).toBe(entry)
   },
 )
 

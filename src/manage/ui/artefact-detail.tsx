@@ -77,12 +77,12 @@ function RevisionMessage({ message, label }: { message: string; label: string })
 
 function RevisionFiles({
   artefact,
-  address,
+  readBase,
   labels,
   t,
 }: {
   artefact: ArtefactDetails
-  address: string
+  readBase: string
   labels: DetailLabels
   t: AdminTranslate
 }) {
@@ -91,7 +91,7 @@ function RevisionFiles({
       {artefact.files.map((file) => (
         <tr>
           <td title={file.path}>
-            <a href={address + encodeFilePath(file.path)}>
+            <a href={readBase + encodeFilePath(file.path)}>
               <code>{file.path}</code>
             </a>
             {file.path === artefact.entryPath && (
@@ -176,7 +176,7 @@ export function ArtefactDetail({
   const { detail: labels } = copy
   const audience = artefactLabels(config)
   const settings = { config, artefact, path, t }
-  const address = `${config.readOrigin}/a/${artefact.slug}/`
+  const readBase = `${config.readOrigin}/a/${artefact.slug}/`
   const { revisionMeta } = artefact
   const fileCount =
     revisionMeta && labels.fileCount(revisionMeta.fileCount === 201 ? '200+' : revisionMeta.fileCount)
@@ -207,7 +207,7 @@ export function ArtefactDetail({
         <a class="forge-button forge-button--primary" href={roomPath(artefact.slug)}>
           {labels.readAndComment}
         </a>
-        <a class="forge-button" href={address}>
+        <a class="forge-button" href={artefact.url}>
           {labels.openWithoutComments}
         </a>
       </div>
@@ -216,7 +216,7 @@ export function ArtefactDetail({
         <section class="forge-panel-card">
           <h2>{labels.canonicalAddress}</h2>
           <p>{artefact.visibility === 'public' ? labels.canonicalPublic : labels.canonicalRestricted}</p>
-          <CopyField value={address} labels={{ ...copy, copy: labels.copyAddress }} />
+          <CopyField value={artefact.url} labels={{ ...copy, copy: labels.copyAddress }} />
         </section>
         <ShareLinks {...settings} customKeys={customKeys} />
       </div>
@@ -252,7 +252,7 @@ export function ArtefactDetail({
       </details>
       <details class="forge-detail__disclosure" open={params.has('files')}>
         <summary>{t('files')}</summary>
-        <RevisionFiles {...{ artefact, address, labels, t }} />
+        <RevisionFiles {...{ artefact, readBase, labels, t }} />
         {filesNext}
       </details>
       {artefact.access !== 'reader' && (
