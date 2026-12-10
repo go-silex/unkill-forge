@@ -215,6 +215,7 @@ export const guestDetectSource = `
       if (room.win.location.hash !== hashFor(slide, model.hashMode)) navigateHash(room, slide);
     }
     emit(room);
+    resumeHighlight(room);
     if (Number.isSafeInteger(message.preview) && message.preview > 0) settlePreview(room, slide, message.preview);
   }
 `

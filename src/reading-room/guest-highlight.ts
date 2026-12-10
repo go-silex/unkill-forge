@@ -32,8 +32,35 @@ export const guestHighlightSource = `
     }
     ensureStyle(room.doc);
   }
+  function resumeHighlight(room) {
+    if (!room.deferredFocus || !room.model || room.hashCheck || room.reloading) return;
+    const message = room.deferredFocus;
+    room.deferredFocus = null;
+    highlight(room, message);
+    if (room.highlights.has(message.focus)) return;
+    // The target was selectable before navigation. A reloaded slide may still be
+    // changing the quote's context as it enters. Resolve against its settled DOM.
+    const model = room.model;
+    const index = model.current;
+    const generation = room.focusGeneration;
+    const target = model.slides[index]?.el || room.doc.body;
+    const expires = performance.now() + 3000;
+    let changed = performance.now();
+    const observer = new MutationObserver(() => { changed = performance.now(); });
+    observer.observe(target, { attributes: true, characterData: true, childList: true, subtree: true });
+    const wait = (now) => {
+      if (room.model !== model || model.current !== index || room.focusGeneration !== generation ||
+          room.hashCheck || room.reloading || now >= expires) {
+        observer.disconnect();
+      } else if (now - changed >= 180) {
+        observer.disconnect();
+        highlight(room, message);
+      } else requestAnimationFrame(wait);
+    };
+    requestAnimationFrame(wait);
+  }
   function highlight(room, message) {
-    if (!room.doc || !Array.isArray(message.anchors) || message.anchors.length > 2000) return;
+    if (!room.model || !Array.isArray(message.anchors) || message.anchors.length > 2000) return;
     const results = [];
     for (const item of message.anchors) {
       if (!item || typeof item.handle !== 'string' || item.handle.length < 1 || item.handle.length > 200) continue;

@@ -304,7 +304,8 @@ class DocumentNode {
 type GuestMessage = { type: string } & Record<string, unknown>
 type MessageEventLike = { data: unknown; origin: string; source: WindowNode }
 type ClickEventLike = { detail: number; preventDefault: () => void; stopImmediatePropagation: () => void }
-type WindowEventLike = MessageEventLike | ClickEventLike
+type PointerEventLike = { pointerId: number; clientX: number; clientY: number }
+type WindowEventLike = MessageEventLike | ClickEventLike | PointerEventLike
 
 class WindowNode {
   document: DocumentNode
@@ -363,6 +364,9 @@ class WindowNode {
   }
   dispatch(type: string, event?: WindowEventLike) {
     for (const listener of this.listeners.get(type) ?? []) listener(event)
+  }
+  getComputedStyle() {
+    return { position: 'static' }
   }
   getSelection() {
     return this.selection
@@ -652,24 +656,30 @@ test('drives a class-and-hash section deck and follows a configured class', asyn
   expect(messages(room.parent, 'slide').at(-1)).toMatchObject({ index: 2 })
 })
 
-test('a startup-fragment deck activates the requested slide instead of merely changing its hash', async () => {
-  const sections = [
+test('opacity-based startup fragments activate the requested slide and preserve comment focus across reload', async () => {
+  const passage = 'A comment in the destination'
+  const oldDoc = deckDocument([
     element('section', { class: 'slide shown', id: 'one' }, 'One'),
-    element('section', { class: 'slide', id: 'two' }, 'Two'),
-  ]
-  const doc = deckDocument(sections)
+    element('section', { class: 'slide', id: 'two' }, element('p', {}, passage)),
+  ])
+  const paragraph = element('p', {}, passage)
+  const newDoc = deckDocument([
+    element('section', { class: 'slide', id: 'one' }, 'One'),
+    element('section', { class: 'slide shown', id: 'two' }, paragraph),
+  ])
+  const newDeck = new WindowNode(newDoc)
+  newDeck.location.hash = '#two'
   let reload: Promise<unknown[]> | undefined
   let check: (() => void) | undefined
-  const room = await mount(doc, {
+  const room = await mount(oldDoc, {
     classes: 'shown',
-    presenting: true,
     schedule(callback) {
       check = callback
     },
     prepare(deck) {
       deck.location.hash = '#one'
-      for (const section of sections)
-        Object.assign(section, { offsetParent: doc.body, offsetTop: 0, offsetLeft: 0 })
+      for (const section of oldDoc.body.children)
+        Object.assign(section, { offsetParent: oldDoc.body, offsetTop: 0, offsetLeft: 0 })
       Object.assign(deck, {
         history: {
           state: null,
@@ -686,13 +696,14 @@ test('a startup-fragment deck activates the requested slide instead of merely ch
         dispatchEvent: (event: { type: string }) => deck.dispatch(event.type),
         getComputedStyle: (section: ElementNode) => ({
           position: 'absolute',
-          transform: section.classList.contains('shown') ? 'none' : 'matrix(1, 0, 0, 1, 0, 200)',
+          transform: 'none',
+          opacity: section.classList.contains('shown') ? '1' : '0',
         }),
       })
       Object.assign(deck.location, {
         reload() {
-          for (const section of sections)
-            section.classList.toggle('shown', deck.location.hash === `#${section.id}`)
+          room.frame.contentDocument = newDoc
+          room.frame.contentWindow = newDeck
           reload = Promise.all(room.frame.dispatch('load'))
         },
       })
@@ -701,9 +712,21 @@ test('a startup-fragment deck activates the requested slide instead of merely ch
   expect(messages(room.parent, 'ready')[0]?.drivable).toBe(true)
   send(room.guest, { forge: 1, type: 'goto', index: 2 })
   expect(messages(room.parent, 'slide').at(-1)?.index).toBe(1)
+  send(room.guest, {
+    forge: 1,
+    type: 'highlight',
+    anchors: [{ handle: 'destination', target: { slide: { index: 2 }, quote: { exact: passage } } }],
+    focus: 'destination',
+  })
+  expect(messages(room.parent, 'anchored')).toEqual([])
   check?.()
   await reload
-  expect(sections[1]?.classList.contains('shown')).toBe(true)
+  expect(messages(room.parent, 'ready')).toHaveLength(2)
+  expect(messages(room.parent, 'anchored').at(-1)?.results).toEqual([
+    { handle: 'destination', state: 'anchored', index: 2 },
+  ])
+  expect(newDeck.CSS.highlights.get('forge-guest')?.ranges[0]?.toString()).toBe(passage)
+  expect(paragraph.scrolled).toBe(true)
   expect(messages(room.parent, 'slide').at(-1)?.index).toBe(2)
 })
 
@@ -732,11 +755,12 @@ test('a replaced preview waits for its own slide, CSS and scripted changes; goto
     element('section', { class: 'slide', id: 'three' }, 'Three'),
   ])
   const room = await mount(doc, { hash: true, presenting: true })
+  let delay = 210
   const entrance = {
     playState: 'running',
     playbackRate: 1,
     currentTime: 0,
-    effect: { getTiming: () => ({ delay: 210 }), getComputedTiming: () => ({ endTime: 750 }) },
+    effect: { getTiming: () => ({ delay }), getComputedTiming: () => ({ endTime: delay + 540 }) },
     finish() {
       this.playState = 'finished'
     },
@@ -758,6 +782,14 @@ test('a replaced preview waits for its own slide, CSS and scripted changes; goto
   room.advanceFrame(400)
   expect(messages(room.parent, 'slide').at(-1)?.index).toBe(2)
   expect(messages(room.parent, 'preview')).toEqual([{ forge: 1, type: 'preview', token: 2 }])
+
+  delay = 5600
+  entrance.playState = 'running'
+  send(room.guest, { forge: 1, type: 'goto', index: 3, preview: 3 })
+  room.advanceFrame(450)
+  room.advanceFrame(1300)
+  expect(entrance.playState).toBe('finished')
+  expect(messages(room.parent, 'preview').at(-1)).toEqual({ forge: 1, type: 'preview', token: 3 })
 })
 
 test('a pointer click after selecting text stays on its slide, but a plain click still advances', async () => {
@@ -781,7 +813,8 @@ test('a pointer click after selecting text stays on its slide, but a plain click
     })
     if (!stopped) room.deck.location.hash = '#two'
   }
-  room.deck.dispatch('pointerdown')
+  const pointer = { pointerId: 1, clientX: 10, clientY: 10 }
+  room.deck.dispatch('pointerdown', pointer)
   select(room.deck, node, 0, passage.length)
   room.doc.dispatch('selectionchange')
   deckClick()
@@ -791,13 +824,19 @@ test('a pointer click after selecting text stays on its slide, but a plain click
     slide: { index: 1 },
   })
 
-  room.deck.dispatch('pointerdown')
+  room.deck.dispatch('pointerdown', pointer)
+  room.deck.dispatch('pointermove', { ...pointer, clientX: 85 })
+  select(room.deck, node, 0, passage.length)
+  deckClick()
+  expect(messages(room.parent, 'slide').at(-1)?.index).toBe(1)
+
+  room.deck.dispatch('pointerdown', pointer)
   deckClick()
   expect(messages(room.parent, 'slide').at(-1)?.index).toBe(2)
 
   room.deck.location.hash = '#one'
   select(room.deck, node, 0, 0)
-  room.deck.dispatch('pointerdown')
+  room.deck.dispatch('pointerdown', pointer)
   deckClick()
   expect(messages(room.parent, 'slide').at(-1)?.index).toBe(2)
 })

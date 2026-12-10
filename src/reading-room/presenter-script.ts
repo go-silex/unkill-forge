@@ -1,7 +1,7 @@
 import { presenterLinkSource } from './presenter-link'
 import { readyWire, slideWire } from './wire'
 
-export const presenterScriptSource = "'sha256-oDCMJRQn6HUsXCtvBXrqTE0/b2VVb08CiTMQDln5LS4='"
+export const presenterScriptSource = "'sha256-3xX24CrIBgaPWX5CD3B0qW7H5pomE4QIGgxb7Otp+DU='"
 
 // The console (§11). The next frame gets a preview token with its goto. Notes come from
 // the manage endpoint for the revision on display and stay in this document.
@@ -140,6 +140,8 @@ const apply = (m) => {
   if (state.model && state.model.revision < m.revision && state.reloaded !== m.revision) {
     state.reloaded = m.revision;
     state.nextReady = false;
+    state.nextShown = 0;
+    if (state.model.slides.length) next.style.opacity = '0';
     for (const frame of [current, next]) frame.src = frame.src;
   }
   if (m.index) move(m.index, m.key, state.index !== 0);

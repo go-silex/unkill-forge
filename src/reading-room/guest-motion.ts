@@ -1,10 +1,15 @@
 // Browser source inlined into the guest script.
 export const guestMotionSource = `
   function stacked(win, from, to) {
-    if (!from || !to.offsetParent || from.offsetParent !== to.offsetParent ||
-        from.offsetTop !== to.offsetTop || from.offsetLeft !== to.offsetLeft) return false;
-    const style = win.getComputedStyle(to);
-    return style.position === 'absolute' && style.transform !== win.getComputedStyle(from).transform;
+    if (!from || from === to) return false;
+    const position = win.getComputedStyle(to).position;
+    if ((position !== 'absolute' && position !== 'fixed') || win.getComputedStyle(from).position !== position) return false;
+    if (!to.offsetParent && win.getComputedStyle(to).display === 'none') return from.parentElement === to.parentElement;
+    return from.offsetParent === to.offsetParent && from.offsetTop === to.offsetTop && from.offsetLeft === to.offsetLeft;
+  }
+  function slideVisual(win, slide) {
+    const { display, visibility, opacity, transform } = win.getComputedStyle(slide);
+    return [display, visibility, opacity, transform].join('|');
   }
   function navigateHash(room, slide) {
     const { win, model } = room;
@@ -17,15 +22,18 @@ export const guestMotionSource = `
       const oldURL = win.location.href;
       win.history.replaceState(win.history.state, '', hash);
       const newURL = win.location.href;
-      const transform = win.getComputedStyle(to).transform;
+      const visual = slideVisual(win, to);
       const check = { index: slide.index, timer: setTimeout(() => {
         if (room.hashCheck !== check) return;
         room.hashCheck = null;
         if (win.location.hash === hash && markerAt(model) !== slide.index - 1 &&
-            win.getComputedStyle(to).transform === transform) {
+            slideVisual(win, to) === visual) {
           room.reloading = true;
           win.location.reload();
-        } else emit(room);
+        } else {
+          emit(room);
+          resumeHighlight(room);
+        }
       }, 200) };
       room.hashCheck = check;
       win.dispatchEvent(new win.HashChangeEvent('hashchange', { oldURL, newURL }));
@@ -61,10 +69,11 @@ export const guestMotionSource = `
         for (const animation of doc.getAnimations()) {
           if (animation.playState !== 'running') continue;
           const timing = animation.effect?.getTiming();
-          // Scripted entrances can share the delay of a CSS entrance. Keep observing the
-          // target's DOM across that delay even though we can finish its CSS immediately.
+          // A short CSS delay can also cue a scripted entrance. It is only a hint:
+          // a finished CSS animation must not consume the DOM observation budget.
           if (timing && typeof animation.currentTime === 'number' && animation.playbackRate > 0) {
-            until = Math.max(until, now + (timing.delay - animation.currentTime) / animation.playbackRate);
+            const delay = (timing.delay - animation.currentTime) / animation.playbackRate;
+            until = Math.max(until, now + Math.min(delay, 750));
           }
           if (!Number.isFinite(animation.effect?.getComputedTiming().endTime) || !animation.playbackRate) animation.pause();
           else animation.finish();
