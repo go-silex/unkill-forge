@@ -147,10 +147,11 @@ class ElementNode extends NodeBase {
   setAttribute(name: string, value: string) {
     this.attributes[name] = value
     if (name === 'id') this.id = value
-    if (name === 'class' || name === 'aria-current') this.ownerDocument?.notify()
+    if (name === 'class' || name === 'aria-current' || name === 'inert') this.ownerDocument?.notify()
   }
   removeAttribute(name: string) {
     delete this.attributes[name]
+    if (name === 'inert' || name === 'aria-current') this.ownerDocument?.notify()
   }
   scrollIntoView() {
     this.scrolled = true
@@ -301,7 +302,8 @@ class WindowNode {
   parent: WindowNode
   listeners = new Map<string, Array<(event?: WindowEventLike) => void>>()
   messages: Array<{ data: unknown; origin: string }> = []
-  location: { href: string; origin: string; pathname: string; hash: string }
+  reloads = 0
+  location: { href: string; origin: string; pathname: string; hash: string; reload: () => void }
   selection: {
     anchorNode: NodeBase
     anchorOffset: number
@@ -321,12 +323,29 @@ class WindowNode {
   }
   CSS = { highlights: new Map<string, HighlightSet>() }
   Highlight = HighlightSet
+  performanceReads = 0
+  performance = {
+    getEntriesByType: (
+      _type: string,
+    ): Array<{ serverTiming: Array<{ name: string; description: string }> }> => [],
+  }
+  getComputedStyle() {
+    return { position: 'static', scrollBehavior: 'auto' }
+  }
   constructor(document = new DocumentNode()) {
     this.document = document
     this.parent = this
     document.defaultView = this
     const url = new URL(entry)
-    this.location = { href: url.href, origin: url.origin, pathname: url.pathname, hash: '' }
+    this.location = {
+      href: url.href,
+      origin: url.origin,
+      pathname: url.pathname,
+      hash: '',
+      reload: () => {
+        this.reloads++
+      },
+    }
     Object.defineProperty(this.location, 'hash', {
       get: () => new URL(this.location.href).hash,
       set: (value: string) => {
@@ -388,9 +407,10 @@ function deckDocument(sections: ElementNode[]) {
   return doc
 }
 
-function followHash(win: WindowNode, sections: ElementNode[], marker = 'active') {
+function followHash(win: WindowNode, sections: ElementNode[], marker = 'active', slashOnly = false) {
   win.addEventListener('hashchange', () => {
-    const value = win.location.hash.startsWith('#') ? win.location.hash.slice(1) : ''
+    if (slashOnly && !/^#\/\d+$/.test(win.location.hash)) return
+    const value = win.location.hash.startsWith('#') ? decodeURIComponent(win.location.hash.slice(1)) : ''
     const position = /^\/?\d+$/.test(value) ? Number(value.replace(/^\//, '')) : 0
     const index = sections.findIndex((section, item) => section.id === value || item + 1 === position)
     if (index < 0) return
@@ -400,11 +420,26 @@ function followHash(win: WindowNode, sections: ElementNode[], marker = 'active')
 
 async function mount(
   doc: DocumentNode,
-  options: { classes?: string; hash?: boolean; reveal?: boolean; marker?: string } = {},
+  options: {
+    classes?: string
+    hash?: boolean
+    reveal?: boolean
+    marker?: string
+    live?: boolean
+    receipt?: string
+    slashOnly?: boolean
+  } = {},
 ) {
   const sections = doc.body.children.filter((child) => child.tagName === 'SECTION')
   const deck = new WindowNode(doc)
-  if (options.hash) followHash(deck, sections, options.marker)
+  const receipt = options.receipt
+  if (receipt !== undefined) {
+    deck.performance.getEntriesByType = () => {
+      deck.performanceReads++
+      return [{ serverTiming: [{ name: 'forge-revision', description: receipt }] }]
+    }
+  }
+  if (options.hash) followHash(deck, sections, options.marker, options.slashOnly)
   if (options.reveal) {
     let current = 0
     deck.Reveal = {
@@ -431,7 +466,13 @@ async function mount(
   const parent = new WindowNode()
   guest.parent = parent
   Object.assign(root, {
-    dataset: { manageOrigin, path: 'index.html', revision: '4', slideClasses: options.classes ?? '' },
+    dataset: {
+      manageOrigin,
+      path: 'index.html',
+      revision: '4',
+      slideClasses: options.classes ?? '',
+      live: options.live ? '1' : '',
+    },
     replaceChildren: (...nodes: ElementNode[]) => {
       root.childNodes = []
       for (const node of nodes) root.append(node)
@@ -1640,4 +1681,190 @@ test('ignores a selection longer than 1000 characters and a target on another do
     anchors: [{ handle: 'other', target: { path: 'other.html', quote: { exact: 'Short' } } }],
   })
   expect(messages(room.parent, 'anchored').at(-1)?.results).toEqual([{ handle: 'other', state: 'elsewhere' }])
+})
+
+test('explicit hash IDs preserve Unicode and percent and confirm only activation', async () => {
+  const sections = [
+    element('section', { id: 'départ', class: 'slide active' }),
+    element('section', { id: '50% fini', class: 'slide' }),
+  ]
+  const doc = deckDocument(sections)
+  doc.head.append(element('meta', { name: 'forge-live-navigation', content: 'hash-id' }))
+  const room = await mount(doc, { live: true, receipt: '19', hash: true })
+  const opened = messages(room.parent, 'ready')[0]
+  expect(opened).toMatchObject({ liveReady: true, revision: 19, drivable: true })
+  expect(opened.document).toMatch(/^[a-f0-9]{32}$/)
+  expect(messages(room.parent, 'live-position')[0]).toMatchObject({ index: 1, request: 0 })
+  send(room.guest, { forge: 1, type: 'goto', index: 2, document: opened.document, revision: 19, request: 1 })
+  expect(room.deck.location.hash).toBe('#50%25%20fini')
+  expect(messages(room.parent, 'live-position').at(-1)).toMatchObject({ index: 2, request: 1 })
+  send(room.guest, { forge: 1, type: 'goto', index: 1, document: opened.document, revision: 19, request: 2 })
+  expect(room.deck.location.hash).toBe('#d%C3%A9part')
+  expect(messages(room.parent, 'live-position').at(-1)).toMatchObject({ index: 1, request: 2 })
+})
+
+test('explicit activation rejects ambiguous signals and stale requests or documents', async () => {
+  const sections = [
+    element('section', { class: 'slide active' }),
+    element('section', { class: 'slide active' }),
+    element('section', { class: 'slide' }),
+  ]
+  const doc = deckDocument(sections)
+  doc.head.append(element('meta', { name: 'forge-live-navigation', content: 'hash-index' }))
+  const room = await mount(doc, { live: true, receipt: '5' })
+  const opened = messages(room.parent, 'ready')[0]
+  expect(messages(room.parent, 'live-position')).toHaveLength(0)
+  const goto = (index: number, request: number, document = opened.document, revision = 5) =>
+    send(room.guest, { forge: 1, type: 'goto', index, request, document, revision })
+  goto(2, 1)
+  goto(3, 2)
+  goto(1, 1)
+  goto(1, 3, 'wrong')
+  goto(1, 3, opened.document, 4)
+  expect(room.deck.location.hash).toBe('#3')
+  sections[0].classList.remove('active')
+  expect(messages(room.parent, 'live-position')).toHaveLength(0)
+  sections[1].classList.remove('active')
+  expect(messages(room.parent, 'live-position')).toHaveLength(0)
+  sections[2].classList.add('active')
+  expect(messages(room.parent, 'live-position').at(-1)).toMatchObject({ index: 3, request: 2 })
+  room.deck.dispatch('pagehide')
+  expect(messages(room.parent, 'live-position').at(-1)).toMatchObject({ index: 0, request: 2 })
+  goto(1, 4)
+  expect(room.deck.location.hash).toBe('#3')
+})
+
+test('explicit navigation without a receipt never probes or accepts a legacy goto', async () => {
+  const doc = deckDocument([
+    element('section', { class: 'slide active' }),
+    element('section', { class: 'slide' }),
+  ])
+  doc.head.append(element('meta', { name: 'forge-live-navigation', content: 'hash-slash-index' }))
+  const room = await mount(doc, { live: true, hash: true })
+  expect(messages(room.parent, 'ready')[0]).toMatchObject({ liveReady: false, drivable: false })
+  expect(room.deck.location.hash).toBe('')
+  send(room.guest, { forge: 1, type: 'goto', index: 2 })
+  expect(room.deck.location.hash).toBe('')
+  expect(messages(room.parent, 'live-position')).toHaveLength(0)
+})
+
+test('undeclared slash deck uses legacy probe even without an initial fragment', async () => {
+  const doc = deckDocument([
+    element('section', { class: 'slide active' }),
+    element('section', { class: 'slide' }),
+  ])
+  const room = await mount(doc, { live: true, hash: true, slashOnly: true, receipt: '5' })
+  expect(messages(room.parent, 'ready')[0]).toMatchObject({ revision: 4, drivable: true })
+  expect(messages(room.parent, 'ready')[0]).not.toHaveProperty('document')
+  expect(room.deck.performanceReads).toBe(0)
+  send(room.guest, { forge: 1, type: 'goto', index: 2 })
+  expect(room.deck.location.hash).toBe('#/2')
+  expect(messages(room.parent, 'slide').at(-1)).toMatchObject({ index: 2 })
+  expect(messages(room.parent, 'live-position')).toHaveLength(0)
+})
+
+test('reading room ignores a live declaration and keeps legacy wire', async () => {
+  const doc = deckDocument([
+    element('section', { class: 'slide active' }),
+    element('section', { class: 'slide' }),
+  ])
+  doc.head.append(element('meta', { name: 'forge-live-navigation', content: 'hash-index' }))
+  const room = await mount(doc, { hash: true, receipt: '5' })
+  expect(messages(room.parent, 'ready')[0]).not.toHaveProperty('liveReady')
+  expect(messages(room.parent, 'ready')[0]).toMatchObject({ revision: 4 })
+  expect(room.deck.performanceReads).toBe(0)
+  send(room.guest, { forge: 1, type: 'goto', index: 2 })
+  expect(messages(room.parent, 'slide').at(-1)).toMatchObject({ index: 2 })
+})
+
+test('duplicate or invalid declarations and duplicate IDs stay on the legacy route', async () => {
+  for (const declarations of [['hash-index', 'hash-index'], ['unknown'], ['hash-id']]) {
+    const doc = deckDocument([
+      element('section', { id: 'same', class: 'slide active' }),
+      element('section', { id: 'same', class: 'slide' }),
+    ])
+    for (const content of declarations)
+      doc.head.append(element('meta', { name: 'forge-live-navigation', content }))
+    const room = await mount(doc, { live: true, hash: true, receipt: '5' })
+    expect(messages(room.parent, 'ready')[0]).not.toHaveProperty('liveReady')
+    send(room.guest, { forge: 1, type: 'goto', index: 2 })
+    expect(messages(room.parent, 'slide').at(-1)).toMatchObject({ index: 2 })
+  }
+})
+
+test('explicit Reveal confirms its API current slide without markers', async () => {
+  const doc = deckDocument([element('section', { class: 'slide' }), element('section', { class: 'slide' })])
+  const room = await mount(doc, { live: true, reveal: true, receipt: '12' })
+  const opened = messages(room.parent, 'ready')[0]
+  expect(opened).toMatchObject({ liveReady: true, revision: 12 })
+  send(room.guest, { forge: 1, type: 'goto', index: 2, request: 1, revision: 12, document: opened.document })
+  expect(messages(room.parent, 'live-position').at(-1)).toMatchObject({ index: 2, request: 1 })
+})
+
+test('an inert slide set reports only an exclusive enabled slide', async () => {
+  const sections = [element('section', { class: 'slide' }), element('section', { class: 'slide' })]
+  const doc = deckDocument(sections)
+  doc.head.append(element('meta', { name: 'forge-live-navigation', content: 'hash-index' }))
+  const room = await mount(doc, { live: true, receipt: '9' })
+  expect(messages(room.parent, 'live-position')).toHaveLength(0)
+  sections[1].setAttribute('inert', '')
+  expect(messages(room.parent, 'live-position').at(-1)).toMatchObject({ index: 1, request: 0 })
+})
+
+test('a replaced document invalidates its scope and rejects stale commands', async () => {
+  const doc = deckDocument([
+    element('section', { class: 'slide active' }),
+    element('section', { class: 'slide' }),
+  ])
+  doc.head.append(element('meta', { name: 'forge-live-navigation', content: 'hash-index' }))
+  const room = await mount(doc, { live: true, receipt: '6' })
+  const old = messages(room.parent, 'ready')[0]
+  const nextDoc = deckDocument([
+    element('section', { class: 'slide active' }),
+    element('section', { class: 'slide' }),
+  ])
+  nextDoc.head.append(element('meta', { name: 'forge-live-navigation', content: 'hash-index' }))
+  const next = new WindowNode(nextDoc)
+  next.performance.getEntriesByType = () => [{ serverTiming: [{ name: 'forge-revision', description: '7' }] }]
+  room.frame.contentDocument = nextDoc
+  room.frame.contentWindow = next
+  await Promise.all(room.frame.dispatch('load'))
+  const opened = messages(room.parent, 'ready').slice(-1)[0]
+  expect(opened.document).not.toBe(old.document)
+  expect(messages(room.parent, 'live-position')).toContainEqual(
+    expect.objectContaining({ index: 0, document: old.document }),
+  )
+  send(room.guest, { forge: 1, type: 'goto', index: 2, request: 1, revision: 6, document: old.document })
+  expect(next.location.hash).toBe('')
+})
+
+test('an opaque declared deck remains unconfirmed and is not reloaded', async () => {
+  const doc = deckDocument([element('section', { class: 'slide' }), element('section', { class: 'slide' })])
+  doc.head.append(element('meta', { name: 'forge-live-navigation', content: 'hash-slash-index' }))
+  const room = await mount(doc, { live: true, receipt: '10' })
+  const opened = messages(room.parent, 'ready')[0]
+  send(room.guest, { forge: 1, type: 'goto', index: 2, request: 1, revision: 10, document: opened.document })
+  expect(room.deck.location.hash).toBe('#/2')
+  expect(messages(room.parent, 'live-position')).toHaveLength(0)
+  expect(room.deck.reloads).toBe(0)
+})
+
+test('rapid reversal cannot confirm the old marker while the earlier transition is pending', async () => {
+  const sections = [element('section', { class: 'slide active' }), element('section', { class: 'slide' })]
+  const doc = deckDocument(sections)
+  doc.head.append(element('meta', { name: 'forge-live-navigation', content: 'hash-index' }))
+  const room = await mount(doc, { live: true, receipt: '13' })
+  const opened = messages(room.parent, 'ready')[0]
+  const goto = (index: number, request: number) =>
+    send(room.guest, { forge: 1, type: 'goto', index, request, revision: 13, document: opened.document })
+  goto(2, 1)
+  goto(1, 2)
+  expect(room.deck.location.hash).toBe('#1')
+  expect(messages(room.parent, 'live-position')).toHaveLength(1)
+  sections[0].classList.remove('active')
+  sections[1].classList.add('active')
+  expect(messages(room.parent, 'live-position')).toHaveLength(1)
+  sections[1].classList.remove('active')
+  sections[0].classList.add('active')
+  expect(messages(room.parent, 'live-position').at(-1)).toMatchObject({ index: 1, request: 2 })
 })

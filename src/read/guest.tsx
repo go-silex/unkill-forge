@@ -54,6 +54,7 @@ export async function guest(request: Request, pathname: string, runtime: Runtime
             <body>
               <main
                 id="forge-guest"
+                data-live={new URL(request.url).searchParams.get('live') === '1' ? '1' : undefined}
                 data-manage-origin={config.manageOrigin}
                 data-path={path}
                 data-revision={artefact.revision}

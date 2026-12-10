@@ -23,3 +23,22 @@ export const slideWire = `const slide = (event, origin, source) => {
     && Number.isSafeInteger(m.index) && m.index > 0 && m.index <= 1000
     && (m.key === undefined || (typeof m.key === 'string' && m.key.length > 0 && m.key.length <= 100));
 };`
+
+export const liveReadyWire = `const liveReady = (event, origin, source) => {
+  if (!ready(event, origin, source)) return false;
+  const m = event.data;
+  return m.liveReady === undefined ? m.document === undefined
+    : m.liveReady === false ? m.document === undefined && !m.drivable
+    : m.liveReady === true && typeof m.document === 'string' && /^[0-9a-f]{32}$/.test(m.document);
+};`
+
+// A scoped position is authoritative only for the document and canonical revision that sent it.
+export const liveWire = `const livePosition = (event, origin, source, model) => {
+  if (!source || event.source !== source || event.origin !== origin || !model || model.liveReady !== true || model.invalidated || !model.document) return false;
+  const m = event.data;
+  return m !== null && typeof m === 'object' && m.forge === 1 && m.type === 'live-position'
+    && m.document === model.document && m.revision === model.revision
+    && Number.isSafeInteger(m.request) && m.request >= 0
+    && Number.isSafeInteger(m.index) && m.index >= 0 && m.index <= model.slides.length
+    && (m.key === undefined || (typeof m.key === 'string' && m.key.length > 0 && m.key.length <= 100));
+};`

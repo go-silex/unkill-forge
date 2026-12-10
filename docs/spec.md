@@ -335,7 +335,7 @@ Response headers:
 The reading room (§11) frames `GET /_forge/guest/<slug>/` on the read host. Other paths under `/_forge/guest/` answer 404, and redirect aliases do not apply.
 
 1. The slug must name a live artefact, and the request must carry a read session of an active member with read access (§6). Without access, the answer is the not-found of a missing artefact. Without a read session, no guest page is served and the read session is established as §17 records. The guest page never exists under `/s/` or for an anonymous visitor, even for a public artefact.
-2. The page is Forge-authored, `private, no-store` and `noindex`, with the framing policy of §13. It carries only the manage origin, `SLIDE_CURRENT_CLASSES`, the head revision and the entry path, and frames the artefact's canonical entry URL (§8) from the read origin. It reads nothing its reader cannot already read, and artefact responses are unchanged. Loaded as a top-level page, it shows only a link to the reading room.
+2. The page is Forge-authored, `private, no-store` and `noindex`, with the framing policy of §13. It carries the manage origin, `SLIDE_CURRENT_CLASSES`, the head revision and the entry path, and frames the artefact's canonical entry URL (§8) from the read origin. It reads nothing its reader cannot already read. Loaded as a top-level page, it shows only a link to the reading room.
 
 Artefacts need no template, script or attribute, and Forge never rewrites their HTML. The guest detects slides with the first rule that applies:
 
@@ -345,6 +345,18 @@ Artefacts need no template, script or attribute, and Forge never rewrites their 
 4. Otherwise the document is a page without slides: its `section[id]` elements are anchors for targets and `goto`, not slides.
 
 The current slide comes from the reveal.js API when present; otherwise from the first slide with `aria-current` (other than `false`), the class `active` or a class listed in `SLIDE_CURRENT_CLASSES`; otherwise from the URL hash naming the slide's `id` or 1-based position (`#intro`, `#3`, `#/3`). A slide's title is the text of its first `h1`–`h3`, else its `aria-label`, cut to 200 characters. `goto` navigates through the reveal.js API, or through `location.hash` when the deck follows it: its current slide comes from the hash, or setting the hash moves its current-slide marker. A deck that does neither is followed, not driven: `ready` reports `drivable: false` and `goto` does nothing. The guest never synthesizes key presses or other input events.
+
+**Explicit live navigation.** Only the presenter’s current console frame and audience use this protocol, and only for a declared adapter. A deck can declare one navigation convention in its document head:
+
+```html
+<meta name="forge-live-navigation" content="hash-id">
+```
+
+Use `hash-id` for unique, nonempty slide `id` values, `hash-index` for `#3`, or `hash-slash-index` for `#/3`, both one-based. The built-in Reveal adapter uses the deck’s callable `getSlides`, `slide`, and `getCurrentSlide` methods. No route is inferred from `aria-current`, a class, `inert`, an element ID, or the initial fragment. Decks without a usable declaration, the reading room, and the next preview keep the legacy rules above.
+
+The explicit adapter makes a single native request. It confirms activation only from the runtime API, a unique current marker, or the author marking every other slide `inert`. Zero or several candidates do not confirm activation. This does not claim that a cover has cleared or an animation has finished. Startup-only runtimes do not gain live navigation from the declaration alone. The guest neither ends animations nor reloads the document on silence.
+
+An explicit `ready` adds an opaque `document` identifier. Its `revision` comes from the authorized canonical HTML navigation, not from the surrounding guest’s head metadata. Live `goto` carries `document`, `revision`, increasing `request`, and `index`; `live-position` adds the same scope to a confirmed position. A `request` of 0 reports native activation without a pending command; an `index` of 0 invalidates that document, not a slide. A declaration with no verifiable receipt is not driven through the explicit protocol. The console records keyboard and button intents before testing whether an inventory can run them. During revision catch-up, it resolves End against the matching inventory, not the outgoing deck’s length. Closing the audience does not discard an outstanding local intent or replace notes for an unchanged local slide.
 
 **Messages.** Room and guest exchange `postMessage` objects `{forge: 1, type, …}`, where `forge` is the protocol version. §13 holds the validation rules.
 

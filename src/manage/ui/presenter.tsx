@@ -85,7 +85,7 @@ export function presenterConsole(c: UiContext, slug: string, member: Member) {
                 <iframe
                   class="forge-presenter__frame"
                   id="forge-room-guest"
-                  src={guest}
+                  src={`${guest}?live=1`}
                   title={labels.current}
                   tabindex={-1}
                 />
@@ -155,7 +155,7 @@ export function audienceWindow(c: UiContext, slug: string) {
           <iframe
             class="forge-audience__frame"
             id="forge-room-guest"
-            src={`${config.readOrigin}${guestPath(slug)}`}
+            src={`${config.readOrigin}${guestPath(slug)}?live=1`}
             title={slug}
           />
           <p class="forge-audience__link" id="forge-audience-link" role="status" hidden>

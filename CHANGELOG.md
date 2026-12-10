@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Decks that declare a live navigation adapter can play their own slide animations in the presenter’s current and audience frames. The presenter keeps the last navigation intent while a revision catches up. Decks without a declaration keep their existing controls.
+
 ## v2.20.0 — 2026-12-10
 
 - Selecting text to comment in the reading room no longer advances click-to-advance decks.

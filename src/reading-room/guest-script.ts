@@ -1,11 +1,13 @@
 import { guestAnchorSource } from './guest-anchor'
 import { guestDetectSource } from './guest-detect'
 import { guestHighlightSource } from './guest-highlight'
+import { guestLiveSource } from './guest-live'
 export const guestScript = `(() => {
   if (window.parent === window) return;
 ${guestDetectSource}
 ${guestAnchorSource}
 ${guestHighlightSource}
+${guestLiveSource}
   const root = document.getElementById('forge-guest');
   const frame = document.getElementById('forge-guest-frame').content.firstElementChild;
   const room = {
@@ -21,21 +23,34 @@ ${guestHighlightSource}
     shown: root.dataset.path,
     highlights: new Map(),
     observer: null,
+    live: null,
+    explicit: false,
+    generation: 0,
     post(message) {
       window.parent.postMessage(message, room.manageOrigin);
     },
   };
   frame.addEventListener('load', async () => {
+    const generation = ++room.generation;
+    if (room.live) room.live.close();
+    room.live = null;
+    room.explicit = false;
+    if (room.observer) room.observer.disconnect();
+    room.model = null;
     const win = frame.contentWindow;
     const doc = frame.contentDocument;
     if (!win || !doc || !doc.body || !inArtefact(win, room.prefix)) return;
-    if (room.observer) room.observer.disconnect();
     room.win = win;
     room.doc = doc;
     room.highlights = new Map();
     room.shown = shownPath(win, room) || room.entryPath;
     const model = detect(doc, win, room.classes);
-    if (model.reveal) model.drivable = true;
+    const mode = root.dataset.live === '1' ? liveMode(doc, win, model) : null;
+    if (mode) {
+      room.explicit = true;
+      room.live = attachLive(room, model, win, doc, mode);
+      model.drivable = Boolean(room.live);
+    } else if (model.reveal) model.drivable = true;
     else if (model.slides.length) {
       const marked = markerAt(model);
       const hashed = hashIndex(win.location.hash, model.slides);
@@ -48,31 +63,44 @@ ${guestHighlightSource}
         model.hashMode = mode;
       }
     }
+    if (generation !== room.generation) return;
     room.model = model;
-    room.post({
+    const ready = {
       forge: 1,
       type: 'ready',
       path: room.shown,
-      revision: room.revision,
+      revision: room.live ? room.live.scope.revision : room.revision,
       slides: model.slides.map(payloadSlide),
       anchors: model.anchors.map((item) => ({ id: item.id, title: item.title })),
       drivable: model.drivable,
       keyed: model.keyed,
-    });
-    model.current = currentAt(model, win);
-    if (model.current >= 0) room.post(slideMessage(model.slides[model.current]));
+    };
+    if (room.explicit) {
+      ready.liveReady = Boolean(room.live);
+      if (room.live) ready.document = room.live.scope.document;
+    }
+    room.post(ready);
+    if (room.explicit) room.live?.sample();
+    else {
+      model.current = currentAt(model, win);
+      if (model.current >= 0) room.post(slideMessage(model.slides[model.current]));
+    }
     room.post({ forge: 1, type: 'selection', target: null });
-    win.addEventListener('hashchange', () => emit(room));
+    win.addEventListener('hashchange', () => { if (!room.explicit && room.doc === doc) emit(room); });
     if (typeof MutationObserver === 'function') {
-      room.observer = new MutationObserver(() => emit(room));
+      room.observer = new MutationObserver(() => {
+        if (room.doc !== doc) return;
+        if (room.explicit) room.live?.sample();
+        else emit(room);
+      });
       room.observer.observe(doc.documentElement || doc.body, {
         attributes: true,
         subtree: true,
-        attributeFilter: ['class', 'aria-current'],
+        attributeFilter: room.explicit ? ['class', 'aria-current', 'inert'] : ['class', 'aria-current'],
       });
     }
-    if (model.reveal && typeof model.reveal.on === 'function') {
-      try { model.reveal.on('slidechanged', () => emit(room)); } catch { /* a deck may omit events */ }
+    if (!room.explicit && model.reveal && typeof model.reveal.on === 'function') {
+      try { model.reveal.on('slidechanged', () => { if (room.doc === doc) emit(room); }); } catch { /* a deck may omit events */ }
     }
     let before;
     let selectionStart;
@@ -114,7 +142,10 @@ ${guestHighlightSource}
     if (event.source !== window.parent || event.origin !== room.manageOrigin) return;
     const message = event.data;
     if (!message || message.forge !== 1) return;
-    if (message.type === 'goto') go(room, message);
+    if (message.type === 'goto') {
+      if (room.explicit) room.live?.goto(message);
+      else go(room, message);
+    }
     else if (message.type === 'highlight') highlight(room, message);
     else if (message.type === 'clear') clearHighlights(room, message);
   });
