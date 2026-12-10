@@ -9,7 +9,7 @@ pre-commit:
       glob: "*.{ts,tsx,json,jsonc}"
       run: bun node_modules/.bin/biome check --staged
     typecheck:
-      run: bun node_modules/.bin/tsc --noEmit && bun node_modules/.bin/tsc --noEmit -p scripts
+      run: bun node_modules/.bin/tsc --noEmit && bun node_modules/.bin/tsc --noEmit -p scripts && bun node_modules/.bin/tsc --noEmit -p src/reading-room/browser
 commit-msg:
   commands:
     conventional:

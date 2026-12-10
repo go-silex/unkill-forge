@@ -1,15 +1,11 @@
 import { expect, test } from 'bun:test'
-import { guestScript } from '../src/reading-room/guest-script.ts'
-import { readyWire } from '../src/reading-room/wire.ts'
+import { startGuest } from '../src/reading-room/browser/guest-runtime.ts'
+import { ready } from '../src/reading-room/browser/wire.ts'
+import inlineScripts from '../src/reading-room/generated/inline-scripts.json'
 
 const manageOrigin = 'https://manage.forge.example'
 const readOrigin = 'https://read.forge.example'
 const entry = `${readOrigin}/a/deck/index.html`
-const ready = new Function(`${readyWire}; return ready`)() as (
-  event: { data: unknown; source: unknown; origin: string },
-  origin: string,
-  source: unknown,
-) => boolean
 
 class Observer {
   callback: () => void
@@ -52,6 +48,10 @@ class NodeBase {
   get textContent(): string {
     return this.childNodes.map((child) => child.textContent).join('')
   }
+  set textContent(value: string) {
+    this.childNodes = []
+    if (value) this.append(new TextNode(value))
+  }
   contains(node: NodeBase | null): boolean {
     let current = node
     while (current) {
@@ -86,6 +86,9 @@ class TextNode extends NodeBase {
   }
   get textContent() {
     return this.nodeValue
+  }
+  set textContent(value: string) {
+    this.nodeValue = value
   }
 }
 
@@ -400,7 +403,13 @@ function followHash(win: WindowNode, sections: ElementNode[], marker = 'active')
 
 async function mount(
   doc: DocumentNode,
-  options: { classes?: string; hash?: boolean; reveal?: boolean; marker?: string } = {},
+  options: {
+    classes?: string
+    hash?: boolean
+    reveal?: boolean
+    marker?: string
+    beforeLoad?: (guest: WindowNode, deck: WindowNode, frame: ElementNode) => void
+  } = {},
 ) {
   const sections = doc.body.children.filter((child) => child.tagName === 'SECTION')
   const deck = new WindowNode(doc)
@@ -437,12 +446,19 @@ async function mount(
       for (const node of nodes) root.append(node)
     },
   })
-  const run = new Function('window', 'document', 'MutationObserver', guestScript) as (
-    window: WindowNode,
-    document: DocumentNode,
-    observer: typeof Observer,
-  ) => void
-  run(guest, guestDoc, Observer)
+  if (typeof Bun === 'undefined') {
+    startGuest(
+      guest as unknown as Window,
+      guestDoc as unknown as Document,
+      Observer as unknown as typeof MutationObserver,
+    )
+  } else
+    new Function('window', 'document', 'MutationObserver', inlineScripts.guest.code)(
+      guest,
+      guestDoc,
+      Observer,
+    )
+  options.beforeLoad?.(guest, deck, frame)
   await Promise.all(frame.dispatch('load'))
   return { parent, guest, deck, doc, sections, frame }
 }
@@ -1640,4 +1656,324 @@ test('ignores a selection longer than 1000 characters and a target on another do
     anchors: [{ handle: 'other', target: { path: 'other.html', quote: { exact: 'Short' } } }],
   })
   expect(messages(room.parent, 'anchored').at(-1)?.results).toEqual([{ handle: 'other', state: 'elsewhere' }])
+})
+
+test('rejects unloaded and cross-artefact frames, then reports valid navigations and disconnects the old observer', async () => {
+  const doc = deckDocument([element('section', { id: 'intro' }, 'Text')])
+  const room = await mount(doc, {
+    beforeLoad: (guest, deck, frame) => {
+      send(guest, { forge: 1, type: 'highlight', anchors: [] })
+      send(guest, { forge: 1, type: 'clear' })
+      send(guest, { forge: 1, type: 'goto', anchor: 'intro' })
+      frame.contentDocument = null
+      deck.location.href = `${readOrigin}/a/other/index.html`
+    },
+  })
+  expect(messages(room.parent, 'ready')).toHaveLength(0)
+  expect(room.sections[0]?.scrolled).toBe(false)
+  room.frame.contentDocument = doc
+  await Promise.all(room.frame.dispatch('load'))
+  expect(messages(room.parent, 'ready')).toHaveLength(0)
+  room.deck.location.href = `${readOrigin}/a/deck/folder/hello%20world.html`
+  await Promise.all(room.frame.dispatch('load'))
+  expect(messages(room.parent, 'ready').at(-1)?.path).toBe('folder/hello world.html')
+  expect(doc.observers).toHaveLength(1)
+  room.deck.location.href = `${readOrigin}/a/deck/folder/%5Cbad.html`
+  await Promise.all(room.frame.dispatch('load'))
+  expect(messages(room.parent, 'ready').at(-1)?.path).toBe('index.html')
+  expect(doc.observers).toHaveLength(1)
+  room.deck.location.href = `${readOrigin}/a/deck/%E0%A4%A`
+  await Promise.all(room.frame.dispatch('load'))
+  expect(messages(room.parent, 'ready').at(-1)?.path).toBe('index.html')
+})
+
+test('reports an ordinary page and ignores malformed or unauthorised commands', async () => {
+  const room = await mount(deckDocument([element('p', { 'aria-label': 'Introduction' }, 'Hello')]))
+  expect(messages(room.parent, 'ready')[0]).toMatchObject({
+    slides: [],
+    anchors: [],
+    drivable: false,
+    keyed: false,
+  })
+  const initial = room.parent.messages.length
+  for (const data of [
+    null,
+    { type: 'goto', anchor: 'intro' },
+    { forge: 2, type: 'goto', anchor: 'intro' },
+    { forge: 1, type: 'goto' },
+    { forge: 1, type: 'goto', anchor: '' },
+    { forge: 1, type: 'goto', anchor: 'x'.repeat(513) },
+    { forge: 1, type: 'goto', anchor: 1 },
+    { forge: 1, type: 'goto', anchor: 'intro', index: 1 },
+    { forge: 1, type: 'unknown' },
+    { forge: 1, type: 'highlight', anchors: 'invalid' },
+    { forge: 1, type: 'highlight', anchors: new Array(2001).fill(null) },
+    { forge: 1, type: 'clear', handles: 'invalid' },
+    { forge: 1, type: 'clear', handles: new Array(2001).fill('x') },
+  ])
+    send(room.guest, data)
+  expect(room.parent.messages).toHaveLength(initial)
+})
+
+test('validates navigation on a drivable keyed deck without changing slides for rejected commands', async () => {
+  const doc = deckDocument([
+    element('section', { 'data-forge-slide': 'one' }, 'First'),
+    element('section', { 'data-forge-slide': 'two' }, 'Second'),
+  ])
+  const room = await mount(doc, { reveal: true })
+  const initial = messages(room.parent, 'slide').length
+  for (const fields of [
+    { anchor: 'one' },
+    { index: 0 },
+    { index: 3 },
+    { index: 1.5 },
+    { index: '2' },
+    { key: '' },
+    { key: 4 },
+    { key: 'x'.repeat(101) },
+    { key: 'missing' },
+    { index: 2, key: 'two' },
+  ])
+    send(room.guest, { forge: 1, type: 'goto', ...fields })
+  expect(messages(room.parent, 'slide')).toHaveLength(initial)
+  expect(room.deck.Reveal?.getCurrentSlide()).toBe(room.sections[0])
+  send(room.guest, { forge: 1, type: 'goto', key: 'two' })
+  expect(room.deck.Reveal?.getCurrentSlide()).toBe(room.sections[1])
+  expect(messages(room.parent, 'slide').at(-1)).toMatchObject({ index: 2, key: 'two' })
+})
+
+test('starts from an existing slash hash and follows numeric navigation', async () => {
+  const doc = deckDocument([
+    element('section', { class: 'slide' }, 'First'),
+    element('section', { class: 'slide' }, 'Second'),
+  ])
+  const room = await mount(doc, {
+    beforeLoad: (_guest, deck) => {
+      deck.location.hash = '#/2'
+    },
+  })
+  expect(messages(room.parent, 'ready')[0]).toMatchObject({ drivable: true })
+  expect(messages(room.parent, 'slide').at(-1)?.index).toBe(2)
+  send(room.guest, { forge: 1, type: 'goto', index: 1 })
+  expect(room.deck.location.hash).toBe('#/1')
+  expect(messages(room.parent, 'slide').at(-1)?.index).toBe(1)
+})
+
+test('paints and selectively clears highlights without the CSS Highlight API', async () => {
+  const first = element('p', {}, 'First passage')
+  const second = element('p', {}, 'Second passage')
+  const room = await mount(deckDocument([element('section', { id: 'page' }, first, second)]))
+  Object.assign(room.deck, { Highlight: undefined })
+  send(room.guest, {
+    forge: 1,
+    type: 'highlight',
+    anchors: [
+      { handle: 'first', target: { quote: { exact: 'First passage' } } },
+      { handle: 'second', target: { quote: { exact: 'Second passage' } } },
+    ],
+    focus: 'second',
+  })
+  expect(messages(room.parent, 'anchored').at(-1)?.results).toEqual([
+    { handle: 'first', state: 'anchored' },
+    { handle: 'second', state: 'anchored' },
+  ])
+  expect(first.getAttribute('data-forge-highlight')).toBe('')
+  expect(second.getAttribute('data-forge-highlight')).toBe('')
+  expect(second.scrolled).toBe(true)
+  expect(room.doc.getElementById('forge-guest-highlight')).not.toBeNull()
+  send(room.guest, { forge: 1, type: 'clear', handles: ['first', 2] })
+  expect(first.getAttribute('data-forge-highlight')).toBeNull()
+  expect(second.getAttribute('data-forge-highlight')).toBe('')
+  send(room.guest, { forge: 1, type: 'clear' })
+  expect(second.getAttribute('data-forge-highlight')).toBeNull()
+})
+
+test('invalid highlight entries cannot keep stale paint and do not block valid anchors', async () => {
+  const room = await mount(
+    deckDocument([element('section', { id: 'page' }, element('p', {}, 'Visible text'))]),
+  )
+  const valid = { quote: { exact: 'Visible text' } }
+  send(room.guest, { forge: 1, type: 'highlight', anchors: [{ handle: 'old', target: valid }] })
+  expect(room.deck.CSS.highlights.get('forge-guest')?.ranges[0]?.toString()).toBe('Visible text')
+  const circular: { self?: unknown } = {}
+  circular.self = circular
+  send(room.guest, {
+    forge: 1,
+    type: 'highlight',
+    anchors: [
+      null,
+      { handle: '' },
+      { handle: 'x'.repeat(201), target: valid },
+      { handle: 'old', target: null },
+      { handle: 'circular', target: circular },
+      { handle: 'large', target: { text: 'x'.repeat(4097) } },
+      { handle: 'elsewhere', target: { path: 'other.html' } },
+      { handle: 'missing', target: { quote: { exact: 'Missing text' } } },
+      { handle: 'new', target: valid },
+    ],
+    focus: 'missing',
+  })
+  expect(messages(room.parent, 'anchored').at(-1)?.results).toEqual([
+    { handle: 'old', state: 'orphaned' },
+    { handle: 'circular', state: 'orphaned' },
+    { handle: 'large', state: 'orphaned' },
+    { handle: 'elsewhere', state: 'elsewhere' },
+    { handle: 'missing', state: 'orphaned' },
+    { handle: 'new', state: 'anchored' },
+  ])
+  expect(room.deck.CSS.highlights.get('forge-guest')?.ranges).toHaveLength(1)
+  send(room.guest, { forge: 1, type: 'clear', handles: ['new'] })
+  expect(room.deck.CSS.highlights.get('forge-guest')).toBeUndefined()
+})
+
+test('navigates within the artefact while keeping invalid paths on the entry document', async () => {
+  const room = await mount(deckDocument([element('p', {}, 'Content')]))
+  for (const [url, expected] of [
+    ['folder/other.html', 'folder/other.html'],
+    ['%2Fleading', 'index.html'],
+    ['trailing%2F', 'index.html'],
+    ['double%2F%2Fslash', 'index.html'],
+    ['hidden%2F.secret', 'index.html'],
+    ['control%00name', 'index.html'],
+    ['x'.repeat(513), 'index.html'],
+  ]) {
+    room.deck.location.href = `${readOrigin}/a/deck/${url}`
+    await Promise.all(room.frame.dispatch('load'))
+    expect(messages(room.parent, 'ready').at(-1)?.path).toBe(expected)
+  }
+  send(room.guest, { forge: 1, type: 'highlight', anchors: [{ handle: 'old', target: {} }] })
+  expect(messages(room.parent, 'anchored').at(-1)?.results).toEqual([{ handle: 'old', state: 'anchored' }])
+  room.deck.location.href = `${readOrigin}/a/deck/another.html`
+  await Promise.all(room.frame.dispatch('load'))
+  send(room.guest, { forge: 1, type: 'highlight', anchors: [{ handle: 'old', target: {} }] })
+  expect(messages(room.parent, 'anchored').at(-1)?.results).toEqual([{ handle: 'old', state: 'elsewhere' }])
+})
+
+test('tracks Reveal change notifications and tolerates optional API methods being absent', async () => {
+  const doc = deckDocument([
+    element('section', { 'aria-label': 'First slide' }, 'One'),
+    element('section', { 'aria-label': 'Second slide' }, 'Two'),
+  ])
+  let changed = () => {}
+  const room = await mount(doc, {
+    reveal: true,
+    beforeLoad: (_guest, deck) => {
+      if (!deck.Reveal) throw new Error('missing Reveal')
+      deck.Reveal.on = (_event, listener) => {
+        changed = listener
+      }
+      Object.assign(deck.Reveal, { getIndices: undefined, getCurrentSlide: undefined })
+    },
+  })
+  expect(messages(room.parent, 'ready')[0]).toMatchObject({
+    drivable: true,
+    slides: [
+      { index: 1, title: 'First slide' },
+      { index: 2, title: 'Second slide' },
+    ],
+  })
+  expect(messages(room.parent, 'slide')).toHaveLength(0)
+  room.sections[1]?.setAttribute('aria-current', 'true')
+  changed()
+  expect(messages(room.parent, 'slide').at(-1)?.index).toBe(2)
+  room.sections[1]?.setAttribute('aria-current', 'false')
+  room.deck.location.hash = '#1'
+  changed()
+  expect(messages(room.parent, 'slide').at(-1)?.index).toBe(1)
+  send(room.guest, { forge: 1, type: 'goto', index: 2 })
+  expect(messages(room.parent, 'slide').at(-1)?.index).toBe(1)
+})
+
+test('reports selection changes on a page and clears the target when the selection collapses', async () => {
+  const room = await mount(deckDocument([element('p', {}, 'A passage for comments')]))
+  const text = findText(room.doc, 'A passage for comments')
+  select(room.deck, text, 2, 9)
+  room.doc.dispatch('selectionchange')
+  expect(messages(room.parent, 'selection').at(-1)?.target).toMatchObject({
+    path: 'index.html',
+    quote: { exact: 'passage', prefix: 'A ', suffix: ' for comments' },
+  })
+  select(room.deck, text, 9, 9)
+  room.doc.dispatch('selectionchange')
+  expect(messages(room.parent, 'selection').at(-1)?.target).toBeNull()
+  room.deck.selection = null
+  room.doc.dispatch('selectionchange')
+  expect(messages(room.parent, 'selection').at(-1)?.target).toBeNull()
+})
+
+test('resolves element and slide targets while rejecting missing or mismatched selectors', async () => {
+  const paragraph = element('p', {}, 'Commented text')
+  const room = await mount(
+    deckDocument([
+      element('section', { 'data-forge-slide': 'one', class: 'active' }, paragraph),
+      element('section', { 'data-forge-slide': 'two' }, 'Second slide'),
+    ]),
+  )
+  send(room.guest, {
+    forge: 1,
+    type: 'highlight',
+    anchors: [
+      {
+        handle: 'element',
+        target: {
+          slide: { key: 'one' },
+          element: { type: 'CssSelector', value: 'body > section:nth-of-type(1) > p:nth-of-type(1)' },
+        },
+      },
+      { handle: 'slide', target: { slide: { key: 'two' } } },
+      { handle: 'missing-slide', target: { slide: { key: 'gone' } } },
+      { handle: 'invalid-index', target: { slide: { index: 0 } } },
+      { handle: 'missing-element', target: { element: { type: 'CssSelector', value: '#gone' } } },
+      {
+        handle: 'out-of-scope',
+        target: {
+          slide: { key: 'two' },
+          element: { type: 'CssSelector', value: 'body > section:nth-of-type(1) > p:nth-of-type(1)' },
+        },
+      },
+      { handle: 'empty-quote', target: { quote: { exact: '  ' } } },
+    ],
+    focus: 'slide',
+  })
+  expect(messages(room.parent, 'anchored').at(-1)?.results).toEqual([
+    { handle: 'element', state: 'anchored', index: 1 },
+    { handle: 'slide', state: 'anchored', index: 2 },
+    { handle: 'missing-slide', state: 'orphaned' },
+    { handle: 'invalid-index', state: 'orphaned' },
+    { handle: 'missing-element', state: 'orphaned' },
+    { handle: 'out-of-scope', state: 'orphaned' },
+    { handle: 'empty-quote', state: 'orphaned' },
+  ])
+  expect(room.sections[1]?.scrolled).toBe(true)
+  expect(room.deck.CSS.highlights.get('forge-guest')?.ranges.map((range) => range.toString())).toEqual([
+    'Commented text',
+    'Second slide',
+  ])
+})
+
+test('retains existing selection on a prevented selection start, but permits a new pointer selection', async () => {
+  const room = await mount(
+    deckDocument([element('section', { class: 'slide active' }, element('p', {}, 'Text to select'))]),
+  )
+  const text = findText(room.doc, 'Text to select')
+  select(room.deck, text, 0, 4)
+  room.deck.dispatch('pointerdown')
+  room.deck.dispatch('selectstart', { defaultPrevented: true })
+  let prevented = false
+  const click = {
+    detail: 1,
+    preventDefault() {
+      prevented = true
+    },
+    stopImmediatePropagation() {},
+  }
+  room.deck.dispatch('click', click)
+  expect(prevented).toBe(false)
+  room.deck.dispatch('pointerdown')
+  room.deck.dispatch('selectstart', { defaultPrevented: false })
+  select(room.deck, text, 0, 7)
+  room.doc.dispatch('selectionchange')
+  room.deck.dispatch('click', click)
+  expect(prevented).toBe(true)
+  expect(messages(room.parent, 'selection').at(-1)?.target).toMatchObject({ quote: { exact: 'Text to' } })
 })

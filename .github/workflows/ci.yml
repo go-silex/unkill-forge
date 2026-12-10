@@ -71,8 +71,10 @@ jobs:
           else
             bun scripts/check-file-length.ts
           fi
+      - run: bun scripts/build-reading-room.ts --check
       - run: bun scripts/check-worker-scope.ts
       - run: bun node_modules/.bin/knip --no-progress
       - run: bun node_modules/.bin/tsc --noEmit && bun node_modules/.bin/tsc --noEmit -p scripts
+      - run: bun node_modules/.bin/tsc --noEmit -p src/reading-room/browser
       - run: bun test ./scripts
       - run: node node_modules/.bin/vitest run --coverage && bun scripts/check-coverage-floors.ts

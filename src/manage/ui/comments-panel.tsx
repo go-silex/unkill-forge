@@ -1,7 +1,7 @@
 import { raw } from 'hono/html'
 import type { Child } from 'hono/jsx'
 import type { Config } from '../../config'
-import { commentsPanelScript } from '../../reading-room/panel-script'
+import inlineScripts from '../../reading-room/generated/inline-scripts.json'
 import { roomPath } from '../../reading-room/paths'
 import { commentLabels } from './comment-labels'
 
@@ -99,7 +99,7 @@ export function CommentsPanel({ config, slug }: { config: Config; slug: string }
         <p>{labels.orphanedHelp}</p>
         <ol />
       </section>
-      <script>{raw(commentsPanelScript)}</script>
+      <script>{raw(inlineScripts.panel.code)}</script>
     </div>
   )
 }
