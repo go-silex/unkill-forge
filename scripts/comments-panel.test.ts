@@ -1,17 +1,15 @@
 import { expect, test } from 'bun:test'
-import { panelModelSource } from '../src/reading-room/panel-model.ts'
-import { commentsPanelScript } from '../src/reading-room/panel-script.ts'
-import { panelWireSource } from '../src/reading-room/panel-wire.ts'
+import * as model from '../src/reading-room/browser/panel-model.ts'
+import { startPanel } from '../src/reading-room/browser/panel-runtime.ts'
+import * as wire from '../src/reading-room/browser/panel-wire.ts'
+import inlineScripts from '../src/reading-room/generated/inline-scripts.json'
 
 type Target = Record<string, unknown> | null
 type Thread = { id: string; status: string; target: Target; deleted?: true; author?: { id: string } }
 type Result = { handle: string; state: string; index?: number }
 type Place = { kind: string; index?: number; path?: string }
 type Viewer = { id: string; affiliation: string; access: string } | null
-const panel = new Function(
-  `${panelWireSource}${panelModelSource}
-  return { fromGuest, slideMessage, anchoredResults, selectionInput, placementOf, arrange, may, replyId, slideTarget }`,
-)() as {
+const panel = { ...wire, ...model } as unknown as {
   fromGuest(
     event: { data: unknown; source: unknown; origin: string },
     origin: string,
@@ -279,7 +277,13 @@ test('guest readiness before comments load cannot change the first internal audi
     posted = JSON.parse(init.body)
     return Promise.withResolvers<never>().promise
   }
-  new Function('document', 'window', 'fetch', commentsPanelScript)(document, window, fetch)
+  if (typeof Bun === 'undefined') {
+    startPanel(
+      document as unknown as Document,
+      window as unknown as Window,
+      fetch as unknown as typeof globalThis.fetch,
+    )
+  } else new Function('document', 'window', 'fetch', inlineScripts.panel.code)(document, window, fetch)
   listeners.message({
     source: frameWindow,
     origin: readOrigin,

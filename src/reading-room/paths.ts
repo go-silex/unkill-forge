@@ -1,6 +1,6 @@
 import { artefactSlug } from '../core/artefact-head'
+import { roomSessionMarker } from './room-marker'
 
-export const roomSessionMarker = '_forge_room'
 export const guestPrefix = '/_forge/guest/'
 export const roomSessionPrefix = '/_forge/room-session/'
 

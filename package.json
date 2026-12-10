@@ -5,7 +5,7 @@
   "type": "module",
   "packageManager": "bun@1.4.5",
   "scripts": {
-    "typecheck": "bun node_modules/.bin/tsc --noEmit && bun node_modules/.bin/tsc --noEmit -p scripts",
+    "typecheck": "bun node_modules/.bin/tsc --noEmit && bun node_modules/.bin/tsc --noEmit -p scripts && bun node_modules/.bin/tsc --noEmit -p src/reading-room/browser",
     "test": "bun test ./scripts && vitest run",
     "test:scripts": "bun test ./scripts",
     "test:coverage": "vitest run --coverage && bun scripts/check-coverage-floors.ts",
@@ -14,6 +14,8 @@
     "knip": "bun node_modules/.bin/knip --no-progress",
     "check:file-length": "bun scripts/check-file-length.ts",
     "check:migrations": "bun scripts/check-migrations.ts",
+    "build:reading-room": "bun scripts/build-reading-room.ts",
+    "check:reading-room": "bun scripts/build-reading-room.ts --check",
     "check:worker-scope": "bun scripts/check-worker-scope.ts",
     "check:lockfile-cooldown": "bun scripts/check-lockfile-cooldown.ts",
     "deploy": "bun scripts/deploy.ts"

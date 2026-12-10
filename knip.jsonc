@@ -1,6 +1,10 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema-jsonc.json",
-  "entry": ["scripts/*.test.ts", "scripts/pre-push-*.ts"],
+  "entry": [
+    "scripts/*.test.ts",
+    "scripts/pre-push-*.ts",
+    "src/reading-room/browser/{audience,guest,panel,presenter,room}.ts"
+  ],
   "project": ["**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}"],
   "treatConfigHintsAsErrors": true
 }

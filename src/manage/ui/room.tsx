@@ -3,11 +3,9 @@ import { raw } from 'hono/html'
 import type { Runtime } from '../../config'
 import { artefactSlug, liveHead } from '../../core/artefact-head'
 import { isDocumentNavigation } from '../../http'
-import { audienceScriptSource } from '../../reading-room/audience-script'
-import { commentsPanelScriptSource } from '../../reading-room/panel-script'
-import { guestPath, roomPath, roomSessionMarker, roomSessionPath } from '../../reading-room/paths'
-import { presenterScriptSource } from '../../reading-room/presenter-script'
-import { roomScript, roomScriptSource } from '../../reading-room/room-script'
+import inlineScripts from '../../reading-room/generated/inline-scripts.json'
+import { guestPath, roomPath, roomSessionPath } from '../../reading-room/paths'
+import { roomSessionMarker } from '../../reading-room/room-marker'
 import { manageError } from '../access'
 import { manageCsp } from '../origin'
 import { artefactBrowser } from './admin-pages'
@@ -42,10 +40,10 @@ roomPages.get(
     const mode = url.searchParams.get('mode')
     const scripts =
       mode === 'presenter'
-        ? [roomScriptSource, presenterScriptSource]
+        ? [inlineScripts.room.hash, inlineScripts.presenter.hash]
         : mode === 'audience'
-          ? [audienceScriptSource]
-          : [roomScriptSource, commentsPanelScriptSource]
+          ? [inlineScripts.audience.hash]
+          : [inlineScripts.room.hash, inlineScripts.panel.hash]
     c.header(
       'Content-Security-Policy',
       manageCsp(true, undefined, { readOrigin: config.readOrigin, scripts }),
@@ -105,7 +103,7 @@ roomPages.get(
             <CommentsPanel config={config} slug={slug} />
           </details>
         </aside>
-        <script>{raw(roomScript)}</script>
+        <script>{raw(inlineScripts.room.code)}</script>
       </div>,
       {
         beforeTitle: (
