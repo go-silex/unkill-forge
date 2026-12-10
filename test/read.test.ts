@@ -57,7 +57,14 @@ async function publisher(send: Handle, owner: Browser) {
     })
     expect(response.status).toBe(200)
     const { result } = await response.json<{
-      result: { isError?: boolean; structuredContent?: { id?: string; url?: string } }
+      result: {
+        isError?: boolean
+        structuredContent?: {
+          id?: string
+          url?: string
+          files?: { path: string; url: string; uploadId: string }[]
+        }
+      }
     }>()
     expect(result.isError ?? false).toBe(false)
     return result.structuredContent
@@ -1042,6 +1049,11 @@ it('opens public and private rooms only after the top-level read handoff', async
     expect(html).toContain(`href="${manage}/view/${slug}"`)
     expect(html).toContain(`src="${entry}"`)
     expect(html).toContain('data-slide-classes="')
+    expect(html).not.toContain('data-live=')
+    const live = await reader.request(`${guest}?live=1`, { headers: iframe })
+    expect(await live.text()).toContain('data-live="1"')
+    const notLive = await reader.request(`${guest}?live=true`, { headers: iframe })
+    expect(await notLive.text()).not.toContain('data-live=')
     for (const [, tag, value] of html.matchAll(/<(script|style)>([\s\S]*?)<\/\1>/g)) {
       const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value)))
       expect(policy).toContain(`${tag}-src 'sha256-${btoa(String.fromCharCode(...digest))}'`)
@@ -1139,6 +1151,73 @@ it('sends the specified security and conditional cache headers only after access
   expect(privateFile.headers.get('Cache-Control')).toBe('private, no-store')
   expect(privateFile.headers.get('X-Robots-Tag')).toBe('noindex')
   expect(privateFile.headers.has('ETag')).toBe(false)
+})
+
+it('receipts only authorized current canonical HTML, including revalidation and spaced MIME', async () => {
+  const { send, call, owner } = await fixture()
+  const initial = await send(publicUrl)
+  expect(initial.headers.get('Server-Timing')).toBe('forge-revision;desc="1"')
+  expect((await send(publicUrl, { method: 'HEAD' })).headers.get('Server-Timing')).toBe(
+    'forge-revision;desc="1"',
+  )
+  expect((await send(`${publicUrl}file.txt`)).headers.has('Server-Timing')).toBe(false)
+  expect((await send(privateUrl)).headers.has('Server-Timing')).toBe(false)
+
+  const reader = new Browser(send)
+  await acquire(reader, owner)
+  expect((await reader.request(privateUrl)).headers.get('Server-Timing')).toBe('forge-revision;desc="1"')
+  const link = (await call('create_share_link', { slug: 'private' }))?.url
+  if (!link) throw new Error('Expected a share URL')
+  expect((await send(link)).headers.has('Server-Timing')).toBe(false)
+
+  const upload = await call('create_uploads', {
+    slug: 'public',
+    files: [
+      {
+        path: 'spaced.html',
+        size: 5,
+        sha256: '2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824',
+        contentType: 'Text/HTML \t; charset=utf-8',
+      },
+    ],
+  })
+  const file = upload?.files?.[0]
+  if (!file) throw new Error('Expected upload')
+  expect(
+    (await send(file.url, { method: 'PUT', headers: { 'Content-Length': '5' }, body: 'hello' })).status,
+  ).toBe(204)
+  await call('publish', {
+    slug: 'public',
+    mode: 'merge',
+    files: [{ path: file.path, uploadId: file.uploadId }],
+  })
+  const spaced = await send(`${publicUrl}spaced.html`)
+  expect(spaced.headers.get('Server-Timing')).toBe('forge-revision;desc="2"')
+  expect(await spaced.text()).toBe('hello')
+  const tag = initial.headers.get('ETag')
+  if (!tag) throw new Error('Expected ETag')
+  const revalidated = await send(`${publicUrl}?revision=1`, { headers: { 'If-None-Match': tag } })
+  expect(revalidated.status).toBe(304)
+  expect(revalidated.headers.get('Server-Timing')).toBe('forge-revision;desc="2"')
+  const head304 = await send(publicUrl, { method: 'HEAD', headers: { 'If-None-Match': tag } })
+  expect(head304.status).toBe(304)
+  expect(head304.headers.get('Server-Timing')).toBe('forge-revision;desc="2"')
+  const partial = await send(publicUrl, { headers: { Range: 'bytes=0-1' } })
+  expect(partial.status).toBe(206)
+  expect(partial.headers.get('Server-Timing')).toBe('forge-revision;desc="2"')
+  const invalidRange = await send(publicUrl, { headers: { Range: 'bytes=1000-' } })
+  expect(invalidRange.status).toBe(416)
+  expect(invalidRange.headers.has('Server-Timing')).toBe(false)
+  await call('edit_file', {
+    slug: 'public',
+    path: 'index.html',
+    expectedRevision: 2,
+    oldText: 'Public',
+    newText: 'Current',
+  })
+  const current = await send(`${publicUrl}?revision=1`)
+  expect(current.headers.get('Server-Timing')).toBe('forge-revision;desc="3"')
+  expect(await current.text()).toBe('<h1>Current</h1>')
 })
 
 it('serves 200 with the new content type when an unchanged blob resolves through a different file', async () => {

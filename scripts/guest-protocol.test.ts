@@ -129,6 +129,19 @@ class ElementNode extends NodeBase {
   src = ''
   contentWindow: WindowNode | null = null
   contentDocument: DocumentNode | null = null
+  style = {
+    display: 'block',
+    visibility: 'visible',
+    opacity: '1',
+    overflowX: 'visible',
+    overflowY: 'visible',
+  }
+  getBoundingClientRect() {
+    return { x: 0, y: 0, top: 0, left: 0, right: 100, bottom: 100, width: 100, height: 100 }
+  }
+  getClientRects() {
+    return this.style.display === 'none' ? [] : [this.getBoundingClientRect()]
+  }
   listeners = new Map<string, Array<() => void>>()
   constructor(tag: string, attributes: Record<string, string> = {}) {
     super(1)
@@ -302,6 +315,21 @@ class WindowNode {
   listeners = new Map<string, Array<(event?: WindowEventLike) => void>>()
   messages: Array<{ data: unknown; origin: string }> = []
   location: { href: string; origin: string; pathname: string; hash: string }
+  innerWidth = 100
+  innerHeight = 100
+  frameId = 0
+  animationFrames = new Map<number, () => void>()
+  requestAnimationFrame(callback: () => void) {
+    const id = ++this.frameId
+    this.animationFrames.set(id, callback)
+    queueMicrotask(() => {
+      if (this.animationFrames.delete(id)) callback()
+    })
+    return id
+  }
+  cancelAnimationFrame(id: number) {
+    this.animationFrames.delete(id)
+  }
   selection: {
     anchorNode: NodeBase
     anchorOffset: number
@@ -321,6 +349,13 @@ class WindowNode {
   }
   CSS = { highlights: new Map<string, HighlightSet>() }
   Highlight = HighlightSet
+  performance = {
+    getEntriesByType: (_type: string) =>
+      [] as Array<{ serverTiming: Array<{ name: string; description: string }> }>,
+  }
+  getComputedStyle(node: ElementNode) {
+    return node.style
+  }
   constructor(document = new DocumentNode()) {
     this.document = document
     this.parent = this
@@ -400,10 +435,26 @@ function followHash(win: WindowNode, sections: ElementNode[], marker = 'active')
 
 async function mount(
   doc: DocumentNode,
-  options: { classes?: string; hash?: boolean; reveal?: boolean; marker?: string } = {},
+  options: {
+    classes?: string
+    hash?: boolean
+    reveal?: boolean
+    marker?: string
+    live?: boolean
+    receipt?: string | null
+    setup?: (deck: WindowNode) => void
+  } = {},
 ) {
   const sections = doc.body.children.filter((child) => child.tagName === 'SECTION')
   const deck = new WindowNode(doc)
+  if (options.live) {
+    const receipt = options.receipt === undefined ? '4' : options.receipt
+    deck.performance.getEntriesByType = (type) =>
+      type === 'navigation' && receipt !== null
+        ? [{ serverTiming: [{ name: 'forge-revision', description: receipt }] }]
+        : []
+  }
+  options.setup?.(deck)
   if (options.hash) followHash(deck, sections, options.marker)
   if (options.reveal) {
     let current = 0
@@ -431,7 +482,13 @@ async function mount(
   const parent = new WindowNode()
   guest.parent = parent
   Object.assign(root, {
-    dataset: { manageOrigin, path: 'index.html', revision: '4', slideClasses: options.classes ?? '' },
+    dataset: {
+      manageOrigin,
+      path: 'index.html',
+      revision: '4',
+      slideClasses: options.classes ?? '',
+      ...(options.live ? { live: '1' } : {}),
+    },
     replaceChildren: (...nodes: ElementNode[]) => {
       root.childNodes = []
       for (const node of nodes) root.append(node)
@@ -446,6 +503,221 @@ async function mount(
   await Promise.all(frame.dispatch('load'))
   return { parent, guest, deck, doc, sections, frame }
 }
+
+type NativeFixture = {
+  ids: string[]
+  panes: ElementNode[]
+  sections: ElementNode[]
+  overlay: ElementNode
+  show: (index: number) => void
+  doc: DocumentNode
+}
+
+function nativeDeck() {
+  const ids = ['départ', 'étape', 'taux%20']
+  const panes = ids.map((_, index) => {
+    const pane = element('div', { class: index === 0 ? 'active' : '' }, `Pane ${index + 1}`)
+    pane.style.display = index === 0 ? 'block' : 'none'
+    return pane
+  })
+  const sections = ids.map((id, index) => {
+    const heading = element('h2', {}, `Slide ${index + 1}`)
+    heading.style.display = 'none'
+    return element('section', { class: 'slide', id }, heading, panes[index])
+  })
+  function show(index: number) {
+    for (const [item, pane] of panes.entries()) {
+      pane.style.display = item === index ? 'block' : 'none'
+      pane.classList.toggle('active', item === index)
+    }
+  }
+  const overlay = element('div', { class: 'transition-overlay' })
+  const doc = deckDocument(sections)
+  doc.body.append(overlay)
+  return { ids, panes, sections, overlay, show, doc }
+}
+
+function nativeListener(deck: WindowNode, fixture: NativeFixture, delay = 0) {
+  let transition: NodeJS.Timeout | undefined
+  deck.addEventListener('hashchange', () => {
+    let id: string
+    try {
+      id = decodeURIComponent(deck.location.hash.slice(1))
+    } catch {
+      return
+    }
+    const index = fixture.ids.indexOf(id)
+    if (index < 0) return
+    if (delay) {
+      fixture.overlay.classList.add('active')
+      clearTimeout(transition)
+      transition = setTimeout(() => {
+        fixture.show(index)
+        fixture.overlay.classList.remove('active')
+      }, delay)
+    } else fixture.show(index)
+  })
+}
+
+function liveCommand(document: unknown, index: number, request: number, revision = 4) {
+  return { forge: 1, type: 'goto', index, document, revision, request }
+}
+
+// The native listener runs after the old navigation timeout on the shared platform clock.
+function waitForNative(milliseconds: number) {
+  const { promise, resolve } = Promise.withResolvers<void>()
+  setTimeout(resolve, milliseconds)
+  return promise
+}
+
+test('live native deck confirms accented and percent routes only after visible descendant changes', async () => {
+  const fixture = nativeDeck()
+  const room = await mount(fixture.doc, { live: true, setup: (deck) => nativeListener(deck, fixture) })
+  const opened = messages(room.parent, 'ready')[0]
+  expect(opened).toMatchObject({ forge: 1, revision: 4 })
+  expect(opened?.document).toMatch(/^[a-f0-9]{32}$/)
+  expect(messages(room.parent, 'live-position')[0]).toMatchObject({
+    forge: 1,
+    index: 1,
+    document: opened?.document,
+    revision: 4,
+    request: 0,
+  })
+  const source = room.frame.src
+  for (const [index, request] of [
+    [2, 1],
+    [3, 2],
+  ] as const) {
+    send(room.guest, liveCommand(opened?.document, index, request))
+    await Promise.resolve()
+    expect(fixture.panes[index - 1].classList.contains('active')).toBe(true)
+    expect(messages(room.parent, 'live-position').at(-1)).toMatchObject({
+      forge: 1,
+      index,
+      document: opened?.document,
+      revision: 4,
+      request,
+    })
+    expect(room.frame.src).toBe(source)
+    expect(room.frame.contentDocument).toBe(fixture.doc)
+  }
+  const before = messages(room.parent, 'live-position').length
+  const hash = room.deck.location.hash
+  send(room.guest, liveCommand(opened?.document, 1, 3), 'https://evil.example')
+  send(room.guest, liveCommand(opened?.document, 1, 3), manageOrigin, room.deck)
+  send(room.guest, liveCommand('0'.repeat(32), 1, 3))
+  send(room.guest, liveCommand(opened?.document, 1, 3, 3))
+  send(room.guest, liveCommand(opened?.document, 1, 2))
+  expect(room.deck.location.hash).toBe(hash)
+  expect(messages(room.parent, 'live-position')).toHaveLength(before)
+})
+
+test('live hash alone never confirms a target when the native page stays silent', async () => {
+  const fixture = nativeDeck()
+  const room = await mount(fixture.doc, { live: true })
+  const document = messages(room.parent, 'ready')[0]?.document
+  expect(document).toMatch(/^[a-f0-9]{32}$/)
+  const source = room.frame.src
+  send(room.guest, liveCommand(document, 2, 1))
+  await waitForNative(150)
+  expect(fixture.panes[0].classList.contains('active')).toBe(true)
+  expect(messages(room.parent, 'live-position').some((message) => message.index === 2)).toBe(false)
+  expect(room.frame.src).toBe(source)
+  expect(room.frame.contentDocument).toBe(fixture.doc)
+})
+
+test('live waits for a shared exit overlay to release the native target', async () => {
+  const fixture = nativeDeck()
+  const room = await mount(fixture.doc, { live: true, setup: (deck) => nativeListener(deck, fixture, 120) })
+  const document = messages(room.parent, 'ready')[0]?.document
+  send(room.guest, liveCommand(document, 2, 1))
+  expect(fixture.overlay.classList.contains('active')).toBe(true)
+  expect(messages(room.parent, 'live-position').at(-1)?.index).toBe(1)
+  await waitForNative(160)
+  expect(fixture.overlay.classList.contains('active')).toBe(false)
+  expect(messages(room.parent, 'live-position').at(-1)).toMatchObject({ document, index: 2, request: 1 })
+  expect(room.frame.contentDocument).toBe(fixture.doc)
+})
+
+test('live rapid next then back confirms the latest actual target after a delayed native transition', async () => {
+  const fixture = nativeDeck()
+  const room = await mount(fixture.doc, { live: true, setup: (deck) => nativeListener(deck, fixture, 120) })
+  const document = messages(room.parent, 'ready')[0]?.document
+  expect(document).toMatch(/^[a-f0-9]{32}$/)
+  const source = room.frame.src
+  send(room.guest, liveCommand(document, 2, 1))
+  send(room.guest, liveCommand(document, 1, 2))
+  expect(fixture.overlay.classList.contains('active')).toBe(true)
+  await waitForNative(160)
+  expect(fixture.panes[0].classList.contains('active')).toBe(true)
+  expect(fixture.overlay.classList.contains('active')).toBe(false)
+  expect(messages(room.parent, 'live-position').at(-1)).toMatchObject({
+    forge: 1,
+    index: 1,
+    document,
+    revision: 4,
+    request: 2,
+  })
+  expect(messages(room.parent, 'live-position').some((message) => message.request === 1)).toBe(false)
+  expect(room.frame.src).toBe(source)
+  expect(room.frame.contentDocument).toBe(fixture.doc)
+})
+
+test('live document receipt is required and must identify the actual canonical revision', async () => {
+  for (const receipt of [null, '3'] as const) {
+    const fixture = nativeDeck()
+    const room = await mount(fixture.doc, {
+      live: true,
+      receipt,
+      setup: (deck) => nativeListener(deck, fixture),
+    })
+    const opened = messages(room.parent, 'ready')[0]
+    if (receipt === null) expect(opened).toBeUndefined()
+    else expect(opened?.revision).toBe(3)
+    send(room.guest, liveCommand(opened?.document, 2, 1))
+    expect(
+      messages(room.parent, 'live-position').some((message) => message.index === 2 && message.request === 1),
+    ).toBe(false)
+    expect(fixture.panes[0].classList.contains('active')).toBe(true)
+  }
+})
+
+test('live positional routes retain the authored numeric syntax', async () => {
+  for (const prefix of ['', '/']) {
+    const sections = [
+      element('section', { class: 'slide active' }, 'One'),
+      element('section', { class: 'slide' }, 'Two'),
+    ]
+    const room = await mount(deckDocument(sections), {
+      live: true,
+      hash: true,
+      setup: (deck) => {
+        deck.location.hash = `#${prefix}1`
+      },
+    })
+    const document = messages(room.parent, 'ready')[0]?.document
+    send(room.guest, liveCommand(document, 2, 1))
+    await Promise.resolve()
+    expect(room.deck.location.hash).toBe(`#${prefix}2`)
+    expect(messages(room.parent, 'live-position').at(-1)).toMatchObject({ document, index: 2, request: 1 })
+    room.deck.dispatch('pagehide')
+    send(room.guest, liveCommand(document, 1, 2))
+    expect(room.deck.location.hash).toBe(`#${prefix}2`)
+    expect(messages(room.parent, 'live-position').at(-1)).toMatchObject({ document, index: 0 })
+  }
+})
+
+test('live one-page anchor navigation keeps the legacy goto semantics', async () => {
+  const doc = deckDocument([
+    element('section', { id: 'start' }, element('h2', {}, 'Start')),
+    element('section', { id: 'end' }, element('h2', {}, 'End')),
+  ])
+  const room = await mount(doc, { live: true })
+  expect(messages(room.parent, 'ready')[0]).toMatchObject({ revision: 4 })
+  send(room.guest, { forge: 1, type: 'goto', anchor: 'end' })
+  expect(room.sections[1]?.scrolled).toBe(true)
+  expect(messages(room.parent, 'live-position').some((message) => Number(message.request) > 0)).toBe(false)
+})
 
 function isGuestMessage(data: unknown): data is GuestMessage {
   if (!data || typeof data !== 'object' || !('type' in data)) return false

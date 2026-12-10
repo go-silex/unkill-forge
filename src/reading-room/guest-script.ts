@@ -1,11 +1,13 @@
 import { guestAnchorSource } from './guest-anchor'
 import { guestDetectSource } from './guest-detect'
 import { guestHighlightSource } from './guest-highlight'
+import { guestLiveSource } from './guest-live'
 export const guestScript = `(() => {
   if (window.parent === window) return;
 ${guestDetectSource}
 ${guestAnchorSource}
 ${guestHighlightSource}
+${guestLiveSource}
   const root = document.getElementById('forge-guest');
   const frame = document.getElementById('forge-guest-frame').content.firstElementChild;
   const room = {
@@ -14,6 +16,7 @@ ${guestHighlightSource}
     entryPath: root.dataset.path,
     revision: Number(root.dataset.revision),
     classes: (root.dataset.slideClasses || '').split(',').map((item) => item.trim()).filter(Boolean),
+    live: null,
     prefix: artefactPrefix(frame.src),
     model: null,
     win: null,
@@ -28,14 +31,21 @@ ${guestHighlightSource}
   frame.addEventListener('load', async () => {
     const win = frame.contentWindow;
     const doc = frame.contentDocument;
+    room.live?.close();
+    room.live = null;
+    room.observer?.disconnect();
     if (!win || !doc || !doc.body || !inArtefact(win, room.prefix)) return;
-    if (room.observer) room.observer.disconnect();
     room.win = win;
     room.doc = doc;
     room.highlights = new Map();
     room.shown = shownPath(win, room) || room.entryPath;
     const model = detect(doc, win, room.classes);
-    if (model.reveal) model.drivable = true;
+    const liveMode = root.dataset.live === '1';
+    const live = liveMode ? attachLive(room, model, win, doc) : null;
+    if (liveMode) {
+      room.live = live;
+      if (!live) return;
+    } else if (model.reveal) model.drivable = true;
     else if (model.slides.length) {
       const marked = markerAt(model);
       const hashed = hashIndex(win.location.hash, model.slides);
@@ -48,31 +58,39 @@ ${guestHighlightSource}
         model.hashMode = mode;
       }
     }
+    if (frame.contentDocument !== doc) return;
     room.model = model;
     room.post({
       forge: 1,
       type: 'ready',
       path: room.shown,
       revision: room.revision,
+      ...live?.scope,
       slides: model.slides.map(payloadSlide),
       anchors: model.anchors.map((item) => ({ id: item.id, title: item.title })),
       drivable: model.drivable,
       keyed: model.keyed,
     });
-    model.current = currentAt(model, win);
-    if (model.current >= 0) room.post(slideMessage(model.slides[model.current]));
+    if (live) live.sample();
+    else {
+      model.current = currentAt(model, win);
+      if (model.current >= 0) room.post(slideMessage(model.slides[model.current]));
+    }
     room.post({ forge: 1, type: 'selection', target: null });
-    win.addEventListener('hashchange', () => emit(room));
+    const update = live ? live.sample : () => {
+      if (frame.contentDocument === doc) emit(room);
+    };
+    if (!live) win.addEventListener('hashchange', update);
     if (typeof MutationObserver === 'function') {
-      room.observer = new MutationObserver(() => emit(room));
-      room.observer.observe(doc.documentElement || doc.body, {
-        attributes: true,
-        subtree: true,
-        attributeFilter: ['class', 'aria-current'],
+      room.observer = new MutationObserver(update);
+      room.observer.observe(doc.documentElement || doc.body, live ? {
+        attributes: true, subtree: true, childList: true, characterData: true,
+      } : {
+        attributes: true, subtree: true, attributeFilter: ['class', 'aria-current'],
       });
     }
-    if (model.reveal && typeof model.reveal.on === 'function') {
-      try { model.reveal.on('slidechanged', () => emit(room)); } catch { /* a deck may omit events */ }
+    if (!live && model.reveal && typeof model.reveal.on === 'function') {
+      try { model.reveal.on('slidechanged', update); } catch { /* a deck may omit events */ }
     }
     let before;
     let selectionStart;
@@ -114,8 +132,10 @@ ${guestHighlightSource}
     if (event.source !== window.parent || event.origin !== room.manageOrigin) return;
     const message = event.data;
     if (!message || message.forge !== 1) return;
-    if (message.type === 'goto') go(room, message);
-    else if (message.type === 'highlight') highlight(room, message);
+    if (message.type === 'goto') {
+      if (root.dataset.live !== '1') go(room, message);
+      else room.live?.goto(message);
+    } else if (message.type === 'highlight') highlight(room, message);
     else if (message.type === 'clear') clearHighlights(room, message);
   });
   root.replaceChildren(frame);

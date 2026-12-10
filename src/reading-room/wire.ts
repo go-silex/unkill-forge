@@ -23,3 +23,16 @@ export const slideWire = `const slide = (event, origin, source) => {
     && Number.isSafeInteger(m.index) && m.index > 0 && m.index <= 1000
     && (m.key === undefined || (typeof m.key === 'string' && m.key.length > 0 && m.key.length <= 100));
 };`
+
+// Live messages additionally identify the canonical document, not just its frame.
+export const liveWire = `const liveScope = (m) => typeof m.document === 'string' && /^[a-f0-9]{32}$/.test(m.document)
+  && Number.isSafeInteger(m.revision) && m.revision > 0;
+const liveReady = (event, origin, source) => ready(event, origin, source) && liveScope(event.data);
+const livePosition = (event, origin, source) => {
+  if (!source || event.source !== source || event.origin !== origin) return false;
+  const m = event.data;
+  return m !== null && typeof m === 'object' && m.forge === 1 && m.type === 'live-position' && liveScope(m)
+    && Number.isSafeInteger(m.index) && m.index >= 0 && m.index <= 1000
+    && Number.isSafeInteger(m.request) && m.request >= 0
+    && (m.key === undefined || (m.index > 0 && typeof m.key === 'string' && m.key.length > 0 && m.key.length <= 100));
+};`

@@ -335,7 +335,7 @@ Response headers:
 The reading room (§11) frames `GET /_forge/guest/<slug>/` on the read host. Other paths under `/_forge/guest/` answer 404, and redirect aliases do not apply.
 
 1. The slug must name a live artefact, and the request must carry a read session of an active member with read access (§6). Without access, the answer is the not-found of a missing artefact. Without a read session, no guest page is served and the read session is established as §17 records. The guest page never exists under `/s/` or for an anonymous visitor, even for a public artefact.
-2. The page is Forge-authored, `private, no-store` and `noindex`, with the framing policy of §13. It carries only the manage origin, `SLIDE_CURRENT_CLASSES`, the head revision and the entry path, and frames the artefact's canonical entry URL (§8) from the read origin. It reads nothing its reader cannot already read, and artefact responses are unchanged. Loaded as a top-level page, it shows only a link to the reading room.
+2. The page is Forge-authored, `private, no-store` and `noindex`, with the framing policy of §13. It carries the manage origin, `SLIDE_CURRENT_CLASSES`, the head revision and the entry path, and frames the artefact's canonical entry URL (§8) from the read origin. It reads nothing its reader cannot already read. Loaded as a top-level page, it shows only a link to the reading room.
 
 Artefacts need no template, script or attribute, and Forge never rewrites their HTML. The guest detects slides with the first rule that applies:
 
@@ -345,6 +345,10 @@ Artefacts need no template, script or attribute, and Forge never rewrites their 
 4. Otherwise the document is a page without slides: its `section[id]` elements are anchors for targets and `goto`, not slides.
 
 The current slide comes from the reveal.js API when present; otherwise from the first slide with `aria-current` (other than `false`), the class `active` or a class listed in `SLIDE_CURRENT_CLASSES`; otherwise from the URL hash naming the slide's `id` or 1-based position (`#intro`, `#3`, `#/3`). A slide's title is the text of its first `h1`–`h3`, else its `aria-label`, cut to 200 characters. `goto` navigates through the reveal.js API, or through `location.hash` when the deck follows it: its current slide comes from the hash, or setting the hash moves its current-slide marker. A deck that does neither is followed, not driven: `ready` reports `drivable: false` and `goto` does nothing. The guest never synthesizes key presses or other input events.
+
+The presenter’s current console frame and audience use a separate live mode. `ready` adds an opaque `document` identifier and takes `revision` from the browser’s navigation receipt on the authorized canonical HTML response, not from the surrounding guest page. Live `goto` for a slide carries `document`, `revision`, an increasing `request`, and `index`. The guest sends `live-position` with the same scope only after the native API, unambiguous current marker, or visible slide content positively identifies the target. An unsolicited observation has `request: 0`; `index: 0` invalidates the document, not a slide. Scrolling pages retain anchor navigation. The reading room and next preview are not live frames.
+
+A fragment names a destination, not the current slide. The live guest neither reloads on silence nor ends the author’s animations. A runtime that changes slide only at document startup can still show its initial slide or be followed when its position is observable; a silent native request is not confirmed or replayed as a reload. Supporting such a reload would require an explicit runtime capability that declares the route and an independent activation signal from the newly loaded document. There is no author API or opt-in for this in live mode.
 
 **Messages.** Room and guest exchange `postMessage` objects `{forge: 1, type, …}`, where `forge` is the protocol version. §13 holds the validation rules.
 

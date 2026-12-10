@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The presenter’s live frames play supported decks’ animations and update the position and notes only when the deck shows the requested slide. A deck that ignores live navigation is not forcibly reloaded.
+
 ## v2.20.0 — 2026-12-10
 
 - Selecting text to comment in the reading room no longer advances click-to-advance decks.
