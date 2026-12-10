@@ -1,8 +1,8 @@
 import { presenterIntentsSource } from './presenter-intents'
 import { presenterLinkSource } from './presenter-link'
+import { presenterSyncSource } from './presenter-sync'
 import { liveReadyWire, liveWire, readyWire, slideWire } from './wire'
-export const presenterScriptSource = "'sha256-qJmaN+ysQz+/XrTiqK6MuUspxtu9pepZ9KG8Ll/Q2oo='"
-
+export const presenterScriptSource = "'sha256-yuO8fzQI+VgLeo6aH0GLFgIALKZrqYL7fvejopjVFDM='"
 export const presenterScript = `(() => {
 ${readyWire}
 ${liveReadyWire}
@@ -22,7 +22,7 @@ const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte
 const state = {
   model: null, nextReady: false, index: 0, key: undefined, shown: 0, nextShown: 0, audience: 0, reloaded: 0,
   viewport: { width: 1280, height: 720 }, settle: 0, held: null, hold: 0, started: 0, notes: new Map(),
-  audienceModel: null, localIndex: 0, localKey: undefined, localRequest: 0, audienceRequest: 0, retired: new Set(), localRetired: new Set(),
+  audienceModel: null, localIndex: 0, localKey: undefined, localRequest: 0, audienceRequest: 0, syncDocument: null, retired: new Set(), localRetired: new Set(),
 };
 const intents = makeIntents();
 const fill = (template, values) => template.replace(/\\{(\\w+)\\}/g, (_, name) => String(values[name]));
@@ -59,7 +59,6 @@ const resize = () => {
 const fit = () => {
   for (const frame of [current, next]) frame.style.transform = 'scale(' + frame.parentElement.clientWidth / state.viewport.width + ')';
 };
-// Notes follow the audience window's revision, or this console's frame without one.
 const displayed = () => (link.linked() && state.audience ? state.audience : state.model ? state.model.revision : 0);
 const loadNotes = (revision) => {
   if (!text.notes || !revision || state.notes.has(revision)) return;
@@ -129,6 +128,7 @@ const inventory = () => {
   return { scope: (model.document || 'legacy') + ':' + model.revision,
     drivable: drivable(), length: items().length, index: state.index, legacy: model.liveReady === undefined && (!remote || remote.liveReady === undefined) };
 };
+${presenterSyncSource}
 const scopedSend = (index, request) => {
   const model = state.model, remote = link.linked() && state.audienceModel;
   if (model.document) {
@@ -206,14 +206,13 @@ const link = presenterLink(id, 'console', (linkState) => {
   if (m.document && (state.retired.has(m.document) || (previous?.document === m.document && previous.liveReady === false))) return;
   if (previous?.document && previous.document !== m.document) state.retired.add(previous.document);
   if (previous?.document === m.document && m.document && m.request && m.request !== state.audienceRequest) return;
+  prepareAudience(previous, m);
   const copy = { index: m.index, key: m.key, revision: m.revision, document: m.document, liveReady: m.liveReady, request: m.request,
     viewport: { width: m.viewport.width, height: m.viewport.height } };
   if (m.invalidated) copy.liveReady = false;
   state.audienceModel = copy;
   if (m.liveReady !== undefined) {
-    const sent = apply(copy);
-    if (!m.index && inventory() && !sent && state.localIndex && m.document && previous?.document !== m.document)
-      scopedSend(state.localIndex, intents.reserve());
+    apply(copy); syncAudience();
   } else {
     if (!copy.index && state.index && drivable()) goto(state.index);
     if (Date.now() >= state.settle) apply(copy);
@@ -257,6 +256,7 @@ addEventListener('message', (event) => {
       else if (!link.linked()) move(0, undefined, false);
       flush();
     }
+    syncAudience();
   } else if (state.model?.liveReady === undefined && slide(event, readOrigin, current.contentWindow)) {
     state.shown = event.data.index;
     state.localIndex = event.data.index;

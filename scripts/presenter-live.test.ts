@@ -170,6 +170,47 @@ const live = (document: string, revision: number, index: number, request = 0) =>
   request,
 })
 
+test('opening a live audience waits for its first position and syncs only a difference', () => {
+  for (const audienceIndex of [1, 2]) {
+    const h = harness()
+    h.console.guest(ready(2, 3, { liveReady: true, document: consoleDoc }))
+    h.console.guest(live(consoleDoc, 2, 1))
+    h.audience.guest(ready(2, 3, { liveReady: true, document: audienceDoc }))
+    h.drain()
+    expect(h.console.sent).toEqual([])
+    expect(h.audience.sent).toEqual([])
+    h.audience.guest(live(audienceDoc, 2, audienceIndex))
+    h.drain()
+    expect(h.console.sent).toEqual([])
+    const commands = h.audience.sent.filter((message) => message.type === 'goto')
+    if (audienceIndex === 1) expect(commands).toEqual([])
+    else {
+      expect(commands).toHaveLength(1)
+      expect(commands[0]).toMatchObject({ index: 1, document: audienceDoc, revision: 2 })
+    }
+  }
+})
+
+test('disconnect while End awaits a newer inventory retains the local intent and notes', async () => {
+  const h = harness()
+  h.console.guest(ready(1, 1))
+  h.audience.guest(ready(2, 3, { liveReady: true, document: audienceDoc }))
+  h.drain()
+  h.console.key('End')
+  h.audience.emit('pagehide', {})
+  h.drain()
+  expect(h.console.sent).toEqual([])
+  expect(h.audience.sent).toEqual([])
+  h.console.guest(ready(2, 3, { liveReady: true, document: consoleDoc }))
+  const command = required(h.console.sent.filter((message) => message.type === 'goto').at(-1))
+  expect(command).toMatchObject({ index: 3, document: consoleDoc, revision: 2 })
+  expect(h.audience.sent).toEqual([])
+  h.console.guest(live(consoleDoc, 2, 3, command.request))
+  for (let i = 0; i < 6; i++) await Promise.resolve()
+  expect(h.console.element('forge-presenter-position').textContent).toBe('3/3')
+  expect(h.console.element('forge-presenter-slide-notes').innerHTML).toBe('last note')
+})
+
 test('new explicit audience holds End through legacy inventory catch-up and reverses after close', async () => {
   const h = harness()
   h.console.guest(ready(1, 1))
