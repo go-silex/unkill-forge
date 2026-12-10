@@ -6,7 +6,7 @@ import type { Env } from '../src/config'
 import { hashSecret } from '../src/core'
 import { createOwnToken, revokeOwnToken } from '../src/core/admin'
 import { deletedRetentionMs } from '../src/core/artefacts'
-import { catalogueCountLimit } from '../src/core/catalogue'
+import { catalogueCountLimit } from '../src/core/catalogue-search'
 import { absoluteTime, time } from '../src/dates'
 import { Action, Avatar } from '../src/manage/ui/page'
 import { addMember, createGroup, groupChange, groupFixture, identity } from './groups-helpers'
@@ -880,7 +880,28 @@ it.each([
     expect(body).toContain(map)
     if (inManage) expect(body.indexOf(map)).toBeLessThan(body.indexOf(flight))
   }
-  expect(body).toContain(`value="${cleaned}" maxlength="100"`)
+  expect(body).toContain(`value="${cleaned}" maxlength="${inManage ? 200 : 100}"`)
+})
+
+it('accepts and uses the distinguishing suffix of a long Manage tray search', async () => {
+  const send = runtime()
+  const owner = await mockProvider().signedIn(send, admin)
+  const token = await issueToken(owner, 'Long search publisher')
+  const prefix = 'Repeated '.repeat(12)
+  await publish(send, token, 'accented-report', `${prefix}Café`)
+  await publish(send, token, 'unaccented-report', `${prefix}Cafe`)
+
+  const connect = await html(owner, '/connect')
+  expect(connect).toMatch(
+    /<form class="forge-search" action="\/artefacts" method="get">.*?name="q" maxlength="200"/s,
+  )
+
+  const results = await html(
+    owner,
+    `/artefacts?${new URLSearchParams({ q: `${prefix}CAFE\u0301`, view: 'list' })}`,
+  )
+  expect(results).toContain('href="/artefacts/accented-report"')
+  expect(results).not.toContain('href="/artefacts/unaccented-report"')
 })
 
 it.each(['recent', 'title'])(
@@ -1319,11 +1340,8 @@ it('paginates substring matches in update order across both visibility scopes', 
   ]) {
     const stale = new URL(path, manage)
     stale.searchParams.set('cursor', base64url.encode(JSON.stringify(oldCursor)))
-    const restarted = await html(owner, stale)
-    expect(restarted.match(/href="\/artefacts\/weekly-[^"]+"/g)).toEqual(
-      first.match(/href="\/artefacts\/weekly-[^"]+"/g),
-    )
-    expect(restarted).toContain('Next page')
+    const invalid = await html(owner, stale, 400)
+    expect(invalid).not.toContain('data-catalogue-feed')
   }
 })
 
@@ -1595,6 +1613,8 @@ it('uses bounded index seeks for missing and sparse matches in a large catalogue
   await db.prepare('ANALYZE').run()
   let totalReads = 0
   let searchReads = 0
+  let calls = 0
+  let searchCalls = 0
   const planStatements: D1PreparedStatement[] = []
   const originals = new WeakMap<D1PreparedStatement, { statement: D1PreparedStatement; search: boolean }>()
   const measure = <T>(result: D1Result<T>) => {
@@ -1612,13 +1632,20 @@ it('uses bounded index seeks for missing and sparse matches in a large catalogue
           }
         if (key === 'all')
           return async () => {
+            calls++
+            if (search) searchCalls++
             const result = measure(await prepared.all())
             if (search) searchReads += result.meta.rows_read
             return result
           }
-        if (key === 'run') return async () => measure(await prepared.run())
+        if (key === 'run')
+          return async () => {
+            calls++
+            return measure(await prepared.run())
+          }
         if (key === 'first')
           return async (column?: string) => {
+            calls++
             const { results } = measure(await prepared.all<Record<string, unknown>>())
             const row = results[0]
             return row ? (column === undefined ? row : row[column]) : null
@@ -1635,6 +1662,7 @@ it('uses bounded index seeks for missing and sparse matches in a large catalogue
       if (key === 'prepare') return (sql: string) => wrap(target.prepare(sql), sql)
       if (key === 'batch')
         return async (statements: D1PreparedStatement[]) => {
+          calls++
           const entries = statements.map((statement) => originals.get(statement))
           const results = await target.batch(
             statements.map((statement, i) => entries[i]?.statement ?? statement),
@@ -1662,7 +1690,11 @@ it('uses bounded index seeks for missing and sparse matches in a large catalogue
   const empty = await fetch('missing')
   expect(empty.status).toBe(200)
   const oversized = await empty.text()
-  expect(oversized).toContain('cursor=')
+  const continuation = (body: string) =>
+    /href="([^"]+)"[^>]*>Next page<\/a>/.exec(body)?.[1]?.replaceAll('&amp;', '&')
+  expect(continuation(oversized)).toBeDefined()
+  expect(searchCalls).toBe(10)
+  expect(calls).toBeLessThan(25)
   expect(
     [
       ...oversized.matchAll(
@@ -1680,9 +1712,25 @@ it('uses bounded index seeks for missing and sparse matches in a large catalogue
   await seed.bind(catalogueCountLimit + 1, catalogueCountLimit + 500, slug).run()
   totalReads = 0
   searchReads = 0
-  expect((await fetch('missing')).status).toBe(200)
+  const enlarged = await fetch('missing')
+  expect(enlarged.status).toBe(200)
   expect(totalReads).toBe(emptyReads)
   expect(searchReads).toBe(emptySearchReads)
+  for (const sort of ['recent', 'title']) {
+    const body =
+      sort === 'recent' ? await enlarged.text() : await (await fetch('missing', undefined, sort)).text()
+    const continued = continuation(body)
+    if (!continued) throw new Error('Expected to continue past the scan budget')
+    calls = 0
+    searchCalls = 0
+    searchReads = 0
+    const deep = await browsing(continued, { headers: { Cookie: owner.cookieHeader() } })
+    expect(deep.status).toBe(200)
+    expect(await deep.text()).not.toContain('Next page')
+    expect(searchCalls).toBe(6)
+    expect(calls).toBeLessThan(20)
+    expect(searchReads).toBeLessThan(4 * catalogueCountLimit + 100)
+  }
   const sparse = await fetch('éLÉMent %_')
   expect(sparse.status).toBe(200)
   expect(await sparse.text()).toContain('Exact Élément %_')
@@ -1701,7 +1749,7 @@ it('uses bounded index seeks for missing and sparse matches in a large catalogue
   const plans = (await db.batch<{ detail: string }>(planStatements)).flatMap((result) =>
     result.results.map((row) => row.detail),
   )
-  for (const index of ['artefacts_catalogue_recent', 'artefacts_catalogue_display_title']) {
+  for (const index of ['artefacts_catalogue_recent', 'artefacts_catalogue_title_seek']) {
     expect(plans.some((plan) => plan.startsWith('SEARCH ') && plan.includes(` USING INDEX ${index}`))).toBe(
       true,
     )

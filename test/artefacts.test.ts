@@ -285,6 +285,41 @@ it('combines literal tag text search with exact tag filtering', async () => {
   expect(await call('list_artefacts', { tag: 'PROJECT' })).toMatchObject({ error: 'invalid_input' })
 })
 
+it('searches MCP display titles with Unicode folding and preserves raw titles', async () => {
+  const { call } = await bot(runtime())
+  const input = { mode: 'replace', files: [file('index.html')] }
+  await call('publish', { ...input, slug: 'unicode-title', title: '  Straße Café Σ  ' })
+  await call('publish', { ...input, slug: 'blank-title', title: '   ' })
+  expect(await call('list_artefacts', { query: '  STRASSE CAFE\u0301 ς  ' })).toMatchObject({
+    artefacts: [{ slug: 'unicode-title', title: '  Straße Café Σ  ' }],
+  })
+  expect(await call('list_artefacts', { query: ' blank-title ' })).toMatchObject({
+    artefacts: [{ slug: 'blank-title', title: '   ' }],
+  })
+  expect(await call('list_artefacts', { query: 'cafe' })).toMatchObject({ artefacts: [] })
+})
+
+it('continues a sparse MCP search after an empty scan-budget page', async () => {
+  const { call } = await bot(runtime())
+  const { member } = await coreAdmin()
+  await db
+    .prepare(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1001)
+      INSERT INTO artefacts (id, slug, title, visibility, current_revision, created_by, created_at, updated_at)
+      SELECT printf('00000000-0000-4000-8000-%012d', i), 'sparse-' || i,
+        CASE WHEN i = 1 THEN 'Needle' ELSE 'Other' END, 'public', 1, ?, 0, i FROM n`)
+    .bind(member.id)
+    .run()
+  const first = await call('list_artefacts', { query: 'needle' })
+  expect(first.artefacts).toEqual([])
+  expect(first.nextCursor).toEqual(expect.any(String))
+  expect(await call('list_artefacts', { query: 'needle', cursor: first.nextCursor })).toMatchObject({
+    artefacts: [{ slug: 'sparse-1', title: 'Needle' }],
+  })
+  expect(await call('list_artefacts', { query: ' needle ', cursor: first.nextCursor })).toMatchObject({
+    error: 'invalid_input',
+  })
+})
+
 it('publishes from a bot token, discovers tool hints, and reads UTF-8 and base64 content', async () => {
   const send = runtime()
   const { id, token, call } = await bot(send)

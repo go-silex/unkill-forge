@@ -1,66 +1,59 @@
-import { base64url, CompactEncrypt, compactDecrypt } from 'jose'
+import { base64url } from 'jose'
 import { z } from 'zod'
 import type { Config } from '../config'
 import { ArtefactError } from './artefact-error'
 
-const access = z.enum(['private', 'internal', 'groups', 'shared', 'public']).nullable()
-const tag = z.string().optional()
-const legacy = z.union([
-  z.tuple([z.string(), access, z.literal('recent'), z.int(), z.string(), tag]),
-  z.tuple([z.string(), access, z.literal('slug-scan'), z.string(), tag]),
-  z.tuple([z.string(), access, z.enum(['slug', 'title']), z.string(), z.string()]),
-])
-const current = z.object({
-  member: z.string(),
-  query: z.string(),
-  access,
-  sort: z.enum(['recent', 'title']),
-  tag,
+type Settings = {
+  member: string
+  query: string
+  access: string | null
+  sort: 'recent' | 'title'
+  tag?: string
+}
+
+const payload = z.object({
   reader: z.string(),
-  term: z.string(),
-  updatedAt: z.int(),
+  order: z.union([z.int(), z.string()]),
   id: z.string(),
 })
-type CatalogueCursor = z.infer<typeof current>
+type CatalogueCursor = z.infer<typeof payload>
+const prefix = 'v4.'
+const ivLength = 12
 const encoder = new TextEncoder()
-const keys = new WeakMap<Config, Promise<Uint8Array<ArrayBuffer>>>()
+const decoder = new TextDecoder()
+const keys = new WeakMap<Config, Promise<CryptoKey>>()
 function key(config: Config) {
   let value = keys.get(config)
   if (!value) {
     value = crypto.subtle
-      .digest('SHA-256', encoder.encode(`forge:catalogue-cursor:v3:${config.cookieKey}`))
-      .then((bits) => new Uint8Array(bits))
+      .digest('SHA-256', encoder.encode(`forge:catalogue-cursor:v4:${config.cookieKey}`))
+      .then((bits) => crypto.subtle.importKey('raw', bits, 'AES-GCM', false, ['encrypt', 'decrypt']))
     keys.set(config, value)
   }
   return value
 }
 
-export async function encodeCatalogueCursor(config: Config, cursor: CatalogueCursor) {
-  const sealed = await new CompactEncrypt(encoder.encode(JSON.stringify(cursor)))
-    .setProtectedHeader({ alg: 'dir', enc: 'A256GCM', typ: 'forge-catalogue-cursor' })
-    .encrypt(await key(config))
-  return `v3.${sealed}`
-}
-
-async function decodeCatalogueCursor(config: Config, token: string) {
-  if (token.length > 4096) throw new Error('Invalid cursor')
-  if (!token.startsWith('v3.')) {
-    return {
-      kind: 'legacy',
-      value: legacy.parse(JSON.parse(new TextDecoder().decode(base64url.decode(token)))),
-    } as const
+function parameters(iv: Uint8Array<ArrayBuffer>, { member, query, access, sort, tag }: Settings) {
+  return {
+    name: 'AES-GCM',
+    iv,
+    additionalData: encoder.encode(JSON.stringify([member, query, access, sort, tag])),
   }
-  const { plaintext, protectedHeader } = await compactDecrypt(token.slice(3), await key(config))
-  if (
-    protectedHeader.alg !== 'dir' ||
-    protectedHeader.enc !== 'A256GCM' ||
-    protectedHeader.typ !== 'forge-catalogue-cursor'
-  )
-    throw new Error('Invalid cursor')
-  return { kind: 'current', value: current.parse(JSON.parse(new TextDecoder().decode(plaintext))) } as const
 }
 
-type Settings = Pick<CatalogueCursor, 'member' | 'query' | 'access' | 'sort' | 'tag'>
+// Keep the original seek position confidential even if the row is later edited or access is revoked.
+export async function encodeCatalogueCursor(config: Config, settings: Settings, cursor: CatalogueCursor) {
+  const iv = crypto.getRandomValues(new Uint8Array(ivLength))
+  const ciphertext = await crypto.subtle.encrypt(
+    parameters(iv, settings),
+    await key(config),
+    encoder.encode(JSON.stringify(cursor)),
+  )
+  const bytes = new Uint8Array(ivLength + ciphertext.byteLength)
+  bytes.set(iv)
+  bytes.set(new Uint8Array(ciphertext), ivLength)
+  return prefix + base64url.encode(bytes)
+}
 
 export async function readCatalogueContinuation(
   config: Config,
@@ -69,25 +62,16 @@ export async function readCatalogueContinuation(
 ) {
   if (token === undefined) return undefined
   try {
-    const { kind, value } = await decodeCatalogueCursor(config, token)
-    if (kind === 'current') {
-      if (
-        value.member !== settings.member ||
-        value.query !== settings.query ||
-        value.access !== settings.access ||
-        value.sort !== settings.sort ||
-        value.tag !== settings.tag
-      )
-        throw new Error()
-      return value
-    }
-    // Recognised production URLs from before the live contract restart safely.
-    if (value[2] === 'slug-scan' || (value[2] === 'recent' && !value[0])) {
-      const cursorTag = value[2] === 'recent' ? value[5] : value[4]
-      if (value[0] !== settings.query || value[1] !== settings.access || cursorTag !== settings.tag) {
-        throw new Error()
-      }
-    } else if (settings.tag !== undefined) throw new Error()
+    if (!token.startsWith(prefix) || token.length > 4096) throw new Error()
+    const encoded = token.slice(prefix.length)
+    const bytes = base64url.decode(encoded) as Uint8Array<ArrayBuffer>
+    if (base64url.encode(bytes) !== encoded) throw new Error()
+    const plaintext = await crypto.subtle.decrypt(
+      parameters(bytes.subarray(0, ivLength), settings),
+      await key(config),
+      bytes.subarray(ivLength),
+    )
+    return payload.parse(JSON.parse(decoder.decode(plaintext)))
   } catch {
     throw new ArtefactError('invalid_input', 'Invalid catalogue query or cursor')
   }

@@ -62,13 +62,19 @@ it('seeks through tied titles and timestamps across scopes, with or without sear
     }
   }
   const params = new URLSearchParams({ q: 'match', sort: 'title' })
-  const old = base64url.encode(JSON.stringify(['match', null, 'slug-scan', 'old']))
-  const restarted = await searchArtefacts(core, member, params, undefined, old)
-  expect(restarted.continued).toBe(false)
-  expect(restarted.artefacts[0].slug).toBe('item-001')
-  await expect(searchArtefacts(core, member, params, 'public', old)).rejects.toMatchObject({
-    code: 'invalid_input',
-  })
+  for (const invalid of [
+    base64url.encode(JSON.stringify(['match', null, 'slug-scan', 'old'])),
+    base64url.encode(JSON.stringify(['', null, 'recent', 1, 'old'])),
+    base64url.encode(JSON.stringify(['match', null, 'title', 'old', 'old'])),
+    'v3.legacy-jwe',
+    'v4.not+base64url',
+    'v4.',
+    `v4.${'a'.repeat(4096)}`,
+  ]) {
+    await expect(searchArtefacts(core, member, params, undefined, invalid)).rejects.toMatchObject({
+      code: 'invalid_input',
+    })
+  }
   await expect(searchArtefacts(core, member, new URLSearchParams({ sort: 'unknown' }))).rejects.toMatchObject(
     { code: 'invalid_input' },
   )
@@ -86,16 +92,27 @@ it('seeks through tied titles and timestamps across scopes, with or without sear
   )
   expect(firstTitle.artefacts.every((item) => item.title === 'Alpha')).toBe(true)
   if (!firstTitle.nextCursor) throw new Error('Expected title cursor')
+  // The continuation retains the prior sort position when its anchor moves.
+  await db.prepare("UPDATE artefacts SET title = '0' WHERE slug = 'item-050'").run()
   const secondTitle = await searchArtefacts(core, member, titleParams, undefined, firstTitle.nextCursor)
   expect(secondTitle.artefacts.slice(0, 2).map(({ slug, title }) => [slug, title])).toEqual([
     ['item-051', 'Alpha'],
     ['item-052', 'item-052'],
   ])
-  const parts = firstTitle.nextCursor.split('.')
-  parts[3] = (parts[3][0] === 'A' ? 'B' : 'A') + parts[3].slice(1)
-  await expect(searchArtefacts(core, member, titleParams, undefined, parts.join('.'))).rejects.toMatchObject({
-    code: 'invalid_input',
-  })
+  const [version, encoded] = firstTitle.nextCursor.split('.')
+  const sealed = base64url.decode(encoded)
+  expect(new TextDecoder().decode(sealed)).not.toContain('alpha')
+  const tampered = `${version}.${encoded[0] === 'A' ? 'B' : 'A'}${encoded.slice(1)}`
+  for (const [filters, token] of [
+    [titleParams, tampered],
+    [titleParams, `${firstTitle.nextCursor}=`],
+    [new URLSearchParams({ sort: 'title', q: 'other' }), firstTitle.nextCursor],
+    [new URLSearchParams({ sort: 'title', tag: 'other' }), firstTitle.nextCursor],
+  ] as const) {
+    await expect(searchArtefacts(core, member, filters, undefined, token)).rejects.toMatchObject({
+      code: 'invalid_input',
+    })
+  }
   await db
     .prepare(`WITH RECURSIVE numbers(n) AS (SELECT 121 UNION ALL SELECT n + 1 FROM numbers WHERE n < 160)
     INSERT INTO artefacts (id, slug, title, visibility, current_revision, created_by, created_at, updated_at)
@@ -109,6 +126,14 @@ it('seeks through tied titles and timestamps across scopes, with or without sear
   expect(thirdTitle.artefacts).toHaveLength(50)
   if (!thirdTitle.nextCursor) throw new Error('Expected third title cursor')
   await mockProvider().signedIn(runtime(), 'catalogue-owner')
+  const other = await db
+    .prepare('SELECT id, kind, name, email, role, affiliation, status FROM members WHERE email = ?')
+    .bind('catalogue-owner@example.test')
+    .first<Member>()
+  if (!other) throw new Error('Expected authenticated owner')
+  await expect(
+    searchArtefacts(core, other, titleParams, undefined, firstTitle.nextCursor),
+  ).rejects.toMatchObject({ code: 'invalid_input' })
   await db
     .prepare(`UPDATE artefacts SET visibility = 'private', internal_access = 'none',
     owner_id = (SELECT id FROM members WHERE email = ?) WHERE slug = 'item-001'`)

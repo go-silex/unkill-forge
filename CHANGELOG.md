@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Manage and MCP now find the same artefacts for Unicode title, slug and tag searches. If a sparse MCP search page is empty but includes a cursor, continue to the next page.
+- Upgrade: `bun run deploy` applies the additive catalogue migration `0023` before activating the Worker. Reopen the first Manage catalogue page after upgrading or rolling back; no new configuration is needed.
+
 ## v2.20.0 — 2026-12-10
 
 - Selecting text to comment in the reading room no longer advances click-to-advance decks.

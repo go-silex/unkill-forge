@@ -83,6 +83,8 @@ Pass back `nextCursor` to fetch another page. Restart file listing if the head c
 
 An artefact can have up to ten distinct tags. Use 1–32 lowercase ASCII letters, digits or internal hyphens per tag (for example, `project-2026`). Duplicate tags are ignored; the returned array is sorted. `publish` applies `tags` atomically with the new revision: omit the field to preserve tags, or pass `[]` to clear them. `set_artefact_tags` is an audited Editor write independent of the file revision, and also accepts `[]` to clear. Tags follow the artefact through rename and restore. Tags on public artefacts can appear in the public gallery. When following a `list_artefacts` cursor, keep both `query` and `tag` unchanged.
 
+`list_artefacts` uses the same search as Manage: whitespace-trimmed, case-insensitive Unicode matching that preserves accents. Follow `nextCursor` even when a sparse search page has no results; the absence of `nextCursor` marks the end.
+
 Use the same `query` (up to 100 characters) when following a `list_groups` cursor. `synced` distinguishes provider-synced groups from manual groups. Group administration and invitations are available only in Manage; synced group membership is read-only there.
 
 `set_audience` and `publish.audience` accept the same optional fields: `internalAccess` (`none`, `reader`, `editor` or `manager`) and `groups` (a list of `{group, access}`, using the slug from `list_groups` and `reader`, `editor` or `manager` access). Omit a field to leave it unchanged. `groups` replaces all grants for that artefact; pass `[]` to clear them. An unknown or duplicate group, more than 50 grants, or an external group granted more than `reader` returns `invalid_input`.

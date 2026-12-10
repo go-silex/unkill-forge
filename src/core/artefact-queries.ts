@@ -22,7 +22,6 @@ import {
   checkPath,
   checkRevision,
   checkSlug,
-  checkTag,
   decodeCursor,
   findFile,
   head,
@@ -31,7 +30,6 @@ import {
 } from './artefact-head'
 import { unpackArtefactTags } from './artefact-tags'
 import { blobText, textSlice } from './blobs'
-import { cleanSearchQuery } from './gallery-search'
 import type { Member } from './index'
 import { trimLookahead } from './pagination'
 import { entryUrl, revisionEntry } from './revision-entry'
@@ -39,7 +37,6 @@ import { notesPresenceSql } from './revision-notes'
 import { shareLinkMetadata } from './share-management'
 import type { ShareLinkMetadata } from './share-usage'
 
-const listCursor = z.tuple([z.int().nonnegative(), z.uuid(), z.string(), z.string().optional()])
 const fileCursor = z.tuple([z.uuid(), z.int().positive(), z.string()])
 const revisionCursor = z.tuple([z.uuid(), z.int().positive()])
 export const artefactOwnerColumns = `owner.id AS ownerId, owner.name AS ownerName,
@@ -61,45 +58,6 @@ export function artefactOwner({ ownerId, ownerName, ownerActive }: OwnerColumns)
   return { id: ownerId, name: ownerName, active: !!ownerActive }
 }
 const tagsColumn = `(SELECT group_concat(tag, ',' ORDER BY tag) FROM artefact_tags WHERE artefact_id = a.id) AS tagList`
-export async function listArtefacts(
-  { env: { DB: db } }: Runtime,
-  member: Member,
-  query = '',
-  cursor?: string,
-  tag?: string,
-) {
-  requireMember(member)
-  if (tag !== undefined) checkTag(tag)
-  const after = cursor === undefined ? null : decodeCursor(cursor, listCursor)
-  if (after && (after[2] !== query || after[3] !== tag))
-    throw new ArtefactError('invalid_input', 'Cursor belongs to a different query')
-  const literal = cleanSearchQuery(query)
-  const searchTitle = "replace(replace(a.title, char(65038), ''), char(65039), '')" // Slugs are ASCII.
-  const rank = accessRankSql('a', '?5')
-  const { results } = await db
-    .prepare(`SELECT a.id, a.slug, a.title, a.visibility, a.current_revision AS revision,
-      a.updated_at AS updatedAt, ${artefactOwnerColumns}, ${tagsColumn}, ${rank} AS rank
-    FROM artefacts a JOIN members owner ON owner.id = a.owner_id WHERE a.deleted_at IS NULL
-    AND a.updated_at <= ?2 AND (a.updated_at < ?2 OR a.id > ?3) AND rank > 0
-    AND (?4 IS NULL OR EXISTS (SELECT 1 FROM artefact_tags WHERE artefact_id = a.id AND tag = ?4))
-    AND (?1 = '' OR instr(lower(a.slug), lower(?1)) > 0 OR instr(lower(${searchTitle}), lower(?1)) > 0
-      OR EXISTS (SELECT 1 FROM artefact_tags WHERE artefact_id = a.id AND instr(tag, lower(?1)) > 0))
-    ORDER BY a.updated_at DESC, a.id LIMIT 51`)
-    .bind(literal, after?.[0] ?? Number.MAX_SAFE_INTEGER, after?.[1] ?? '', tag ?? null, member.id)
-    .all<ListedArtefact>()
-  const last = trimLookahead(results, 50)
-  return {
-    artefacts: results.map(({ id: _id, ownerId, ownerName, ownerActive, tagList, rank, ...row }) => ({
-      ...row,
-      owner: artefactOwner({ ownerId, ownerName, ownerActive }),
-      access: accessLevel(rank),
-      tags: unpackArtefactTags(tagList),
-    })),
-    nextCursor: last
-      ? base64url.encode(JSON.stringify([last.updatedAt, last.id, query, ...(tag ? [tag] : [])]))
-      : undefined,
-  }
-}
 
 export async function getArtefact(
   runtime: Runtime,

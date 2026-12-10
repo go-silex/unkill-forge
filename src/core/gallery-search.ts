@@ -2,17 +2,19 @@ export const galleryQueryLimit = 100
 
 const stripPresentationSelectors = (value: string) => value.replace(/[\uFE0E\uFE0F]/g, '')
 
-export function cleanSearchQuery(query: string) {
-  return stripPresentationSelectors(query).trim()
-}
-
 // Folds beyond final sigma and sharp S (such as ligatures) are out of scope.
 const fold = (value: string) =>
   value.normalize('NFC').toLowerCase().replaceAll('ς', 'σ').replaceAll('ß', 'ss').normalize('NFC')
 
-export function gallerySearch(params: URLSearchParams) {
-  const query = cleanSearchQuery(params.get('q') ?? '')
-    .slice(0, galleryQueryLimit)
+export type GallerySearch = {
+  query: string
+  matches: (item: { slug: string; title: string; tags: readonly string[] }) => boolean
+}
+
+export function gallerySearch(rawQuery: string, limit = galleryQueryLimit): GallerySearch {
+  const query = stripPresentationSelectors(rawQuery)
+    .trim()
+    .slice(0, limit)
     .replace(/[\uD800-\uDBFF]$/, '')
     .trimEnd()
   const needle = fold(query)
@@ -29,7 +31,7 @@ export function gallerySearch(params: URLSearchParams) {
   }
   return {
     query,
-    matches: ({ slug, title, tags }: { slug: string; title: string; tags: readonly string[] }) =>
+    matches: ({ slug, title, tags }) =>
       !needle ||
       (!startsWithMark &&
         (matchesText(slug) || matchesText(title) || tags.some((tag) => tag.includes(needle)))),
