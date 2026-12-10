@@ -136,6 +136,7 @@ async function publish(
   title: string,
   count = 1,
   entry = '<h1>Report</h1>',
+  entryPath = 'index.html',
 ) {
   const response = await send('/mcp', {
     method: 'POST',
@@ -156,7 +157,7 @@ async function publish(
           title,
           mode: 'replace',
           files: [
-            { path: 'index.html', content: entry },
+            { path: entryPath, content: entry },
             ...Array.from({ length: count - 1 }, (_, i) => ({
               path: `asset-${i}.txt`,
               content: `Different bytes ${i}`,
@@ -1715,20 +1716,118 @@ it('marks the entry and head, restores older versions only, and keeps long messa
   expect(document).toMatch(
     /<code>https:\/\/read\.forge\.example\/a\/quarterly\/<\/code><button[^>]*data-copy=""[^>]*hidden="">Copy address/,
   )
+  const current = /<section\b[^>]*>\s*<h2>Current revision<\/h2>(.*?)<\/section>/s.exec(document)?.[1]
+  expect(current).toBeDefined()
+  expect(current).toContain('Version 2')
+  expect(current).not.toContain('value="restore-revision"')
+  expect(current).toContain(`<summary>Full message</summary><p>${message}</p>`)
   const timeline = Array.from(
     document.matchAll(/<li class="forge-version">(.*?)<\/li>/gs),
     (match) => match[1],
   )
-  expect(timeline).toHaveLength(2)
-  expect(timeline[0]).toContain('Version 2')
-  expect(timeline[0]).toContain('forge-badge--current')
-  expect(timeline[0]).not.toContain('value="restore-revision"')
-  expect(timeline[0]).toContain(`<summary>Full message</summary><p>${message}</p>`)
-  expect(timeline[1]).toContain('Version 1')
-  expect(timeline[1]).not.toContain('forge-badge--current')
-  expect(timeline[1]).toContain('value="restore-revision"')
+  expect(timeline).toHaveLength(1)
+  expect(timeline[0]).toContain('Version 1')
+  expect(timeline[0]).not.toContain('forge-badge--current')
+  expect(timeline[0]).toContain('value="restore-revision"')
   expect(await html(viewer, detail)).not.toContain('value="restore-revision"')
 })
+
+it.each(['en', 'fr'] as const)(
+  'presents the effective audience and sharing controls according to access in %s',
+  async (locale) => {
+    const french = locale === 'fr'
+    const send = runtime({ LOCALE: locale })
+    const idp = mockProvider()
+    const owner = await idp.signedIn(send, admin)
+    const reader = await idp.signedIn(send, 'detail-reader')
+    const token = await issueToken(owner, 'Detail publisher')
+    const entry = '<h1>Quarterly report</h1>'
+    const entryPath = 'report/overview.html'
+    const canonical = `${read}/a/${slug}/${entryPath}`
+    await publish(send, token, slug, 'Quarterly report', 1, entry, entryPath)
+    await createGroup(owner, 'review-team', 'Review team')
+    const identity = { artefactId: await artefactId(owner) }
+    await post(owner, detail, {
+      action: 'access',
+      visibility: 'private',
+      internalAccess: 'reader',
+      groups: 'review-team reader',
+      grantSnapshot: formValue(await html(owner, detail), 'grantSnapshot'),
+      ...identity,
+    })
+    const label = 'Synthetic confidential label'
+    const key = 'synthetic-detail-share-key'
+    const secret = `${read}/s/${slug}/${key}/`
+    expect(await post(owner, detail, { action: 'create-share', label, key, ...identity })).toContain(secret)
+
+    const manager = await html(owner, detail)
+    const nonManager = await html(reader, detail)
+    const readLabel = french ? 'Lire et commenter' : 'Read and comment'
+    const canonicalLabel = french ? 'Ouvrir sans commentaires' : 'Open without comments'
+    const count = french ? '1 lien de partage actif' : '1 active share link'
+    const restricted = french
+      ? 'Seuls les membres connectés qui ont accès à l’artefact peuvent y lire la version courante.'
+      : 'Only signed-in members with access can read the current revision at this address.'
+    const publicExplanation = french
+      ? 'Tout le monde peut lire la version courante à cette adresse.'
+      : 'Anyone can read the current revision at this address.'
+    for (const document of [manager, nonManager]) {
+      expect(document).toMatch(new RegExp(`href="/view/${slug}"[^>]*>${readLabel}</a>`))
+      expect(document).toContain(`href="${canonical}">${canonicalLabel}</a>`)
+      expect(document).toContain(`<code>${canonical}</code><button`)
+      expect(document).toContain(french ? 'Audience effective' : 'Effective audience')
+      expect(document).toContain(french ? 'Adresse canonique' : 'Canonical address')
+      expect(document).toContain(count)
+      expect(document).toContain(french ? 'Votre accès' : 'Your access')
+      expect(document).toContain(french ? 'Accès interne' : 'Internal access')
+      expect(document).toContain('review-team')
+      expect(document).toContain(restricted)
+      expect(document).not.toContain(secret)
+      expect(document).not.toContain(key)
+    }
+    expect(manager).toContain(
+      french ? '<dt>Votre accès</dt><dd>Gestionnaire</dd>' : '<dt>Your access</dt><dd>Manager</dd>',
+    )
+    expect(nonManager).toContain(
+      french ? '<dt>Votre accès</dt><dd>Lecteur</dd>' : '<dt>Your access</dt><dd>Reader</dd>',
+    )
+    expect(manager).toContain(french ? 'Gérer l’audience' : 'Manage audience')
+    expect(manager).toContain(french ? 'Réglages avancés' : 'Advanced settings')
+    expect(manager).toContain(`<strong>${label}</strong>`)
+    expect(manager).toContain('value="reveal-share"')
+    expect(manager).toContain('value="revoke-share"')
+    expect(manager).toContain('/share-links/')
+    expect(manager).toMatch(
+      new RegExp(
+        `<details[^>]*>\\s*<summary>${french ? 'Nouveau lien révocable' : 'New revocable link'}</summary>[\\s\\S]*?value="create-share"`,
+      ),
+    )
+    expect(manager).toMatch(
+      /<details[^>]*>\s*<summary>(?:Manage share links|Gérer les liens de partage)<\/summary>[\s\S]*?Synthetic confidential label/,
+    )
+    expect(nonManager).not.toContain(label)
+    expect(nonManager).not.toMatch(/value="(?:create-share|reveal-share|revoke-share|revoke-all|access)"/)
+    expect(nonManager).not.toContain('/share-links/')
+    expect(nonManager).not.toContain(french ? 'Gérer l’audience' : 'Manage audience')
+
+    await post(owner, detail, {
+      action: 'access',
+      visibility: 'public',
+      internalAccess: 'reader',
+      groups: 'review-team reader',
+      grantSnapshot: formValue(manager, 'grantSnapshot'),
+      ...identity,
+    })
+    for (const browser of [owner, reader]) {
+      const document = await html(browser, detail)
+      expect(document).toContain(publicExplanation)
+      expect(document).not.toContain(restricted)
+    }
+    const response = await send(canonical)
+    expect(response.status).toBe(200)
+    expect(await response.text()).toBe(entry)
+  },
+)
 
 it('keeps revision authorship separate from later changes and counts all revision files despite a cursor', async () => {
   const send = runtime()
@@ -2265,7 +2364,7 @@ it('localizes share creation metadata and keeps one visible copy of folded table
   expect(sharePage).toContain(`<strong>${label}</strong>`)
   expect(sharePage).toContain(`Créé le ${created} par `)
   expect(sharePage).toContain(
-    'Toute personne disposant d’un lien de partage actif peut lire l’artefact actuel. Réservez ces liens aux personnes concernées.',
+    'Toute personne qui détient le lien peut lire la version courante et ses mises à jour tant que le lien n’est pas révoqué. Ce lien ne donne pas accès aux commentaires.',
   )
   const prefix = `<code>${token.slice(0, 12)}…</code>`
   const revoked =
@@ -2329,7 +2428,7 @@ it.each(['en', 'fr'] as const)(
       [anonymous, '/login', 'Sign in', 'Se connecter'],
       [pending, '/', 'Pending access', 'Accès en attente'],
       [owner, '/artefacts', 'Search title, slug or tag', 'Rechercher par titre, identifiant ou tag'],
-      [owner, detail, 'Open artefact', 'Ouvrir l’artefact'],
+      [owner, detail, 'Read and comment', 'Lire et commenter'],
       [owner, deleted, 'Deleted artefacts', 'Artefacts supprimés'],
       [owner, tokens, 'Create a token', 'Créer un jeton'],
       [owner, redirects, 'Source prefix', 'Préfixe source'],

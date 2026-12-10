@@ -29,38 +29,25 @@ import {
   setRedirects,
   transferArtefact,
 } from '../../core/artefacts'
-import { galleryPreviewSlugs, previewPrefix } from '../../core/gallery-previews'
+import { galleryPreviewSlugs } from '../../core/gallery-previews'
 import { groupSlug } from '../../core/groups'
 import type { BrowserSession, Member } from '../../core/index'
 import { purgeArtefact } from '../../core/purge'
 import { artefactPath, maxRedirectPrefix } from '../../core/read-path'
-import { encodeFilePath } from '../../core/revision-entry'
 import { absoluteTime, time } from '../../dates'
 import { readForm } from '../../http'
 import { type AdminMessage, type AdminTranslate, adminMessages, type CopyLabels, messages } from '../../i18n'
-import { roomPath } from '../../reading-room/paths'
-import { TagChips } from '../../tag-chips'
 import { manageError } from '../access'
 import { requireBrowserSession } from '../login'
 import { localClientPath } from '../oauth/local-client'
+import { ArtefactDetail } from './artefact-detail'
 import { artefactLabels } from './artefact-labels'
-import { InactiveOwners, OwnerTransfer, ownerQuery, ownersPath } from './artefact-owners'
-import { AccessSettings, ManagerSettings, maxShareLabelLength, TagSettings } from './artefact-settings'
+import { InactiveOwners, ownerQuery, ownersPath } from './artefact-owners'
+import { maxShareLabelLength } from './artefact-settings'
 import { cataloguePage, cataloguePath } from './catalogue-page'
 import { CopyField } from './copy'
 import { flash } from './flash'
-import {
-  Action,
-  AudienceBadges,
-  Badge,
-  Fold,
-  Notice,
-  page,
-  pageLink,
-  Table,
-  type TableColumn,
-  type UiContext,
-} from './page'
+import { Action, Badge, Fold, Notice, page, pageLink, Table, type TableColumn, type UiContext } from './page'
 
 export const adminPages = new Hono<{ Bindings: Runtime }>({
   getPath: (request) => new URL(request.url).pathname,
@@ -275,163 +262,26 @@ adminPages.get(
       galleryPreviewSlugs(c.env, [currentSlug], actor),
       artefact.canTransfer ? listEligibleOwners(c.env, actor, currentSlug, artefact.id, query) : undefined,
     ])
-    const canWrite = artefact.access !== 'reader'
     const { config } = c.env
-    const copyLabels = messages(config)
-    const { detail: labels } = copyLabels
-    const audience = artefactLabels(config)
+    const { detail: labels } = messages(config)
     const params = new URLSearchParams()
     if (fileCursor) params.set('files', fileCursor)
     if (revisionCursor) params.set('revisions', revisionCursor)
     const pageParams = query && artefact.canTransfer ? new URLSearchParams(params) : params
     if (pageParams !== params) pageParams.set('ownerQuery', query)
-    const readBase = `${config.readOrigin}/a/${currentSlug}/`
     return page(
       c,
       session,
       artefact.title,
-      <>
-        <div class="forge-detail__meta">
-          <AudienceBadges config={config} scope={artefact.scope} shared={artefact.shared} t={t} />
-          <span>
-            {audience.owner}: {artefact.owner.name}{' '}
-            {!artefact.owner.active && <Badge variant="warn">{audience.inactive}</Badge>}
-          </span>
-          <span>
-            {audience.accessLevel}: {audience.levels[artefact.access]}
-          </span>
-          <span>
-            v{artefact.revision}
-            {artefact.revisionMeta && (
-              <>
-                {' '}
-                {labels.by} {artefact.revisionMeta.author} · {time(config, artefact.revisionMeta.createdAt)}
-              </>
-            )}
-          </span>
-          <span>
-            {t('updated')} {time(config, artefact.updatedAt)}
-          </span>
-          {artefact.revisionMeta && (
-            <span>
-              {labels.fileCount(
-                artefact.revisionMeta.fileCount === 201 ? '200+' : artefact.revisionMeta.fileCount,
-              )}
-            </span>
-          )}
-          <TagChips tags={artefact.tags} />
-        </div>
-        <div class="forge-detail__actions">
-          <a class="forge-button forge-button--primary" href={artefact.url}>
-            {t('open')}
-          </a>
-          <a class="forge-button" href={roomPath(currentSlug)}>
-            {audience.readingRoom}
-          </a>
-          <CopyField value={artefact.url} labels={{ ...copyLabels, copy: labels.copyAddress }} />
-        </div>
-        <div class="forge-detail">
-          <div class="forge-detail__main">
-            {previews.has(currentSlug) && (
-              <img
-                class="forge-detail__preview"
-                src={`${previewPrefix}${currentSlug}`}
-                alt=""
-                width="1600"
-                height="900"
-                decoding="async"
-              />
-            )}
-            <h2>{t('files')}</h2>
-            {table(
-              [t('file'), { secondary: t('type') }, t('size')],
-              artefact.files.map((file) => (
-                <tr>
-                  <td title={file.path}>
-                    <a href={readBase + encodeFilePath(file.path)}>
-                      <code>{file.path}</code>
-                    </a>
-                    {file.path === artefact.entryPath && (
-                      <>
-                        {' '}
-                        <Badge variant="entry">{labels.entryPage}</Badge>
-                      </>
-                    )}
-                  </td>
-                  <td class="forge-col--secondary" title={file.type}>
-                    {file.type}
-                  </td>
-                  <td>{file.size}</td>
-                </tr>
-              )),
-              t,
-            )}
-            {nextPage(path, artefact.nextCursor, t('nextFiles'), pageParams, 'files')}
-            <h2>{t('revisions')}</h2>
-            {history.revisions.length ? (
-              // biome-ignore lint/a11y/noRedundantRoles: Safari removes unstyled lists from the accessibility tree.
-              <ol class="forge-versions" role="list">
-                {history.revisions.map((entry) => {
-                  const isCurrent = entry.number === artefact.revision
-                  const message = entry.message
-                  return (
-                    <li class="forge-version">
-                      <div>
-                        <strong>{labels.version(entry.number)}</strong>
-                        {isCurrent && (
-                          <>
-                            {' '}
-                            <Badge variant="current">{t('currentRevision')}</Badge>
-                          </>
-                        )}
-                        {message &&
-                          (message.length > 160 ? (
-                            <>
-                              <p>{message.slice(0, 160).toWellFormed()}…</p>
-                              <details>
-                                <summary>{labels.fullMessage}</summary>
-                                <p>{message}</p>
-                              </details>
-                            </>
-                          ) : (
-                            <p>{message}</p>
-                          ))}
-                        <p class="forge-detail__meta">
-                          {time(config, entry.createdAt)} · {entry.author}
-                        </p>
-                      </div>
-                      {canWrite && !isCurrent && (
-                        <Action
-                          action="restore-revision"
-                          label={t('restoreRevision')}
-                          path={path}
-                          fields={{ revision: entry.number, artefactId: artefact.id }}
-                        />
-                      )}
-                    </li>
-                  )
-                })}
-              </ol>
-            ) : (
-              <p class="forge-empty">{t('noResults')}</p>
-            )}
-            {nextPage(path, history.nextCursor, t('nextRevisions'), pageParams, 'revisions')}
-          </div>
-          <aside class="forge-detail__aside" aria-label={labels.settings}>
-            <AccessSettings {...{ config, artefact, path, t }} />
-            {eligible && (
-              <section class="forge-panel-card">
-                <h2>{audience.transfer}</h2>
-                <OwnerTransfer {...{ config, t, artefact, query, params, path }} owners={eligible.owners} />
-              </section>
-            )}
-            {canWrite && <TagSettings {...{ config, artefact, path, t }} />}
-            {artefact.access === 'manager' && (
-              <ManagerSettings {...{ config, artefact, path, t }} customKeys={actor.role === 'admin'} />
-            )}
-          </aside>
-        </div>
-      </>,
+      <ArtefactDetail
+        {...{ config, artefact, path, t, params, query }}
+        preview={previews.has(currentSlug)}
+        revisions={history.revisions}
+        filesNext={nextPage(path, artefact.nextCursor, t('nextFiles'), pageParams, 'files')}
+        revisionsNext={nextPage(path, history.nextCursor, t('nextRevisions'), pageParams, 'revisions')}
+        eligibleOwners={eligible?.owners}
+        customKeys={actor.role === 'admin'}
+      />,
       {
         flashArtefactId: artefact.id,
         beforeTitle: (

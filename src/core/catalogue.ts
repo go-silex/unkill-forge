@@ -15,8 +15,6 @@ import type { Member } from './index'
 import { adminPageSize } from './pagination'
 import { cacheRevisionEntries, computeRevisionEntry, entryUrl, type RevisionEntry } from './revision-entry'
 
-export { hasActiveShareLinksSql } from './catalogue-consistency'
-
 const searchBatchSize = 100
 const shared = hasActiveShareLinksSql('a')
 const hasGroups = hasGroupGrantsSql('a')
