@@ -25,6 +25,7 @@ export const catalogueControlsStyle = `
     .forge-catalogue-controls__search { grid-column: 1 / -1 }
   }
   @media (max-width: 45rem) {
+    .forge-catalogue-controls { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) }
     .forge-catalogue-summary { margin-block: calc(.5 * var(--forge-space)) }
   }
 `
