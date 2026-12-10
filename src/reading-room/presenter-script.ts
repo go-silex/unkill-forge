@@ -1,10 +1,10 @@
 import { presenterLinkSource } from './presenter-link'
 import { readyWire, slideWire } from './wire'
 
-export const presenterScriptSource = "'sha256-0XRE1/xpcRUp5TKPQypu/504WthDPaASfXz9aPikZ2Q='"
+export const presenterScriptSource = "'sha256-oDCMJRQn6HUsXCtvBXrqTE0/b2VVb08CiTMQDln5LS4='"
 
-// The console (§11). Its frames receive only `goto`; notes come from the manage endpoint for the
-// revision on display and stay in this document.
+// The console (§11). The next frame gets a preview token with its goto. Notes come from
+// the manage endpoint for the revision on display and stay in this document.
 export const presenterScript = `(() => {
 ${readyWire}
 ${slideWire}
@@ -19,7 +19,7 @@ for (const name of ['position', 'hint', 'clock', 'timer', 'link', 'warning', 'ne
   view[name] = document.getElementById('forge-presenter-' + name);
 const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
 const state = {
-  model: null, nextReady: false, index: 0, key: undefined, shown: 0, nextShown: 0, audience: 0, reloaded: 0,
+  model: null, nextReady: false, index: 0, key: undefined, shown: 0, nextShown: 0, preview: 0, audience: 0, reloaded: 0,
   viewport: { width: 1280, height: 720 }, settle: 0, held: null, hold: 0, started: 0, notes: new Map(),
 };
 const fill = (template, values) => template.replace(/\\{(\\w+)\\}/g, (_, name) => String(values[name]));
@@ -29,6 +29,7 @@ const command = (frame, index) => {
   const item = items()[index - 1];
   if (!item || !frame.contentWindow) return;
   const message = state.model.slides.length ? { forge: 1, type: 'goto', index } : { forge: 1, type: 'goto', anchor: item.id };
+  if (frame === next && state.model.slides.length) message.preview = ++state.preview;
   frame.contentWindow.postMessage(message, readOrigin);
 };
 const place = () => {
@@ -37,11 +38,15 @@ const place = () => {
     command(current, state.index);
     state.shown = state.index;
   }
-  const following = drivable() && state.index < items().length;
+  const following = drivable() && state.index > 0 && state.index < items().length;
   view['next-box'].hidden = !following;
-  if (following && state.nextReady && state.nextShown !== state.index + 1) {
-    command(next, state.index + 1);
-    state.nextShown = state.index + 1;
+  if (!following) state.nextShown = 0;
+  if (following && state.nextShown !== state.index + 1) {
+    next.style.opacity = state.model.slides.length ? '0' : '';
+    if (state.nextReady) {
+      command(next, state.index + 1);
+      state.nextShown = state.index + 1;
+    }
   }
 };
 const resize = () => {
@@ -186,6 +191,10 @@ addEventListener('message', (event) => {
     state.nextReady = true;
     state.nextShown = 0;
     place();
+  } else if (event.source === next.contentWindow && event.origin === readOrigin &&
+      event.data?.forge === 1 && event.data.type === 'preview' && event.data.token === state.preview &&
+      state.nextReady && state.nextShown === state.index + 1 && !view['next-box'].hidden) {
+    next.style.opacity = '';
   } else if (slide(event, readOrigin, current.contentWindow)) {
     state.shown = event.data.index;
     if (!link.linked()) move(event.data.index, event.data.key, state.index !== 0);

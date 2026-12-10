@@ -105,7 +105,15 @@ export const guestDetectSource = `
     return '#' + slide.index;
   }
   function markerAt(model) {
-    return model.slides.findIndex((slide) => markedCurrent(slide.el, model.classes));
+    const declared = model.slides.findIndex((slide) => markedCurrent(slide.el, model.classes));
+    if (declared >= 0) return declared;
+    let active = -1;
+    for (const [index, slide] of model.slides.entries()) {
+      if (slide.el.inert) continue;
+      if (active >= 0) return -1;
+      active = index;
+    }
+    return model.slides.length > 1 ? active : -1;
   }
   function currentAt(model, win) {
     if (model.reveal && typeof model.reveal.getCurrentSlide === 'function') {
@@ -168,7 +176,7 @@ export const guestDetectSource = `
   }
   function emit(room) {
     const model = room.model;
-    if (!model || !model.slides.length) return;
+    if (!model || !model.slides.length || room.hashCheck || room.reloading) return;
     const next = currentAt(model, room.win);
     if (next === model.current) return;
     model.current = next;
@@ -176,7 +184,12 @@ export const guestDetectSource = `
   }
   function go(room, message) {
     const fields = ['index', 'key', 'anchor'].filter((key) => message[key] !== undefined);
-    if (fields.length !== 1 || !room.model || !room.win) return;
+    if (fields.length !== 1 || !room.win) return;
+    if (room.reloading) {
+      room.queued = message;
+      return;
+    }
+    if (!room.model) return;
     const model = room.model;
     if (fields[0] === 'anchor') {
       if (model.kind !== 'page' || typeof message.anchor !== 'string' || message.anchor.length < 1 || message.anchor.length > 512) return;
@@ -193,12 +206,15 @@ export const guestDetectSource = `
       slide = model.slides[message.index - 1];
     }
     if (!slide) return;
+    if (room.hashCheck?.index !== slide.index) cancelHashCheck(room);
+    clearPreview(room);
     if (model.reveal) {
       const indices = typeof model.reveal.getIndices === 'function' ? model.reveal.getIndices(slide.el) : null;
       model.reveal.slide(indices && Number.isInteger(indices.h) ? indices.h : slide.index - 1, indices && indices.v || 0);
     } else if (model.hashMode) {
-      room.win.location.hash = hashFor(slide, model.hashMode);
+      if (room.win.location.hash !== hashFor(slide, model.hashMode)) navigateHash(room, slide);
     }
     emit(room);
+    if (Number.isSafeInteger(message.preview) && message.preview > 0) settlePreview(room, slide, message.preview);
   }
 `

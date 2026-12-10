@@ -1,11 +1,13 @@
 import { guestAnchorSource } from './guest-anchor'
 import { guestDetectSource } from './guest-detect'
 import { guestHighlightSource } from './guest-highlight'
+import { guestMotionSource } from './guest-motion'
 export const guestScript = `(() => {
   if (window.parent === window) return;
 ${guestDetectSource}
 ${guestAnchorSource}
 ${guestHighlightSource}
+${guestMotionSource}
   const root = document.getElementById('forge-guest');
   const frame = document.getElementById('forge-guest-frame').content.firstElementChild;
   const room = {
@@ -21,6 +23,10 @@ ${guestHighlightSource}
     shown: root.dataset.path,
     highlights: new Map(),
     observer: null,
+    hashCheck: null,
+    preview: null,
+    reloading: false,
+    queued: null,
     post(message) {
       window.parent.postMessage(message, room.manageOrigin);
     },
@@ -30,6 +36,13 @@ ${guestHighlightSource}
     const doc = frame.contentDocument;
     if (!win || !doc || !doc.body || !inArtefact(win, room.prefix)) return;
     if (room.observer) room.observer.disconnect();
+    cancelHashCheck(room);
+    const reloaded = room.reloading;
+    const repeat = reloaded && room.preview &&
+      { forge: 1, type: 'goto', index: room.preview.slide.index, preview: room.preview.token };
+    clearPreview(room);
+    const previousPath = room.shown;
+    room.model = null;
     room.win = win;
     room.doc = doc;
     room.highlights = new Map();
@@ -39,7 +52,7 @@ ${guestHighlightSource}
     else if (model.slides.length) {
       const marked = markerAt(model);
       const hashed = hashIndex(win.location.hash, model.slides);
-      if (marked < 0 && hashed >= 0) {
+      if (hashed >= 0 && (marked < 0 || marked === hashed)) {
         model.drivable = true;
         model.hashMode = hashModeOf(win.location.hash, model.slides);
       } else {
@@ -48,8 +61,10 @@ ${guestHighlightSource}
         model.hashMode = mode;
       }
     }
+    if (room.doc !== doc) return;
     room.model = model;
-    room.post({
+    room.reloading = false;
+    if (!reloaded || previousPath !== room.shown) room.post({
       forge: 1,
       type: 'ready',
       path: room.shown,
@@ -59,22 +74,46 @@ ${guestHighlightSource}
       drivable: model.drivable,
       keyed: model.keyed,
     });
-    model.current = currentAt(model, win);
-    if (model.current >= 0) room.post(slideMessage(model.slides[model.current]));
     room.post({ forge: 1, type: 'selection', target: null });
+    const queued = room.queued || repeat;
+    room.queued = null;
+    if (queued) go(room, queued);
+    else emit(room);
     win.addEventListener('hashchange', () => emit(room));
     if (typeof MutationObserver === 'function') {
       room.observer = new MutationObserver(() => emit(room));
       room.observer.observe(doc.documentElement || doc.body, {
         attributes: true,
         subtree: true,
-        attributeFilter: ['class', 'aria-current'],
+        attributeFilter: ['class', 'aria-current', 'inert'],
       });
     }
     if (model.reveal && typeof model.reveal.on === 'function') {
       try { model.reveal.on('slidechanged', () => emit(room)); } catch { /* a deck may omit events */ }
     }
     doc.addEventListener('selectionchange', () => postSelection(room));
+    if (model.slides.length && !root.dataset.presenting) {
+      let before;
+      win.addEventListener('pointerdown', () => {
+        const selection = win.getSelection();
+        before = selection?.isCollapsed === false ? [
+          selection.anchorNode, selection.anchorOffset, selection.focusNode, selection.focusOffset,
+        ] : null;
+      }, true);
+      win.addEventListener('click', (event) => {
+        if (!event.detail) return;
+        const selection = win.getSelection();
+        const previous = before;
+        before = null;
+        if (selection?.isCollapsed !== false) return;
+        // A later simple click can leave the old range in place until the click default runs.
+        if (event.detail === 1 && previous &&
+            previous[0] === selection.anchorNode && previous[1] === selection.anchorOffset &&
+            previous[2] === selection.focusNode && previous[3] === selection.focusOffset) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }, true);
+    }
   });
   window.addEventListener('message', (event) => {
     if (event.source !== window.parent || event.origin !== room.manageOrigin) return;

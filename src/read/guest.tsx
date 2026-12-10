@@ -57,6 +57,9 @@ export async function guest(request: Request, pathname: string, runtime: Runtime
                 data-manage-origin={config.manageOrigin}
                 data-path={path}
                 data-revision={artefact.revision}
+                data-presenting={
+                  new URL(request.url).searchParams.get('presenting') === '1' ? '1' : undefined
+                }
                 data-slide-classes={config.slideCurrentClasses.join(',')}
               >
                 <a href={`${config.manageOrigin}${roomPath(slug)}`}>{title}</a>

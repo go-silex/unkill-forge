@@ -18,7 +18,7 @@ export function presenterConsole(c: UiContext, slug: string, member: Member) {
   const { config } = c.env
   const labels = presenterLabels(config)
   const room = artefactLabels(config)
-  const guest = `${config.readOrigin}${guestPath(slug)}`
+  const guest = `${config.readOrigin}${guestPath(slug)}?presenting=1`
   const notes = member.affiliation === 'internal'
   return c.html(
     html`<!doctype html>${(
@@ -155,7 +155,7 @@ export function audienceWindow(c: UiContext, slug: string) {
           <iframe
             class="forge-audience__frame"
             id="forge-room-guest"
-            src={`${config.readOrigin}${guestPath(slug)}`}
+            src={`${config.readOrigin}${guestPath(slug)}?presenting=1`}
             title={slug}
           />
           <p class="forge-audience__link" id="forge-audience-link" role="status" hidden>

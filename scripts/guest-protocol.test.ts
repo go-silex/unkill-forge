@@ -257,6 +257,16 @@ class DocumentNode {
   defaultView: WindowNode | null = null
   observers: Observer[] = []
   listeners = new Map<string, Array<() => void>>()
+  animations: Array<{
+    playState: string
+    playbackRate: number
+    currentTime: number
+    effect: { getTiming: () => { delay: number }; getComputedTiming: () => { endTime: number } }
+    finish: () => void
+  }> = []
+  getAnimations() {
+    return this.animations
+  }
   constructor() {
     this.documentElement = new ElementNode('html')
     this.body = new ElementNode('body')
@@ -293,14 +303,20 @@ class DocumentNode {
 
 type GuestMessage = { type: string } & Record<string, unknown>
 type MessageEventLike = { data: unknown; origin: string; source: WindowNode }
+type ClickEventLike = { detail: number; preventDefault: () => void; stopImmediatePropagation: () => void }
+type WindowEventLike = MessageEventLike | ClickEventLike
 
 class WindowNode {
   document: DocumentNode
   parent: WindowNode
-  listeners = new Map<string, Array<(event?: MessageEventLike) => void>>()
+  listeners = new Map<string, Array<(event?: WindowEventLike) => void>>()
   messages: Array<{ data: unknown; origin: string }> = []
   location: { href: string; origin: string; pathname: string; hash: string }
   selection: {
+    anchorNode: NodeBase
+    anchorOffset: number
+    focusNode: NodeBase
+    focusOffset: number
     isCollapsed: boolean
     rangeCount: number
     getRangeAt: (index: number) => RangeNode
@@ -333,19 +349,19 @@ class WindowNode {
       },
     })
   }
-  addEventListener(type: string, listener: (event?: MessageEventLike) => void) {
+  addEventListener(type: string, listener: (event?: WindowEventLike) => void) {
     const list = this.listeners.get(type) ?? []
     list.push(listener)
     this.listeners.set(type, list)
   }
-  removeEventListener(type: string, listener: (event?: MessageEventLike) => void) {
+  removeEventListener(type: string, listener: (event?: WindowEventLike) => void) {
     const list = this.listeners.get(type) ?? []
     this.listeners.set(
       type,
       list.filter((item) => item !== listener),
     )
   }
-  dispatch(type: string, event?: MessageEventLike) {
+  dispatch(type: string, event?: WindowEventLike) {
     for (const listener of this.listeners.get(type) ?? []) listener(event)
   }
   getSelection() {
@@ -394,10 +410,19 @@ function followHash(win: WindowNode, sections: ElementNode[], marker = 'active')
 
 async function mount(
   doc: DocumentNode,
-  options: { classes?: string; hash?: boolean; reveal?: boolean; marker?: string } = {},
+  options: {
+    classes?: string
+    hash?: boolean
+    reveal?: boolean
+    marker?: string
+    presenting?: boolean
+    prepare?: (deck: WindowNode) => void
+    schedule?: (callback: () => void, delay: number) => unknown
+  } = {},
 ) {
   const sections = doc.body.children.filter((child) => child.tagName === 'SECTION')
   const deck = new WindowNode(doc)
+  options.prepare?.(deck)
   if (options.hash) followHash(deck, sections, options.marker)
   if (options.reveal) {
     let current = 0
@@ -425,20 +450,58 @@ async function mount(
   const parent = new WindowNode()
   guest.parent = parent
   Object.assign(root, {
-    dataset: { manageOrigin, path: 'index.html', revision: '4', slideClasses: options.classes ?? '' },
+    dataset: {
+      manageOrigin,
+      path: 'index.html',
+      revision: '4',
+      slideClasses: options.classes ?? '',
+      presenting: options.presenting ? '1' : '',
+    },
     replaceChildren: (...nodes: ElementNode[]) => {
       root.childNodes = []
       for (const node of nodes) root.append(node)
     },
   })
-  const run = new Function('window', 'document', 'MutationObserver', guestScript) as (
-    window: WindowNode,
-    document: DocumentNode,
-    observer: typeof Observer,
-  ) => void
-  run(guest, guestDoc, Observer)
+  let time = 0
+  let nextFrame = 0
+  const pending = new Map<number, (now: number) => void>()
+  const run = new Function(
+    'window',
+    'document',
+    'MutationObserver',
+    'requestAnimationFrame',
+    'cancelAnimationFrame',
+    'performance',
+    'setTimeout',
+    guestScript,
+  )
+  run(
+    guest,
+    guestDoc,
+    Observer,
+    (callback: (now: number) => void) => {
+      pending.set(++nextFrame, callback)
+      return nextFrame
+    },
+    (id: number) => pending.delete(id),
+    { now: () => time },
+    options.schedule ?? setTimeout,
+  )
   await Promise.all(frame.dispatch('load'))
-  return { parent, guest, deck, doc, sections, frame }
+  return {
+    parent,
+    guest,
+    deck,
+    doc,
+    sections,
+    frame,
+    advanceFrame(now: number) {
+      time = now
+      const current = [...pending.values()]
+      pending.clear()
+      for (const callback of current) callback(now)
+    },
+  }
 }
 
 function isGuestMessage(data: unknown): data is GuestMessage {
@@ -462,6 +525,10 @@ function select(deck: WindowNode, node: TextNode, start: number, end: number) {
   range.setStart(node, start)
   range.setEnd(node, end)
   deck.selection = {
+    anchorNode: node,
+    anchorOffset: start,
+    focusNode: node,
+    focusOffset: end,
     isCollapsed: start === end,
     rangeCount: 1,
     getRangeAt: () => range,
@@ -480,6 +547,10 @@ function selectAcross(
   range.setStart(startNode, startOffset)
   range.setEnd(endNode, endOffset)
   deck.selection = {
+    anchorNode: startNode,
+    anchorOffset: startOffset,
+    focusNode: endNode,
+    focusOffset: endOffset,
     isCollapsed: false,
     rangeCount: 1,
     getRangeAt: () => range,
@@ -581,6 +652,61 @@ test('drives a class-and-hash section deck and follows a configured class', asyn
   expect(messages(room.parent, 'slide').at(-1)).toMatchObject({ index: 2 })
 })
 
+test('a startup-fragment deck activates the requested slide instead of merely changing its hash', async () => {
+  const sections = [
+    element('section', { class: 'slide shown', id: 'one' }, 'One'),
+    element('section', { class: 'slide', id: 'two' }, 'Two'),
+  ]
+  const doc = deckDocument(sections)
+  let reload: Promise<unknown[]> | undefined
+  let check: (() => void) | undefined
+  const room = await mount(doc, {
+    classes: 'shown',
+    presenting: true,
+    schedule(callback) {
+      check = callback
+    },
+    prepare(deck) {
+      deck.location.hash = '#one'
+      for (const section of sections)
+        Object.assign(section, { offsetParent: doc.body, offsetTop: 0, offsetLeft: 0 })
+      Object.assign(deck, {
+        history: {
+          state: null,
+          replaceState(_state: unknown, _title: string, hash: string) {
+            deck.location.href = new URL(hash, deck.location.href).href
+          },
+        },
+        HashChangeEvent: class {
+          type: string
+          constructor(type: string) {
+            this.type = type
+          }
+        },
+        dispatchEvent: (event: { type: string }) => deck.dispatch(event.type),
+        getComputedStyle: (section: ElementNode) => ({
+          position: 'absolute',
+          transform: section.classList.contains('shown') ? 'none' : 'matrix(1, 0, 0, 1, 0, 200)',
+        }),
+      })
+      Object.assign(deck.location, {
+        reload() {
+          for (const section of sections)
+            section.classList.toggle('shown', deck.location.hash === `#${section.id}`)
+          reload = Promise.all(room.frame.dispatch('load'))
+        },
+      })
+    },
+  })
+  expect(messages(room.parent, 'ready')[0]?.drivable).toBe(true)
+  send(room.guest, { forge: 1, type: 'goto', index: 2 })
+  expect(messages(room.parent, 'slide').at(-1)?.index).toBe(1)
+  check?.()
+  await reload
+  expect(sections[1]?.classList.contains('shown')).toBe(true)
+  expect(messages(room.parent, 'slide').at(-1)?.index).toBe(2)
+})
+
 test('reports one-page anchors and scrolls to a goto anchor', async () => {
   const doc = deckDocument([
     element('section', { id: 'start' }, element('h2', {}, 'Start')),
@@ -597,6 +723,83 @@ test('reports one-page anchors and scrolls to a goto anchor', async () => {
   })
   send(room.guest, { forge: 1, type: 'goto', anchor: 'end' })
   expect(room.sections[1]?.scrolled).toBe(true)
+})
+
+test('a replaced preview waits for its own slide, CSS and scripted changes; goto alone keeps the motion', async () => {
+  const doc = deckDocument([
+    element('section', { class: 'slide active', id: 'one' }, 'One'),
+    element('section', { class: 'slide', id: 'two' }, 'Two'),
+    element('section', { class: 'slide', id: 'three' }, 'Three'),
+  ])
+  const room = await mount(doc, { hash: true, presenting: true })
+  const entrance = {
+    playState: 'running',
+    playbackRate: 1,
+    currentTime: 0,
+    effect: { getTiming: () => ({ delay: 210 }), getComputedTiming: () => ({ endTime: 750 }) },
+    finish() {
+      this.playState = 'finished'
+    },
+  }
+  doc.animations = [entrance]
+  send(room.guest, { forge: 1, type: 'goto', index: 2 })
+  room.advanceFrame(10)
+  expect(entrance.playState).toBe('running')
+
+  send(room.guest, { forge: 1, type: 'goto', index: 3, preview: 1 })
+  send(room.guest, { forge: 1, type: 'goto', index: 2, preview: 2 })
+  room.advanceFrame(20)
+  expect(entrance.playState).toBe('finished')
+  room.advanceFrame(210)
+  expect(messages(room.parent, 'preview')).toEqual([])
+  doc.notify()
+  room.advanceFrame(250)
+  expect(messages(room.parent, 'preview')).toEqual([])
+  room.advanceFrame(400)
+  expect(messages(room.parent, 'slide').at(-1)?.index).toBe(2)
+  expect(messages(room.parent, 'preview')).toEqual([{ forge: 1, type: 'preview', token: 2 }])
+})
+
+test('a pointer click after selecting text stays on its slide, but a plain click still advances', async () => {
+  const passage = 'Select this passage'
+  const room = await mount(
+    deckDocument([
+      element('section', { class: 'slide active', id: 'one' }, element('p', {}, passage)),
+      element('section', { class: 'slide', id: 'two' }, 'Next'),
+    ]),
+    { hash: true },
+  )
+  const node = findText(room.doc, passage)
+  const deckClick = () => {
+    let stopped = false
+    room.deck.dispatch('click', {
+      detail: 1,
+      preventDefault() {},
+      stopImmediatePropagation() {
+        stopped = true
+      },
+    })
+    if (!stopped) room.deck.location.hash = '#two'
+  }
+  room.deck.dispatch('pointerdown')
+  select(room.deck, node, 0, passage.length)
+  room.doc.dispatch('selectionchange')
+  deckClick()
+  expect(messages(room.parent, 'slide').at(-1)?.index).toBe(1)
+  expect(messages(room.parent, 'selection').at(-1)?.target).toMatchObject({
+    quote: { exact: passage },
+    slide: { index: 1 },
+  })
+
+  room.deck.dispatch('pointerdown')
+  deckClick()
+  expect(messages(room.parent, 'slide').at(-1)?.index).toBe(2)
+
+  room.deck.location.hash = '#one'
+  select(room.deck, node, 0, 0)
+  room.deck.dispatch('pointerdown')
+  deckClick()
+  expect(messages(room.parent, 'slide').at(-1)?.index).toBe(2)
 })
 
 test('a selection resolves to the same passage after a slide is inserted, and is orphaned when it is gone', async () => {
@@ -1059,15 +1262,7 @@ test('a paragraph selection ending on the next element stays inside the slide', 
   const paragraph = first.sections[0].children[1]
   const text = paragraph.childNodes[0]
   if (!(text instanceof TextNode)) throw new Error('missing text')
-  const range = first.doc.createRange()
-  range.setStart(text, 0)
-  range.setEnd(first.sections[0].children[2], 0)
-  first.deck.getSelection = () => ({
-    rangeCount: 1,
-    isCollapsed: false,
-    getRangeAt: () => range,
-    toString: () => range.toString(),
-  })
+  selectAcross(first.deck, text, 0, first.sections[0].children[2], 0)
   first.doc.dispatch('selectionchange')
   const target = messages(first.parent, 'selection').at(-1)?.target as {
     quote?: { exact?: string; prefix?: string; suffix?: string }
@@ -1458,15 +1653,7 @@ test('a selection ending on the next slide does not store the current slide as s
   const paragraph = first.sections[0].children[1]
   const text = paragraph.childNodes[0]
   if (!(text instanceof TextNode)) throw new Error('missing text')
-  const range = first.doc.createRange()
-  range.setStart(text, 0)
-  range.setEnd(first.sections[1], 0)
-  first.deck.getSelection = () => ({
-    rangeCount: 1,
-    isCollapsed: false,
-    getRangeAt: () => range,
-    toString: () => range.toString(),
-  })
+  selectAcross(first.deck, text, 0, first.sections[1], 0)
   first.doc.dispatch('selectionchange')
   const target = messages(first.parent, 'selection').at(-1)?.target as {
     quote?: { exact?: string; prefix?: string; suffix?: string }

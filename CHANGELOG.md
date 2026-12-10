@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Animated slides play in the presenter console and audience window. The next-slide preview shows the settled slide, and selecting text to comment in the reading room no longer advances click-to-advance decks.
+
 ## v2.19.0 — 2026-12-10
 
 - Admins see each member's last sign-in in Manage › Members, as a relative date with the exact time on hover. Sign-in and silent revalidation both advance it.

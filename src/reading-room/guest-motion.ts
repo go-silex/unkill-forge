@@ -1,0 +1,89 @@
+// Browser source inlined into the guest script.
+export const guestMotionSource = `
+  function stacked(win, from, to) {
+    if (!from || !to.offsetParent || from.offsetParent !== to.offsetParent ||
+        from.offsetTop !== to.offsetTop || from.offsetLeft !== to.offsetLeft) return false;
+    const style = win.getComputedStyle(to);
+    return style.position === 'absolute' && style.transform !== win.getComputedStyle(from).transform;
+  }
+  function navigateHash(room, slide) {
+    const { win, model } = room;
+    const hash = hashFor(slide, model.hashMode);
+    const from = model.slides[model.current < 0 ? currentAt(model, win) : model.current]?.el;
+    const to = slide.el;
+    if (model.hashMode === 'id' && stacked(win, from, to)) {
+      // Changing location.hash would scroll the inactive slide into view. Notify the
+      // deck without scrolling; a startup-only route still needs a document load.
+      const oldURL = win.location.href;
+      win.history.replaceState(win.history.state, '', hash);
+      const newURL = win.location.href;
+      const transform = win.getComputedStyle(to).transform;
+      const check = { index: slide.index, timer: setTimeout(() => {
+        if (room.hashCheck !== check) return;
+        room.hashCheck = null;
+        if (win.location.hash === hash && markerAt(model) !== slide.index - 1 &&
+            win.getComputedStyle(to).transform === transform) {
+          room.reloading = true;
+          win.location.reload();
+        } else emit(room);
+      }, 200) };
+      room.hashCheck = check;
+      win.dispatchEvent(new win.HashChangeEvent('hashchange', { oldURL, newURL }));
+      return;
+    }
+    win.location.hash = hash;
+  }
+  function cancelHashCheck(room) {
+    if (!room.hashCheck) return;
+    clearTimeout(room.hashCheck.timer);
+    room.hashCheck = null;
+  }
+  function settlePreview(room, slide, token) {
+    const { doc, win } = room;
+    const preview = { slide, token, frame: 0, observer: null };
+    room.preview = preview;
+    let changed = 0;
+    let firstFrame;
+    let until = 0;
+    const step = (now) => {
+      firstFrame ??= now;
+      if (room.preview !== preview || room.doc !== doc) return;
+      if (now - firstFrame > 5000) {
+        clearPreview(room);
+        return;
+      }
+      if (!room.reloading && !room.hashCheck && currentAt(room.model, win) === slide.index - 1) {
+        if (!preview.observer) {
+          changed = now;
+          preview.observer = new MutationObserver(() => { changed = performance.now(); });
+          preview.observer.observe(slide.el, { attributes: true, characterData: true, childList: true, subtree: true });
+        }
+        for (const animation of doc.getAnimations()) {
+          if (animation.playState !== 'running') continue;
+          const timing = animation.effect?.getTiming();
+          // Scripted entrances can share the delay of a CSS entrance. Keep observing the
+          // target's DOM across that delay even though we can finish its CSS immediately.
+          if (timing && typeof animation.currentTime === 'number' && animation.playbackRate > 0) {
+            until = Math.max(until, now + (timing.delay - animation.currentTime) / animation.playbackRate);
+          }
+          if (!Number.isFinite(animation.effect?.getComputedTiming().endTime) || !animation.playbackRate) animation.pause();
+          else animation.finish();
+          changed = now;
+        }
+        if (now >= until && now - changed >= 180) {
+          clearPreview(room);
+          room.post({ forge: 1, type: 'preview', token });
+          return;
+        }
+      }
+      preview.frame = requestAnimationFrame(step);
+    };
+    preview.frame = requestAnimationFrame(step);
+  }
+  function clearPreview(room) {
+    if (!room.preview) return;
+    cancelAnimationFrame(room.preview.frame);
+    room.preview.observer?.disconnect();
+    room.preview = null;
+  }
+`
