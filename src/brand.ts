@@ -243,22 +243,22 @@ const style = `
   :where(.forge-panel--sign-in .forge-link-list, .forge-panel--invite .forge-link-list) { padding: 0; list-style: none }
   .forge-breadcrumb { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--forge-space); margin-block-end: var(--forge-space); color: var(--forge-muted); font-size: var(--forge-text-small) }
   :where(.forge-breadcrumb) > a { display: inline-flex; align-items: center; min-block-size: var(--forge-control-height) }
-  .forge-detail { display: grid; grid-template-columns: minmax(0, 1fr) minmax(17rem, 30%); gap: calc(3 * var(--forge-space)); margin-block-start: calc(3 * var(--forge-space)) }
-  .forge-detail__main:only-child { grid-column: 1 / -1 }
+  .forge-detail { display: grid; gap: calc(2 * var(--forge-space)); overflow-wrap: anywhere }
+  .forge-detail__overview { display: grid; align-items: start; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: calc(2 * var(--forge-space)) }
+  .forge-detail__audience { display: grid; grid-template-columns: 1fr auto; gap: calc(.5 * var(--forge-space)) var(--forge-space); margin-block: var(--forge-space) }
+  .forge-detail__audience dd { margin: 0; font-weight: 600 }
+  .forge-detail__disclosure { border-block-start: 1px solid var(--forge-hairline) }
+  :where(.forge-detail) summary { cursor: pointer; min-block-size: var(--forge-control-height); padding-block: var(--forge-space) }
   .forge-detail__aside { display: grid; align-content: start; gap: calc(2 * var(--forge-space)) }
   .forge-detail__meta { color: var(--forge-muted); font-size: var(--forge-text-small) }
   .forge-detail__meta:where(div), .forge-detail__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--forge-space) }
-  :where(.forge-detail__actions > .forge-copy) { min-inline-size: 0; max-inline-size: 100%; align-items: center }
-  :where(.forge-detail__actions > .forge-copy > code) { max-inline-size: 100%; color: var(--forge-muted); font-size: var(--forge-text-small); overflow-wrap: anywhere }
-  :where(div.forge-detail__meta) { margin-block-end: var(--forge-space) }
+  :where(.forge-detail__overview .forge-copy > code) { max-inline-size: 100%; color: var(--forge-muted); font-size: var(--forge-text-small) }
   .forge-detail__preview { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: contain; background: var(--forge-surface); border: 1px solid var(--forge-hairline); border-radius: var(--forge-radius) }
-  :where(.forge-detail__main .forge-table td) { overflow-wrap: anywhere }
-  :where(.forge-detail__main .forge-table td > a) { display: inline-flex; align-items: center; min-block-size: var(--forge-control-height); max-inline-size: 100%; vertical-align: middle }
-  :where(.forge-detail__main > p > a) { display: inline-flex; align-items: center; min-block-size: var(--forge-control-height) }
+  :where(.forge-detail .forge-table td) { overflow-wrap: anywhere }
+  :where(.forge-detail .forge-table td > a, .forge-detail__disclosure > p > a) { display: inline-flex; align-items: center; min-block-size: var(--forge-control-height); max-inline-size: 100%; vertical-align: middle }
   .forge-versions, .forge-share-links { display: grid; padding: 0; margin: var(--forge-space) 0; list-style: none }
   .forge-version { display: flex; flex-wrap: wrap; align-items: start; gap: var(--forge-space); padding: var(--forge-space) 0 var(--forge-space) calc(2 * var(--forge-space)); position: relative; border-inline-start: 1px solid var(--forge-hairline) }
   :where(.forge-version)::before { content: ''; position: absolute; inset: calc(2 * var(--forge-space)) auto auto -.25rem; width: .5rem; height: .5rem; border-radius: 50%; background: var(--forge-muted) }
-  :where(.forge-version:has(.forge-badge--current))::before { background: var(--forge-accent) }
   :where(.forge-version) > div { min-width: 0; flex: 1 0 min(100%, 15rem) }
   :where(.forge-version p, .forge-share-links p) { margin-block: calc(.5 * var(--forge-space)) }
   :where(.forge-version summary, .forge-panel-card summary) { cursor: pointer; min-block-size: var(--forge-control-height); padding-block: var(--forge-space) }
@@ -284,13 +284,13 @@ const style = `
   }
   :where(${forcedDark} ${darkSheets})::backdrop { ${darkBackdrop} }
   @media (max-width: 66rem) {
-    .forge-detail { grid-template-columns: minmax(0, 1fr) }
     .forge-admin-split { grid-template-columns: minmax(0, 1fr) }
     .forge-admin-panel--first, .forge-admin-panel--first + :where(section) { grid-column: auto; grid-row: auto }
   }
   @media (max-width: 45rem) {
     ${narrowShellStyle}
     .forge-content { padding-block: calc(3 * var(--forge-space)) }
+    :where(.forge-detail) > .forge-detail__actions > a { flex-basis: 100%; justify-content: center }
     .forge-page-actions { flex-basis: 100% }
     .forge-col--secondary, .forge-col--folded { display: none }
     .forge-fold { display: block; color: var(--forge-muted); overflow-wrap: anywhere }

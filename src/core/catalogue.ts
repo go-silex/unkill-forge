@@ -18,7 +18,7 @@ const prefixCursor = z.tuple([z.string(), cursorAccess, z.enum(['slug', 'title']
 const cursorSchema = z.union([recentCursor, searchCursor, prefixCursor])
 const searchBatchSize = 100
 // Pin the active-link index so a share probe never walks an artefact's revocation history.
-export function hasActiveShareLinksSql(alias: string): string {
+function hasActiveShareLinksSql(alias: string): string {
   return `EXISTS (SELECT 1 FROM share_links INDEXED BY share_links_active_artefact
     WHERE artefact_id = ${alias}.id AND revoked_at IS NULL)`
 }

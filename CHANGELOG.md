@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Artefact pages put Read and comment, the effective audience, the canonical address and the active share-link count up front. The current revision appears before history and files; advanced settings are grouped separately.
+
 ## v2.19.0 — 2026-12-10
 
 - Admins see each member's last sign-in in Manage › Members, as a relative date with the exact time on hover. Sign-in and silent revalidation both advance it.
