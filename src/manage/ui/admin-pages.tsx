@@ -6,7 +6,6 @@ import { createOwnToken, listOwnTokens, revokeOwnToken } from '../../core/admin'
 import { artefactAccessValues, internalAccessValues, requireMember } from '../../core/artefact-access'
 import { ArtefactError } from '../../core/artefact-error'
 import { maxGroupGrants } from '../../core/artefact-grants'
-import { artefactTagMaxLength } from '../../core/artefact-tags'
 import {
   AccessConfirmationError,
   canReadArtefact,
@@ -30,25 +29,22 @@ import {
   setRedirects,
   transferArtefact,
 } from '../../core/artefacts'
-import { catalogueCounts, searchArtefacts } from '../../core/catalogue'
 import { galleryPreviewSlugs } from '../../core/gallery-previews'
-import { galleryQueryLimit } from '../../core/gallery-search'
 import { groupSlug } from '../../core/groups'
 import type { BrowserSession, Member } from '../../core/index'
 import { purgeArtefact } from '../../core/purge'
 import { artefactPath, maxRedirectPrefix } from '../../core/read-path'
 import { absoluteTime, time } from '../../dates'
-import { GalleryViews, galleryView } from '../../gallery'
 import { readForm } from '../../http'
 import { type AdminMessage, type AdminTranslate, adminMessages, type CopyLabels, messages } from '../../i18n'
 import { manageError } from '../access'
 import { requireBrowserSession } from '../login'
 import { localClientPath } from '../oauth/local-client'
 import { ArtefactDetail } from './artefact-detail'
-import { artefactLabels, audienceLabel } from './artefact-labels'
+import { artefactLabels } from './artefact-labels'
 import { InactiveOwners, ownerQuery, ownersPath } from './artefact-owners'
 import { maxShareLabelLength } from './artefact-settings'
-import { CatalogueResults } from './catalogue-results'
+import { cataloguePage, cataloguePath } from './catalogue-page'
 import { CopyField } from './copy'
 import { flash } from './flash'
 import { Action, Badge, Fold, Notice, page, pageLink, Table, type TableColumn, type UiContext } from './page'
@@ -57,7 +53,6 @@ export const adminPages = new Hono<{ Bindings: Runtime }>({
   getPath: (request) => new URL(request.url).pathname,
 })
 
-const cataloguePath = '/artefacts'
 const deletedPath = '/admin/deleted'
 const tokensPath = '/tokens'
 const redirectsPath = '/admin/redirects'
@@ -72,7 +67,6 @@ const slug = z
   .max(64)
   .refine((value) => artefactPath(`/a/${value}`)?.slug === value)
 const visibility = z.enum(['private', 'public'])
-const access = z.enum(['private', 'internal', 'groups', 'shared', 'public'])
 const groupGrants = z
   .string()
   .transform((value) =>
@@ -250,90 +244,7 @@ export function nextPage(
   return pageLink(`${path}?${query}`, label)
 }
 
-adminPages.get(
-  cataloguePath,
-  browser('member', async (c, session, actor, t) => {
-    const rawVisibility = c.req.query('visibility')
-    const { data: selected, success } = access.safeParse(rawVisibility)
-    if (rawVisibility && !success)
-      return manageError(c.env.config, 400, t('malformed'), { home: '/artefacts' })
-    const { searchParams } = new URL(c.req.url)
-    const [{ artefacts, query: q, tag, continued, nextCursor }, counts] = await Promise.all([
-      searchArtefacts(c.env, actor, searchParams, selected, c.req.query('cursor')),
-      catalogueCounts(c.env, actor),
-    ])
-    const previews = await galleryPreviewSlugs(
-      c.env,
-      artefacts.map((entry) => entry.slug),
-      actor,
-    )
-    const rawView = c.req.query('view')
-    const view = galleryView(rawView)
-    const params = new URLSearchParams()
-    if (q) params.set('q', q)
-    if (selected) params.set('visibility', selected)
-    if (tag) params.set('tag', tag)
-    if (rawView === view) params.set('view', view)
-    const { config } = c.env
-    const empty = nextCursor ? 'noNewMatches' : continued ? 'noMoreResults' : 'noResults'
-    return page(
-      c,
-      session,
-      t('artefacts'),
-      <>
-        <div class="forge-toolbar">
-          <form class="forge-action" method="get">
-            <label>
-              {t('searchQuery')} <input type="search" name="q" value={q} maxlength={galleryQueryLimit} />
-            </label>
-            <label class="forge-tag-filter">
-              {t('tagFilter')} <input type="text" name="tag" value={tag} maxlength={artefactTagMaxLength} />
-            </label>
-            {selected && <input type="hidden" name="visibility" value={selected} />}
-            {rawView === view && <input type="hidden" name="view" value={view} />}
-            <button class="forge-button forge-button--primary" type="submit">
-              {t('search')}
-            </button>
-          </form>
-        </div>
-        <div class="forge-toolbar">
-          <nav class="forge-filters" aria-label={t('visibility')}>
-            {(['all', ...access.options] as const).map((choice) => {
-              const query = new URLSearchParams(params)
-              if (choice === 'all') query.delete('visibility')
-              else query.set('visibility', choice)
-              return (
-                <a
-                  class="forge-filters__link"
-                  href={query.size ? `${cataloguePath}?${query}` : cataloguePath}
-                  aria-current={choice === (selected ?? 'all') ? 'page' : undefined}
-                >
-                  {audienceLabel(config, t, choice)}
-                  {counts && (
-                    <>
-                      {' '}
-                      <span class="forge-filters__count">{counts[choice]}</span>
-                    </>
-                  )}
-                </a>
-              )
-            })}
-          </nav>
-          <GalleryViews path={cataloguePath} params={params} view={view} labels={messages(config).views} />
-        </div>
-        <CatalogueResults
-          artefacts={artefacts}
-          previews={previews}
-          config={config}
-          t={t}
-          view={view}
-          next={nextPage(cataloguePath, nextCursor, t('next'), params)}
-          empty={t(empty)}
-        />
-      </>,
-    )
-  }),
-)
+adminPages.get(cataloguePath, browser('member', cataloguePage))
 
 adminPages.get(
   '/artefacts/:slug',
