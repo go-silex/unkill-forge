@@ -2,7 +2,10 @@
 
 ## Unreleased
 
+## v2.21.2 — 2026-12-11
+
 - In Manage, managers can copy an active share link directly from the artefact’s share-link list without leaving the page. If the browser blocks clipboard access, the URL is shown for manual copying. The copy button in the link-creation notice also falls back to selecting the URL.
+- Upgrade: no D1 migration, binding or configuration change.
 
 ## v2.21.1 — 2026-12-11
 
