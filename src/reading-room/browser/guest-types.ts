@@ -1,3 +1,5 @@
+import type { DeckAdapter } from './guest-deck'
+
 export type HashMode = 'id' | 'index' | 'slash'
 export interface RevealApi {
   getSlides(): ArrayLike<Element>
@@ -20,6 +22,7 @@ export interface Model {
   anchors: Array<{ el: Element; id: string; title: string }>
   kind: 'deck' | 'page'
   keyed: boolean
+  deck: DeckAdapter | null
   reveal: RevealApi | null
   slides: Slide[]
 }

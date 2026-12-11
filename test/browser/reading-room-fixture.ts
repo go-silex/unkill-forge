@@ -39,6 +39,7 @@ export function element(dataset: Record<string, string> = {}) {
     textContent: '',
     hidden: false,
     disabled: false,
+    inert: false,
     open: false,
     style: {},
     removeAttribute: vi.fn(),
@@ -119,7 +120,9 @@ export function setup() {
   vi.stubGlobal('BroadcastChannel', Channel)
   vi.stubGlobal('crypto', { getRandomValues: (buffer: Uint8Array) => buffer.fill(1) })
 }
-export function presenter(fetch = vi.fn<typeof globalThis.fetch>()) {
+export function presenter(
+  fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(new Response('{"slides":[],"global":""}')),
+) {
   const console = page(`${base}?mode=presenter`)
   const current = frame()
   const following = frame()
@@ -129,6 +132,7 @@ export function presenter(fetch = vi.fn<typeof globalThis.fetch>()) {
       slide: 'Slide {index}/{total}',
       section: 'Section {index}/{total}',
       unknown: 'Unknown',
+      targetUnavailable: 'Position {index} is unavailable',
       notes: '/notes',
       linked: 'Linked',
       lost: 'Lost',

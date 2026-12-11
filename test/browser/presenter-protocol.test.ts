@@ -20,16 +20,18 @@ afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllGlobals()
 })
-const position = (index: number, revision = 1, width = 1280, height = 720) => ({
-  type: 'position',
-  index,
+const display = (revision = 1, width = 1280, height = 720) => ({
+  type: 'display',
   revision,
   viewport: { width, height },
-  ...(index ? { key: `slide-${index}` } : {}),
 })
+const gotos = (messages: unknown[]) =>
+  messages.filter(
+    (message): message is { type: 'goto'; seq: number; index: number } =>
+      typeof message === 'object' && message !== null && 'type' in message && message.type === 'goto',
+  )
 
-// Notes remain private to the console and follow the audience revision, even while a request is pending.
-test('presenter loads revision-specific notes and warns about mismatches and failures', async () => {
+test('notes follow the audience revision, hide slide notes during mismatch, and stay private on failure', async () => {
   setup()
   const first = Promise.withResolvers<Response>()
   const fetch = vi
@@ -37,32 +39,31 @@ test('presenter loads revision-specific notes and warns about mismatches and fai
     .mockReturnValueOnce(first.promise)
     .mockResolvedValueOnce(
       new Response(
-        JSON.stringify({ slides: [{ key: 'slide-2', html: '<b>Next</b>' }], global: '<p>Global</p>' }),
-        { status: 200 },
+        JSON.stringify({
+          slides: [{ key: 'slide-2', html: '<b>Next</b>' }],
+          global: '<p>Global</p>',
+        }),
       ),
     )
     .mockResolvedValueOnce(new Response('', { status: 503 }))
   const p = presenter(fetch)
-  p.console.message(p.current, ready)
+  p.console.message(p.current, { ...ready, current: 2 })
   expect(p.view['slide-notes'].textContent).toBe('Loading')
-  p.console.message(p.current, slide(1))
   first.resolve(
-    new Response(JSON.stringify({ slides: [{ key: 'slide-1', html: '<p>First</p>' }], global: '' }), {
-      status: 200,
-    }),
+    new Response(JSON.stringify({ slides: [{ key: 'slide-2', html: '<p>First</p>' }], global: '' })),
   )
   await vi.advanceTimersByTimeAsync(0)
   expect(p.view['slide-notes']).toHaveProperty('innerHTML', '<p>First</p>')
-  expect(p.view['global-notes'].textContent).toBe('No global notes')
-  expect(p.view.warning.textContent).toBe('Notes 1/3')
   p.channel.receive({ type: 'hello' })
-  p.channel.receive(position(2, 2))
-  expect(p.view['slide-notes'].textContent).toBe('Loading')
-  expect(p.view.warning.textContent).toBe('Preview 1, audience 2')
+  p.channel.receive(display(2))
   await vi.advanceTimersByTimeAsync(0)
-  expect(p.view['slide-notes']).toHaveProperty('innerHTML', '<b>Next</b>')
+  expect(p.view.warning.textContent).toBe('Preview 1, audience 2')
+  expect(p.view['slide-notes'].textContent).toBe('No slide notes')
   expect(p.view['global-notes']).toHaveProperty('innerHTML', '<p>Global</p>')
-  p.channel.receive(position(1, 3))
+  p.console.message(p.current, { ...ready, revision: 2, current: 1 })
+  expect(p.view.position.textContent).toBe('Slide 2/3 · Title 2')
+  expect(p.view['slide-notes']).toHaveProperty('innerHTML', '<b>Next</b>')
+  p.channel.receive(display(3))
   await vi.advanceTimersByTimeAsync(0)
   expect(p.view['slide-notes'].textContent).toBe('Unavailable')
   expect(p.view['global-notes'].textContent).toBe('')
@@ -71,43 +72,164 @@ test('presenter loads revision-specific notes and warns about mismatches and fai
     '/notes?revision=2',
     '/notes?revision=3',
   ])
+  expect(JSON.stringify(p.channel.messages)).not.toContain('Global')
+  expect(JSON.stringify(p.channel.messages)).not.toContain('Next</b>')
 })
 
-test('presenter keyboard navigation holds audience positions while settling and fits the preview', async () => {
+test('console owns target through rapid reversals, guest reports and audience reconnects', () => {
   setup()
   const p = presenter(
-    vi
-      .fn<typeof globalThis.fetch>()
-      .mockResolvedValue(new Response(JSON.stringify({ slides: [], global: '' }))),
+    vi.fn<typeof globalThis.fetch>().mockResolvedValue(new Response('{"slides":[],"global":""}')),
   )
-  p.console.message(p.current, ready)
-  p.console.message(p.following, ready)
+  p.console.message(p.current, { ...ready, current: 2 })
+  expect(p.view.position.textContent).toBe('Slide 2/3 · Title 2')
+  expect(p.current.inert).toBe(true)
+  p.channel.receive({ type: 'hello' })
+  const initial = gotos(p.channel.messages).at(-1)!
+  expect(initial.index).toBe(2)
+  expect(Number.isSafeInteger(initial.seq) && initial.seq > 0).toBe(true)
+  const prevented = vi.fn()
+  p.console.emitDocument('keydown', { key: 'ArrowRight', preventDefault: prevented })
+  p.console.emitDocument('keydown', { key: 'ArrowLeft', preventDefault: prevented })
+  const moves = gotos(p.channel.messages)
+  expect(moves.slice(-2).map(({ index }) => index)).toEqual([3, 2])
+  expect(moves.at(-2)!.seq).toBeGreaterThan(initial.seq)
+  expect(moves.at(-1)!.seq).toBeGreaterThan(moves.at(-2)!.seq)
+  const last = moves.at(-1)!
+  p.console.message(frame(), slide(1))
+  p.console.message(p.current, slide(1), 'https://other.example')
+  p.console.message(p.current, slide(3))
+  p.channel.receive({ type: 'position', index: 3, revision: 1, viewport: { width: 1280, height: 720 } })
+  p.channel.receive({ ...display(), index: 3, key: 'slide-3' })
+  vi.advanceTimersByTime(600)
+  expect(p.view.position.textContent).toBe('Slide 2/3 · Title 2')
+  p.channel.receive({ type: 'bye' })
   p.console.message(p.current, slide(1))
   p.channel.receive({ type: 'hello' })
-  const prevented = vi.fn()
-  p.console.emitDocument('keydown', { key: 'End', preventDefault: prevented })
-  expect(prevented).toHaveBeenCalledOnce()
-  expect(p.view.position.textContent).toBe('Slide 3/3 · Title 3')
-  expect(p.current.contentWindow.postMessage).toHaveBeenLastCalledWith(command(3), readOrigin)
-  p.channel.receive(position(2, 1, 1600, 900))
-  expect(p.view.position.textContent).toBe('Slide 3/3 · Title 3')
-  await vi.advanceTimersByTimeAsync(499)
-  expect(p.view.position.textContent).toBe('Slide 3/3 · Title 3')
-  await vi.advanceTimersByTimeAsync(1)
+  expect(gotos(p.channel.messages).at(-1)).toMatchObject(last)
+  p.channel.receive(display())
+  expect(gotos(p.channel.messages).at(-1)).toMatchObject(last)
   expect(p.view.position.textContent).toBe('Slide 2/3 · Title 2')
+})
+
+test('a guest ready for a shorter document cannot replace the established target', () => {
+  setup()
+  const p = presenter()
+  p.console.message(p.current, { ...ready, current: 3 })
+  p.channel.receive({ type: 'hello' })
+  const target = gotos(p.channel.messages).at(-1)
+  expect(target).toMatchObject({ index: 3 })
+  p.console.message(p.current, {
+    ...ready,
+    path: 'chapter.html',
+    current: 1,
+    slides: ready.slides.slice(0, 2),
+  })
+  expect(p.view.position.textContent).toBe('Position 3 is unavailable')
+  expect(p.current.contentWindow.postMessage).not.toHaveBeenCalled()
+  expect(gotos(p.channel.messages).at(-1)).toEqual(target)
+  p.channel.receive({ type: 'bye' })
+  p.channel.receive({ type: 'hello' })
+  expect(gotos(p.channel.messages).at(-1)).toEqual(target)
+  p.console.message(p.current, { ...ready, current: 1 })
+  expect(p.current.contentWindow.postMessage).toHaveBeenLastCalledWith(command(3), readOrigin)
+})
+
+test('only the older preview reloads when frames load across a publication', () => {
+  setup()
+  const p = presenter()
+  const src = p.following.src
+  const reload = vi.fn()
+  Object.defineProperty(p.following, 'src', { get: () => src, set: reload })
+  p.console.message(p.current, { ...ready, revision: 2, current: 1 })
+  p.console.message(p.following, { ...ready, instant: true })
+  expect(reload).toHaveBeenCalledOnce()
+  expect(p.view['next-box'].hidden).toBe(true)
+  p.console.message(p.following, { ...ready, revision: 2, instant: true })
+  expect(p.view['next-box'].hidden).toBe(false)
+  expect(p.following.contentWindow.postMessage).toHaveBeenLastCalledWith(
+    { ...command(2), instant: true },
+    readOrigin,
+  )
+})
+
+test('draft refresh preserves target and viewport; instant is restricted to matching declared next previews', () => {
+  setup()
+  const p = presenter(
+    vi.fn<typeof globalThis.fetch>().mockResolvedValue(new Response('{"slides":[],"global":""}')),
+  )
+  const reloadCurrent = vi.fn()
+  const reloadNext = vi.fn()
+  for (const [guest, reload] of [
+    [p.current, reloadCurrent],
+    [p.following, reloadNext],
+  ] as const) {
+    let src = guest.src
+    Object.defineProperty(guest, 'src', {
+      get: () => src,
+      set: (value: string) => {
+        src = value
+        reload(value)
+      },
+    })
+  }
+  p.console.message(p.current, ready)
+  expect(p.view.position.textContent).toBe('Slide 1/3 · Title 1')
+  p.console.message(p.following, { ...ready, path: 'other.html', instant: true })
+  expect(p.following.contentWindow.postMessage).not.toHaveBeenCalled()
+  p.console.message(p.following, { ...ready, instant: true })
+  expect(p.following.contentWindow.postMessage).toHaveBeenLastCalledWith(
+    { ...command(2), instant: true },
+    readOrigin,
+  )
+  p.console.emitDocument('keydown', { key: 'ArrowRight', preventDefault: vi.fn() })
+  expect(p.current.contentWindow.postMessage).toHaveBeenLastCalledWith(command(2), readOrigin)
+  p.channel.receive({ type: 'hello' })
+  p.channel.receive(display(2, 1600, 900))
+  expect(reloadCurrent).toHaveBeenCalledOnce()
+  expect(reloadNext).toHaveBeenCalledOnce()
   expect(p.current.style).toMatchObject({ width: '1600px', height: '900px', transform: 'scale(0.4)' })
   p.current.parentElement.clientWidth = 800
   notifyResize()
   expect(p.current.style).toMatchObject({ transform: 'scale(0.5)' })
-  p.console.emitDocument('keydown', { key: 'Home', altKey: true, preventDefault: prevented })
-  expect(prevented).toHaveBeenCalledOnce()
-  p.console.emitDocument('keydown', { key: 'Home', preventDefault: prevented })
-  expect(p.view.position.textContent).toBe('Slide 1/3 · Title 1')
-  p.view.reset.emit('click')
-  expect(p.view.timer.textContent).toBe('0:00')
+  p.console.message(p.current, { ...ready, revision: 2, current: 1 })
+  expect(p.view.position.textContent).toBe('Slide 2/3 · Title 2')
+  expect(p.current.style).toMatchObject({ width: '1600px', height: '900px' })
+  p.following.contentWindow.postMessage.mockClear()
+  p.console.message(p.following, { ...ready, revision: 1, instant: true })
+  expect(p.following.contentWindow.postMessage).not.toHaveBeenCalled()
+  p.console.message(p.following, { ...ready, revision: 2 })
+  expect(p.following.contentWindow.postMessage).toHaveBeenLastCalledWith(command(3), readOrigin)
 })
 
-test('audience only accepts the authorized guest and drives document anchors after reconnection', async () => {
+test('follow-only slides track local reports while document anchors begin at one without scrolling', () => {
+  setup()
+  const p = presenter()
+  p.console.message(p.current, { ...ready, drivable: false })
+  expect(p.current.inert).toBe(false)
+  p.console.message(p.current, slide(2))
+  expect(p.view.position.textContent).toBe('Slide 2/3 · Title 2')
+  p.console.message(p.current, slide(3))
+  expect(p.view.position.textContent).toBe('Slide 3/3 · Title 3')
+  const anchors = presenter()
+  anchors.console.message(anchors.current, {
+    ...ready,
+    slides: [],
+    anchors: [
+      { id: 'intro', title: 'Intro' },
+      { id: 'end', title: 'End' },
+    ],
+  })
+  expect(anchors.view.position.textContent).toBe('Section 1/2 · Intro')
+  expect(anchors.current.contentWindow.postMessage).not.toHaveBeenCalled()
+  anchors.channel.receive({ type: 'hello' })
+  expect(gotos(anchors.channel.messages)).toEqual([])
+  anchors.view['next-slide'].emit('click')
+  anchors.view.previous.emit('click')
+  expect(gotos(anchors.channel.messages).map(({ index }) => index)).toEqual([2, 1])
+})
+
+test('audience coalesces commands, rejects stale sequences and reports display without position', () => {
   setup()
   const a = page(`${base}#${'01'.repeat(16)}`)
   const guest = frame()
@@ -117,32 +239,29 @@ test('audience only accepts the authorized guest and drives document anchors aft
   startAudience(a.window, a.document)
   const channel = Channel.instances[0]
   channel.receive({ role: 'console', type: 'hello' })
-  a.message(
-    guest,
-    {
-      ...ready,
-      slides: [],
-      anchors: [
-        { id: 'intro', title: 'Intro' },
-        { id: 'end', title: 'End' },
-      ],
-    },
-    'https://other.example',
-  )
-  channel.receive({ role: 'console', type: 'goto', index: 2 })
+  channel.receive({ role: 'console', type: 'goto', seq: 3, index: 3 })
+  channel.receive({ role: 'console', type: 'goto', seq: 2, index: 2 })
+  channel.receive({ role: 'console', type: 'goto', seq: 4, index: 2 })
+  a.message(guest, ready, 'https://other.example')
   expect(guest.contentWindow.postMessage).not.toHaveBeenCalled()
-  a.message(guest, {
-    ...ready,
-    slides: [],
-    anchors: [
-      { id: 'intro', title: 'Intro' },
-      { id: 'end', title: 'End' },
-    ],
-  })
-  expect(guest.contentWindow.postMessage).toHaveBeenLastCalledWith(
-    { forge: 1, type: 'goto', anchor: 'end' },
-    readOrigin,
-  )
+  a.message(guest, { ...ready, current: 1 })
+  expect(guest.inert).toBe(true)
+  expect(guest.contentWindow.postMessage).toHaveBeenCalledTimes(1)
+  expect(guest.contentWindow.postMessage).toHaveBeenLastCalledWith(command(2), readOrigin)
+  channel.receive({ role: 'console', type: 'goto', seq: 4, index: 3 })
+  channel.receive({ role: 'console', type: 'goto', seq: 3, index: 3 })
+  channel.receive({ role: 'console', type: 'goto', seq: 0, index: 3 })
+  channel.receive({ role: 'console', type: 'goto', seq: Number.MAX_SAFE_INTEGER + 1, index: 3 })
+  expect(guest.contentWindow.postMessage).toHaveBeenCalledTimes(1)
+  channel.receive({ role: 'console', type: 'goto', seq: 5, index: 3 })
+  expect(guest.contentWindow.postMessage).toHaveBeenLastCalledWith(command(3), readOrigin)
+  a.message(guest, slide(1))
+  a.emit('resize')
+  expect(channel.messages).toContainEqual({ forge: 1, role: 'audience', ...display() })
+  expect(channel.messages).not.toContainEqual(expect.objectContaining({ type: 'position' }))
+  const beforeGuestReport = channel.messages.length
+  a.message(guest, { forge: 1, type: 'key', key: 'ArrowLeft' })
+  expect(channel.messages).toHaveLength(beforeGuestReport)
   const preventDefault = vi.fn()
   a.emitDocument('keydown', { key: 'ArrowRight', preventDefault })
   expect(preventDefault).toHaveBeenCalledOnce()
@@ -153,18 +272,42 @@ test('audience only accepts the authorized guest and drives document anchors aft
   expect(preventDefault).toHaveBeenCalledOnce()
   channel.receive({ role: 'console', type: 'hello' })
   expect(status.hidden).toBe(true)
-  a.emit('resize')
-  expect(channel.messages).toContainEqual({
-    forge: 1,
-    role: 'audience',
-    type: 'position',
-    index: 2,
-    revision: 1,
-    viewport: { width: 1280, height: 720 },
-  })
-  channel.receive({ role: 'console', type: 'goto', index: 3 })
-  expect(guest.contentWindow.postMessage).toHaveBeenCalledTimes(1)
 })
+
+test.each([true, false])(
+  'audience replays an explicit return to the first anchor (ready first: %s)',
+  (readyFirst) => {
+    setup()
+    const a = page(`${base}#${'01'.repeat(16)}`)
+    const guest = frame()
+    a.nodes.set('forge-room-guest', guest)
+    a.nodes.set('forge-audience-link', element())
+    startAudience(a.window, a.document)
+    const channel = Channel.instances[0]
+    channel.receive({ role: 'console', type: 'hello' })
+    const anchoredPage = {
+      ...ready,
+      slides: [],
+      anchors: [
+        { id: 'intro', title: 'Intro' },
+        { id: 'end', title: 'End' },
+      ],
+    }
+    if (readyFirst) a.message(guest, anchoredPage)
+    expect(guest.contentWindow.postMessage).not.toHaveBeenCalled()
+    channel.receive({ role: 'console', type: 'goto', seq: 3, index: 1 })
+    if (!readyFirst) a.message(guest, anchoredPage)
+    expect(guest.contentWindow.postMessage).toHaveBeenLastCalledWith(
+      { forge: 1, type: 'goto', anchor: 'intro' },
+      readOrigin,
+    )
+    channel.receive({ role: 'console', type: 'goto', seq: 4, index: 2 })
+    expect(guest.contentWindow.postMessage).toHaveBeenLastCalledWith(
+      { forge: 1, type: 'goto', anchor: 'end' },
+      readOrigin,
+    )
+  },
+)
 
 test('room retries an unavailable guest, resets navigation and opens comments', () => {
   setup()

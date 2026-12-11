@@ -1,10 +1,12 @@
 import { presenterLink } from './presenter-link'
 import {
+  audienceDisplay,
   type Item,
   type Notes,
-  type Position,
+  navigationKey,
+  navigationTarget,
   type PresenterState,
-  position,
+  sendNavigation,
   viewNames,
 } from './presenter-model'
 import { ready, slide } from './wire'
@@ -20,6 +22,7 @@ export function startPresenter(
   const current = document.getElementById('forge-room-guest') as HTMLIFrameElement
   const next = document.getElementById('forge-presenter-next') as HTMLIFrameElement
   const readOrigin = new URL(current.src).origin
+  next.inert = true
   const view: Record<string, HTMLElement> = {}
   for (const name of viewNames) view[name] = document.getElementById('forge-presenter-' + name) as HTMLElement
   const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
@@ -27,17 +30,17 @@ export function startPresenter(
   ).join('')
   const state: PresenterState = {
     model: null,
-    nextReady: false,
+    nextModel: null,
+    currentReady: false,
     index: 0,
-    key: undefined,
+    followed: 0,
+    seq: 0,
     shown: 0,
     nextShown: 0,
     audience: 0,
-    reloaded: 0,
+    currentReloaded: 0,
+    nextReloaded: 0,
     viewport: { width: 1280, height: 720 },
-    settle: 0,
-    held: null,
-    hold: 0,
     started: 0,
     notes: new Map(),
   }
@@ -48,25 +51,30 @@ export function startPresenter(
   const drivable = () =>
     Boolean(state.model) &&
     (state.model!.slides.length ? state.model!.drivable : state.model!.anchors.length > 0)
-  const command = (frame: HTMLIFrameElement, index: number) => {
-    const item = items()[index - 1]
-    if (!item || !frame.contentWindow) return
-    const message = state.model!.slides.length
-      ? { forge: 1, type: 'goto', index }
-      : { forge: 1, type: 'goto', anchor: item.id }
-    frame.contentWindow.postMessage(message, readOrigin)
-  }
   const place = () => {
-    if (!state.model) return
-    if (drivable() && state.index && state.shown !== state.index) {
-      command(current, state.index)
-      state.shown = state.index
+    const model = state.model
+    const nextModel = state.nextModel
+    const index = state.index
+    if (model && state.currentReady && drivable() && items()[index - 1] && state.shown !== index) {
+      sendNavigation(current, model, index, readOrigin)
+      state.shown = index
     }
-    const following = Boolean(drivable() && state.index < items().length)
+    const following = Boolean(
+      model &&
+        state.currentReady &&
+        drivable() &&
+        index &&
+        index < items().length &&
+        nextModel?.revision === model.revision &&
+        nextModel.path === model.path &&
+        (model.slides.length
+          ? nextModel.drivable && nextModel.slides.length > index
+          : nextModel.anchors.length > index),
+    )
     view['next-box'].hidden = !following
-    if (following && state.nextReady && state.nextShown !== state.index + 1) {
-      command(next, state.index + 1)
-      state.nextShown = state.index + 1
+    if (following && nextModel && state.nextShown !== index + 1) {
+      sendNavigation(next, nextModel, index + 1, readOrigin, true)
+      state.nextShown = index + 1
     }
   }
   const resize = () => {
@@ -111,13 +119,16 @@ export function startPresenter(
   }
   const render = () => {
     const list = items()
-    const item = list[state.index - 1]
+    const index = drivable() ? state.index : state.followed
+    const item = list[index - 1]
     view.position.textContent = item
       ? fill((state.model!.slides.length ? text.slide : text.section)!, {
-          index: state.index,
+          index,
           total: list.length,
         }) + (item.title ? ' · ' + item.title : '')
-      : (text.unknown ?? null)
+      : index && drivable() && text.targetUnavailable
+        ? fill(text.targetUnavailable, { index })
+        : (text.unknown ?? null)
     view.hint.hidden = !state.model || drivable()
     const revision = displayed()
     let warning = ''
@@ -126,9 +137,8 @@ export function startPresenter(
     loadNotes(revision)
     const notes = state.notes.get(revision)
     if (notes && view['slide-notes']) {
-      const note = state.index
-        ? notes.slides.find((entry) => entry.key === (state.key === undefined ? state.index : state.key))
-        : null
+      const key = item?.key ?? index
+      const note = item && !warning ? notes.slides.find((entry) => entry.key === key) : null
       showNotes(view['slide-notes'], note && note.html, text.noSlideNotes)
       showNotes(view['global-notes'], notes.global, text.noGlobalNotes)
       const keys = new Set(list.map((entry, index) => (state.model!.keyed ? entry.key : index + 1)))
@@ -146,48 +156,40 @@ export function startPresenter(
     view.warning.textContent = warning
     view.warning.hidden = !warning
   }
-  const move = (index: number, key: string | undefined, timed: boolean) => {
-    if (index === state.index && key === state.key) return
-    if (timed && !state.started) state.started = Date.now()
-    state.index = index
-    state.key = key
-    place()
-    render()
+  const sync = () => {
+    if (link.linked() && state.seq) link.post({ type: 'goto', seq: state.seq, index: state.index })
   }
-  const goto = (index: number) => {
-    link.post({ type: 'goto', index })
-    state.settle = Date.now() + 500
+  const setTarget = (index: number) => {
+    state.index = index
+    state.seq++
   }
   const navigate = (target: number) => {
-    const list = items()
-    if (!list.length || !drivable()) return
-    const index = Math.min(Math.max(target, 1), list.length)
+    if (!drivable()) return
+    const index = Math.min(Math.max(target, 1), items().length)
     if (index === state.index) return
-    if (link.linked()) goto(index)
-    move(index, list[index - 1].key, true)
+    if (!state.started) state.started = Date.now()
+    setTarget(index)
+    place()
+    sync()
+    render()
   }
-  const apply = (m: Position) => {
-    if (m.viewport.width !== state.viewport.width || m.viewport.height !== state.viewport.height) {
-      state.viewport = m.viewport
-      resize()
-    }
-    state.audience = m.revision
-    if (state.model && state.model.revision < m.revision && state.reloaded !== m.revision) {
-      state.reloaded = m.revision
-      state.nextReady = false
+  const refreshPreviews = () => {
+    const newest = Math.max(state.audience, state.model?.revision ?? 0, state.nextModel?.revision ?? 0)
+    if (state.model && state.model.revision < newest && state.currentReloaded < newest) {
+      state.currentReloaded = newest
+      state.currentReady = false
       // biome-ignore lint/correctness/noSelfAssign: The src setter reloads the iframe.
-      for (const frame of [current, next]) frame.src = frame.src
+      current.src = current.src
     }
-    if (m.index) move(m.index, m.key, state.index !== 0)
-    else render()
+    if (state.nextModel && state.nextModel.revision < newest && state.nextReloaded < newest) {
+      state.nextReloaded = newest
+      // biome-ignore lint/correctness/noSelfAssign: The src setter reloads the iframe.
+      next.src = next.src
+    }
   }
-  const release = () => {
-    const wait = state.settle - Date.now()
-    state.hold = wait > 0 ? window.setTimeout(release, wait) : 0
-    if (state.hold || !state.held) return
-    const m = state.held
-    state.held = null
-    apply(m)
+  const press = (key: string) => {
+    const target = navigationTarget(key, state.index, items().length)
+    if (target !== undefined) navigate(target)
   }
   const link = presenterLink(
     window,
@@ -197,69 +199,59 @@ export function startPresenter(
     (linkState) => {
       view.link.textContent = text[linkState] ?? null
       view.link.dataset.state = linkState
+      if (linkState === 'linked') sync()
+      else state.audience = 0
       render()
     },
     (m) => {
-      if (m.type === 'key' && typeof m.key === 'string' && steps.has(m.key)) return press(m.key)
-      if (!position(m)) return
-      const copy = {
-        index: m.index,
-        key: m.key,
-        revision: m.revision,
-        viewport: { width: m.viewport.width, height: m.viewport.height },
+      if (m.type === 'key' && typeof m.key === 'string') return press(m.key)
+      if (!audienceDisplay(m)) return
+      if (m.viewport.width !== state.viewport.width || m.viewport.height !== state.viewport.height) {
+        state.viewport = m.viewport
+        resize()
       }
-      if (!copy.index && state.index && drivable()) goto(state.index)
-      if (Date.now() >= state.settle) apply(copy)
-      else {
-        state.held = copy
-        if (!state.hold) release()
-      }
+      state.audience = m.revision
+      refreshPreviews()
+      // A reopened audience may not have received the earlier hello or goto.
+      sync()
+      place()
+      render()
     },
   )
   window.addEventListener('message', (event: MessageEvent<unknown>) => {
     if (ready(event, readOrigin, current.contentWindow)) {
       const m = event.data
-      state.model = {
-        revision: m.revision,
-        slides: m.slides,
-        anchors: m.anchors,
-        drivable: m.drivable,
-        keyed: m.keyed,
+      state.model = m
+      state.currentReady = true
+      state.followed = m.current ?? 0
+      state.shown = m.slides.length || state.seq ? (m.current ?? 0) : 1
+      current.inert = m.drivable && m.slides.length > 0
+      if (!state.seq && drivable()) {
+        if (m.slides.length) setTarget(m.current ?? 1)
+        else state.index = 1 // Opening a page at the top is not an explicit anchor navigation.
       }
-      state.shown = 0
-      if (!link.linked()) {
-        state.index = m.slides.length || !m.anchors.length ? 0 : 1
-        state.key = undefined
-        state.shown = state.index
-      }
+      refreshPreviews()
       place()
+      sync()
       render()
     } else if (ready(event, readOrigin, next.contentWindow)) {
-      state.nextReady = true
+      state.nextModel = event.data
       state.nextShown = 0
+      refreshPreviews()
       place()
-    } else if (slide(event, readOrigin, current.contentWindow)) {
-      state.shown = event.data.index
-      if (!link.linked()) move(event.data.index, event.data.key, state.index !== 0)
-      else place()
+    } else if (
+      state.currentReady &&
+      !drivable() &&
+      slide(event, readOrigin, current.contentWindow) &&
+      event.data.index <= items().length
+    ) {
+      if (state.followed && event.data.index !== state.followed && !state.started) state.started = Date.now()
+      state.followed = event.data.index
+      render()
     }
   })
-  const steps = new Map([
-    ['ArrowRight', 1],
-    ['ArrowDown', 1],
-    ['PageDown', 1],
-    [' ', 1],
-    ['ArrowLeft', -1],
-    ['ArrowUp', -1],
-    ['PageUp', -1],
-    ['Home', 0],
-    ['End', 0],
-  ])
-  const press = (key: string) =>
-    navigate(key === 'Home' ? 1 : key === 'End' ? items().length : state.index + steps.get(key)!)
   document.addEventListener('keydown', (event) => {
-    if (event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented || !steps.has(event.key))
-      return
+    if (!navigationKey(event)) return
     event.preventDefault()
     press(event.key)
   })
