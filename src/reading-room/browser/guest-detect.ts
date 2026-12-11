@@ -133,7 +133,7 @@ export function hashModeOf(hash: string, slides: Slide[]): HashMode | null {
   return null
 }
 function hashFor(slide: Slide, mode: HashMode) {
-  if (mode === 'id') return slide.el.id ? '#' + encodeURIComponent(slide.el.id) : null
+  if (mode === 'id') return slide.el.id ? '#' + slide.el.id : null
   if (mode === 'slash') return '#/' + slide.index
   return '#' + slide.index
 }

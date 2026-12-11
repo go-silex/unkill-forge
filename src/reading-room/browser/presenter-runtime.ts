@@ -38,7 +38,8 @@ export function startPresenter(
     shown: 0,
     nextShown: 0,
     audience: 0,
-    reloaded: 0,
+    currentReloaded: 0,
+    nextReloaded: 0,
     viewport: { width: 1280, height: 720 },
     started: 0,
     notes: new Map(),
@@ -54,7 +55,7 @@ export function startPresenter(
     const model = state.model
     const nextModel = state.nextModel
     const index = state.index
-    if (model && state.currentReady && drivable() && index && state.shown !== index) {
+    if (model && state.currentReady && drivable() && items()[index - 1] && state.shown !== index) {
       sendNavigation(current, model, index, readOrigin)
       state.shown = index
     }
@@ -125,7 +126,9 @@ export function startPresenter(
           index,
           total: list.length,
         }) + (item.title ? ' · ' + item.title : '')
-      : (text.unknown ?? null)
+      : index && drivable() && text.targetUnavailable
+        ? fill(text.targetUnavailable, { index })
+        : (text.unknown ?? null)
     view.hint.hidden = !state.model || drivable()
     const revision = displayed()
     let warning = ''
@@ -135,7 +138,7 @@ export function startPresenter(
     const notes = state.notes.get(revision)
     if (notes && view['slide-notes']) {
       const key = item?.key ?? index
-      const note = index && !warning ? notes.slides.find((entry) => entry.key === key) : null
+      const note = item && !warning ? notes.slides.find((entry) => entry.key === key) : null
       showNotes(view['slide-notes'], note && note.html, text.noSlideNotes)
       showNotes(view['global-notes'], notes.global, text.noGlobalNotes)
       const keys = new Set(list.map((entry, index) => (state.model!.keyed ? entry.key : index + 1)))
@@ -154,11 +157,9 @@ export function startPresenter(
     view.warning.hidden = !warning
   }
   const sync = () => {
-    if (link.linked() && drivable() && state.seq)
-      link.post({ type: 'goto', seq: state.seq, index: state.index })
+    if (link.linked() && state.seq) link.post({ type: 'goto', seq: state.seq, index: state.index })
   }
   const setTarget = (index: number) => {
-    if (index === state.index) return
     state.index = index
     state.seq++
   }
@@ -173,14 +174,23 @@ export function startPresenter(
     render()
   }
   const refreshPreviews = () => {
-    if (!state.model || state.model.revision >= state.audience || state.reloaded === state.audience) return
-    state.reloaded = state.audience
-    state.currentReady = false
-    state.nextModel = null
-    // biome-ignore lint/correctness/noSelfAssign: The src setter reloads the iframe.
-    for (const frame of [current, next]) frame.src = frame.src
+    const newest = Math.max(state.audience, state.model?.revision ?? 0, state.nextModel?.revision ?? 0)
+    if (state.model && state.model.revision < newest && state.currentReloaded < newest) {
+      state.currentReloaded = newest
+      state.currentReady = false
+      // biome-ignore lint/correctness/noSelfAssign: The src setter reloads the iframe.
+      current.src = current.src
+    }
+    if (state.nextModel && state.nextModel.revision < newest && state.nextReloaded < newest) {
+      state.nextReloaded = newest
+      // biome-ignore lint/correctness/noSelfAssign: The src setter reloads the iframe.
+      next.src = next.src
+    }
   }
-  const press = (key: string) => navigate(navigationTarget(key, state.index, items().length))
+  const press = (key: string) => {
+    const target = navigationTarget(key, state.index, items().length)
+    if (target !== undefined) navigate(target)
+  }
   const link = presenterLink(
     window,
     document,
@@ -214,9 +224,12 @@ export function startPresenter(
       state.model = m
       state.currentReady = true
       state.followed = m.current ?? 0
-      state.shown = m.slides.length ? (m.current ?? 0) : 1
+      state.shown = m.slides.length || state.seq ? (m.current ?? 0) : 1
       current.inert = m.drivable && m.slides.length > 0
-      if (drivable()) setTarget(Math.min(state.index || m.current || 1, items().length))
+      if (!state.seq && drivable()) {
+        if (m.slides.length) setTarget(m.current ?? 1)
+        else state.index = 1 // Opening a page at the top is not an explicit anchor navigation.
+      }
       refreshPreviews()
       place()
       sync()
@@ -224,6 +237,7 @@ export function startPresenter(
     } else if (ready(event, readOrigin, next.contentWindow)) {
       state.nextModel = event.data
       state.nextShown = 0
+      refreshPreviews()
       place()
     } else if (
       state.currentReady &&

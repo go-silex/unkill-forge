@@ -132,6 +132,7 @@ export function presenter(
       slide: 'Slide {index}/{total}',
       section: 'Section {index}/{total}',
       unknown: 'Unknown',
+      targetUnavailable: 'Position {index} is unavailable',
       notes: '/notes',
       linked: 'Linked',
       lost: 'Lost',

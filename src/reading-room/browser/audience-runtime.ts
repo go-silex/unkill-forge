@@ -10,7 +10,6 @@ export function startAudience(window: Window, document: Document) {
   let model: ReadyMessage | null = null
   let latest: { seq: number; index: number } | null = null
   let link: PresenterLink | null = null
-  const initialPosition = (ready: ReadyMessage) => (ready.slides.length ? ready.current : 1)
   const report = () => {
     if (!link?.linked() || !model) return
     link.post({
@@ -23,8 +22,7 @@ export function startAudience(window: Window, document: Document) {
     if (ready(event, readOrigin, frame.contentWindow)) {
       model = event.data
       frame.inert = model.drivable && model.slides.length > 0
-      if (latest && latest.index !== initialPosition(model))
-        sendNavigation(frame, model, latest.index, readOrigin)
+      if (latest && latest.index !== model.current) sendNavigation(frame, model, latest.index, readOrigin)
       report()
     }
   })
@@ -36,7 +34,7 @@ export function startAudience(window: Window, document: Document) {
   if (/^[0-9a-f]{32}$/.test(id))
     link = presenterLink(window, document, id, 'audience', show, (m) => {
       if (!navigation(m) || (latest && m.seq <= latest.seq)) return
-      const alreadyShowing = !latest && model && m.index === initialPosition(model)
+      const alreadyShowing = !latest && m.index === model?.current
       latest = { seq: m.seq, index: m.index }
       if (model && !alreadyShowing) sendNavigation(frame, model, m.index, readOrigin)
     })

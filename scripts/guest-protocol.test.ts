@@ -619,6 +619,27 @@ test('drives a class-and-hash section deck and follows a configured class', asyn
   expect(messages(room.parent, 'slide').at(-1)).toMatchObject({ index: 2 })
 })
 
+test('drives a raw fragment router with punctuation and a configured current class', async () => {
+  const doc = deckDocument([
+    element('section', { id: 'chapitre:1', class: 'slide present' }, 'One'),
+    element('section', { id: 'chapitre:2', class: 'slide' }, 'Two'),
+  ])
+  const room = await mount(doc, {
+    hash: true,
+    classes: 'present',
+    marker: 'present',
+    beforeLoad: (_guest, deck) => {
+      deck.location.hash = '#chapitre:1'
+    },
+  })
+  expect(messages(room.parent, 'ready')[0]).toMatchObject({ drivable: true, current: 1 })
+  expect(room.deck.location.hash).toBe('#chapitre:1')
+  send(room.guest, { forge: 1, type: 'goto', index: 2 })
+  expect(room.deck.location.hash).toBe('#chapitre:2')
+  expect(room.sections[1]?.classList.contains('present')).toBe(true)
+  expect(messages(room.parent, 'slide').at(-1)?.index).toBe(2)
+})
+
 test('declared deck drives normal reversals and an instant settled preview', async () => {
   const doc = deckDocument([
     element('section', { 'data-forge-slide': 'legacy' }, 'One'),

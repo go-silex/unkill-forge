@@ -33,6 +33,7 @@ export function presenterConsole(c: UiContext, slug: string, member: Member) {
             data-slide={labels.slide}
             data-section={labels.section}
             data-unknown={labels.unknown}
+            data-target-unavailable={labels.targetUnavailable}
             data-linked={labels.linked}
             data-lost={labels.lost}
             data-mismatch={labels.mismatch}

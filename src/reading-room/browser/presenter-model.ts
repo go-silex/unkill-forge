@@ -15,7 +15,8 @@ export interface PresenterState {
   shown: number
   nextShown: number
   audience: number
-  reloaded: number
+  currentReloaded: number
+  nextReloaded: number
   viewport: Viewport
   started: number
   notes: Map<number, Notes | null>
@@ -107,6 +108,6 @@ export function navigationKey(event: KeyboardEvent) {
 }
 
 export function navigationTarget(key: string, index: number, total: number) {
-  if (!Object.hasOwn(steps, key)) return index
+  if (!Object.hasOwn(steps, key)) return undefined
   return key === 'Home' ? 1 : key === 'End' ? total : index + steps[key as keyof typeof steps]
 }
