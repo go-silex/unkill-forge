@@ -35,7 +35,7 @@ Server-rendered Hono pages share audience-aware navigation. Active members brows
 
 On an artefact's detail page, Editors manage content, Managers manage its audience, share links and lifecycle, and only its owner or an admin can transfer it. The audience preset is derived from visibility, internal access and whether there are group grants. The catalogue's Shared marker and filter are independent of that preset. Share statistics are restricted to Managers, and never display the bearer key. A short link backed by a share link is likewise visible only to the artefact's Managers.
 
-An artefact form submits the displayed stable ID with the slug. Most mutations redirect to a destination-bound, one-use D1 flash; only the continuation ID goes in the URL. A valid document navigation consumes it and can display a previously sealed secret. See [UI security](security.md#manage-ui-forms-and-one-use-notices) for the two-minute lifetime, access checks and referrer policy.
+An artefact form submits the displayed stable ID with the slug. Most mutations redirect to a destination-bound, one-use D1 flash; only the continuation ID goes in the URL. A valid document navigation consumes it and can display a previously sealed secret. Copying an existing share link instead makes a same-origin POST bound to the link and stable artefact IDs and receives the URL without a navigation or flash. See [UI security](security.md#manage-ui-forms-and-one-use-notices) for the access checks and referrer policy.
 
 ## Maintenance
 

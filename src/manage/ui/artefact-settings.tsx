@@ -6,6 +6,7 @@ import { shareKeyMax } from '../../core/share-keys'
 import { time } from '../../dates'
 import { type AdminTranslate, messages } from '../../i18n'
 import { artefactLabels } from './artefact-labels'
+import { ShareLinkCopy } from './copy'
 import { Action } from './page'
 
 type SettingsProps = { config: Config; artefact: ArtefactDetails; path: string; t: AdminTranslate }
@@ -18,86 +19,81 @@ function ShareLinkList({
   t,
   shareLinks,
 }: SettingsProps & { shareLinks: NonNullable<ArtefactDetails['shareLinks']> }) {
-  const { confirmation, detail: labels, shareVisits } = messages(config)
+  const labels = messages(config)
+  const { confirmation, detail, shareVisits } = labels
   const copy = artefactLabels(config)
   const fields = { artefactId: artefact.id }
   return (
-    <details class="forge-detail__disclosure">
-      <summary>{labels.manageLinks}</summary>
-      <div class="forge-detail__aside">
-        {/* biome-ignore lint/a11y/noRedundantRoles: Safari removes unstyled lists from the accessibility tree. */}
-        <ul class="forge-share-links" role="list">
-          {shareLinks.map((share) => {
-            const label = share.label || t('unlabeled')
-            return (
-              <li>
-                <strong>{label}</strong>
-                <p class="forge-detail__meta">
-                  {t('created')} {time(config, share.createdAt)}
-                  {share.creator && (
-                    <>
-                      {' '}
-                      {labels.by} {share.creator}
-                    </>
-                  )}
-                </p>
-                <p class="forge-detail__meta">
-                  <span aria-hidden="true">•••• · </span>
-                  {labels.maskedLink}
-                </p>
-                <p class="forge-detail__meta">{shareVisits.counts(share.visits, share.nonBotVisits)}</p>
-                <p class="forge-detail__meta">
-                  {share.lastVisitAt === null ? (
-                    shareVisits.none
-                  ) : (
-                    <>
-                      {shareVisits.firstVisit} {time(config, share.firstVisitAt)} · {shareVisits.lastVisit}{' '}
-                      {time(config, share.lastVisitAt)}
-                    </>
-                  )}
-                </p>
-                <div class="forge-detail__actions">
-                  <a class="forge-button" href={`${path}/share-links/${share.id}`}>
-                    {shareVisits.statistics}
-                  </a>
-                  <Action
-                    action="reveal-share"
-                    label={t('showShare')}
-                    fields={{ ...fields, id: share.id }}
-                    path={path}
-                  />
-                  <Action
-                    action="revoke-share"
-                    label={t('revokeShare')}
-                    fields={{ ...fields, id: share.id }}
-                    path={path}
-                    confirm={{
-                      title: labels.revokeTitle(label),
-                      body: labels.revokeBody,
-                      label: t('revokeShare'),
-                      cancel: confirmation.cancel,
-                    }}
-                  />
-                </div>
-              </li>
-            )
-          })}
-        </ul>
-        <Action
-          action="revoke-all"
-          label={copy.revokeAll}
-          variant="danger"
-          fields={{ ...fields, confirmedCount: shareLinks.length }}
-          path={path}
-          confirm={{
-            title: copy.revokeAllTitle,
-            body: copy.revokeAllBody(shareLinks.length),
-            label: copy.revokeAll,
-            cancel: confirmation.cancel,
-          }}
-        />
-      </div>
-    </details>
+    <>
+      {/* biome-ignore lint/a11y/noRedundantRoles: Safari removes unstyled lists from the accessibility tree. */}
+      <ul class="forge-share-links" role="list">
+        {shareLinks.map((share) => {
+          const label = share.label || t('unlabeled')
+          const statsPath = `${path}/share-links/${share.id}`
+          return (
+            <li>
+              <strong>{label}</strong>
+              <p class="forge-detail__meta">
+                {t('created')} {time(config, share.createdAt)}
+                {share.creator && (
+                  <>
+                    {' '}
+                    {detail.by} {share.creator}
+                  </>
+                )}
+              </p>
+              <p class="forge-detail__meta">{shareVisits.counts(share.visits, share.nonBotVisits)}</p>
+              <p class="forge-detail__meta">
+                {share.lastVisitAt === null ? (
+                  shareVisits.none
+                ) : (
+                  <>
+                    {shareVisits.firstVisit} {time(config, share.firstVisitAt)} · {shareVisits.lastVisit}{' '}
+                    {time(config, share.lastVisitAt)}
+                  </>
+                )}
+              </p>
+              <div class="forge-detail__actions">
+                <ShareLinkCopy
+                  path={`${statsPath}/copy`}
+                  artefactId={artefact.id}
+                  labels={{ copy: t('copyShare'), copied: labels.copied, copyFailed: labels.copyFailed }}
+                  unavailable={detail.shareUnavailable}
+                />
+                <a class="forge-button" href={statsPath}>
+                  {shareVisits.statistics}
+                </a>
+                <Action
+                  action="revoke-share"
+                  label={t('revokeShare')}
+                  fields={{ ...fields, id: share.id }}
+                  path={path}
+                  confirm={{
+                    title: detail.revokeTitle(label),
+                    body: detail.revokeBody,
+                    label: t('revokeShare'),
+                    cancel: confirmation.cancel,
+                  }}
+                />
+              </div>
+            </li>
+          )
+        })}
+      </ul>
+      <Action
+        action="revoke-all"
+        label={copy.revokeAll}
+        variant="danger"
+        fields={{ ...fields, confirmedCount: shareLinks.length }}
+        path={path}
+        confirm={{
+          title: copy.revokeAllTitle,
+          body: copy.revokeAllBody(shareLinks.length),
+          label: copy.revokeAll,
+          cancel: confirmation.cancel,
+        }}
+      />
+    </>
   )
 }
 

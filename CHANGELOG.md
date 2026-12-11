@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- In Manage, managers can copy an active share link directly from the artefact’s share-link list without leaving the page. If the browser blocks clipboard access, the URL is shown for manual copying. The copy button in the link-creation notice also falls back to selecting the URL.
+
 ## v2.21.1 — 2026-12-11
 
 - On instances with `PUBLIC_INDEX=false`, navigating to the read origin `/` without a Manage session now goes directly to Manage sign-in (`/login?return=%2Fartefacts`) instead of bouncing back through `/?public=1`.

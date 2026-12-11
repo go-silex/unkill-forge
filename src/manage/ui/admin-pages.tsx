@@ -62,6 +62,7 @@ const hourMs = 60 * 60 * 1_000
 const dayMs = 24 * hourMs
 
 const id = z.uuid()
+const shareCopyFields = z.strictObject({ artefactId: id })
 const slug = z
   .string()
   .max(64)
@@ -112,7 +113,7 @@ const artefactAction = z.discriminatedUnion('action', [
     label: z.string().trim().max(maxShareLabelLength).optional(),
     key: z.string().optional(),
   }),
-  z.strictObject({ action: z.enum(['reveal-share', 'revoke-share']), id, artefactId: id }),
+  z.strictObject({ action: z.literal('revoke-share'), id, artefactId: id }),
   z.strictObject({ action: z.literal('rename'), slug, artefactId: id }),
   z.strictObject({ action: z.literal('delete'), artefactId: id }),
 ])
@@ -297,6 +298,20 @@ adminPages.get(
 )
 
 adminPages.post(
+  '/artefacts/:slug/share-links/:id/copy',
+  artefactBrowser(async (c, _session, actor, t) => {
+    const currentSlug = slug.safeParse(c.req.param('slug'))
+    const shareId = id.safeParse(c.req.param('id'))
+    if (!currentSlug.success || !shareId.success)
+      return manageError(c.env.config, 404, t('not_found'), { home: cataloguePath })
+    const form = await readForm(c.req.raw)
+    const parsed = form && shareCopyFields.safeParse(Object.fromEntries(form))
+    if (!parsed?.success) return manageError(c.env.config, 400, t('malformed'), { home: cataloguePath })
+    return c.json(await getShareLink(c.env, actor, shareId.data, currentSlug.data, parsed.data.artefactId))
+  }),
+)
+
+adminPages.post(
   '/artefacts/:slug',
   artefactBrowser(async (c, session, actor, t) => {
     const slugValue = slug.safeParse(c.req.param('slug'))
@@ -366,16 +381,6 @@ adminPages.post(
               input.artefactId,
             )
             return { message: 'shareCreated', secret: share.url, artefactId: input.artefactId }
-          }
-          case 'reveal-share': {
-            const share = await getShareLink(c.env, actor, input.id, currentSlug, input.artefactId)
-            // Revealing again is safe, so a failed notice keeps the 503.
-            return {
-              message: 'shareRevealed',
-              secret: share.url,
-              artefactId: input.artefactId,
-              recorded: false,
-            }
           }
           case 'revoke-share':
             await revokeShareLink(c.env, actor, input.id, currentSlug, input.artefactId)
