@@ -58,7 +58,7 @@ export function ShareLinkCopy({ labels, ...share }: ShareSource & { labels: Copy
 }
 
 export const copyScript = `(() => {
-  let shareRequests;
+  let currentCopy;
 
   function selectAndCopy(source) {
     const selection = window.getSelection();
@@ -76,12 +76,12 @@ export const copyScript = `(() => {
     }
   }
 
-  async function copyVisible(source) {
+  async function copyVisible(source, signal) {
     try {
       await navigator.clipboard.writeText(source.textContent);
       return true;
     } catch {
-      return selectAndCopy(source);
+      return !signal.aborted && selectAndCopy(source);
     }
   }
 
@@ -102,11 +102,11 @@ export const copyScript = `(() => {
     }
   }
 
-  async function copyPending(pending) {
+  async function copyPending(pending, signal) {
     if (!navigator.clipboard?.write || typeof ClipboardItem !== "function") return false;
     const mime = "text/plain";
     const data = pending.then((url) => {
-      if (url === null) throw new Error("Share link unavailable");
+      if (signal.aborted || url === null) throw new Error("Share link unavailable");
       return new Blob([url], { type: mime });
     });
     // The browser may reject the write without consuming the promised representation.
@@ -128,13 +128,13 @@ export const copyScript = `(() => {
     button.removeAttribute("aria-disabled");
   }
 
-  async function copyShare(button, source) {
+  async function copyShare(button, source, signal) {
     const status = button.nextElementSibling;
     clearShare(button);
     button.setAttribute("aria-disabled", "true");
-    const { signal } = (shareRequests ??= new AbortController());
+    signal.addEventListener("abort", () => button.removeAttribute("aria-disabled"), { once: true });
     const pending = fetchShare(button, signal);
-    const copied = await copyPending(pending);
+    const copied = await copyPending(pending, signal);
     const url = await pending;
     if (signal.aborted) return;
     if (url === null) status.textContent = button.dataset.unavailable;
@@ -150,13 +150,21 @@ export const copyScript = `(() => {
   document.addEventListener("click", async (event) => {
     const button = event.target.closest("button[data-copy]");
     if (!button || button.hasAttribute("aria-disabled")) return;
+    // A slower, superseded request must not overwrite the latest clipboard choice.
+    currentCopy?.abort();
+    const copy = new AbortController();
+    currentCopy = copy;
     const source = button.previousElementSibling;
-    if (button.dataset.copyShare) await copyShare(button, source);
-    else button.textContent = await copyVisible(source) ? button.dataset.copied : button.dataset.failed;
+    if (button.dataset.copyShare) await copyShare(button, source, copy.signal);
+    else {
+      const copied = await copyVisible(source, copy.signal);
+      if (!copy.signal.aborted) button.textContent = copied ? button.dataset.copied : button.dataset.failed;
+    }
+    if (currentCopy === copy) currentCopy = undefined;
   });
   addEventListener("pagehide", () => {
-    shareRequests?.abort();
-    shareRequests = undefined;
+    currentCopy?.abort();
+    currentCopy = undefined;
     document.querySelectorAll("button[data-copy-share]").forEach(clearShare);
   });
   addEventListener("pageshow", (e) => {
@@ -164,4 +172,4 @@ export const copyScript = `(() => {
   });
   document.querySelectorAll("button[data-copy]").forEach((button) => { button.hidden = false; });
 })();`
-export const copyScriptSource = "'sha256-3vpQB92HQcsrfKNFCD7MYMWDbDfZF9e/yqARQL55GmI='"
+export const copyScriptSource = "'sha256-SkYJNqY49dO0OPVm7mxWv80WBuP/8WlLp9zv6Quf7Uo='"
