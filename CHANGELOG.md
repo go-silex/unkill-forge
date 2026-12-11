@@ -2,7 +2,10 @@
 
 ## Unreleased
 
+## v2.21.1 — 2026-12-11
+
 - On instances with `PUBLIC_INDEX=false`, navigating to the read origin `/` without a Manage session now goes directly to Manage sign-in (`/login?return=%2Fartefacts`) instead of bouncing back through `/?public=1`.
+- Upgrade: no D1 migration, binding or configuration change.
 
 ## v2.21.0 — 2026-12-11
 
