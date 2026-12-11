@@ -323,6 +323,7 @@ class WindowNode {
     on: (event: string, listener: () => void) => void
   }
   CSS = { highlights: new Map<string, HighlightSet>() }
+  Element = ElementNode
   Highlight = HighlightSet
   constructor(document = new DocumentNode()) {
     this.document = document
@@ -598,17 +599,196 @@ test('drives a class-and-hash section deck and follows a configured class', asyn
     ),
     element('section', { id: 'two', class: 'slide' }, element('h2', {}, 'Two'), element('p', {}, 'Beta')),
   ])
-  const room = await mount(doc, { hash: true, classes: 'present', marker: 'present' })
+  const room = await mount(doc, {
+    hash: true,
+    classes: 'present',
+    marker: 'present',
+    beforeLoad: (_guest, deck) => {
+      deck.location.hash = '#one'
+    },
+  })
   expect(messages(room.parent, 'ready')[0]).toMatchObject({ drivable: true, keyed: false })
   expect(messages(room.parent, 'slide')[0]).toMatchObject({ index: 1 })
   send(room.guest, { forge: 1, type: 'goto', index: 2 })
-  expect(['#two', '#2', '#/2']).toContain(room.deck.location.hash)
+  expect(room.deck.location.hash).toBe('#two')
   expect(room.sections[1]?.classList.contains('present')).toBe(true)
   expect(messages(room.parent, 'slide').at(-1)).toMatchObject({ index: 2 })
   send(room.guest, { forge: 1, type: 'goto', index: 1 }, 'https://evil.example')
   expect(messages(room.parent, 'slide').at(-1)).toMatchObject({ index: 2 })
   send(room.guest, { forge: 1, type: 'goto', index: 1 }, manageOrigin, room.deck)
   expect(messages(room.parent, 'slide').at(-1)).toMatchObject({ index: 2 })
+})
+
+test('declared deck drives normal reversals and an instant settled preview', async () => {
+  const doc = deckDocument([
+    element('section', { 'data-forge-slide': 'legacy' }, 'One'),
+    element('section', {}, 'Two'),
+    element('section', {}, 'Three'),
+  ])
+  let current = 1
+  let settled = 1
+  let changed = (_index: number) => {}
+  const pending: Array<() => void> = []
+  const calls: unknown[][] = []
+  const room = await mount(doc, {
+    reveal: true,
+    beforeLoad: (_guest, deck) => {
+      Object.assign(deck, {
+        ForgeDeck: {
+          version: 1,
+          slides: () => doc.body.children.map((el, i) => ({ el, key: `k${i}`, title: `Title ${i}` })),
+          current: () => current,
+          onChange: (listener: (index: number) => void) => {
+            changed = listener
+            return () => {}
+          },
+          go: (...args: [number, { instant?: boolean }?]) => {
+            calls.push(args)
+            const [index, opts] = args
+            if (opts?.instant) {
+              current = settled = index
+              changed(index)
+              return
+            }
+            pending.push(() => {
+              current = settled = index
+              changed(index)
+            })
+          },
+        },
+      })
+    },
+  })
+  expect(messages(room.parent, 'ready')[0]).toMatchObject({
+    drivable: true,
+    instant: true,
+    current: 1,
+    keyed: true,
+    slides: [
+      { index: 1, key: 'k0', title: 'Title 0' },
+      { index: 2, key: 'k1' },
+      { index: 3, key: 'k2' },
+    ],
+  })
+  send(room.guest, { forge: 1, type: 'goto', index: 2 })
+  send(room.guest, { forge: 1, type: 'goto', index: 3 })
+  send(room.guest, { forge: 1, type: 'goto', index: 2 })
+  expect(settled).toBe(1)
+  for (const complete of pending) complete()
+  expect(messages(room.parent, 'slide').at(-1)?.index).toBe(2)
+  send(room.guest, { forge: 1, type: 'goto', index: 3, instant: true })
+  expect(settled).toBe(3)
+  expect(messages(room.parent, 'slide').at(-1)?.index).toBe(3)
+  send(room.guest, { forge: 1, type: 'goto', index: 1, instant: 'true' })
+  expect(calls).toEqual([[2], [3], [2], [3, { instant: true }]])
+})
+
+test('declared uninitialized deck validates callbacks and cleans up on reload', async () => {
+  const doc = deckDocument([element('section', {}, 'One'), element('section', {}, 'Two')])
+  const listeners: Array<(index: number) => void> = []
+  let closed = 0
+  const room = await mount(doc, {
+    beforeLoad: (_guest, deck) => {
+      Object.assign(deck, {
+        ForgeDeck: {
+          version: 1,
+          slides: () => doc.body.children.map((el) => ({ el })),
+          current: () => 0,
+          go: () => {},
+          onChange: (listener: (index: number) => void) => {
+            listeners.push(listener)
+            return () => {
+              closed++
+            }
+          },
+        },
+      })
+    },
+  })
+  expect(messages(room.parent, 'ready')[0]).not.toHaveProperty('current')
+  expect(messages(room.parent, 'slide')).toHaveLength(0)
+  listeners[0]?.(3)
+  listeners[0]?.(1.5)
+  expect(messages(room.parent, 'slide')).toHaveLength(0)
+  listeners[0]?.(2)
+  expect(messages(room.parent, 'slide').at(-1)?.index).toBe(2)
+  await Promise.all(room.frame.dispatch('load'))
+  expect(closed).toBe(1)
+  const count = messages(room.parent, 'slide').length
+  listeners[0]?.(1)
+  expect(messages(room.parent, 'slide')).toHaveLength(count)
+  listeners[1]?.(1)
+  expect(messages(room.parent, 'slide').at(-1)?.index).toBe(1)
+})
+
+test('invalid declarations fall back without touching the hash', async () => {
+  const invalid = [
+    { version: 2 },
+    { slides: (sections: ElementNode[]) => Array.from({ length: 1001 }, () => ({ el: sections[0] })) },
+    { slides: () => [{ el: new DocumentNode().body }] },
+    { slides: (sections: ElementNode[]) => [{ el: sections[0], key: 'x'.repeat(101) }] },
+    { current: (): number => -1 },
+    { current: (): number => 1.5 },
+    {
+      onChange: (listener: (index: number) => void) => {
+        listener(3)
+        return () => {}
+      },
+    },
+    { slides: () => [{ el: { nodeType: 1 } }] },
+    { slides: (sections: ElementNode[]) => [{ el: sections[0] }, { el: sections[0] }] },
+    { slides: (sections: ElementNode[]) => [{ el: sections[0], key: '' }] },
+    { slides: (sections: ElementNode[]) => [{ el: sections[0], title: 'x'.repeat(201) }] },
+    { current: (): number => 3 },
+    { onChange: () => null },
+    {
+      slides: () => {
+        throw new Error('authored')
+      },
+    },
+  ]
+  for (const override of invalid) {
+    const doc = deckDocument([
+      element('section', { class: 'slide' }, 'One'),
+      element('section', { class: 'slide' }, 'Two'),
+    ])
+    const room = await mount(doc, {
+      reveal: true,
+      beforeLoad: (_guest, deck) => {
+        const sections = doc.body.children
+        Object.assign(deck, {
+          ForgeDeck: {
+            version: 1,
+            slides: () => sections.map((el) => ({ el })),
+            current: (): number => 1,
+            go: () => {},
+            onChange: () => () => {},
+            ...override,
+            ...(override.slides ? { slides: () => override.slides?.(sections) } : {}),
+          },
+        })
+      },
+    })
+    expect(messages(room.parent, 'ready')[0]).toMatchObject({ drivable: true })
+    expect(messages(room.parent, 'ready')[0]).not.toHaveProperty('instant')
+    expect(room.deck.location.hash).toBe('')
+    send(room.guest, { forge: 1, type: 'goto', index: 2 })
+    expect(room.deck.Reveal?.getCurrentSlide()).toBe(room.sections[1])
+  }
+})
+
+test('legacy deck becomes drivable only after an observed hash and never guesses missing ids', async () => {
+  const doc = deckDocument([
+    element('section', { class: 'slide present', id: 'one' }, 'One'),
+    element('section', { class: 'slide' }, 'Two'),
+  ])
+  const room = await mount(doc, { hash: true, classes: 'present', marker: 'present' })
+  expect(room.deck.location.hash).toBe('')
+  expect(messages(room.parent, 'ready')[0]).toMatchObject({ drivable: false })
+  room.deck.location.hash = '#one'
+  expect(messages(room.parent, 'ready').at(-1)).toMatchObject({ drivable: true })
+  send(room.guest, { forge: 1, type: 'goto', index: 2 })
+  expect(room.deck.location.hash).toBe('#one')
 })
 
 test('reports one-page anchors and scrolls to a goto anchor', async () => {

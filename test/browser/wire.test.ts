@@ -17,6 +17,8 @@ const readiness = {
 
 test('readiness accepts canonical Unicode paths but rejects ambiguous document paths and unbounded models', () => {
   expect(ready(event(readiness), origin, source)).toBe(true)
+  expect(ready(event({ ...readiness, current: 1, instant: true }), origin, source)).toBe(true)
+  expect(ready(event({ ...readiness, instant: false }), origin, source)).toBe(true)
   for (const path of [
     '/',
     '/chapter',
@@ -33,6 +35,12 @@ test('readiness accepts canonical Unicode paths but rejects ambiguous document p
     { revision: 0 },
     { keyed: 1 },
     { drivable: null },
+    { current: 0 },
+    { current: 2 },
+    { current: 1.5 },
+    { current: '1' },
+    { instant: 'true' },
+    { instant: null },
     { slides: [{ index: 1, title: 'Title', key: '' }] },
     { slides: [{ index: 1001, title: 'Title' }] },
     { slides: Array.from({ length: 1001 }, () => ({ index: 1, title: 'Title' })) },

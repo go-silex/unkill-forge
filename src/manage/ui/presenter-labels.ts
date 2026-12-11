@@ -18,7 +18,7 @@ const en = {
   slide: 'Slide {index} of {total}',
   section: 'Section {index} of {total}',
   unknown: 'No current slide yet',
-  followed: 'This deck moves only by itself: navigate in the audience window, the console follows.',
+  followed: 'Use the deck’s own controls in each window. Forge cannot navigate this deck.',
   waiting: 'No audience window',
   linked: 'Audience window connected',
   lost: 'Link to the audience window lost',
@@ -31,7 +31,7 @@ const en = {
   unavailable: 'Notes are unavailable.',
   mismatch: 'Slides and notes differ: {slides} slides, {notes} slide notes.',
   revisionMismatch:
-    'The previews show revision {preview} and the audience window revision {audience}. Notes follow revision {audience}.',
+    'The previews show revision {preview} and the audience window shows revision {audience}. Slide notes return when the revisions match.',
 }
 
 const fr: typeof en = {
@@ -51,7 +51,7 @@ const fr: typeof en = {
   slide: 'Slide {index} sur {total}',
   section: 'Section {index} sur {total}',
   unknown: 'Pas encore de slide actuelle',
-  followed: 'Ce document avance seul : naviguez dans la fenêtre audience, la console suit.',
+  followed: 'Utilisez les commandes du document dans chaque fenêtre. Forge ne peut pas piloter ce document.',
   waiting: 'Aucune fenêtre audience',
   linked: 'Fenêtre audience connectée',
   lost: 'Lien avec la fenêtre audience perdu',
@@ -64,7 +64,7 @@ const fr: typeof en = {
   unavailable: 'Notes indisponibles.',
   mismatch: 'Les slides et les notes diffèrent : {slides} slides, {notes} notes de slide.',
   revisionMismatch:
-    'Les aperçus montrent la révision {preview} et la fenêtre audience la révision {audience}. Les notes suivent la révision {audience}.',
+    'Les aperçus montrent la révision {preview} et la fenêtre audience la révision {audience}. Les notes de slide réapparaissent quand les révisions concordent.',
 }
 
 export function presenterLabels({ locale }: { locale: Locale }) {

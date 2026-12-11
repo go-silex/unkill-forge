@@ -5,6 +5,8 @@ export interface ReadyMessage {
   revision: number
   drivable: boolean
   keyed: boolean
+  current?: number
+  instant?: boolean
   slides: { index: number; title: string; key?: string }[]
   anchors: { id: string; title: string }[]
 }
@@ -44,6 +46,7 @@ export function ready(
     m.revision > 0 &&
     typeof m.drivable === 'boolean' &&
     typeof m.keyed === 'boolean' &&
+    (m.instant === undefined || typeof m.instant === 'boolean') &&
     list(m.slides, (entry) => {
       const item = entry as ReadyMessage['slides'][number] | null
       return Boolean(
@@ -53,6 +56,7 @@ export function ready(
           (item.key === undefined || (item.key && text(item.key, 100))),
       )
     }) &&
+    (m.current === undefined || (index(m.current) && m.current <= m.slides.length)) &&
     list(m.anchors, (entry) => {
       const item = entry as ReadyMessage['anchors'][number] | null
       return Boolean(item && item.id && text(item.id, 512) && text(item.title, 200))

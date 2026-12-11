@@ -1,3 +1,4 @@
+import { declaredDeck } from './guest-deck'
 import type { HashMode, Model, RevealApi, Room, Slide } from './guest-types'
 
 export function collapse(value: string) {
@@ -28,8 +29,22 @@ function slideRecord(el: Element, index: number, key: string): Slide {
   return slide
 }
 export function detect(doc: Document, win: Window, classes: string[]): Model {
+  const deck = declaredDeck(doc, win, titleOf)
+  if (deck)
+    return {
+      classes,
+      current: deck.current - 1,
+      drivable: true,
+      hashMode: null,
+      anchors: [],
+      kind: 'deck',
+      keyed: deck.keyed,
+      reveal: null,
+      slides: deck.slides,
+      deck,
+    }
   const marked = walk(doc.body, (el) => el.getAttribute('data-forge-slide') !== null).slice(0, 1000)
-  const base = { classes, current: -1, drivable: false, hashMode: null, anchors: [] }
+  const base = { classes, current: -1, drivable: false, hashMode: null, anchors: [], deck: null }
   if (marked.length) {
     const keys = marked.map((el) => (el.getAttribute('data-forge-slide') || '').trim())
     const keyed =
@@ -44,16 +59,22 @@ export function detect(doc: Document, win: Window, classes: string[]): Model {
   }
   const reveal = revealApi(win)
   if (reveal) {
-    const slides = Array.from(reveal.getSlides())
-      .filter((el) => el && el.nodeType === 1)
-      .slice(0, 1000)
-    return {
-      ...base,
-      kind: 'deck',
-      keyed: false,
-      reveal,
-      slides: slides.map((el, index) => slideRecord(el, index + 1, '')),
+    let slides: Element[] = []
+    try {
+      slides = Array.from(reveal.getSlides())
+        .filter((el) => el && el.nodeType === 1)
+        .slice(0, 1000)
+    } catch {
+      // Fall back to the legacy detectors.
     }
+    if (slides.length)
+      return {
+        ...base,
+        kind: 'deck',
+        keyed: false,
+        reveal,
+        slides: slides.map((el, index) => slideRecord(el, index + 1, '')),
+      }
   }
   const sections = walk(doc.body, (el) => el.tagName === 'SECTION' && el.classList.contains('slide')).slice(
     0,
@@ -96,20 +117,23 @@ function hashValue(hash: string) {
 }
 export function hashIndex(hash: string, slides: Slide[]) {
   const value = hashValue(hash)
+  const byId = value ? slides.findIndex((slide) => slide.el.id === value) : -1
+  if (byId >= 0) return byId
   if (/^\/?\d+$/.test(value)) {
     const index = Number(value.replace(/^\//, ''))
     return index >= 1 && index <= slides.length ? index - 1 : -1
   }
-  return value ? slides.findIndex((slide) => slide.el.id === value) : -1
+  return -1
 }
 export function hashModeOf(hash: string, slides: Slide[]): HashMode | null {
   const value = hashValue(hash)
-  if (/^\d+$/.test(value)) return 'index'
-  if (/^\/\d+$/.test(value)) return 'slash'
-  return value && slides.some((slide) => slide.el.id === value) ? 'id' : null
+  if (value && slides.some((slide) => slide.el.id === value)) return 'id'
+  if (/^\d+$/.test(value) && hashIndex(hash, slides) >= 0) return 'index'
+  if (/^\/\d+$/.test(value) && hashIndex(hash, slides) >= 0) return 'slash'
+  return null
 }
 function hashFor(slide: Slide, mode: HashMode) {
-  if (mode === 'id' && slide.el.id) return '#' + slide.el.id
+  if (mode === 'id') return slide.el.id ? '#' + encodeURIComponent(slide.el.id) : null
   if (mode === 'slash') return '#/' + slide.index
   return '#' + slide.index
 }
@@ -117,58 +141,19 @@ export function markerAt(model: Model) {
   return model.slides.findIndex((slide) => markedCurrent(slide.el, model.classes))
 }
 export function currentAt(model: Model, win: Window) {
+  if (model.deck) return model.current
   if (model.reveal && typeof model.reveal.getCurrentSlide === 'function') {
-    const el = model.reveal.getCurrentSlide()
-    const found = model.slides.findIndex((slide) => slide.el === el)
-    if (found >= 0) return found
+    try {
+      const el = model.reveal.getCurrentSlide()
+      const found = model.slides.findIndex((slide) => slide.el === el)
+      if (found >= 0) return found
+    } catch {
+      /* authored Reveal API */
+    }
   }
   const marked = markerAt(model)
   if (marked >= 0) return marked
   return hashIndex(win.location.hash, model.slides)
-}
-function assignHash(win: Window, value: string) {
-  return new Promise<void>((resolve) => {
-    let settled = false
-    const finish = () => {
-      if (settled) return
-      settled = true
-      win.removeEventListener('hashchange', finish)
-      resolve()
-    }
-    win.addEventListener('hashchange', finish)
-    try {
-      win.location.hash = value
-    } catch {
-      finish()
-      return
-    }
-    setTimeout(finish, 80)
-  })
-}
-export async function probeMode(model: Model, win: Window): Promise<HashMode | null> {
-  if (model.slides.length < 2) return null
-  const before = markerAt(model)
-  const target = model.slides[before === 0 ? 1 : 0]
-  if (!target) return null
-  const previous = win.location.hash
-  const modes: HashMode[] = []
-  if (target.el.id && /^[A-Za-z_][A-Za-z0-9_-]*$/.test(target.el.id)) modes.push('id')
-  modes.push('index', 'slash')
-  let found: HashMode | null = null
-  for (const mode of modes) {
-    const next = hashFor(target, mode)
-    if (next === win.location.hash) continue
-    await assignHash(win, next)
-    const after = markerAt(model)
-    if (after === model.slides.indexOf(target) && after !== before) {
-      found = mode
-      break
-    }
-  }
-  if (win.location.hash !== previous) await assignHash(win, previous)
-  if (found && markerAt(model) !== before && before >= 0)
-    await assignHash(win, hashFor(model.slides[before], found))
-  return found
 }
 export function slideMessage(slide: Slide) {
   const message: { forge: 1; type: 'slide'; index: number; key?: string } = {
@@ -194,6 +179,7 @@ export function emit(room: Room) {
 }
 export function go(room: Room, message: Record<string, unknown>) {
   const fields = ['index', 'key', 'anchor'].filter((key) => message[key] !== undefined)
+  if (message.instant !== undefined && typeof message.instant !== 'boolean') return
   if (fields.length !== 1 || !room.model || !room.win) return
   const model = room.model
   if (fields[0] === 'anchor') {
@@ -221,12 +207,20 @@ export function go(room: Room, message: Record<string, unknown>) {
     slide = model.slides[(message.index as number) - 1]
   }
   if (!slide) return
-  if (model.reveal) {
-    const indices = typeof model.reveal.getIndices === 'function' ? model.reveal.getIndices(slide.el) : null
-    model.reveal.slide(
-      indices && Number.isInteger(indices.h) ? indices.h : slide.index - 1,
-      (indices && indices.v) || 0,
-    )
-  } else if (model.hashMode) room.win.location.hash = hashFor(slide, model.hashMode)
+  if (model.deck) model.deck.go(slide.index, message.instant === true)
+  else if (model.reveal) {
+    try {
+      const indices = typeof model.reveal.getIndices === 'function' ? model.reveal.getIndices(slide.el) : null
+      model.reveal.slide(
+        indices && Number.isInteger(indices.h) ? indices.h : slide.index - 1,
+        (indices && indices.v) || 0,
+      )
+    } catch {
+      /* authored Reveal API */
+    }
+  } else if (model.hashMode) {
+    const hash = hashFor(slide, model.hashMode)
+    if (hash) room.win.location.hash = hash
+  }
   emit(room)
 }

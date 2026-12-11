@@ -1,15 +1,4 @@
-import {
-  currentAt,
-  detect,
-  emit,
-  go,
-  hashIndex,
-  hashModeOf,
-  markerAt,
-  payloadSlide,
-  probeMode,
-  slideMessage,
-} from './guest-detect'
+import { currentAt, detect, emit, go, hashModeOf, payloadSlide, slideMessage } from './guest-detect'
 import { clearHighlights, highlight, postSelection } from './guest-highlight'
 import type { LoadedRoom, Room } from './guest-types'
 
@@ -42,46 +31,78 @@ export function startGuest(
       window.parent.postMessage(message, room.manageOrigin)
     },
   }
-  frame.addEventListener('load', async () => {
+  let cleanup = () => {}
+  frame.addEventListener('load', () => {
+    cleanup()
+    room.model = null
+    room.win = null
+    room.doc = null
     const win = frame.contentWindow
     const doc = frame.contentDocument
     if (!win || !doc || !doc.body || !inArtefact(win, room.prefix)) return
-    if (room.observer) room.observer.disconnect()
+    let active = true
+    const listeners = new AbortController()
+    cleanup = () => {
+      active = false
+      listeners.abort()
+      room.observer?.disconnect()
+      room.observer = null
+      room.model?.deck?.close()
+    }
     room.win = win
     room.doc = doc
     room.highlights = new Map()
     room.shown = shownPath(win, room) || room.entryPath
     const model = detect(doc, win, room.classes)
     if (model.reveal) model.drivable = true
-    else if (model.slides.length) {
-      const marked = markerAt(model)
-      const hashed = hashIndex(win.location.hash, model.slides)
-      if (marked < 0 && hashed >= 0) {
-        model.drivable = true
-        model.hashMode = hashModeOf(win.location.hash, model.slides)
-      } else {
-        const mode = await probeMode(model, win)
-        model.drivable = mode !== null
-        model.hashMode = mode
-      }
+    else if (!model.deck && model.slides.length) {
+      model.hashMode = hashModeOf(win.location.hash, model.slides)
+      model.drivable = model.hashMode !== null
     }
     room.model = model
-    room.post({
-      forge: 1,
-      type: 'ready',
-      path: room.shown,
-      revision: room.revision,
-      slides: model.slides.map(payloadSlide),
-      anchors: model.anchors.map((item) => ({ id: item.id, title: item.title })),
-      drivable: model.drivable,
-      keyed: model.keyed,
-    })
     model.current = currentAt(model, win)
+    const postReady = () =>
+      room.post({
+        forge: 1,
+        type: 'ready',
+        path: room.shown,
+        revision: room.revision,
+        slides: model.slides.map(payloadSlide),
+        anchors: model.anchors.map((item) => ({ id: item.id, title: item.title })),
+        drivable: model.drivable,
+        keyed: model.keyed,
+        ...(model.current >= 0 ? { current: model.current + 1 } : {}),
+        ...(model.deck ? { instant: true } : {}),
+      })
+    model.deck?.activate((index) => {
+      if (!active || room.model !== model) return
+      const next = index - 1
+      if (next === model.current) return
+      model.current = next
+      if (next >= 0) room.post(slideMessage(model.slides[next]))
+    })
+    postReady()
     if (model.current >= 0) room.post(slideMessage(model.slides[model.current]))
     room.post({ forge: 1, type: 'selection', target: null })
-    win.addEventListener('hashchange', () => emit(room))
-    if (typeof MutationObserver === 'function') {
-      room.observer = new MutationObserver(() => emit(room))
+    const hashListener = () => {
+      if (!active) return
+      if (!model.deck && !model.reveal && !model.hashMode) {
+        model.hashMode = hashModeOf(win.location.hash, model.slides)
+        if (model.hashMode) {
+          model.drivable = true
+          model.current = currentAt(model, win)
+          postReady()
+          if (model.current >= 0) room.post(slideMessage(model.slides[model.current]))
+          return
+        }
+      }
+      emit(room)
+    }
+    if (!model.deck) win.addEventListener('hashchange', hashListener, { signal: listeners.signal })
+    if (!model.deck && typeof MutationObserver === 'function') {
+      room.observer = new MutationObserver(() => {
+        if (active) emit(room)
+      })
       room.observer.observe(doc.documentElement || doc.body, {
         attributes: true,
         subtree: true,
@@ -90,7 +111,9 @@ export function startGuest(
     }
     if (model.reveal && typeof model.reveal.on === 'function') {
       try {
-        model.reveal.on('slidechanged', () => emit(room))
+        model.reveal.on('slidechanged', () => {
+          if (active) emit(room)
+        })
       } catch {
         /* a deck may omit events */
       }
@@ -111,6 +134,7 @@ export function startGuest(
       before.focus === selection.focusNode &&
       before.focusOffset === selection.focusOffset
     doc.addEventListener('selectionchange', () => {
+      if (!active) return
       if (before && !selectionChanged && !sameSelection(win.getSelection())) selectionChanged = true
       postSelection(room as LoadedRoom)
     })
@@ -118,6 +142,7 @@ export function startGuest(
       win.addEventListener(
         'pointerdown',
         () => {
+          if (!active) return
           const selection = win.getSelection()
           before =
             selection?.isCollapsed === false
@@ -136,6 +161,7 @@ export function startGuest(
       win.addEventListener(
         'selectstart',
         (event) => {
+          if (!active) return
           if (before) selectionStart = event
         },
         true,
@@ -143,6 +169,7 @@ export function startGuest(
       win.addEventListener(
         'click',
         (event) => {
+          if (!active) return
           if (!event.detail) return
           const selection = win.getSelection()
           const keptRange =
