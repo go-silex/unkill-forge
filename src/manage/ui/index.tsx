@@ -124,7 +124,9 @@ app.get('/', async (c) => {
   const request = c.req.raw
   const anonymousLocation =
     c.req.query('from') === 'read' && isDocumentNavigation(request)
-      ? `${c.env.config.readOrigin}${publicHome}`
+      ? c.env.config.publicIndex
+        ? `${c.env.config.readOrigin}${publicHome}`
+        : '/login?return=%2Fartefacts'
       : undefined
   const session = await requireBrowserSession(request, c.env, anonymousLocation)
   if (session instanceof Response) return session

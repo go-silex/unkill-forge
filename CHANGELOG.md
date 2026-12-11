@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- On instances with `PUBLIC_INDEX=false`, navigating to the read origin `/` without a Manage session now goes directly to Manage sign-in (`/login?return=%2Fartefacts`) instead of bouncing back through `/?public=1`.
+
 ## v2.21.0 — 2026-12-11
 
 - Manage and MCP now find the same artefacts for Unicode title, slug and tag searches. If a sparse MCP search page is empty but includes a cursor, continue to the next page.

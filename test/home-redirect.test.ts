@@ -81,16 +81,51 @@ it('takes a browser with only a Manage session to the signed-in catalogue', asyn
   expect(html).toContain('Private team notes')
 })
 
-it('returns an anonymous browser to the public landing card without signing it in or looping', async () => {
+it('sends an anonymous browser directly to Manage sign-in when PUBLIC_INDEX is false', async () => {
   const send = runtime()
+  const idp = mockProvider()
+  const probe = await fromReadHome(send)
+  const manageHome = await send(probe, { headers: directNavigation })
+  expect(manageHome.headers.getSetCookie()).toEqual([])
+  const login = redirectTo(manageHome, 302, `${manage}/login?return=%2Fartefacts`)
+  const loginPage = await send(login, { headers: directNavigation })
+  expect(loginPage.status).toBe(200)
+  expect(await loginPage.text()).toContain('<main class="forge-panel forge-panel--sign-in">')
+  expect(idp.requests).toBe(0)
+
+  // Direct requests to /?public=1 still serve the landing card without looping.
+  const landingHtml = await publicPage(await send(`${read}/?public=1`, { headers: directNavigation }))
+  expect(landingHtml).toContain('<main class="forge-panel forge-panel--landing">')
+  expect(landingHtml).toContain(`href="${manage}/artefacts">Sign in</a>`)
+})
+
+it('clears a revoked Manage cookie and sends the browser to sign-in when PUBLIC_INDEX is false', async () => {
+  const send = runtime()
+  const idp = mockProvider()
+  const browser = await idp.signedIn(send, 'signed-out-private-reader')
+  const cookie = browser.cookieHeader()
+  expect((await browser.post('/logout', {})).status).toBe(303)
+  const upstreamRequests = idp.requests
+
+  const probe = await fromReadHome(send)
+  const manageHome = await send(probe, { headers: { ...directNavigation, cookie } })
+  expect(manageHome.headers.getSetCookie().join('; ')).toContain(`${sessionCookie}=`)
+  redirectTo(manageHome, 302, `${manage}/login?return=%2Fartefacts`)
+  expect(idp.requests).toBe(upstreamRequests)
+})
+
+it('returns an anonymous browser to the public gallery when PUBLIC_INDEX is true without looping', async () => {
+  await seedCatalogue()
+  const send = runtime(publicIndex)
   const idp = mockProvider()
   const probe = await fromReadHome(send)
   const manageHome = await send(probe, { headers: directNavigation })
   expect(manageHome.headers.getSetCookie()).toEqual([])
   const fallback = redirectTo(manageHome, 302, `${read}/?public=1`)
   const html = await publicPage(await send(fallback, { headers: directNavigation }))
-  expect(html).toContain('<main class="forge-panel forge-panel--landing">')
-  expect(html).toContain(`href="${manage}/artefacts">Sign in</a>`)
+  expect(html).toContain(`href="${read}/a/field-guide/"`)
+  expect(html).toContain('Public field guide')
+  expect(html).not.toContain('Private team notes')
   expect(idp.requests).toBe(0)
 })
 
