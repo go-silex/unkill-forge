@@ -115,7 +115,7 @@ function hashValue(hash: string) {
     return ''
   }
 }
-export function hashIndex(hash: string, slides: Slide[]) {
+function hashIndex(hash: string, slides: Slide[]) {
   const value = hashValue(hash)
   const byId = value ? slides.findIndex((slide) => slide.el.id === value) : -1
   if (byId >= 0) return byId
@@ -137,7 +137,7 @@ function hashFor(slide: Slide, mode: HashMode) {
   if (mode === 'slash') return '#/' + slide.index
   return '#' + slide.index
 }
-export function markerAt(model: Model) {
+function markerAt(model: Model) {
   return model.slides.findIndex((slide) => markedCurrent(slide.el, model.classes))
 }
 export function currentAt(model: Model, win: Window) {
