@@ -2,10 +2,12 @@
 
 ## Unreleased
 
+## v2.21.0 — 2026-12-11
+
 - Manage and MCP now find the same artefacts for Unicode title, slug and tag searches. If a sparse MCP search page is empty but includes a cursor, continue to the next page.
-- Upgrade: `bun run deploy` applies the additive catalogue migration `0023` before activating the Worker. Reopen the first Manage catalogue page after upgrading or rolling back; no new configuration is needed.
 - The presenter console keeps control when the audience window disconnects or reconnects. Decks that expose `window.ForgeDeck` keep their normal animations on the current and audience slides and show the next slide instantly.
 - Setting `SLIDE_CURRENT_CLASSES` no longer breaks legacy decks that navigate to `#<slide-id>`. Forge no longer changes the hash to discover how a deck navigates.
+- Upgrade: `bun run deploy` applies the additive catalogue migration `0023` before activating the Worker. The previous Worker is compatible with the virtual generated column and index; leave the migration applied on rollback and reopen the first Manage catalogue page instead of reusing a continuation URL. No new binding, secret or configuration change is required.
 
 ## v2.20.0 — 2026-12-10
 
