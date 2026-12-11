@@ -65,10 +65,16 @@ it('gives an external group reader precisely its private artefact and keeps exis
   expect(guestPage).toContain('<dt>Your access</dt><dd>Reader</dd>')
   expect(guestPage).toContain('<dt>Internal access</dt><dd>None</dd>')
   expect(guestPage).not.toMatch(
-    /Secret link label|create-share|reveal-share|revoke-share|other-review|name="(?:groups|grantSnapshot)"/,
+    /Secret link label|create-share|data-copy-share="|revoke-share|other-review|name="(?:groups|grantSnapshot)"/,
   )
   expect(guestPage).not.toContain(share.url)
-  expect((await guest.browser.request(`${detail(slug)}/share-links/${share.id}`)).status).toBe(404)
+  expect(
+    (
+      await guest.browser.post(`${detail(slug)}/share-links/${share.id}/copy`, {
+        artefactId: formValue(ownerPage, 'artefactId'),
+      })
+    ).status,
+  ).toBe(404)
   expect(listed(await page(owner, catalogue('visibility=groups&q=brief')))).toEqual([hidden, slug])
   for (const filter of ['visibility=groups', 'visibility=shared', 'visibility=groups&q=brief']) {
     expect(listed(await page(guest.browser, catalogue(filter)))).toEqual([slug])
@@ -196,6 +202,44 @@ it('gives an external group reader precisely its private artefact and keeps exis
   expect(await (await send(share.url)).text()).toBe(content)
   expect((await setAccess({ groups: partnerGrant, grantSnapshot: await grantSnapshot() })).status).toBe(303)
   await checkGuest(true)
+})
+
+it('copies a share only while the existing session has live manager access', async () => {
+  const fixture = await groupFixture()
+  const { owner, send } = fixture
+  const manager = await addMember(fixture, 'share-manager', 'internal')
+  const managers = await createGroup(owner, 'share-managers', 'Share managers', 'internal')
+  await groupChange(owner, managers, 'add-member', { memberId: manager.id })
+  const own = forgeTools(send, await apiAccess(owner))
+  const slug = 'manager-copy'
+  expect(
+    await own('publish', {
+      slug,
+      mode: 'replace',
+      files: files('Manager copy'),
+      expectedRevision: 0,
+      audience: { internalAccess: 'reader', groups: [{ group: 'share-managers', access: 'manager' }] },
+    }),
+  ).toMatchObject({ revision: 1 })
+  const share = await own('create_share_link', { slug, label: 'Manager copy link' })
+  const ownerPage = await page(owner, detail(slug))
+  const artefactId = formValue(ownerPage, 'artefactId')
+  const copy = `${detail(slug)}/share-links/${share.id}/copy`
+  const managerPage = await page(manager.browser, detail(slug))
+  expect(managerPage).toContain(`data-copy-share="${copy}"`)
+  expect(managerPage).not.toContain(share.url)
+  const allowed = await manager.browser.post(copy, { artefactId })
+  expect(allowed.status).toBe(200)
+  expect(await allowed.json()).toEqual({ url: share.url })
+
+  await groupChange(owner, managers, 'remove-member', { memberId: manager.id })
+  const readerPage = await page(manager.browser, detail(slug))
+  expect(readerPage).not.toContain('Manager copy link')
+  expect(readerPage).not.toContain('data-copy-share="')
+  expect(readerPage).not.toContain(share.url)
+  const refused = await manager.browser.post(copy, { artefactId })
+  expect(refused.status).toBe(404)
+  expect(await refused.text()).not.toContain(share.url)
 })
 
 it('uses the highest live access and reserves transfer to the owner and admins', async () => {

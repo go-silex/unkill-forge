@@ -191,7 +191,6 @@ it('refuses every browser mutation without the manage origin and refuses insuffi
     [detail, { action: 'revoke-all', confirmedCount: '1', artefactId: selectedId }],
     [detail, { action: 'tags', tags: 'internal-review', artefactId: selectedId }],
     [detail, { action: 'create-share', label: 'Test share', artefactId: selectedId }],
-    [detail, { action: 'reveal-share', id, artefactId: selectedId }],
     [detail, { action: 'revoke-share', id, artefactId: selectedId }],
     [detail, { action: 'rename', slug: 'modified', artefactId: selectedId }],
     [detail, { action: 'delete', artefactId: selectedId }],
@@ -1759,7 +1758,7 @@ it('uses bounded index seeks for missing and sparse matches in a large catalogue
   for (const probe of probes) expect(probe).toContain('share_links_active_artefact')
 })
 
-it('restores a revision, reveals and revokes share links, then renames and restores the deleted artefact', async () => {
+it('restores a revision, copies and revokes share links, then renames and restores the deleted artefact', async () => {
   const send = runtime()
   const owner = await mockProvider().signedIn(send, admin)
   const token = await issueToken(owner, 'Revision publisher')
@@ -1782,7 +1781,11 @@ it('restores a revision, reveals and revokes share links, then renames and resto
   expect(await html(owner, detail)).not.toContain(url)
   const shareId = await db.prepare('SELECT id FROM share_links').first<string>('id')
   if (!shareId) throw new Error('Expected a share link ID')
-  expect(await post(owner, detail, { action: 'reveal-share', id: shareId, ...identity })).toContain(url)
+  const copied = await owner.post(`${detail}/share-links/${shareId}/copy`, identity)
+  expect(copied.status).toBe(200)
+  expect(copied.headers.get('location')).toBeNull()
+  expect(copied.headers.get('cache-control')).toBe('no-store')
+  expect(await copied.json()).toEqual({ url })
   expect(await (await send(url)).text()).toBe('<p>Revised version</p>')
   await post(owner, detail, { action: 'restore-revision', revision: '1', ...identity })
   expect(await (await send(url)).text()).toBe('<p>Original version</p>')
@@ -1811,6 +1814,66 @@ it('restores a revision, reveals and revokes share links, then renames and resto
     artefactId: formValue(restore.form, 'artefactId'),
   })
   expect(await (await send(`${read}/a/renamed-report/`)).text()).toBe('<p>Original version</p>')
+})
+
+it('copies only an active share bound to the current artefact and rejects unsafe requests', async () => {
+  const send = runtime()
+  const owner = await mockProvider().signedIn(send, admin)
+  const anonymous = new Browser(send)
+  const token = await issueToken(owner, 'Copy publisher')
+  await publish(send, token, slug, 'Quarterly report')
+  await publish(send, token, 'other-report', 'Other report')
+  const identity = { artefactId: await artefactId(owner) }
+  const otherIdentity = { artefactId: await artefactId(owner, '/artefacts/other-report') }
+  const key = 'synthetic-copy-test-key'
+  const url = `${read}/s/${slug}/${key}/`
+  await post(owner, detail, { action: 'create-share', label: 'Copy test', key, ...identity })
+  const shareId = await db
+    .prepare('SELECT id FROM share_links WHERE artefact_id = ?')
+    .bind(identity.artefactId)
+    .first<string>('id')
+  if (!shareId) throw new Error('Expected a share link ID')
+  const path = `${detail}/share-links/${shareId}/copy`
+
+  for (const origin of [undefined, read, 'https://unrelated.example', 'null']) {
+    const response = await owner.request(path, {
+      method: 'POST',
+      headers: origin ? { origin } : undefined,
+      body: new URLSearchParams(identity),
+    })
+    expect(response.status).toBe(403)
+    expect(await response.text()).not.toContain(key)
+  }
+  const unauthenticated = await anonymous.post(path, identity)
+  expect(unauthenticated.status).not.toBe(200)
+  expect(await unauthenticated.text()).not.toContain(key)
+
+  for (const [target, body, status] of [
+    [path, otherIdentity, 404],
+    [`/artefacts/other-report/share-links/${shareId}/copy`, otherIdentity, 404],
+    [`${detail}/share-links/${crypto.randomUUID()}/copy`, identity, 404],
+    [`${detail}/share-links/not-a-uuid/copy`, identity, 404],
+    [path, { artefactId: 'invalid' }, 400],
+    [path, { ...identity, extra: 'unexpected' }, 400],
+  ] as const) {
+    const response = await owner.post(target, body)
+    expect(response.status).toBe(status)
+    expect(response.headers.get('location')).toBeNull()
+    expect(await response.text()).not.toContain(key)
+  }
+  const legacy = await owner.post(detail, { action: 'reveal-share', id: shareId, ...identity })
+  expect(legacy.status).toBe(400)
+  expect(await legacy.text()).not.toContain(key)
+  await post(owner, detail, { action: 'rename', slug: 'renamed-copy-test', ...identity })
+  const stale = await owner.post(path, identity)
+  expect(stale.status).toBe(404)
+  expect(await stale.text()).not.toContain(key)
+  const renamed = `/artefacts/renamed-copy-test`
+  await post(owner, renamed, { action: 'revoke-share', id: shareId, ...identity })
+  const revoked = await owner.post(`${renamed}/share-links/${shareId}/copy`, identity)
+  expect(revoked.status).toBe(404)
+  expect(await revoked.text()).not.toContain(key)
+  expect(await html(owner, renamed)).not.toContain(url)
 })
 
 it('keeps bearer links independent from access and rejects a stale revoke-all count', async () => {
@@ -1961,19 +2024,18 @@ it.each(['en', 'fr'] as const)(
     expect(manager).toContain(french ? 'Gérer l’audience' : 'Manage audience')
     expect(manager).toContain(french ? 'Réglages avancés' : 'Advanced settings')
     expect(manager).toContain(`<strong>${label}</strong>`)
-    expect(manager).toContain('value="reveal-share"')
+    expect(manager).toContain(french ? 'Copier le lien' : 'Copy link')
+    expect(manager).toMatch(new RegExp(`<button[^>]*data-copy-share="${detail}/share-links/[^"]+/copy"`))
+    expect(manager).toContain(`data-artefact-id="${identity.artefactId}"`)
     expect(manager).toContain('value="revoke-share"')
-    expect(manager).toContain('/share-links/')
     expect(manager).toMatch(
       new RegExp(
         `<details[^>]*>\\s*<summary>${french ? 'Nouveau lien révocable' : 'New revocable link'}</summary>[\\s\\S]*?value="create-share"`,
       ),
     )
-    expect(manager).toMatch(
-      /<details[^>]*>\s*<summary>(?:Manage share links|Gérer les liens de partage)<\/summary>[\s\S]*?Synthetic confidential label/,
-    )
     expect(nonManager).not.toContain(label)
-    expect(nonManager).not.toMatch(/value="(?:create-share|reveal-share|revoke-share|revoke-all|access)"/)
+    expect(nonManager).not.toMatch(/value="(?:create-share|revoke-share|revoke-all|access)"/)
+    expect(nonManager).not.toContain('data-copy-share="')
     expect(nonManager).not.toContain('/share-links/')
     expect(nonManager).not.toContain(french ? 'Gérer l’audience' : 'Manage audience')
 
