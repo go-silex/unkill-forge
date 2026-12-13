@@ -1,4 +1,5 @@
 import { Buffer } from 'node:buffer'
+import { headElements, metaKey } from './head-elements'
 import type { HtmlPrefix } from './social-text'
 
 const managed =
@@ -9,46 +10,61 @@ const managed =
 // here represents one original byte (or one UTF-16 code unit); the marker cannot occur
 // in the copy. Never serialize the artefact through the parser or flush a split character.
 const mark = '\ue000'
-async function boundaries(source: string) {
+async function locate(source: string) {
   let inserted = false
-  let inBody = false
+  let body = false
   const options = { html: true }
-  const parser = new HTMLRewriter()
-    .on('*', {
-      element(tag) {
-        if (inBody || tag.tagName === 'html') return
-        if (!inserted) {
-          if (tag.tagName === 'head') tag.prepend(mark, options)
-          else tag.before(mark, options) // omitted head start tag
-          inserted = true
-        }
-        if (tag.tagName === 'body') inBody = true
-        if (tag.tagName !== 'meta') return
-        const key = tag.getAttribute('property') ?? tag.getAttribute('name')
-        if (key && managed.test(key.trim())) {
-          tag.before(mark, options)
-          tag.after(mark, options)
-        }
-      },
-    })
-    .onDocument({
-      text(chunk) {
-        if (!inserted && /\S/.test(chunk.text)) {
-          chunk.before(mark, options)
-          inserted = true
-          inBody = true
-        }
-      },
-    })
+  const parser = headElements(
+    (tag, inHead) => {
+      body = !inHead
+      if (!inserted) {
+        if (tag.tagName === 'head') tag.prepend(mark, options)
+        else tag.before(mark, options) // omitted head start tag
+        inserted = true
+      }
+      if (inHead && tag.tagName === 'meta' && managed.test(metaKey(tag))) {
+        tag.before(mark, options)
+        tag.after(mark, options)
+      }
+    },
+    (chunk) => {
+      body = true
+      if (!inserted) chunk.before(mark, options)
+      inserted = true
+    },
+  )
+  let html: string
   try {
-    const html = await parser.transform(new Response(source)).text()
-    if (inserted) {
-      const offsets: number[] = []
-      for (let i = html.indexOf(mark); i >= 0; i = html.indexOf(mark, i + 1)) offsets.push(i - offsets.length)
-      return offsets
-    }
+    html = await parser.transform(new Response(source)).text()
   } catch {
-    // The strict parser can reject ambiguous markup. Preserve it and the doctype.
+    return null
+  }
+  const offsets: number[] = []
+  for (let i = html.indexOf(mark); i >= 0; i = html.indexOf(mark, i + 1)) offsets.push(i - offsets.length)
+  return { offsets, body }
+}
+
+async function boundaries(source: string) {
+  const full = await locate(source)
+  if (full?.offsets.length) return full.offsets
+
+  // Strict parsing can reject an ambiguous body *after* a valid head. Recover
+  // the head spans from a parseable prefix, never from a regex over arbitrary HTML.
+  // Stop at the first successful probe reaching the body (at most 16 probes).
+  if (!full) {
+    let low = 0
+    let high = source.length
+    let last: number[] = []
+    while (high - low > 1) {
+      const mid = (low + high) >>> 1
+      const result = await locate(source.slice(0, mid))
+      if (result) {
+        if (result.body) return result.offsets
+        last = result.offsets
+        low = mid
+      } else high = mid
+    }
+    if (last.length) return last
   }
   return [/^(?:\s|<!--[\s\S]*?-->|<!doctype\b[^>]*>)*/i.exec(source)?.[0].length ?? 0]
 }

@@ -13,14 +13,20 @@ function isVisitNavigation(request: Request): boolean {
   return download || isDocumentNavigation(request)
 }
 
-/** A share file answered with its bytes (200 or 206) to a visit navigation counts once. */
+const previewAgent =
+  /^WhatsApp\/|\b(?:facebookexternalhit|Facebot|LinkedInBot|Slackbot-LinkExpanding|Discordbot|TelegramBot|SkypeUriPreview|Twitterbot)\b/i
+
+/** A share file answered with its bytes (200 or 206) to a visit navigation counts once, except preview fetches of its HTML entry. */
 export function countShareVisit(
   { env }: Runtime,
   ctx: ExecutionContext,
   id: string,
   request: Request,
   response: Response,
+  isEntry: boolean,
 ) {
   if (response.status !== 200 && response.status !== 206) return
+  if (isEntry && request.method === 'GET' && previewAgent.test(request.headers.get('User-Agent') ?? ''))
+    return
   if (isVisitNavigation(request)) recordShareVisit(env.DB, ctx, id, classifyVisit(request))
 }

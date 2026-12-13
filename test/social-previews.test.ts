@@ -139,6 +139,77 @@ it('still returns a card and current cover for markup the strict parser rejects'
   expect(await (await send(url)).text()).toBe(page)
 })
 
+it('removes stale head images when malformed body markup forces the fallback without a cover', async () => {
+  const { send, call } = await fixture()
+  const body = '<select><template><textarea>Ambiguous</textarea></template></select>'
+  const content = `<!doctype html><html><head><meta property="og:image" content="https://elsewhere.example/stale.png"></head><body>${body}</body></html>`
+  await call('publish', {
+    slug: 'fallback-no-cover',
+    mode: 'replace',
+    files: [{ path: 'index.html', content }],
+  })
+  const { url } = await call('create_share_link', { slug: 'fallback-no-cover' })
+  const response = await send(url)
+  expect(response.status).toBe(200)
+  const page = await response.text()
+  const tags = metadata(page)
+  expect(page).toContain(body)
+  expect(page).not.toContain('https://elsewhere.example/stale.png')
+  expect(tags.get('og:title')).toBe('fallback no cover')
+  expect(tags.get('twitter:card')).toBe('summary')
+  expect(tags.has('og:image')).toBe(false)
+  expect(tags.has('twitter:image')).toBe(false)
+})
+
+it('preserves social-looking body meta tags with explicit or implicit head closure', async () => {
+  const { send, call } = await fixture()
+  const body =
+    '<main><meta property="og:image" content="body-image"><meta name="twitter:title" content="body-title"><h1>Body content</h1></main>'
+  for (const [slug, content] of [
+    ['closed-head', `<!doctype html><html><head><title>Page title</title></head>${body}</html>`],
+    ['implicit-head', `<!doctype html><html><head><title>Page title</title>${body}</html>`],
+  ]) {
+    await call('publish', { slug, mode: 'replace', files: [{ path: 'index.html', content }] })
+    const { url } = await call('create_share_link', { slug })
+    const response = await send(url)
+    expect(response.status).toBe(200)
+    const page = await response.text()
+    expect(page).toContain(body)
+    expect(page).toContain('<title>Page title</title>')
+    expect(metadata(page.slice(0, page.indexOf('<main>'))).get('og:title')).toBe('Page title')
+  }
+})
+
+it('recognizes entity-encoded social keys and removes image keys without a cover', async () => {
+  const { send, call } = await fixture()
+  const content = `<!doctype html><html><head><title>Original title</title>
+    <meta property="og&#x3A;title" content="Long headline">
+    <meta name="twitter&colon;title" content="Short headline">
+    <meta property="og&colon;image" content="https://elsewhere.example/og.png">
+    <meta name="twitter&#58;image" content="https://elsewhere.example/twitter.png">
+    </head><body>Entity test body</body></html>`
+  await call('publish', { slug: 'entity-keys', mode: 'replace', files: [{ path: 'index.html', content }] })
+  const { url } = await call('create_share_link', { slug: 'entity-keys' })
+  const response = await send(url)
+  expect(response.status).toBe(200)
+  const page = await response.text()
+  expect(page).toContain('<body>Entity test body</body>')
+  expect(page).toContain('<title>Original title</title>')
+  expect(page).not.toContain('https://elsewhere.example/og.png')
+  expect(page).not.toContain('https://elsewhere.example/twitter.png')
+  const normalized = page.replace(/&#x0*3a;|&#0*58;|&colon;/gi, ':')
+  const tags = metadata(normalized)
+  expect(tags.get('og:title')).toBe('Long headline')
+  expect(tags.get('twitter:title')).toBe('Short headline')
+  expect(tags.has('og:image')).toBe(false)
+  expect(tags.has('twitter:image')).toBe(false)
+  for (const key of ['og:title', 'twitter:title']) {
+    expect(
+      normalized.match(new RegExp(`<meta\\b[^>]*(?:property|name)=["']${key}["'][^>]*>`, 'gi')),
+    ).toHaveLength(1)
+  }
+})
+
 it('serves the same original document and metadata to browsers, generic scanners and social clients', async () => {
   const { send, call } = await fixture()
   await call('publish', {
@@ -265,6 +336,17 @@ it('follows short redirects to private cards and isolates independently revocabl
   expect(page.headers.get('etag')).toBeNull()
   const firstBody = await page.text()
   expect(firstBody).toContain('<body>Report body</body>')
+  const firstBytes = new TextEncoder().encode(firstBody)
+  const rangeEnd = firstBytes.length - 11
+  const range = await send(target as string, { headers: { Range: `bytes=0-${rangeEnd}` } })
+  expect(range.status).toBe(206)
+  expect(range.headers.get('etag')).toBeNull()
+  expect(range.headers.get('cache-control')).toContain('no-store')
+  expect(range.headers.get('content-range')).toBe(`bytes 0-${rangeEnd}/${firstBytes.length}`)
+  expect(range.headers.get('content-length')).toBe(String(rangeEnd + 1))
+  const rangeBytes = new Uint8Array(await range.arrayBuffer())
+  expect(rangeBytes).toEqual(firstBytes.slice(0, rangeEnd + 1))
+  expect(metadata(new TextDecoder().decode(rangeBytes)).get('og:title')).toBe('Quarterly report')
   const firstTags = metadata(firstBody)
   const ordinaryPage = await send(target as string, { headers: { 'User-Agent': 'GenericLinkScanner/1.0' } })
   expect(ordinaryPage.headers.get('etag')).toBeNull()

@@ -183,11 +183,12 @@ it.each(['LE', 'BE'])('does not flush a split UTF-16%s surrogate pair into the c
 
 it('inserts inside a real head and preserves the BOM, scripts, body, and partial UTF-8 bytes', async () => {
   const opening = '\ufeff<!doctype html><!-- <head> --><html lang="fr"><head data-x=">">'
-  const original = `<script>const text = '<meta property="og:image">'</script></head><body>Café \ue000`
+  const original = `<title>Café</title><script>const text = '<meta property="og:image">'</script></head><body>Café \ue000`
   const stale = '<meta property="og:image" content="old"><meta name="twitter:image" content="old">'
   const start = opening + stale + original
   const content = `${start}${'x'.repeat(65535 - new TextEncoder().encode(start).length)}é end`
   const head = await readSocialHead(bucket, await document(content))
+  expect(head.text.title).toBe('Café')
   const tags = '<meta property="og:title" content="Café">'
   const served = await embedCard(head, tags)
   const expected = new TextEncoder().encode(content.replace(stale, tags))

@@ -1,6 +1,7 @@
 import { Buffer, isUtf8 } from 'node:buffer'
 import { MIMEType } from 'node:util'
 import { openBlob, textSlice } from '../core/blobs'
+import { headElements, metaKey } from './head-elements'
 
 const MAX_HTML_BYTES = 64 * 1024
 const MAX_TITLE = 200
@@ -117,7 +118,8 @@ export async function readSocialHead(bucket: R2Bucket, file: { sha256: string; s
   const { decoder, bom, declared } = await htmlDecoder(bytes, file.type)
   const encoding = decoder?.encoding ?? 'utf-8'
   const byteFields = encoding === 'utf-8' && !isUtf8(bytes)
-  const text = await fields(bytes, decoder, byteFields, file.size > bytes.length)
+  // A byte order mark is transport data, not a text node starting an implicit body.
+  const text = await fields(bytes.subarray(bom), decoder, byteFields, file.size > bytes.length)
   return { bytes, encoding, bom, declared, text }
 }
 
@@ -131,49 +133,40 @@ async function fields(
     decoder && decoder.encoding !== 'utf-8'
       ? decoder.decode(bytes, { stream: truncated })
       : byteFields
-        ? Buffer.from(bytes.buffer).toString('latin1')
+        ? Buffer.from(bytes.buffer, bytes.byteOffset, bytes.length).toString('latin1')
         : bytes,
   )
   const metadata = new Map<string, string>()
   let pageTitle = ''
   let titleSeen = false
   let collectingTitle = false
-  let inBody = false
-  const rewriter = new HTMLRewriter()
-    .on('body', {
-      element() {
-        inBody = true
-      },
-    })
-    .on('meta', {
-      element(element) {
-        if (inBody) return
-        const key = (element.getAttribute('property') ?? element.getAttribute('name'))?.trim().toLowerCase()
-        if (
-          !key ||
-          !['og:title', 'twitter:title', 'og:description', 'twitter:description', 'description'].includes(key)
-        )
-          return
-        const value = element.getAttribute('content')
-        if (value === null || metadata.has(key)) return
-        const field = byteFields ? decodeField(value) : value
-        if (field !== undefined) metadata.set(key, field)
-      },
-    })
-    .on('title', {
-      element(element) {
-        collectingTitle = !inBody && !titleSeen && element.namespaceURI === 'http://www.w3.org/1999/xhtml'
-        if (collectingTitle) {
-          titleSeen = true
-          element.onEndTag(() => {
-            collectingTitle = false
-          })
-        }
-      },
-      text(chunk) {
-        if (collectingTitle) pageTitle += chunk.text
-      },
-    })
+  const rewriter = headElements(
+    (tag, inHead) => {
+      if (!inHead) return
+      if (tag.tagName === 'title' && !titleSeen) {
+        titleSeen = true
+        collectingTitle = true
+      }
+      if (tag.tagName !== 'meta') return
+      const key = metaKey(tag)
+      if (
+        !['og:title', 'twitter:title', 'og:description', 'twitter:description', 'description'].includes(key)
+      )
+        return
+      const value = tag.getAttribute('content')
+      if (value === null || metadata.has(key)) return
+      const field = byteFields ? decodeField(value) : value
+      if (field !== undefined) metadata.set(key, field)
+    },
+    undefined,
+    () => {
+      collectingTitle = false
+    },
+  ).on('title', {
+    text(chunk) {
+      if (collectingTitle) pageTitle += chunk.text
+    },
+  })
   if (!(await parseHtml(rewriter, source))) return {}
   const heading = byteFields ? decodeField(pageTitle, collectingTitle && truncated) : pageTitle
   const twitterTitle = clean(metadata.get('twitter:title'), MAX_TITLE)

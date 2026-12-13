@@ -231,7 +231,8 @@ export async function read(
           config.allowIndexing,
           prefix,
         )
-        if (shareId !== undefined) countShareVisit(runtime, ctx, shareId, request, served)
+        if (shareId !== undefined)
+          countShareVisit(runtime, ctx, shareId, request, served, prefix !== undefined)
         return served
       }
       case 'slash':
