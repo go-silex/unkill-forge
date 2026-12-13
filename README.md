@@ -6,7 +6,7 @@ Forge supports private and public artefacts, revocable share links, revision his
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/go-silex/unkill-forge)
 
-**Try Forge locally** — [open the disposable demo](examples/demo/README.md) to explore the catalogue, review a presentation and browse the public gallery. No hosted account or deployment required.
+**Try Forge locally** — [browse the Éditions showcase](examples/showcase/README.md) as a visitor or [open the disposable demo](examples/demo/README.md) to explore the catalogue and review a presentation. No hosted account or deployment required.
 
 ## Quick start
 

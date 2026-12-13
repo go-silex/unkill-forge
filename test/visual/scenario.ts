@@ -91,7 +91,7 @@ export async function scenario() {
       vi.setSystemTime(start + 120_000)
     }
 
-    if (sample === 'demo') {
+    if (sample === 'demo' || sample === 'showcase') {
       await publish(internal.slug, internal.title, internal.tag, [
         { path: 'index.html', content: internal.html },
       ])
@@ -115,6 +115,13 @@ export async function scenario() {
         await makePublic(slug)
       }
       await review('after-dusk', 'Keep the last stop in the walk. It gives the group time to compare notes.')
+      // Retain the restricted item and review as negative controls. Neither origin
+      // carries a signed-in browser when the gallery is opened as a showcase.
+      if (sample === 'showcase') {
+        member = new Browser(send)
+        expect((await visitor.request(`${read}/a/${internal.slug}/`)).status).toBe(401)
+        expect((await visitor.request(`${read}/_forge/preview/${internal.slug}`)).status).toBe(404)
+      }
       return
     }
 

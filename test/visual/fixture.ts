@@ -11,7 +11,7 @@ export const read = 'https://read.forge.example'
 
 type Forge = {
   seed(options?: { longTitle?: boolean }): Promise<void>
-  demo(): Promise<void>
+  demo(sample: 'demo' | 'showcase'): Promise<void>
   firstUse(identity: 'publisher' | 'reader'): Promise<void>
   confirmFirstPublish(): Promise<void>
   mode(value: Mode): void
@@ -61,6 +61,10 @@ async function startWorker() {
 
 export const test = base.extend<{ forge: Forge }>({
   forge: async ({ page }, use) => {
+    await page.context().route(
+      (url) => url.origin !== manage && url.origin !== read,
+      (route) => route.abort(),
+    )
     // Serve both origins over loopback. Chromium handles redirects, cancellation
     // and Fetch Metadata as it would on the deployed pages.
     const pem = execFileSync(
@@ -111,8 +115,8 @@ export const test = base.extend<{ forge: Forge }>({
         async seed(options) {
           await worker.send({ op: 'seed', sample: options?.longTitle ? 'long-title' : 'references' })
         },
-        async demo() {
-          await worker.send({ op: 'seed', sample: 'demo' })
+        async demo(sample) {
+          await worker.send({ op: 'seed', sample })
         },
         async firstUse(identity) {
           await worker.send({ op: 'first-use', identity })
