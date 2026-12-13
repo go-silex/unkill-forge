@@ -6,16 +6,16 @@ Forge is a self-hosted workspace for HTML reports, slide decks and sites. Your M
 
 ## Inside Forge
 
-**Publish a draft.** Ask your [MCP agent](docs/mcp.md) to publish the *Horizons 2027* presentation (`index.html` and its images) under the slug `horizons-2027`. Check the files and audience before approving. The agent calls `publish` and returns a URL ending in `/a/horizons-2027/`. By default, internal members can edit the draft and the public cannot read it.
+**Publish a draft.** Ask your [MCP agent](docs/mcp.md) to publish the _Horizons 2027_ presentation (`index.html` and its images) under the slug `horizons-2027`. Check the files and audience before approving. The agent calls `publish` and returns a URL ending in `/a/horizons-2027/`. By default, internal members can edit the draft and the public cannot read it.
 
-**Find it in Manage.** Search for `Horizons` with <kbd>Ctrl</kbd> + <kbd>K</kbd> (<kbd>⌘</kbd> + <kbd>K</kbd> on Mac). The catalogue shows who can read each document. In this example the team has made *Horizons 2027* public.
+**Find it in Manage.** Search for `Horizons` with <kbd>Ctrl</kbd> + <kbd>K</kbd> (<kbd>⌘</kbd> + <kbd>K</kbd> on Mac). The catalogue shows who can read each document. In this example the team has made _Horizons 2027_ public.
 
 <picture>
   <source media="(max-width: 640px)" srcset="docs/screenshots/catalogue-mobile.webp">
   <img alt="Manage catalogue with Horizons 2027 marked Public, an internal report below it and a Read action for each document" src="docs/screenshots/catalogue.webp">
 </picture>
 
-**Review the page.** Choose **Read** next to *Horizons 2027*. In the reading room, a teammate asks, “Shall we use this cover for the printed edition too?” They post the comment to **Internal members**. Visitors can read the public presentation without seeing that conversation.
+**Review the page.** Choose **Read** next to _Horizons 2027_. In the reading room, a teammate asks, “Shall we use this cover for the printed edition too?” They post the comment to **Internal members**. Visitors can read the public presentation without seeing that conversation.
 
 <picture>
   <source media="(max-width: 640px)" srcset="docs/screenshots/room-mobile.webp">
@@ -24,7 +24,7 @@ Forge is a self-hosted workspace for HTML reports, slide decks and sites. Your M
 
 **Find an earlier revision.** Once you approve the update for the current audience, the agent publishes version 2 under the same slug. In the reading room, choose **Details**, then expand **Revisions** to find version 1. Selecting the title in the catalogue opens the same [details screen](docs/screenshots/detail.webp).
 
-To try this workflow without a Cloudflare account or deployment, open *After dusk: a shore walk* in the [local demo](examples/demo/README.md). It includes two revisions and an internal review thread.
+To try this workflow without a Cloudflare account or deployment, open _After dusk: a shore walk_ in the [local demo](examples/demo/README.md). It includes two revisions and an internal review thread.
 
 ## Optional public gallery
 
