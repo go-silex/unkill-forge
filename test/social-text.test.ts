@@ -138,6 +138,34 @@ it('keeps readable metadata when only the body is malformed', async () => {
   })
 })
 
+it('preserves an intentional replacement character even with malformed bytes elsewhere', async () => {
+  const content = '<title>Café �</title><meta name="description" content="The � character"><body>'
+  const file = await document(content)
+  const expected = { title: 'Café �', description: 'The � character' }
+  expect(await socialText(bucket, file)).toEqual(expected)
+  const bytes = new Uint8Array([...new TextEncoder().encode(content), 0xe9])
+  const sha256 = crypto.randomUUID()
+  await bucket.put(`blobs/${sha256}`, bytes)
+  expect(await socialText(bucket, { ...file, sha256, size: bytes.length })).toEqual(expected)
+})
+
+it('keeps the complete title characters before the 64 KiB boundary', async () => {
+  const prefix = '<title>First part'
+  const content = `${' '.repeat(64 * 1024 - prefix.length - 1)}${prefix}é continued</title>`
+  expect(await socialText(bucket, await document(content))).toEqual({ title: 'First part' })
+})
+
+it.each([
+  ['<option>Option</option>', { title: 'Report' }],
+  ['<textarea>Ambiguous</textarea>', {}],
+])('keeps metadata only after a successful parse of unlabeled HTML with %s', async (markup, expected) => {
+  const sha256 = crypto.randomUUID()
+  const html = `<title>Report</title><body>Café<select><template>${markup}</template></select>`
+  const bytes = Uint8Array.from(html, (c) => c.charCodeAt(0))
+  await bucket.put(`blobs/${sha256}`, bytes)
+  expect(await socialText(bucket, { sha256, type: 'text/html', size: bytes.length })).toEqual(expected)
+})
+
 it('uses UTF-8 when both charset labels are unknown and ignores late declarations', async () => {
   const file = await document(
     `<meta charset=unknown>${' '.repeat(1024)}<meta charset=windows-1252><title>Café</title>`,

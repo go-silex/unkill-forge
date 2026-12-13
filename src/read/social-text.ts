@@ -1,3 +1,4 @@
+import { Buffer, isUtf8 } from 'node:buffer'
 import { MIMEType } from 'node:util'
 import { openBlob, textSlice } from '../core/blobs'
 
@@ -16,8 +17,7 @@ const entities: Record<string, string> = {
 }
 
 function clean(value: string | undefined, limit: number): string | undefined {
-  // A decoding error invalidates this field, not other fields or the whole HTML prefix.
-  if (!value || value.includes('\ufffd')) return undefined
+  if (!value) return undefined
   const decoded = value.replace(/&(#(?:x[\da-f]+|\d+)|[a-z][\da-z]+);/gi, (original, entity: string) => {
     if (entity[0] !== '#') return Object.hasOwn(entities, entity) ? entities[entity] : original
     const hex = entity[1]?.toLowerCase() === 'x'
@@ -40,6 +40,17 @@ function decoderFor(label: string | null) {
   }
 }
 
+// Only the in-memory HTML parser is optional. R2 reads and cover lookups must
+// still propagate failures, and a failed parse must not expose partial metadata.
+async function parseHtml(parser: HTMLRewriter, input: Response) {
+  try {
+    await parser.transform(input).body?.pipeTo(new WritableStream())
+    return true
+  } catch {
+    return false
+  }
+}
+
 // Only inspect declarations if the transport provided no usable charset. Parse tags
 // rather than searching raw text: comments and script strings can contain sample markup.
 async function declaredDecoder(bytes: Uint8Array<ArrayBuffer>): Promise<TextDecoder | null> {
@@ -59,20 +70,29 @@ async function declaredDecoder(bytes: Uint8Array<ArrayBuffer>): Promise<TextDeco
       if (decoder?.encoding === 'x-user-defined') decoder = new TextDecoder('windows-1252')
     },
   })
-  await scan.transform(new Response(bytes.subarray(0, 1024))).body?.pipeTo(new WritableStream())
-  return decoder
+  return (await parseHtml(scan, new Response(bytes.subarray(0, 1024)))) ? decoder : null
 }
 
-// A BOM takes precedence over the stored Content-Type. Keep the common UTF-8 path
-// in bytes; transcode only when the page actually uses another encoding.
-async function htmlSource(bytes: Uint8Array<ArrayBuffer>, type: string) {
-  if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) return new Response(bytes.subarray(3))
-  if (bytes[0] === 0xff && bytes[1] === 0xfe) return new Response(new TextDecoder('utf-16le').decode(bytes))
-  if (bytes[0] === 0xfe && bytes[1] === 0xff) return new Response(new TextDecoder('utf-16be').decode(bytes))
-
+async function htmlDecoder(bytes: Uint8Array<ArrayBuffer>, type: string) {
+  if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) return null
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder('utf-16le')
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder('utf-16be')
   const charset = new MIMEType(type).params.get('charset')
-  const decoder = decoderFor(charset) ?? (await declaredDecoder(bytes))
-  return new Response(decoder && decoder.encoding !== 'utf-8' ? decoder.decode(bytes) : bytes)
+  return decoderFor(charset) ?? declaredDecoder(bytes)
+}
+
+// Only for a malformed UTF-8 prefix. Latin-1 maps each byte to a distinct code
+// point without changing HTML delimiters. Recover the exact bytes per field so
+// a bad byte in the body cannot invalidate a title or a literal U+FFFD.
+function decodeField(value: string, truncated = false) {
+  const bytes = Buffer.from(value, 'latin1')
+  try {
+    // At the read boundary, leave an incomplete final character unconsumed.
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes, { stream: truncated })
+  } catch (error) {
+    if (error instanceof TypeError) return undefined
+    throw error
+  }
 }
 
 export async function socialText(
@@ -84,7 +104,13 @@ export async function socialText(
     file.sha256,
     file.size > 0 ? { offset: 0, length: Math.min(file.size, MAX_HTML_BYTES) } : undefined,
   )
-  const source = await htmlSource(new Uint8Array(await blob.arrayBuffer()), file.type)
+  const bytes = new Uint8Array(await blob.arrayBuffer())
+  const decoder = await htmlDecoder(bytes, file.type)
+  const transcode = decoder && decoder.encoding !== 'utf-8'
+  const byteFields = !transcode && !isUtf8(bytes)
+  const source = new Response(
+    transcode ? decoder.decode(bytes) : byteFields ? Buffer.from(bytes.buffer).toString('latin1') : bytes,
+  )
   const metadata = new Map<string, string>()
   let pageTitle = ''
   let titleSeen = false
@@ -106,22 +132,30 @@ export async function socialText(
         )
           return
         const value = element.getAttribute('content')
-        if (value !== null && !metadata.has(key)) metadata.set(key, value)
+        if (value === null || metadata.has(key)) return
+        const field = byteFields ? decodeField(value) : value
+        if (field !== undefined) metadata.set(key, field)
       },
     })
     .on('title', {
       element(element) {
         collectingTitle = !inBody && !titleSeen && element.namespaceURI === 'http://www.w3.org/1999/xhtml'
-        if (collectingTitle) titleSeen = true
+        if (collectingTitle) {
+          titleSeen = true
+          element.onEndTag(() => {
+            collectingTitle = false
+          })
+        }
       },
       text(chunk) {
         if (collectingTitle) pageTitle += chunk.text
       },
     })
-  await rewriter.transform(source).body?.pipeTo(new WritableStream())
+  if (!(await parseHtml(rewriter, source))) return {}
+  const heading = byteFields ? decodeField(pageTitle, collectingTitle && file.size > bytes.length) : pageTitle
   const twitterTitle = clean(metadata.get('twitter:title'), MAX_TITLE)
   const twitterDescription = clean(metadata.get('twitter:description'), MAX_DESCRIPTION)
-  const title = clean(metadata.get('og:title'), MAX_TITLE) ?? twitterTitle ?? clean(pageTitle, MAX_TITLE)
+  const title = clean(metadata.get('og:title'), MAX_TITLE) ?? twitterTitle ?? clean(heading, MAX_TITLE)
   const description =
     clean(metadata.get('og:description'), MAX_DESCRIPTION) ??
     twitterDescription ??

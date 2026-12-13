@@ -102,6 +102,27 @@ it('retains the author’s platform-specific card copy and selects the image fro
   expect(tags.has('twitter:image')).toBe(false)
 })
 
+it('still returns a card and current cover for markup the strict parser rejects', async () => {
+  const { send, call } = await fixture()
+  const content = '<title>Partial</title><select><template><textarea>Ambiguous</textarea></template></select>'
+  await call('publish', {
+    slug: 'fallback-report',
+    mode: 'replace',
+    files: [
+      { path: 'index.html', content },
+      { path: 'og.png', content: png, encoding: 'base64' },
+    ],
+  })
+  const { url } = await call('create_share_link', { slug: 'fallback-report' })
+  const response = await send(url, { headers: { 'User-Agent': whatsapp } })
+  expect(response.status).toBe(200)
+  const tags = metadata(await response.text())
+  expect(tags.get('og:title')).toBe('fallback report')
+  expect(tags.get('twitter:card')).toBe('summary_large_image')
+  expect(new Uint8Array(await (await send(tags.get('og:image') as string)).arrayBuffer())).toEqual(pngBytes)
+  expect(await (await send(url)).text()).toBe(content)
+})
+
 it('leaves normal navigations, WhatsApp webviews and range responses byte-exact', async () => {
   const { send, call } = await fixture()
   await call('publish', {
