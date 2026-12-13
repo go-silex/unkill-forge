@@ -7,7 +7,8 @@ import { parseArgs } from 'node:util'
 // This is the amd64 manifest for playwright:v1.65.2-noble, matching @playwright/test.
 const image =
   'mcr.microsoft.com/playwright@sha256:3f936b2fe433744e8e63bb238a2659b9eb1fdd201d7aa65e4c43f2a84726f97c'
-const { values } = parseArgs({ options: { update: { type: 'boolean' } } })
+const { values } = parseArgs({ options: { update: { type: 'boolean' }, themes: { type: 'boolean' } } })
+if (values.update && values.themes) throw new Error('--themes and --update cannot be combined')
 const root = resolve(import.meta.dir, '..')
 const references = 'test/visual/references'
 const results = 'test-results'
@@ -31,6 +32,7 @@ const run = Bun.spawnSync(
     user,
     '-e',
     'HOME=/tmp',
+    ...(values.themes ? ['-e', 'FORGE_VISUAL_THEMES=1'] : []),
     '-w',
     '/work',
     '-v',

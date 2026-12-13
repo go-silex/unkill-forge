@@ -18,6 +18,7 @@
     "src/reading-room/browser",
     "test/browser",
     "test/visual/fixture.ts",
+    "test/visual/theme-checks.ts",
     "test/visual/*.spec.ts",
     "test/visual/playwright.config.ts"
   ]

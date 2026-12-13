@@ -27,6 +27,8 @@ export default defineConfig({
         ],
         test: {
           name: 'worker',
+          // Vitest otherwise replaces even raw stylesheet imports with empty strings.
+          css: { include: /\/examples\/themes\/[^/]+\/theme\.css/ },
           include: ['test/**/*.test.ts', ...(visualPort ? ['test/visual/worker.ts'] : [])],
           exclude: ['test/browser/**'],
         },

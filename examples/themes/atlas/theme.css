@@ -1,0 +1,38 @@
+/* Atlas: a clear civic interface with blue wayfinding. */
+:root {
+  --forge-font-sans: system-ui, sans-serif;
+  --forge-font-mono: ui-monospace, monospace;
+  --forge-page: light-dark(#f3f7fc, #101c2b);
+  --forge-surface: light-dark(#ffffff, #192a3d);
+  --forge-ink: light-dark(#172c43, #edf5ff);
+  --forge-muted: light-dark(#435b72, #b9c9da);
+  --forge-hairline: light-dark(#718596, #859caf);
+  --forge-accent: light-dark(#174f8b, #9bcaff);
+  --forge-on-accent: light-dark(#ffffff, #10243a);
+  --forge-link: light-dark(#174f8b, #a9d2ff);
+  --forge-danger: light-dark(#a12435, #ffb4bc);
+  --forge-focus: light-dark(#174f8b, #b7dcff);
+  --forge-radius: 0.375rem;
+  --forge-control-height: 44px;
+  --forge-space: 0.5rem;
+  --forge-text-small: 0.875rem;
+  --forge-text-base: 1rem;
+  --forge-text-heading: 1.125rem;
+  --forge-text-title: clamp(1.625rem, 4vw, 2.25rem);
+}
+
+.forge-tray {
+  border-inline-end: 3px solid var(--forge-link);
+}
+
+.forge-public-intro,
+.forge-detail__current,
+.forge-room__panel {
+  border-inline-start: 4px solid var(--forge-link);
+  padding-inline-start: calc(2 * var(--forge-space));
+}
+
+.forge-catalogue-title,
+.forge-gallery__title {
+  overflow-wrap: anywhere;
+}

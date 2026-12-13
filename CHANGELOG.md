@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Self-hosters can use the [Atlas, Press and Relay reference themes](examples/themes/README.md) to customise Forge pages with three distinct light and dark styles. Published artefact content is unchanged.
 - An empty catalogue points internal members to a first publication prompt on **Connect an agent** and tells external readers how to request access. Empty searches always offer **Clear filters**.
 
 ## v2.22.0 — 2026-12-13
