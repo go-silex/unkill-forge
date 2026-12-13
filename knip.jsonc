@@ -8,7 +8,6 @@
     "src/reading-room/browser/{audience,guest,panel,presenter,room}.ts"
   ],
   "project": ["**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}"],
-  // Supplied by the pinned Playwright image, not an npm dependency.
   "ignoreBinaries": ["openssl"],
   "treatConfigHintsAsErrors": true
 }
