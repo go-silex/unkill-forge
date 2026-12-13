@@ -1,0 +1,119 @@
+import { env } from 'cloudflare:test'
+import { expect, vi } from 'vitest'
+import { apiAccess, forgeTools } from '../audience-fixtures'
+import { admin, Browser, type Handle, manage, read, runtime } from '../http'
+import { mockProvider } from '../oidc'
+import horizonsHtml from './horizons.html?raw'
+import horizonsImage from './horizons.jpg?inline'
+import type { Mode } from './protocol'
+import terrainImage from './terrain.jpg?inline'
+
+const theme = {
+  fetch(request: Request) {
+    if (new URL(request.url).pathname !== '/theme.css') return new Response(null, { status: 404 })
+    return new Response(
+      ':root{--forge-font-sans:monospace;--forge-text-title:29px}.forge-content{padding:13px}.forge-room__panel{border-inline-start:5px solid red}',
+      { headers: { 'content-type': 'text/css' } },
+    )
+  },
+}
+
+const image = (content: string) => ({
+  path: 'og.jpg',
+  content: content.replace(/^data:image\/jpeg;base64,/, ''),
+  encoding: 'base64' as const,
+})
+
+export async function scenario() {
+  const common = { FORGE_NAME: 'Forge', MAX_INLINE_BYTES: '500000' }
+  const transports = {
+    default: runtime({ ...common, PUBLIC_INDEX: 'true' }),
+    off: runtime({ ...common, PUBLIC_INDEX: 'false' }),
+    themed: runtime({ ...common, PUBLIC_INDEX: 'true', THEME: theme }),
+  }
+  let mode: Mode = 'default'
+  const send: Handle = (path, init) => transports[mode](path, init)
+  const start = Date.UTC(2026, 0, 15, 12)
+  vi.setSystemTime(start)
+  const owner = await mockProvider().signedIn(send, admin, { userinfo: { name: 'Léa Martin' } })
+  const visitor = new Browser(send)
+
+  async function seed() {
+    const call = forgeTools(send, await apiAccess(owner))
+    let tick = 0
+    async function publish(
+      slug: string,
+      title: string,
+      tag: string,
+      files: { path: string; content: string; encoding?: 'base64' }[],
+      expectedRevision = 0,
+    ) {
+      vi.setSystemTime(start + ++tick * 1000)
+      expect(
+        await call('publish', {
+          slug,
+          title,
+          tags: [tag],
+          mode: 'replace',
+          expectedRevision,
+          audience: { internalAccess: 'reader' },
+          files,
+        }),
+      ).toMatchObject({ revision: expectedRevision + 1, url: `${read}/a/${slug}/` })
+    }
+    async function makePublic(slug: string) {
+      expect(await call('set_visibility', { slug, visibility: 'public' })).toEqual({ visibility: 'public' })
+    }
+
+    await publish('field-notes', 'Field notes', 'notes', [
+      {
+        path: 'index.html',
+        content: '<!doctype html><html lang="en"><title>Field notes</title><h1>Field notes</h1></html>',
+      },
+    ])
+    await makePublic('field-notes')
+    await publish('terrain', 'Carnet de terrain', 'research', [
+      {
+        path: 'index.html',
+        content:
+          '<!doctype html><html lang="fr"><head><title>Carnet de terrain</title><meta property="og:image" content="og.jpg"></head><body><h1>Carnet de terrain</h1></body></html>',
+      },
+      image(terrainImage),
+    ])
+    await makePublic('terrain')
+    await publish('rapport-t3', 'Rapport trimestriel', 'finance', [
+      {
+        path: 'index.html',
+        content:
+          '<!doctype html><html lang="fr"><title>Rapport trimestriel</title><h1>Rapport trimestriel</h1></html>',
+      },
+    ])
+    const horizonsFiles = [{ path: 'index.html', content: horizonsHtml }, image(horizonsImage)]
+    await publish('horizons-2027', 'Horizons 2027', 'strategy', [
+      { path: 'index.html', content: '<h1>Draft</h1>' },
+    ])
+    await makePublic('horizons-2027')
+    await publish('horizons-2027', 'Horizons 2027', 'strategy', horizonsFiles, 1)
+    const comment = await call('add_comment', {
+      slug: 'horizons-2027',
+      scope: 'internal',
+      body: 'The new opening works well.',
+    })
+    expect(comment).toMatchObject({ scope: 'internal', revision: 2 })
+    // D1 timestamps comments with unixepoch(), independently of the Worker clock.
+    const { DB } = env as typeof env & { DB: D1Database }
+    await DB.prepare('UPDATE comments SET created_at = ? WHERE id = ?')
+      .bind(start + 60_000, comment.id)
+      .run()
+    vi.setSystemTime(start + 120_000)
+  }
+
+  async function request(selected: Mode, url: URL, init: RequestInit): Promise<Response> {
+    if (url.origin !== manage && url.origin !== read)
+      throw new Error(`Unexpected visual scenario origin: ${url.origin}`)
+    mode = selected
+    return (url.origin === manage ? owner : visitor).request(url, init)
+  }
+
+  return { seed, request }
+}

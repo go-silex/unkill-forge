@@ -1,0 +1,42 @@
+import { env } from 'cloudflare:test'
+import { Buffer } from 'node:buffer'
+import { it } from 'vitest'
+import { setupStorage } from '../http'
+import { setupOidc } from '../oidc'
+import type { Command, Reply } from './protocol'
+import { scenario } from './scenario'
+
+setupStorage()
+setupOidc()
+
+// Only the visual project starts this loop. Each POST answers the previous command
+// and waits for the next one, keeping a single isolated Worker fixture alive.
+it('serves the browser journey', async () => {
+  const port = (env as typeof env & { VISUAL_PORT: number }).VISUAL_PORT
+  const exchange = fetch.bind(globalThis) // before the test identity provider installs its fetch handler
+  const forge = await scenario()
+  let reply: Reply | null = null
+  for (;;) {
+    const response = await exchange(`http://127.0.0.1:${port}/`, {
+      method: 'POST',
+      body: JSON.stringify(reply),
+    })
+    const command = await response.json<Command>()
+    if (command.op === 'stop') break
+    if (command.op === 'seed') {
+      await forge.seed()
+      reply = null
+      continue
+    }
+    const { mode, url, method, headers, body } = command
+    const result = await forge.request(mode, new URL(url), { method, headers, body })
+    const outgoing = Object.fromEntries(result.headers)
+    // The test Browser jars, not Chromium, carry the two origins' synthetic cookies.
+    delete outgoing['set-cookie']
+    reply = {
+      status: result.status,
+      headers: outgoing,
+      body: Buffer.from(await result.arrayBuffer()).toString('base64'),
+    }
+  }
+}, 60_000)

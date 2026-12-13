@@ -2,8 +2,11 @@ import { cloudflareTest, readD1Migrations } from '@cloudflare/vitest-plugin'
 import { defineConfig } from 'vitest/config'
 import coverageScope from './config/coverage-scope.json' with { type: 'json' }
 
+const visualPort = Number(process.env.FORGE_VISUAL_PORT)
+
 export default defineConfig({
   test: {
+    ...(visualPort && { fsModuleCache: false }),
     projects: [
       {
         plugins: [
@@ -15,11 +18,18 @@ export default defineConfig({
               d1Databases: ['DB'],
               r2Buckets: ['BLOBS'],
               kvNamespaces: ['OAUTH_KV'],
-              bindings: { TEST_MIGRATIONS: await readD1Migrations('./migrations') },
+              bindings: {
+                TEST_MIGRATIONS: await readD1Migrations('./migrations'),
+                ...(visualPort && { VISUAL_PORT: visualPort }),
+              },
             },
           }),
         ],
-        test: { name: 'worker', include: ['test/**/*.test.ts'], exclude: ['test/browser/**'] },
+        test: {
+          name: 'worker',
+          include: ['test/**/*.test.ts', ...(visualPort ? ['test/visual/worker.ts'] : [])],
+          exclude: ['test/browser/**'],
+        },
       },
       {
         // Bun exercises the generated scripts; the same fixtures exercise instrumented TS here.

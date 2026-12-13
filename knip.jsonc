@@ -3,8 +3,11 @@
   "entry": [
     "scripts/*.test.ts",
     "scripts/pre-push-*.ts",
+    "test/visual/worker.ts",
+    "test/visual/playwright.config.ts",
     "src/reading-room/browser/{audience,guest,panel,presenter,room}.ts"
   ],
   "project": ["**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}"],
+  "ignoreBinaries": ["openssl"],
   "treatConfigHintsAsErrors": true
 }

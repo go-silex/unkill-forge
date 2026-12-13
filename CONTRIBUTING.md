@@ -106,6 +106,31 @@ Have someone other than the author review changes to the CI workflow,
 cooldown scripts, or exception list before merging; CI cannot enforce this
 independence on its own.
 
+## Browser references
+
+Run `bun run test:visual` after `bun install --frozen-lockfile` on Linux x86-64 with Docker.
+The first run pulls the pinned Playwright image. The test container has no external network:
+Chromium drives the actual Forge Worker in Vitest, with isolated storage, a local test identity,
+a fixed clock and two sample covers from the [README](README.md#inside-forge). No deployment,
+Cloudflare login or `.dev.vars` is needed. The image fixes Chromium, fonts and rendering libraries.
+Keep its version and manifest digest in `scripts/test-visual.ts` aligned with `@playwright/test`.
+
+The two journeys use English/light at 1366 × 900 and French/dark at 390 × 844. They compare
+the empty and populated catalogue, details, reading room, public gallery and index-off landing
+against `test/visual/references/`. Keyboard focus, filtering, access, Read, the actual document,
+overflow and [theme overrides](docs/self-hosting.md#css-classes) are checked separately.
+Keep the focused Worker and browser protocol tests; these journeys do not replace them.
+
+On a mismatch, open the failed **CI** run's **forge-visual** artifact (retained for seven days)
+or inspect `test-results/visual/` locally. Compare the expected, actual and diff PNGs. For a
+behaviour failure, inspect the failure screenshot and the assertion in the job log.
+Fix regressions without updating the references. For an intentional design change only:
+
+1. Reproduce the failure, then run `bun run test:visual --update` locally.
+2. Review each changed PNG at its native size against the agreed design on both viewports.
+3. Run `bun run test:visual` again without the flag. Commit the reviewed references with the
+   change and explain the visual differences in the PR. CI never updates the references.
+
 ## Schema changes
 
 - Add a new numbered SQL file in `migrations/`; never change a migration that may already have been applied. CI and pre-push compare `migrations/` with the base branch and refuse a changed, removed or renamed migration, or a new one that does not take the next number.

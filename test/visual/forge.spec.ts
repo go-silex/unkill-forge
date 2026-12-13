@@ -1,0 +1,152 @@
+import { expect, type Locator, type Page } from '@playwright/test'
+import { manage, read, test } from './fixture'
+
+async function noOverflow(page: Page) {
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth),
+  ).toBe(true)
+}
+
+async function onScreen(locator: Locator) {
+  await expect(locator).toBeVisible()
+  await expect(locator).toBeInViewport({ ratio: 1 })
+}
+
+async function screenshot(page: Page, name: string) {
+  await noOverflow(page)
+  for (const frame of page.frames()) {
+    await frame.evaluate(async () => {
+      await document.fonts.ready
+      const visible = Array.from(document.images).filter((image) => {
+        const { width, top, bottom } = image.getBoundingClientRect()
+        return width > 0 && top < innerHeight && bottom > 0
+      })
+      await Promise.all(visible.map((image) => image.decode()))
+    })
+  }
+  await page.mouse.move(0, 0)
+  await expect(page).toHaveScreenshot(name)
+}
+
+test('visitor journeys across Manage and Read', async ({ page, forge }, testInfo) => {
+  const mobile = testInfo.project.name === 'mobile'
+  const catalogue = `${manage}/artefacts`
+  const title = 'Horizons 2027'
+  const detail = `${manage}/artefacts/horizons-2027`
+  const room = `${manage}/view/horizons-2027`
+
+  await page.goto(catalogue)
+  await expect(page.locator('html')).toHaveAttribute('lang', mobile ? 'fr' : 'en')
+  await expect(page.locator('[data-catalogue-results] .forge-empty')).toBeVisible()
+  await expect(page.locator('[data-catalogue-results] a[href="/connect"]')).toBeVisible()
+  await screenshot(page, 'empty.png')
+
+  await forge.seed()
+  await page.goto(catalogue)
+  const rows = page.locator('.forge-catalogue-table tbody tr')
+  await expect(page.locator('.forge-catalogue-title')).toHaveText([
+    title,
+    'Rapport trimestriel',
+    'Carnet de terrain',
+    'Field notes',
+  ])
+  if (mobile) {
+    await onScreen(rows.first().locator('.forge-catalogue-access'))
+    await onScreen(rows.first().locator('.forge-catalogue-action a'))
+  }
+
+  await page.keyboard.press('Control+k')
+  const focused = page.locator('.forge-catalogue-controls input[name="q"]')
+  await expect(focused).toBeFocused()
+  await onScreen(focused)
+  await expect(focused).toHaveCSS('outline-style', 'solid')
+  await expect(focused).not.toHaveCSS('outline-width', '0px')
+  await screenshot(page, 'catalogue.png')
+  await page.keyboard.type('Horizons')
+  await page.keyboard.press('Enter')
+  await expect(page.locator('.forge-catalogue-title')).toHaveText([title])
+  await expect(page.locator('[data-catalogue-results]')).not.toContainText('Rapport trimestriel')
+  await noOverflow(page)
+
+  // Visit Read before the reading room creates a Read-host session.
+  await page.goto(`${read}/?public=1`)
+  const cards = page.locator('.forge-panel--gallery .forge-gallery__card')
+  await expect(cards).toHaveCount(3)
+  await expect(cards.locator('.forge-gallery__title')).toHaveText([title, 'Carnet de terrain', 'Field notes'])
+  await expect(page.locator('body')).not.toContainText('Rapport trimestriel')
+  await expect(page.locator('.forge-panel--gallery .forge-tag-filter')).not.toContainText('finance')
+  await screenshot(page, 'gallery.png')
+  await page.locator('.forge-public-search select.forge-tag-filter').selectOption('strategy')
+  await page.locator('.forge-public-search button').click()
+  await expect(cards.locator('.forge-gallery__title')).toHaveText([title])
+  await noOverflow(page)
+  await cards.filter({ hasText: title }).click()
+  await expect(page).toHaveURL(`${read}/a/horizons-2027/`)
+  await expect(page.getByRole('heading', { name: 'Une année sur le terrain' })).toBeVisible()
+  await noOverflow(page)
+
+  forge.mode('off')
+  await page.goto(`${read}/?public=1`)
+  await expect(page.locator('.forge-panel--gallery')).toHaveCount(0)
+  await expect(page.locator('body')).not.toContainText(title)
+  await expect(page.locator(`a[href="${catalogue}"]`)).toBeVisible()
+  await screenshot(page, 'off.png')
+  forge.mode('default')
+
+  await page.goto(catalogue)
+  await rows.first().locator('.forge-catalogue-action a').click()
+  await expect(page).toHaveURL(/\/view\/horizons-2027/)
+  await expect(page.locator('#forge-room-status')).toHaveAttribute('data-state', 'ready')
+  await page.goto(catalogue)
+  await rows.first().locator('.forge-catalogue-title').click()
+  await expect(page).toHaveURL(detail)
+  await expect(page.locator('.forge-detail__current')).toContainText('2')
+  await expect(page.locator('.forge-detail__access')).toBeVisible()
+  await screenshot(page, 'detail.png')
+  const readAction = page.locator('.forge-detail__actions a').first()
+  if (mobile) {
+    await readAction.scrollIntoViewIfNeeded()
+    await onScreen(readAction)
+    const access = page.locator('.forge-detail__access summary')
+    await access.scrollIntoViewIfNeeded()
+    await onScreen(access)
+  }
+  await readAction.click()
+  await expect(page).toHaveURL(/\/view\/horizons-2027/)
+  await expect(page.locator('#forge-room-status')).toHaveAttribute('data-state', 'ready')
+  await expect(
+    page
+      .frameLocator('.forge-room__frame')
+      .frameLocator('#forge-guest-artefact')
+      .getByRole('heading', { name: 'Une année sur le terrain' }),
+  ).toBeVisible()
+  const panel = page.locator('.forge-room__panel')
+  await expect(panel.locator('.forge-comments__threads')).toContainText('The new opening works well.')
+  await expect(panel.locator('.forge-comments__threads time')).toHaveAttribute(
+    'datetime',
+    '2026-01-15T12:01:00.000Z',
+  )
+  const documentBox = await page.locator('.forge-room__document').boundingBox()
+  const panelBox = await panel.boundingBox()
+  expect(documentBox).not.toBeNull()
+  expect(panelBox).not.toBeNull()
+  if (documentBox && panelBox) {
+    if (mobile) expect(panelBox.y).toBeGreaterThanOrEqual(documentBox.y + documentBox.height)
+    else expect(panelBox.x).toBeGreaterThanOrEqual(documentBox.x + documentBox.width)
+  }
+  await page.evaluate(() => window.scrollTo(0, 0))
+  await screenshot(page, 'room.png')
+
+  forge.mode('themed')
+  await page.goto(`${read}/?public=1`)
+  const heading = page.locator('.forge-panel--gallery .forge-title')
+  await expect(heading).toHaveCSS('font-family', 'monospace')
+  await expect(heading).toHaveCSS('font-size', '29px')
+  await noOverflow(page)
+  await page.goto(room)
+  await expect(page.locator('#forge-room-status')).toHaveAttribute('data-state', 'ready')
+  await expect(page.locator('.forge-content')).toHaveCSS('padding-top', '13px')
+  await expect(page.locator('.forge-room__panel')).toHaveCSS('border-inline-start-width', '5px')
+  await expect(page.locator('.forge-room__panel')).toHaveCSS('border-inline-start-color', 'rgb(255, 0, 0)')
+  await noOverflow(page)
+})
