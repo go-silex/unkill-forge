@@ -223,7 +223,7 @@ const en = {
     catalogueClear: 'Clear filters',
     catalogueEmpty: 'No artefacts in your catalogue yet.',
     catalogueNothingShared:
-      'Nothing is available to you yet. Ask the owner to share the artefact with your group.',
+      'Nothing is available to you yet. Ask a Forge admin to add you to a group with access, or ask the owner for a reading link.',
     catalogueChanged: 'Your role or group memberships changed while you were browsing.',
     catalogueRestart: 'Return to the first page',
     visibility: 'Visibility',
@@ -579,7 +579,7 @@ const fr: typeof en = {
     catalogueClear: 'Effacer les filtres',
     catalogueEmpty: 'Votre catalogue est vide pour le moment.',
     catalogueNothingShared:
-      'Vous n’avez accès à aucun artefact pour le moment. Demandez au propriétaire de partager l’artefact avec votre groupe.',
+      'Vous n’avez accès à aucun artefact pour le moment. Demandez à un administrateur Forge de vous ajouter à un groupe autorisé, ou au propriétaire de vous envoyer un lien de lecture.',
     catalogueChanged: 'Votre rôle ou vos groupes ont changé pendant votre navigation.',
     catalogueRestart: 'Revenir à la première page',
     visibility: 'Visibilité',

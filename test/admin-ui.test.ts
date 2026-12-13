@@ -314,7 +314,7 @@ it('refuses every browser mutation without the manage origin and refuses insuffi
   expect(viewerConnect).not.toContain('id="first-publish"')
   expect(await html(publisher, '/connect')).toContain('id="first-publish"')
   const readerCatalogue = await html(viewer, '/artefacts')
-  expect(readerCatalogue).toContain('Ask the owner to share the artefact with your group.')
+  expect(readerCatalogue).toContain('ask the owner for a reading link')
   expect(readerCatalogue).not.toContain('<a href="/connect">Connect an agent</a>')
   expect(
     viewerConnect.match(/<a class="forge-account-menu__item" href="\/connect" aria-current="page">/g),
