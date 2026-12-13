@@ -14,6 +14,7 @@ import {
   admin,
   configuredEnv,
   createdBotId,
+  expectEntryBody,
   flashNavigation,
   type Handle,
   location,
@@ -1756,10 +1757,10 @@ it('serves private share links anonymously with relative subresources and thrott
     expect(root.headers.has('etag')).toBe(false)
     expect(root.headers.has('set-cookie')).toBe(false)
     const page = await root.text()
-    expect(page).toBe(html)
+    expectEntryBody(page, html)
     expect((await list())[0].lastUsedAt).toBe(now)
     clock.mockReturnValue(now + 59_999)
-    for (const [, path] of page.matchAll(/(?:href|src)="([^"]+)"/g)) {
+    for (const [, path] of html.matchAll(/(?:href|src)="([^"]+)"/g)) {
       const relative = new URL(path, url)
       expect(relative.href.startsWith(url)).toBe(true)
       const asset = await send(relative)
@@ -1785,7 +1786,7 @@ it('keeps the original share URL valid when a replacement moves the entry file',
   const slug = 'share-entry'
   await call('publish', { slug, mode: 'replace', files: [file('index.html', 'Original')] })
   const { id, url } = await call('create_share_link', { slug })
-  expect(await (await send(url)).text()).toBe('Original')
+  expectEntryBody(await (await send(url)).text(), 'Original')
   await call('publish', { slug, mode: 'replace', files: [file('docs/index.html', 'Replacement')] })
   expect(await call('get_share_link', { id })).toEqual({ url })
   const { url: newUrl } = await call('create_share_link', { slug })
@@ -1796,7 +1797,7 @@ it('keeps the original share URL valid when a replacement moves the entry file',
     expect(opened.headers.get('cache-control')).toBe('private, no-store')
     const entry = new URL(opened.headers.get('location') ?? '', root)
     expect(entry.href).toBe(`${root}docs/index.html?preview=1`)
-    expect(await (await send(entry)).text()).toBe('Replacement')
+    expectEntryBody(await (await send(entry)).text(), 'Replacement')
   }
 })
 
@@ -1969,7 +1970,7 @@ it('records at most one concurrent use and serves files even if tracking fails',
   try {
     const responses = await Promise.all([send(url), send(url)])
     expect(responses.map((response) => response.status)).toEqual([200, 200])
-    expect(await Promise.all(responses.map((response) => response.text()))).toEqual(['hello', 'hello'])
+    for (const response of responses) expectEntryBody(await response.text(), 'hello')
     expect(await db.prepare('SELECT COUNT(*) AS count FROM test_share_writes').first('count')).toBe(1)
     await db
       .prepare(`CREATE TRIGGER test_fail_share_write BEFORE UPDATE OF last_used_at ON share_links
@@ -1977,7 +1978,7 @@ it('records at most one concurrent use and serves files even if tracking fails',
       .run()
     const response = await send(failingUrl)
     expect(response.status).toBe(200)
-    expect(await response.text()).toBe('hello')
+    expectEntryBody(await response.text(), 'hello')
   } finally {
     clock.mockRestore()
   }
@@ -2013,7 +2014,7 @@ it('returns the same 404 for invalid, cross-artefact, deleted and revoked share 
   expect(active.headers.get('cache-control')).toBe('private, no-store')
   expect(active.headers.get('x-robots-tag')).toBe('noindex')
   expect(active.headers.has('etag')).toBe(false)
-  expect(await active.text()).toBe('hello')
+  expectEntryBody(await active.text(), 'hello')
   const other = await call('create_share_link', { slug: 'share-other' })
   const crossArtefact = await send(other.url.replace('/share-other/', `/${slug}/`))
   expect(crossArtefact.status).toBe(404)
@@ -2211,7 +2212,7 @@ it('renames paths directly across two renames and only redirects an active share
     )
     const target = await send(new URL(alias.headers.get('location') ?? '', share))
     expect(target.status).toBe(200)
-    expect(await target.text()).toBe('entry')
+    expectEntryBody(await target.text(), 'entry')
   }
   await call('revoke_share_link', { id: shareId })
   const missing = await send(`${read}/missing`)
@@ -2250,7 +2251,7 @@ it('matches the longest configured prefix, but a live slug wins even with no fil
   expect((await send(`${read}/a/alias/nested-like/file`)).headers.get('location')).toBe(
     '/a/redirect-live/nested-like/file',
   )
-  expect(await (await send(`${read}/a/redirect-live/`)).text()).toBe('redirect-live')
+  expectEntryBody(await (await send(`${read}/a/redirect-live/`)).text(), 'redirect-live')
   expect((await send(`${read}/a/redirect-live/missing`)).status).toBe(404)
   expect((await send(`${read}/s/redirect-live/not-a-valid-share-key/`)).status).toBe(404)
   expect(await call('rename_artefact', { slug: 'redirect-live', newSlug: 'reserved-only' })).toMatchObject({
@@ -2301,8 +2302,8 @@ it('soft-deletes canonical and share URLs, reserves the slug, and restores acces
     code: 'forbidden',
   })
   await restoreDeletedArtefact(core, member, slug)
-  expect(await (await send(`${read}/a/${slug}/`)).text()).toBe('hello')
-  expect(await (await send(url)).text()).toBe('hello')
+  expectEntryBody(await (await send(`${read}/a/${slug}/`)).text(), 'hello')
+  expectEntryBody(await (await send(url)).text(), 'hello')
   await call('delete_artefact', { slug })
   await db.prepare('UPDATE artefacts SET deleted_at = 1 WHERE slug = ?').bind(slug).run()
   await expect(restoreDeletedArtefact(core, member, slug)).rejects.toMatchObject({ code: 'conflict' })
@@ -2913,8 +2914,8 @@ it('removes root aliases on rename-back but preserves a nested admin alias throu
   expect(await call('rename_artefact', { slug: 'rename-away', newSlug: slug })).toEqual({
     url: `${read}/a/${slug}/`,
   })
-  expect(await (await send(`${read}/a/${slug}/`)).text()).toBe('hello')
-  expect(await (await send(url)).text()).toBe('hello')
+  expectEntryBody(await (await send(`${read}/a/${slug}/`)).text(), 'hello')
+  expectEntryBody(await (await send(url)).text(), 'hello')
   const alias = await send(url.replace(`/${slug}/`, '/rename-away/'))
   expect(alias.status).toBe(302)
   expect(new URL(alias.headers.get('location') ?? '', read).href).toBe(url)

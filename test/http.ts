@@ -34,6 +34,13 @@ export const navigation = { 'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Dest': 'doc
 export const flashNavigation = { ...navigation, 'Sec-Fetch-Site': 'same-origin' }
 export const api = { Accept: 'application/json' }
 export const jsonHeaders = { 'content-type': 'application/json' }
+
+export function expectEntryBody(html: string, original: string) {
+  expect(html).toMatch(/<meta\b[^>]*property=["']og:title["']/i)
+  // These fixtures have no author-supplied social fields. Nothing else should move.
+  expect(html.replace(/<meta\b[^>]*(?:property|name)=["'](?:og|twitter):[^>]+>/gi, '')).toBe(original)
+}
+
 const bindings = env as typeof env & { TEST_MIGRATIONS: D1Migration[]; DB: D1Database }
 
 export type Handle = (path: string | URL, init?: RequestInit) => Promise<Response>

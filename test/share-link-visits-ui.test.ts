@@ -6,6 +6,7 @@ import {
   admin,
   type Browser,
   configuredEnv,
+  expectEntryBody,
   flashNavigation,
   type Handle,
   navigation,
@@ -71,7 +72,7 @@ async function visit(send: Handle, url: string, country: string, host: string, b
     cf: { country },
   })
   expect(response.status).toBe(200)
-  expect(await response.text()).toBe(content)
+  expectEntryBody(await response.text(), content)
 }
 
 it('shows managers link totals, the last visit and the statistics link without the key', async () => {

@@ -3,7 +3,7 @@ import { expect, it } from 'vitest'
 import type { Env } from '../src/config'
 import { apiAccess, forgeTools } from './audience-fixtures'
 import { createGroup, groupFixture } from './groups-helpers'
-import { admin, read, runtime, setupStorage } from './http'
+import { admin, expectEntryBody, read, runtime, setupStorage } from './http'
 import { mockProvider, setupOidc } from './oidc'
 
 setupStorage()
@@ -117,7 +117,7 @@ it('keeps the previous audience until a revision commits and audits only success
       get: bucket.get.bind(bucket),
       async put(key: string, value: Uint8Array, options: R2PutOptions & { onlyIf: Headers | R2Conditional }) {
         expect(await own('get_artefact', { slug })).toMatchObject({ revision: 1, audience: first })
-        expect(await (await send(share.url)).text()).toBe('First body')
+        expectEntryBody(await (await send(share.url)).text(), 'First body')
         expect(await own('publish', { ...winner, audience: next })).toMatchObject({ revision: 2 })
         interleaved = true
         return bucket.put(key, value, options)
@@ -130,7 +130,7 @@ it('keeps the previous audience until a revision commits and audits only success
   ).toMatchObject({ error: 'conflict', currentRevision: 2 })
   expect(interleaved).toBe(true)
   expect(await own('get_artefact', { slug })).toMatchObject({ revision: 2, audience: next })
-  expect(await (await send(share.url)).text()).toBe('Winning body')
+  expectEntryBody(await (await send(share.url)).text(), 'Winning body')
   expect(await own('list_revisions', { slug })).toMatchObject({ revisions: [{ number: 2 }, { number: 1 }] })
 
   const path = 'index.html'
@@ -154,11 +154,11 @@ it('keeps the previous audience until a revision commits and audits only success
     }),
   ).toMatchObject({ error: 'invalid_input' })
   expect(await own('get_artefact', { slug })).toMatchObject({ revision: 2, audience: next })
-  expect(await (await send(share.url)).text()).toBe('Winning body')
+  expectEntryBody(await (await send(share.url)).text(), 'Winning body')
   expect(await own('publish', { ...withUpload, audience: { internalAccess: 'none' } })).toMatchObject({
     revision: 3,
   })
-  expect(await (await send(share.url)).text()).toBe('hello')
+  expectEntryBody(await (await send(share.url)).text(), 'hello')
   const preserved = { internalAccess: 'none', groups: next.groups }
   expect(await own('get_artefact', { slug })).toMatchObject({ revision: 3, audience: preserved })
   expect(

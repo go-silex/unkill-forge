@@ -219,20 +219,18 @@ export async function read(
       case 'serve': {
         const isPublic = 'public' in decision && decision.public === true
         const shareId = 'shareId' in decision ? decision.shareId : undefined
-        const varies =
+        const prefix =
           (isPublic || shareId !== undefined) && /^text\/html\s*(?:;|$)/i.test(decision.file.type)
-        if (varies) {
-          const card = await socialCard(request, url, runtime, decision)
-          if (card) return card
-        }
+            ? await socialCard(url, runtime, decision)
+            : undefined
         const served = await serveFile(
           request,
           runtime.env.BLOBS,
           decision.file,
           isPublic,
           config.allowIndexing,
+          prefix,
         )
-        if (varies && isPublic) served.headers.set('Vary', 'User-Agent')
         if (shareId !== undefined) countShareVisit(runtime, ctx, shareId, request, served)
         return served
       }
