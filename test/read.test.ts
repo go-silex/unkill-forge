@@ -601,6 +601,35 @@ it.each(['en', 'fr'] as const)(
   },
 )
 
+const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X+uoAAAAASUVORK5CYII='
+
+it('features only the first matching public document, with a cover and another result', async () => {
+  const { call, send } = await fixture(runtime({ PUBLIC_INDEX: 'true' }))
+  const cover = { path: 'og.png', encoding: 'base64', content: png }
+  const publish = async (slug: string, withCover: boolean) => {
+    vi.setSystemTime(Date.now() + 1_000)
+    await call('publish', {
+      slug,
+      title: slug,
+      mode: 'replace',
+      files: [{ path: 'index.html', content: 'Reading' }, ...(withCover ? [cover] : [])],
+    })
+    await call('set_visibility', { slug, visibility: 'public' })
+  }
+  const gallery = async (query = '') => (await send(`${read}/${query}`)).text()
+  await publish('journal-1', true)
+  expect(await gallery('?q=journal')).not.toContain('Read document')
+  await publish('journal-2', true)
+  await publish('notes', false)
+  expect(await gallery()).not.toContain('Read document')
+  const filtered = await gallery('?q=journal')
+  const cards = [...filtered.matchAll(/<a class="forge-gallery__card" href="([^"]+)"[^>]*>(.*?)<\/a>/gs)]
+  expect(cards.map(([, url]) => url)).toEqual([`${read}/a/journal-2/`, `${read}/a/journal-1/`])
+  expect(cards[0][2]).toContain('Read document')
+  expect(cards[1][2]).not.toContain('Read document')
+  expect(await gallery('?q=journal&view=list')).not.toContain('Read document')
+})
+
 it('serves current raster previews without exposing private artefacts or active content', async () => {
   const { send, idp, owner, call } = await fixture(
     runtime({
@@ -608,7 +637,6 @@ it('serves current raster previews without exposing private artefacts or active 
       AUTH_PROVIDERS: JSON.stringify([{ ...provider, autoJoin: false }]),
     }),
   )
-  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X+uoAAAAASUVORK5CYII='
   for (const slug of ['public', 'private'])
     await call('publish', {
       slug,

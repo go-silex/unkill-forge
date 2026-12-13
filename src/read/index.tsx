@@ -68,6 +68,7 @@ async function home(runtime: Runtime, url: URL, head: boolean, ctx: ExecutionCon
   const matches = filtered
     ? entries.filter((entry) => (!tag || entry.tags.includes(tag)) && matchesQuery(entry))
     : entries
+  const lead = view === 'grid' && matches.length > 1 && previews.has(matches[0].slug) ? matches[0] : undefined
   const viewParams = new URLSearchParams(q ? { q } : undefined)
   if (tag) viewParams.set('tag', tag)
   const clear = view === 'list' ? '/?view=list' : publicHome
@@ -89,8 +90,8 @@ async function home(runtime: Runtime, url: URL, head: boolean, ctx: ExecutionCon
           </header>
           <main class="forge-panel__body">
             <div class="forge-public-intro">
-              <h1 class="forge-title">{name}</h1>
-              <p class="forge-lead">{brand.landingText ?? t.read.landingLead}</p>
+              <h1 class="forge-title">{t.read.landingLead}</h1>
+              {brand.landingText && <p class="forge-lead">{brand.landingText}</p>}
             </div>
             <div class="forge-toolbar">
               <search class="forge-public-search">
@@ -148,7 +149,12 @@ async function home(runtime: Runtime, url: URL, head: boolean, ctx: ExecutionCon
                   title,
                   preview: previews.has(slug) ? slug : undefined,
                   detail: tags.length > 0 ? <TagChips tags={tags} /> : undefined,
-                  meta: time(config, updatedAt),
+                  meta: (
+                    <>
+                      {time(config, updatedAt)}
+                      {slug === lead?.slug && <span class="forge-gallery__read">{t.read.readDocument}</span>}
+                    </>
+                  ),
                 }))}
               />
             )}

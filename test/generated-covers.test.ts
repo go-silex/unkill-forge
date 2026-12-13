@@ -113,6 +113,7 @@ it('fills a missing gallery cover from the exact committed head without changing
   const gallery = await (await send(read)).text()
   expect(gallery).toContain('Coverless report')
   expect(gallery).not.toContain(`src="${preview}"`)
+  expect(await (await owner.request('/artefacts?view=list')).text()).not.toContain(`src="${preview}"`)
   expect((await send(publicPreview)).status).toBe(404)
   expect(await (await send(entryUrl)).text()).toBe(html)
 
@@ -139,6 +140,10 @@ it('fills a missing gallery cover from the exact committed head without changing
   ])
   expect(await (await send(read)).text()).toContain(`src="${preview}"`)
   expect(await (await owner.request('/artefacts?view=grid')).text()).toContain(`src="${preview}"`)
+  const list = await (await owner.request('/artefacts?view=list')).text()
+  expect(list).toContain(`src="${preview}"`)
+  expect(list).toContain(`href="/artefacts/${slug}"`)
+  expect(list).toContain(`aria-label="Read — Coverless report"`)
   await expectImage(await send(publicPreview), jpeg)
   const manageCover = await owner.request(preview, image)
   expect(manageCover.headers.get('Content-Disposition')).toBe('attachment')
@@ -259,6 +264,7 @@ it('rechecks live visibility, session policy and deletion when serving a generat
   expect((await send(publicPreview)).status).toBe(404)
   expect((await owner.request(preview, image)).status).toBe(404)
   expect(await (await owner.request('/artefacts?view=grid')).text()).not.toContain(`src="${preview}"`)
+  expect(await (await owner.request('/artefacts?view=list')).text()).not.toContain(`src="${preview}"`)
 })
 
 it('never serves the previous cover or an in-flight render after the head changes', async () => {
