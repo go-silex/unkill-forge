@@ -143,6 +143,8 @@ By default the read origin shows a sign-in action without a public catalogue. Se
 
 Both galleries use a supported raster preview from the current revision. You can supply a root-level `og.jpg`, `og.jpeg`, `og.png`, `og.webp` or `index.og.png` no larger than 1 MiB. A valid supplied preview always wins. To publish and verify the first private artefact, see [Connect and publish with MCP](mcp.md).
 
+WhatsApp and X previews of public HTML pages and active share links use the same cover, even when the public gallery is off. Set `<title>` and `<meta name="description">` near the top of the HTML. Until a cover is available, the card is text only. For a predictable image on the first share, supply a cover when publishing. Messaging services may keep their own copies [even after revocation](security.md#browser-origins-and-bearer-links).
+
 Manage shows access counts for catalogues of up to 1,000 live artefacts. The counts are catalogue-wide, not limited to search matches. Larger catalogues still offer the same filters, without counts.
 
 To generate missing covers for HTML artefacts after publication, add a [Browser Run binding](https://developers.cloudflare.com/browser-run/reference/wrangler/#bindings). Keep the separate cover trigger for retries and backfill:

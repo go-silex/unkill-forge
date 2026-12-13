@@ -8,6 +8,7 @@ import { galleryPreviewSlugs } from '../core/gallery-previews'
 import { galleryQueryLimit, gallerySearch } from '../core/gallery-search'
 import { readBoundSession } from '../core/handoffs'
 import { artefactPath, publicHome, sharePath } from '../core/read-path'
+import { socialCover, socialPrefix } from '../core/social-covers'
 import { time } from '../dates'
 import { Gallery, GalleryViews, galleryView } from '../gallery'
 import { DocumentHead } from '../head'
@@ -22,6 +23,7 @@ import { completeHandoff, handoffCallback, readSessionCookie, startHandoff } fro
 import { readHeaders, readRedirect as redirect } from './headers'
 import { documentResponse, handoffStatus, notFound, statusPage } from './pages'
 import { countShareVisit } from './share-visits'
+import { socialCard } from './social-card'
 
 const homeViewPaths = { path: '/', emptyPath: publicHome }
 
@@ -183,6 +185,15 @@ export async function read(
       return handoffStatus(config, common.notFound, 404, head)
     }
     if (request.method !== 'GET' && !head) return notFound(config)
+    if (url.pathname.startsWith(socialPrefix)) {
+      const cover = await socialCover(runtime, url.pathname, head)
+      if (!cover) return notFound(config, head)
+      const headers = readHeaders()
+      headers.set('Content-Security-Policy', "default-src 'none'; sandbox; frame-ancestors 'none'")
+      headers.set('Content-Type', cover.type)
+      headers.set('Content-Length', String(cover.size))
+      return new Response(cover.body, { headers })
+    }
     let decision: Awaited<ReturnType<typeof canonicalRead> | ReturnType<typeof shareRead>> | undefined
     if (url.pathname.startsWith('/s/')) {
       const target = sharePath(url.pathname)
@@ -207,9 +218,23 @@ export async function read(
     switch (decision?.kind) {
       case 'serve': {
         const isPublic = 'public' in decision && decision.public === true
-        const served = serveFile(request, runtime.env.BLOBS, decision.file, isPublic, config.allowIndexing)
-        if ('shareId' in decision) countShareVisit(runtime, ctx, decision.shareId, request, await served)
-        return await served
+        const shareId = 'shareId' in decision ? decision.shareId : undefined
+        const varies =
+          (isPublic || shareId !== undefined) && /^text\/html\s*(?:;|$)/i.test(decision.file.type)
+        if (varies) {
+          const card = await socialCard(request, url, runtime, decision)
+          if (card) return card
+        }
+        const served = await serveFile(
+          request,
+          runtime.env.BLOBS,
+          decision.file,
+          isPublic,
+          config.allowIndexing,
+        )
+        if (varies && isPublic) served.headers.set('Vary', 'User-Agent')
+        if (shareId !== undefined) countShareVisit(runtime, ctx, shareId, request, served)
+        return served
       }
       case 'slash':
         return redirect(`${url.pathname}/${url.search}`, 301)
