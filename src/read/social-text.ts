@@ -30,8 +30,8 @@ function clean(value: string | undefined, limit: number): string | undefined {
 
 export async function socialText(
   bucket: R2Bucket,
-  file: { sha256: string; size: number },
-): Promise<{ title?: string; description?: string }> {
+  file: { sha256: string; size: number; type: string },
+): Promise<{ title?: string; description?: string; twitterTitle?: string; twitterDescription?: string }> {
   const blob = await openBlob(
     bucket,
     file.sha256,
@@ -70,15 +70,24 @@ export async function socialText(
         if (collectingTitle) pageTitle += chunk.text
       },
     })
+  const source = new Response(blob.body, { headers: { 'Content-Type': file.type } })
+  let output: Response
+  try {
+    output = rewriter.transform(source)
+  } catch (error) {
+    // Unsupported character sets fail synchronously, before the parser reads the stream.
+    if (!(error instanceof Error && /encoding|charset/i.test(error.message))) throw error
+    await blob.body.cancel()
+    return {}
+  }
   // Drive the handlers without buffering a second copy of the input.
-  await rewriter.transform(new Response(blob.body)).body?.pipeTo(new WritableStream())
-  const title =
-    clean(metadata.get('og:title'), MAX_TITLE) ??
-    clean(metadata.get('twitter:title'), MAX_TITLE) ??
-    clean(pageTitle, MAX_TITLE)
+  await output.body?.pipeTo(new WritableStream())
+  const twitterTitle = clean(metadata.get('twitter:title'), MAX_TITLE)
+  const twitterDescription = clean(metadata.get('twitter:description'), MAX_DESCRIPTION)
+  const title = clean(metadata.get('og:title'), MAX_TITLE) ?? twitterTitle ?? clean(pageTitle, MAX_TITLE)
   const description =
     clean(metadata.get('og:description'), MAX_DESCRIPTION) ??
-    clean(metadata.get('twitter:description'), MAX_DESCRIPTION) ??
+    twitterDescription ??
     clean(metadata.get('description'), MAX_DESCRIPTION)
-  return { ...(title ? { title } : {}), ...(description ? { description } : {}) }
+  return { title, description, twitterTitle, twitterDescription }
 }

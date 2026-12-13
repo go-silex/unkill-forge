@@ -53,15 +53,15 @@ export async function socialCard(request: Request, url: URL, runtime: Runtime, e
         <meta property="og:description" content={description} />
         <meta property="og:url" content={address} />
         <meta name="twitter:card" content={image ? 'summary_large_image' : 'summary'} />
-        <meta name="twitter:title" content={title} />
-        <meta name="twitter:description" content={description} />
+        <meta name="twitter:title" content={text.twitterTitle ?? title} />
+        <meta name="twitter:description" content={text.twitterDescription ?? description} />
         {image && (
           <>
             <meta property="og:image" content={image.url} />
             <meta property="og:image:type" content={image.type} />
             <meta property="og:image:alt" content={title} />
             <meta name="twitter:image" content={image.url} />
-            <meta name="twitter:image:alt" content={title} />
+            <meta name="twitter:image:alt" content={text.twitterTitle ?? title} />
           </>
         )}
       </head>

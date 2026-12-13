@@ -85,6 +85,23 @@ it('serves current public card metadata and the exact supplied cover to preview 
   }
 })
 
+it('retains the author’s platform-specific card copy and selects the image from Forge', async () => {
+  const { send, call } = await fixture()
+  const content = `<head><meta property="og:title" content="Long headline">
+    <meta property="og:description" content="Long summary">
+    <meta name="twitter:title" content="Short headline">
+    <meta name="twitter:description" content="Short summary">
+    <meta name="twitter:image" content="https://elsewhere.example/cover.png"></head>`
+  await call('publish', { slug: 'news', mode: 'replace', files: [{ path: 'index.html', content }] })
+  const { url } = await call('create_share_link', { slug: 'news' })
+  const tags = metadata(await (await send(url, { headers: { 'User-Agent': twitter } })).text())
+  expect(tags.get('og:title')).toBe('Long headline')
+  expect(tags.get('og:description')).toBe('Long summary')
+  expect(tags.get('twitter:title')).toBe('Short headline')
+  expect(tags.get('twitter:description')).toBe('Short summary')
+  expect(tags.has('twitter:image')).toBe(false)
+})
+
 it('leaves normal navigations, WhatsApp webviews and range responses byte-exact', async () => {
   const { send, call } = await fixture()
   await call('publish', {
