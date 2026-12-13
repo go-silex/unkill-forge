@@ -1,9 +1,10 @@
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { createServer, type ServerResponse } from 'node:http'
-import { json } from 'node:stream/consumers'
-import { test as base } from '@playwright/test'
-import type { Command, Mode, Reply } from './protocol'
+import { createServer as createHttpsServer } from 'node:https'
+import { json, text } from 'node:stream/consumers'
+import { test as base, expect } from '@playwright/test'
+import { type Command, httpsPort, type Mode, type Reply } from './protocol'
 
 export const manage = 'https://manage.forge.example'
 export const read = 'https://read.forge.example'
@@ -53,47 +54,48 @@ async function startWorker() {
 }
 
 export const test = base.extend<{ forge: Forge }>({
-  forge: async ({ context, page }, use) => {
-    // Playwright routes only see the first URL in a redirect chain. The room
-    // navigates Manage → Read → Manage; serve every hop to Chromium itself.
-    const client = await context.newCDPSession(page)
-    const { frameTree } = await client.send('Page.getFrameTree')
+  forge: async ({ page }, use) => {
+    // Serve both origins over loopback. Chromium handles redirects, cancellation
+    // and Fetch Metadata as it would on the deployed pages.
+    const pem = execFileSync(
+      'openssl',
+      [
+        'req',
+        '-x509',
+        '-newkey',
+        'ec',
+        '-pkeyopt',
+        'ec_paramgen_curve:prime256v1',
+        '-noenc',
+        '-subj',
+        '/CN=*.forge.example',
+        '-keyout',
+        '-',
+      ],
+      { stdio: ['ignore', 'pipe', 'ignore'] },
+    )
     const worker = await startWorker()
-    const origins = new Map<string, string>()
     let mode: Mode = 'default'
-    try {
-      client.on('Fetch.requestPaused', async ({ requestId, request, resourceType, frameId }) => {
-        const { url, method, postData } = request
-        const { origin } = new URL(url)
-        if (origin !== manage && origin !== read) throw new Error(`Unexpected browser origin: ${origin}`)
-        const headers = new Headers(request.headers)
-        headers.delete('cookie')
-        // Chromium can omit fetch metadata on intercepted requests.
-        if (resourceType === 'Document') {
-          origins.set(frameId, origin)
-          headers.set('Sec-Fetch-Mode', 'navigate')
-          headers.set('Sec-Fetch-Dest', frameId === frameTree.frame.id ? 'document' : 'iframe')
-        } else if (resourceType === 'Image') {
-          headers.set('Sec-Fetch-Dest', 'image')
-          headers.set('Sec-Fetch-Site', origins.get(frameId) === origin ? 'same-origin' : 'cross-origin')
-        }
-        const result = await worker.send({
-          op: 'request',
-          mode,
-          url,
-          method,
-          headers: Object.fromEntries(headers),
-          body: postData ?? null,
-        })
-        if (!result) throw new Error('No Worker reply for browser request')
-        await client.send('Fetch.fulfillRequest', {
-          requestId,
-          responseCode: result.status,
-          responseHeaders: Object.entries(result.headers).map(([name, value]) => ({ name, value })),
-          body: result.body,
-        })
+    const server = createHttpsServer({ key: pem, cert: pem }, async (request, response) => {
+      const headers: Record<string, string> = {}
+      for (const [name, value] of Object.entries(request.headers)) {
+        if (typeof value === 'string' && name !== 'cookie') headers[name] = value
+      }
+      const result = await worker.send({
+        op: 'request',
+        mode,
+        url: `https://${headers.host}${request.url}`,
+        method: request.method ?? 'GET',
+        headers,
+        body: request.method === 'POST' ? await text(request) : null,
       })
-      await client.send('Fetch.enable')
+      if (!result) throw new Error('No Worker reply for browser request')
+      response.writeHead(result.status, result.headers)
+      response.end(Buffer.from(result.body, 'base64'))
+    })
+    try {
+      server.listen(httpsPort, '127.0.0.1')
+      await once(server, 'listening')
       await use({
         async seed() {
           await worker.send({ op: 'seed' })
@@ -102,8 +104,10 @@ export const test = base.extend<{ forge: Forge }>({
           mode = value
         },
       })
+      expect(await page.pageErrors()).toEqual([])
     } finally {
-      await client.detach()
+      server.close()
+      server.closeAllConnections()
       await worker.stop()
     }
   },

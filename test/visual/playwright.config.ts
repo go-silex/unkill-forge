@@ -1,4 +1,5 @@
 import { defineConfig } from '@playwright/test'
+import { httpsPort } from './protocol'
 
 export default defineConfig({
   testMatch: 'forge.spec.ts',
@@ -10,6 +11,8 @@ export default defineConfig({
   snapshotPathTemplate: '{testDir}/references/{projectName}/{arg}{ext}',
   updateSnapshots: 'none',
   use: {
+    launchOptions: { args: [`--host-resolver-rules=MAP *.forge.example 127.0.0.1:${httpsPort}`] },
+    ignoreHTTPSErrors: true, // Ephemeral local certificate; the container only has loopback.
     serviceWorkers: 'block',
     screenshot: 'only-on-failure',
     timezoneId: 'UTC',

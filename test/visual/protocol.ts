@@ -1,3 +1,6 @@
+// One browser worker, inside a network-isolated container.
+export const httpsPort = 8443
+
 export type Mode = 'default' | 'off' | 'themed'
 export type Command =
   | { op: 'seed' }
