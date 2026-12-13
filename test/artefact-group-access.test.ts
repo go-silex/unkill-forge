@@ -2,7 +2,7 @@ import { env } from 'cloudflare:test'
 import { expect, it } from 'vitest'
 import { apiAccess, forgeTools, oauthAccess, signInToRead } from './audience-fixtures'
 import { addMember, createGroup, groupChange, groupFixture, page } from './groups-helpers'
-import { formValue, location, navigation, read, setupStorage } from './http'
+import { expectEntryBody, formValue, location, navigation, read, setupStorage } from './http'
 import { setupOidc } from './oidc'
 
 setupStorage()
@@ -177,7 +177,7 @@ it('gives an external group reader precisely its private artefact and keeps exis
   await checkGuest(false)
   expect(listed(await page(owner, catalogue('visibility=groups')))).toEqual([hidden])
   expect(listed(await page(owner, catalogue('visibility=shared')))).toEqual([hidden, slug])
-  expect(await (await send(share.url)).text()).toBe(content)
+  expectEntryBody(await (await send(share.url)).text(), content)
   const partnerGrant = 'partner-review reader'
   expect((await setAccess({ groups: partnerGrant, grantSnapshot: await grantSnapshot() })).status).toBe(303)
   await checkGuest(true)
@@ -199,7 +199,7 @@ it('gives an external group reader precisely its private artefact and keeps exis
   })
   await checkGuest(false)
   expect(listed(await page(guest.browser, catalogue('visibility=groups')))).toEqual([])
-  expect(await (await send(share.url)).text()).toBe(content)
+  expectEntryBody(await (await send(share.url)).text(), content)
   expect((await setAccess({ groups: partnerGrant, grantSnapshot: await grantSnapshot() })).status).toBe(303)
   await checkGuest(true)
 })
@@ -303,7 +303,7 @@ it('uses the highest live access and reserves transfer to the owner and admins',
       continue
     }
     const share = await call('create_share_link', { slug })
-    expect(await (await send(share.url)).text()).toBe('manager')
+    expectEntryBody(await (await send(share.url)).text(), 'manager')
     expect(await call('set_audience', { slug, internalAccess: 'editor' })).toMatchObject({
       internalAccess: 'editor',
     })

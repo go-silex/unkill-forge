@@ -6,6 +6,7 @@ import {
   admin,
   Browser,
   createdBotId,
+  expectEntryBody,
   flashNavigation,
   formValue,
   type Handle,
@@ -160,12 +161,12 @@ it('redirects slashless URLs and reads the current revision in exact, directory,
   expect(slash.status).toBe(301)
   expect(slash.headers.get('Location')).toBe('/a/public/?tab=latest')
   const checks = [
-    ['', '<h1>Public</h1>'],
     ['section', 'exact'],
     ['section/', 'directory'],
     ['only', 'extension only'],
     ['a%20b.txt', 'encoded'],
   ]
+  expectEntryBody(await (await send(publicUrl)).text(), '<h1>Public</h1>')
   for (const [path, body] of checks) expect(await (await send(publicUrl + path)).text()).toBe(body)
   await call('publish', { slug: 'public', mode: 'merge', files: [], delete: ['section'] })
   const directory = await send(`${publicUrl}section`)
@@ -181,7 +182,7 @@ it('redirects slashless URLs and reads the current revision in exact, directory,
     oldText: 'Public',
     newText: 'Edited',
   })
-  expect(await (await send(publicUrl)).text()).toBe('<h1>Edited</h1>')
+  expectEntryBody(await (await send(publicUrl)).text(), '<h1>Edited</h1>')
 })
 
 it('serves root icons without a session even when private artefacts require a handoff', async () => {
@@ -232,10 +233,11 @@ it('themes Forge-authored errors without altering served artefacts, redirects or
     })
     const original = await send(url)
     expect(actual.status, url).toBe(status)
-    expect(await actual.text()).toBe(body)
+    if (status === 200) expectEntryBody(await actual.text(), body)
+    else expect(await actual.text()).toBe(body)
     expect([...actual.headers]).toEqual([...original.headers])
     expect(actual.headers.has('Content-Language')).toBe(false)
-    expect(actual.headers.get('Vary')).toBe(url === publicUrl ? 'User-Agent' : null)
+    expect(actual.headers.get('Vary')).toBeNull()
     expect(actual.headers.has('Content-Security-Policy')).toBe(false)
   }
 
@@ -747,13 +749,13 @@ it('distinguishes anonymous, pending, internal, external and removed canonical r
       expect(await response.text()).toBe(await missing.text())
     }
     expect((await readBrowser.request(`${privateUrl}missing`)).status).toBe(404)
-    expect(await (await readBrowser.request(publicUrl)).text()).toBe('<h1>Public</h1>')
+    expectEntryBody(await (await readBrowser.request(publicUrl)).text(), '<h1>Public</h1>')
     expect((await owner.post(members, { action: 'remove', id })).status).toBe(303)
     await start(readBrowser)
-    expect(await (await readBrowser.request(publicUrl)).text()).toBe('<h1>Public</h1>')
+    expectEntryBody(await (await readBrowser.request(publicUrl)).text(), '<h1>Public</h1>')
   }
   for (const browser of [anonymous, pendingRead]) {
-    expect(await (await browser.request(publicUrl)).text()).toBe('<h1>Public</h1>')
+    expectEntryBody(await (await browser.request(publicUrl)).text(), '<h1>Public</h1>')
   }
 })
 
@@ -1098,7 +1100,7 @@ it('keeps guest and room access separate from share links and rechecks the live 
   expect((await send(`${read}/_forge/guest/public/`, { headers: navigation })).status).toBe(404)
   const link = (await call('create_share_link', { slug: 'private' }))?.url
   if (!link) throw new Error('Expected a share URL')
-  expect(await (await send(link, { headers: navigation })).text()).toBe('<h1>Private</h1>')
+  expectEntryBody(await (await send(link, { headers: navigation })).text(), '<h1>Private</h1>')
   expect((await send(`${link}_forge/guest/private/`, { headers: navigation })).status).toBe(404)
   expect((await owner.request(guest, { headers: navigation })).status).toBe(404)
 })
