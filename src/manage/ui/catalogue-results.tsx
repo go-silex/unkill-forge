@@ -39,7 +39,7 @@ export function CatalogueResults({
     badge: <AudienceBadges config={config} scope={entry.visibility} shared={entry.shared} t={t} />,
   }))
   return (
-    <div data-catalogue-feed={view}>
+    <div data-catalogue-panel={view} data-catalogue-feed={view}>
       <div data-catalogue-results="" tabindex={-1}>
         {!entries.length ? (
           <p class="forge-empty">

@@ -1,11 +1,12 @@
-export const catalogueScrollScriptSource = "'sha256-CpAd7pwvqzJ4Q3Q9fqCNjZLRMVpMpLic3qnqyTV5We4='"
+export const catalogueScrollScriptSource = "'sha256-8gFEtQ9t5k9TO+PUTo4bAJotRRgQ2LPpztsvA5aIJWU='"
 
 // The Manage CSP test hashes the exact script emitted in a catalogue response.
 export const catalogueScrollScript = `(() => {
   const form = document.querySelector('form.forge-catalogue-controls');
-  let feed = document.querySelector('[data-catalogue-feed]');
-  if (!form) return;
   const summary = document.querySelector('.forge-catalogue-summary');
+  let panel = document.querySelector('[data-catalogue-panel]');
+  if (!form || !panel || !summary) return;
+  const view = panel.dataset.cataloguePanel;
   let observer;
   let request;
   let timer;
@@ -17,7 +18,7 @@ export const catalogueScrollScript = `(() => {
     clearTimeout(timer);
     request?.abort();
     observer?.disconnect();
-    feed?.querySelector('[data-catalogue-results]')?.removeAttribute('aria-busy');
+    panel.querySelector('[data-catalogue-results]')?.removeAttribute('aria-busy');
   };
   const fetchPage = async (url, signal) => {
     const response = await fetch(url, { credentials: 'same-origin', mode: 'same-origin', redirect: 'manual', signal });
@@ -25,10 +26,10 @@ export const catalogueScrollScript = `(() => {
     return new DOMParser().parseFromString(await response.text(), 'text/html');
   };
   const watch = () => {
-    const results = feed.querySelector('[data-catalogue-results]');
-    const link = feed.querySelector('.forge-page-link');
+    const results = panel.querySelector('[data-catalogue-results]');
+    const link = panel.querySelector('.forge-page-link');
     if (!results || !link || !('IntersectionObserver' in window)) return;
-    const selector = feed.dataset.catalogueFeed === 'list' ? '.forge-table tbody' : '.forge-gallery';
+    const selector = view === 'list' ? '.forge-table tbody' : '.forge-gallery';
     const shown = new Map(Array.from(results.querySelectorAll('[data-artefact-id]'), (item) => [item.dataset.artefactId, item]));
     let busy = false;
     const watchedGeneration = generation;
@@ -46,7 +47,7 @@ export const catalogueScrollScript = `(() => {
         if (current !== generation) return;
         const incoming = page.querySelector('[data-catalogue-feed]');
         const content = incoming?.querySelector('[data-catalogue-results]');
-        if (!content || incoming.dataset.catalogueFeed !== feed.dataset.catalogueFeed) throw new Error();
+        if (!content || incoming.dataset.catalogueFeed !== view) throw new Error();
         const continuation = incoming.querySelector('.forge-page-link')?.getAttribute('href');
         if (continuation && new URL(continuation, next).href === next) throw new Error();
         const source = content.querySelector(selector);
@@ -100,28 +101,24 @@ export const catalogueScrollScript = `(() => {
     cancel();
     const url = filterUrl();
     if (!url) return;
-    const viewReturn = summary?.querySelector('input[name="return"]');
+    const viewReturn = summary.querySelector('input[name="return"]');
     const returnUrl = new URL(url);
     returnUrl.searchParams.delete('view');
     if (viewReturn) viewReturn.value = returnUrl.pathname + returnUrl.search;
     const current = generation;
     timer = setTimeout(async () => {
-      if (!feed) return location.assign(url.href);
       const controller = new AbortController();
       request = controller;
       try {
         const fetchUrl = new URL(url);
-        fetchUrl.searchParams.set('view', feed.dataset.catalogueFeed);
+        fetchUrl.searchParams.set('view', view);
         const page = await fetchPage(fetchUrl.href, controller.signal);
         if (current !== generation) return;
-        const incoming = page.querySelector('[data-catalogue-feed]');
+        const incoming = page.querySelector('[data-catalogue-panel]');
         const incomingSummary = page.querySelector('.forge-catalogue-summary');
         const incomingForm = page.querySelector('form.forge-catalogue-controls');
         const fields = (element) => Array.from(element.querySelectorAll('input:not([type="hidden"]), select'), (field) => field.tagName + ':' + field.name).join('|');
-        if (!incoming || !incomingSummary || !summary || !incomingForm || fields(form) !== fields(incomingForm)) throw new Error();
-        const count = summary.querySelector('[data-catalogue-count]');
-        const incomingCount = incomingSummary.querySelector('[data-catalogue-count]');
-        if (!count || !incomingCount) throw new Error();
+        if (!incoming || !incomingSummary || !incomingForm || fields(form) !== fields(incomingForm)) throw new Error();
         if (url.pathname + url.search !== location.pathname + location.search) history.pushState(null, '', url.pathname + url.search);
         const selects = form.querySelectorAll('select');
         const incomingSelects = incomingForm.querySelectorAll('select');
@@ -143,9 +140,13 @@ export const catalogueScrollScript = `(() => {
         const returnField = summary.querySelector('input[name="return"]');
         const incomingReturn = incomingSummary.querySelector('input[name="return"]');
         if (returnField && incomingReturn) returnField.value = incomingReturn.value;
-        feed.replaceWith(incoming);
-        feed = incoming;
-        count.textContent = incomingCount.textContent;
+        panel.replaceWith(incoming);
+        panel = incoming;
+        const count = summary.querySelector('[data-catalogue-count]');
+        const incomingCount = incomingSummary.querySelector('[data-catalogue-count]');
+        if (count && incomingCount) count.textContent = incomingCount.textContent;
+        else if (incomingCount) summary.querySelector('.forge-catalogue-views').before(incomingCount.parentElement);
+        else count?.parentElement.remove();
         watch();
       } catch {
         if (current === generation) location.assign(url.href);
@@ -166,8 +167,8 @@ export const catalogueScrollScript = `(() => {
   });
   form.addEventListener('submit', cancel);
   document.addEventListener('submit', (event) => {
-    if (event.target === summary?.querySelector('form.forge-catalogue-views')) cancel();
+    if (event.target === summary.querySelector('form.forge-catalogue-views')) cancel();
   });
   window.addEventListener('popstate', () => { cancel(); location.reload(); });
-  if (feed) watch();
+  watch();
 })();`

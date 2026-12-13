@@ -95,12 +95,14 @@ export async function cataloguePage(c: UiContext, session: BrowserSession, actor
         shown={changed ? undefined : artefacts.length}
       />
       {changed ? (
-        <Notice config={config} tone="info">
-          <p>{t('catalogueChanged')}</p>
-          <a class="forge-button" href={url(nextParams)}>
-            {t('catalogueRestart')}
-          </a>
-        </Notice>
+        <div data-catalogue-panel={view}>
+          <Notice config={config} tone="info">
+            <p>{t('catalogueChanged')}</p>
+            <a class="forge-button" href={url(nextParams)}>
+              {t('catalogueRestart')}
+            </a>
+          </Notice>
+        </div>
       ) : (
         <CatalogueResults
           artefacts={artefacts}

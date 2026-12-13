@@ -110,7 +110,36 @@ test('filters restart at the first page after membership changes', async ({ page
   await join.locator('select[name="memberId"]').selectOption({ index: 1 })
   await join.locator('button[value="add-member"]').click()
   await expect(join).toHaveCount(0)
-  await page.goto(new URL(continuation, manage).href)
+  const stale = new URL(continuation, manage).href
+  await page.goto(stale)
+  await expect(page.locator('[data-catalogue-feed]')).toHaveCount(0)
+  await expect(page.locator('[data-catalogue-count]')).toHaveCount(0)
+
+  // Resume typing while the first search is in flight, before the next debounce.
+  const started = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<void>()
+  await page.route(
+    (url) => url.pathname === '/artefacts' && url.searchParams.get('q') === 'Be',
+    async (route) => {
+      started.resolve()
+      await release.promise
+      await route.continue()
+    },
+    { times: 1 },
+  )
+  const search = page.locator('input[name="q"]')
+  await search.fill('Be')
+  await started.promise
+  await search.pressSequentially('ta')
+  release.resolve()
+  await expect(page.locator('.forge-catalogue-title')).toHaveText(['Beta brief'])
+  await expect(search).toHaveValue('Beta')
+  await expect(search).toBeFocused()
+  await expect(page.locator('[data-catalogue-count]')).toHaveText('1')
+  expect(params(page).get('q')).toBe('Beta')
+  expect(params(page).has('cursor')).toBe(false)
+
+  await page.goto(stale)
   await expect(page.locator('[data-catalogue-feed]')).toHaveCount(0)
   await page.locator('select[name="facet"]').first().selectOption('client-beta')
   await expect(page.locator('.forge-catalogue-title')).toHaveText(['Beta brief'])
