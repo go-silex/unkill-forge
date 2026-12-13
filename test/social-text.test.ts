@@ -70,3 +70,41 @@ it('reads the declared upload charset and omits text for an unsupported charset'
   expect(await socialText(bucket, file)).toEqual({ title: 'Café', description: '5 €' })
   expect(await socialText(bucket, { ...file, type: 'text/html; charset=unknown' })).toEqual({})
 })
+
+it('prefers a byte order mark over the transport, and the transport over conflicting meta', async () => {
+  const title = '<title>Café</title>'
+  const marked = await document(String.fromCharCode(0xfeff) + title)
+  expect(await socialText(bucket, { ...marked, type: 'text/html; charset=windows-1252' })).toEqual({
+    title: 'Café',
+  })
+  const unmarked = await document(`<meta charset=windows-1252>${title}`)
+  const type = 'text/html; note="test; charset=windows-1252"; charset="UTF-8"'
+  expect(await socialText(bucket, { ...unmarked, type })).toEqual({ title: 'Café' })
+  for (const littleEndian of [true, false]) {
+    const bytes = new Uint8Array((title.length + 1) * 2)
+    const view = new DataView(bytes.buffer)
+    view.setUint16(0, 0xfeff, littleEndian)
+    for (let i = 0; i < title.length; i++) view.setUint16(2 * (i + 1), title.charCodeAt(i), littleEndian)
+    const sha256 = crypto.randomUUID()
+    await bucket.put(`blobs/${sha256}`, bytes)
+    expect(await socialText(bucket, { sha256, type, size: bytes.length })).toEqual({ title: 'Café' })
+  }
+})
+
+it.each([
+  ['text/html', '<meta charset="windows-1252">'],
+  ['text/html; charset=unknown', '<META content="text/html; charset=iso-8859-1" http-equiv=Content-Type>'],
+])('resolves early HTML declarations when %s has no usable charset', async (type, declaration) => {
+  const prefix = `<!-- <meta charset=utf-8> --><script>"<meta charset=utf-8>"</script>${declaration}`
+  const bytes = Uint8Array.from(`${prefix}<title>Café</title>`, (c) => c.charCodeAt(0))
+  const sha256 = crypto.randomUUID()
+  await bucket.put(`blobs/${sha256}`, bytes)
+  expect(await socialText(bucket, { sha256, type, size: bytes.length })).toEqual({ title: 'Café' })
+})
+
+it('uses UTF-8 when both charset labels are unknown and ignores late declarations', async () => {
+  const file = await document(
+    `<meta charset=unknown>${' '.repeat(1024)}<meta charset=windows-1252><title>Café</title>`,
+  )
+  expect(await socialText(bucket, { ...file, type: 'text/html; charset=unknown' })).toEqual({ title: 'Café' })
+})
