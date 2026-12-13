@@ -4,7 +4,7 @@ import { shareLinkStats } from '../../core/share-link-stats'
 import { time } from '../../dates'
 import { messages } from '../../i18n'
 import { manageError } from '../access'
-import { artefactBrowser } from './admin-pages'
+import { artefactBrowser } from './admin-browser'
 import { page, pageLink } from './page'
 import { VisitStats, visitWindow } from './visit-stats'
 
