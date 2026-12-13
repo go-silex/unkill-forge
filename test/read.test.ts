@@ -235,7 +235,7 @@ it('themes Forge-authored errors without altering served artefacts, redirects or
     expect(await actual.text()).toBe(body)
     expect([...actual.headers]).toEqual([...original.headers])
     expect(actual.headers.has('Content-Language')).toBe(false)
-    expect(actual.headers.has('Vary')).toBe(false)
+    expect(actual.headers.get('Vary')).toBe(url === publicUrl ? 'User-Agent' : null)
     expect(actual.headers.has('Content-Security-Policy')).toBe(false)
   }
 

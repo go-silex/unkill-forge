@@ -90,7 +90,7 @@ async function resolveReadFile(db: D1Database, artefactId: string, revision: num
     .first<ArtefactFile>()
   if (!file) return { kind: 'not-found' } as const
   if (!directory && file.path === index) return { kind: 'slash' } as const
-  return { kind: 'serve', file } as const
+  return { kind: 'serve', artefactId, revision, file } as const
 }
 
 export async function shareRead(

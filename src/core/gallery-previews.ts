@@ -138,6 +138,30 @@ export async function galleryGeneratedCover(
       CROSS JOIN generated_covers AS c ON ${currentGeneratedCover}`)
     .bind(slug, scope === 'public' ? null : scope.id)
 
+  return readGenerated(select, head)
+}
+
+// For an already authorized, exact revision. An image probe needs only the supplied
+// file signature or the length of the generated JPEG, not the full image.
+export async function revisionCover(
+  { env: { DB: db, BLOBS: bucket } }: Runtime,
+  id: string,
+  revision: number,
+  head: boolean,
+) {
+  for (const file of await revisionCoverFiles(db, id, revision)) {
+    const body = await openCover(bucket, file, head)
+    if (body) return { type: file.type, size: file.size, body: head ? null : body }
+  }
+  const select = db
+    .prepare(`SELECT CASE WHEN ?3 THEN length(jpeg) ELSE jpeg END AS cover FROM generated_covers
+      WHERE artefact_id = ?1 AND revision = ?2 AND jpeg IS NOT NULL`)
+    .bind(id, revision, Number(head))
+  const generated = await readGenerated(select, head)
+  return generated && { type: 'image/jpeg', ...generated }
+}
+
+async function readGenerated(select: D1PreparedStatement, head: boolean) {
   if (head) {
     const size = await select.first<number>('cover')
     return size === null ? null : { size, body: null }

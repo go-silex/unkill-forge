@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Public HTML pages and active share links now show Open Graph and X cards to preview fetchers such as WhatsApp and X, including after a short-link redirect. Cards reuse the supplied or automatically generated cover of the current revision. A share's image URL stops working when that share is revoked; third parties may keep previously fetched copies.
+- Upgrade: no D1 migration, binding or configuration change.
+
 ## v2.21.2 — 2026-12-11
 
 - In Manage, managers can copy an active share link directly from the artefact’s share-link list without leaving the page. If the browser blocks clipboard access, the URL is shown for manual copying. The copy button in the link-creation notice also falls back to selecting the URL.
