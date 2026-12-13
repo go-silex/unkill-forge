@@ -2,14 +2,7 @@ import type { Runtime } from '../config'
 import { MAX_ARTEFACT_FILES } from '../settings'
 import { accessRankSql, activeInternalSql, requireArtefactAccess, requireMember } from './artefact-access'
 import { ArtefactError } from './artefact-error'
-import {
-  type Audience,
-  auditAudience,
-  checkGrantWrite,
-  type PreparedAudience,
-  prepareAudience,
-  replaceGroupGrants,
-} from './artefact-grants'
+import { type Audience, checkGrantWrite, prepareAudience } from './artefact-grants'
 import {
   type ArtefactHead,
   checkArtefactId,
@@ -31,8 +24,9 @@ import { blobText, contentType, MAX_TEXT_BYTES, storeBlobs } from './blobs'
 import { auditChange, type Member } from './index'
 import { trimLookahead } from './pagination'
 import { redirectPrefix } from './read-path'
-import { cacheRevisionEntries, computeRevisionEntry, entryUrl, type RevisionEntry } from './revision-entry'
-import { normaliseNotes, type RevisionNotesInput, type StoredNotes } from './revision-notes'
+import { commitRevision, revisionCommitConflict } from './revision-commit'
+import { computeRevisionEntry, entryUrl, type RevisionEntry } from './revision-entry'
+import { normaliseNotes, type RevisionNotesInput } from './revision-notes'
 
 export {
   type EligibleOwner,
@@ -112,190 +106,6 @@ function inlineBytes(file: InlineFile, remaining: number, limit: number): Uint8A
   return bytes
 }
 
-type Commit = {
-  id: string
-  slug: string
-  current: number
-  title?: string
-  tags?: string[]
-  audience?: PreparedAudience
-  message?: string
-  action: 'artefact.publish' | 'artefact.restore_revision' | 'artefact.notes'
-  detail: Record<string, unknown>
-  source?: number
-  carry?: string[]
-  newFiles?: File[]
-  uploaded?: { path: string; uploadId: string }[]
-  epoch?: number
-  notes?: StoredNotes | null
-}
-
-async function commitRevision(
-  { env: { DB: db }, config, onRevisionCommitted }: Runtime,
-  member: Member,
-  commit: Commit,
-  ctx?: ExecutionContext,
-) {
-  const { id, slug, current, title, message, action, detail } = commit
-  const { tags, audience, source, carry, newFiles, uploaded, epoch } = commit
-  const internalAccess = audience?.internalAccess ?? null
-  const groupsJson = audience?.groupsJson ?? null
-  const revision = current + 1
-  const now = Date.now()
-  const statements = []
-  if (current === 0) {
-    statements.push(
-      db
-        .prepare(
-          `INSERT INTO artefacts
-          (id, slug, title, visibility, current_revision, created_by, created_at, updated_at, owner_id)
-          VALUES (?1, CASE WHEN NOT EXISTS (
-            SELECT 1 FROM reserved_lifecycle_slugs WHERE slug = ?2
-          ) AND `.concat(activeInternalSql('?4'), ` THEN ?2 END, ?3, 'private', 0, ?4, ?5, ?5, ?4)`),
-        )
-        .bind(id, slug, title ?? slug, member.id, now),
-    )
-  }
-  // A failed guard aborts the entire batch via the NOT NULL constraint, before any files are inserted.
-  statements.push(
-    db
-      .prepare(
-        `INSERT INTO revisions (artefact_id, number, created_by, created_at, message)
-        VALUES (CASE WHEN EXISTS (
-          SELECT 1 FROM artefacts a WHERE a.id = ?1 AND a.slug = ?2 AND a.current_revision = ?3
-            AND a.deleted_at IS NULL AND `.concat(
-          accessRankSql('a', '?6'),
-          ` >= ?10
-        ) AND (?4 IS NULL OR ?4 = (SELECT epoch FROM blob_purge_epoch WHERE singleton = 1))
-        AND (?9 IS NULL OR EXISTS (SELECT 1 FROM revisions WHERE artefact_id = ?1 AND number = ?9))
-        THEN ?1 END, ?5, ?6, ?7, ?8)`,
-        ),
-      )
-      .bind(
-        id,
-        slug,
-        current,
-        epoch ?? null,
-        revision,
-        member.id,
-        now,
-        message ?? null,
-        source ?? null,
-        audience === undefined ? 2 : 3,
-      ),
-  )
-  if (source !== undefined) {
-    statements.push(
-      db
-        .prepare(`INSERT INTO files (artefact_id, revision, path, sha256, size, content_type)
-          SELECT artefact_id, ?, path, sha256, size, content_type FROM files
-          WHERE artefact_id = ? AND revision = ?`)
-        .bind(revision, id, source),
-    )
-  }
-  // Keep the number of statements and size of each bound JSON value bounded.
-  for (let start = 0; carry && start < carry.length; start += 512) {
-    statements.push(
-      db
-        .prepare(`INSERT INTO files (artefact_id, revision, path, sha256, size, content_type)
-          SELECT artefact_id, ?, path, sha256, size, content_type FROM files WHERE artefact_id = ? AND revision = ?
-          AND path IN (SELECT value FROM json_each(?))`)
-        .bind(revision, id, current, JSON.stringify(carry.slice(start, start + 512))),
-    )
-  }
-  for (let start = 0; newFiles && start < newFiles.length; start += 256) {
-    statements.push(
-      db
-        .prepare(`INSERT INTO files (artefact_id, revision, path, sha256, size, content_type)
-          SELECT ?, ?, json_extract(value, '$.path'), json_extract(value, '$.sha256'),
-            json_extract(value, '$.size'), json_extract(value, '$.type') FROM json_each(?)`)
-        .bind(id, revision, JSON.stringify(newFiles.slice(start, start + 256))),
-    )
-  }
-  for (let start = 0; uploaded && start < uploaded.length; start += 256) {
-    const chunk = JSON.stringify(uploaded.slice(start, start + 256))
-    // Missing, expired or consumed IDs abort the entire revision, including earlier chunks.
-    statements.push(
-      db
-        .prepare(`INSERT INTO files (artefact_id, revision, path, sha256, size, content_type)
-          SELECT ?, ?, json_extract(entry.value, '$.path'), u.sha256, u.size, u.content_type
-          FROM json_each(?) AS entry LEFT JOIN uploads AS u
-          ON u.upload_id = json_extract(entry.value, '$.uploadId')
-          AND u.path = json_extract(entry.value, '$.path')
-          AND u.slug = ? AND u.member_id = ? AND u.state = 'stored'
-          AND u.expires_at > unixepoch('subsec') * 1000`)
-        .bind(id, revision, chunk, slug, member.id),
-      db
-        .prepare(`UPDATE uploads SET state = 'consumed'
-          WHERE upload_id IN (SELECT json_extract(value, '$.uploadId') FROM json_each(?))`)
-        .bind(chunk),
-    )
-  }
-  if (commit.notes === undefined) {
-    statements.push(
-      db
-        .prepare(`INSERT INTO revision_notes (artefact_id, revision, global_md, slides_json)
-        SELECT artefact_id, ?, global_md, slides_json FROM revision_notes
-        WHERE artefact_id = ? AND revision = ?`)
-        .bind(revision, id, source ?? current),
-    )
-  } else if (commit.notes !== null) {
-    statements.push(
-      db
-        .prepare(`INSERT INTO revision_notes (artefact_id, revision, global_md, slides_json)
-        VALUES (?, ?, ?, ?)`)
-        .bind(id, revision, commit.notes.global, commit.notes.slidesJson),
-    )
-  }
-  if (audience && (internalAccess !== null || groupsJson !== null)) {
-    const audienceWrite = { id, actorId: member.id, now }
-    statements.push(auditAudience(db, audienceWrite, audience))
-    if (groupsJson !== null) statements.push(...replaceGroupGrants(db, audienceWrite, groupsJson))
-  }
-  statements.push(
-    db
-      .prepare(`UPDATE artefacts SET current_revision = ?, title = COALESCE(?, title),
-        internal_access = COALESCE(?, internal_access), updated_at = MAX(?, updated_at) WHERE id = ?`)
-      .bind(revision, title ?? null, internalAccess, now, id),
-    action === 'artefact.notes'
-      ? auditChange(db, now, member.id, action, { revision }, id)
-      : db
-          .prepare(`INSERT INTO audit_log (id, at, member_id, action, artefact_id, detail_json)
-          SELECT ?, ?, ?, ?, ?, json_set(?, '$.hasNotes',
-            json(CASE WHEN EXISTS (SELECT 1 FROM revision_notes WHERE artefact_id = ? AND revision = ?)
-              THEN 'true' ELSE 'false' END)) WHERE changes() = 1`)
-          .bind(
-            crypto.randomUUID(),
-            now,
-            member.id,
-            action,
-            id,
-            JSON.stringify({ revision, ...detail }),
-            id,
-            revision,
-          ),
-    ...(tags === undefined ? [] : replaceArtefactTags(db, id, slug, tags)),
-    db
-      .prepare(`DELETE FROM revisions WHERE artefact_id = ?1 AND number IN (
-        SELECT number FROM revisions WHERE artefact_id = ?1 AND number <= ?2 ORDER BY number LIMIT 2
-      )`)
-      .bind(id, revision - config.revisionRetention),
-    computeRevisionEntry(db, id, revision),
-  )
-  const entry = (await db.batch<RevisionEntry>(statements)).at(-1)
-  const path = entry?.results[0]?.path
-  if (!path) throw new Error('Committed revision has no entry file')
-  onRevisionCommitted?.(id, revision)
-  await cacheRevisionEntries(db, [{ id, revision, path }], ctx)
-  return { url: entryUrl(config.readOrigin, slug, path), revision }
-}
-
-function revisionCommitConflict(error: unknown) {
-  return /(?:NOT NULL constraint failed: revisions\.artefact_id|forge blob purge in progress)\b/.test(
-    diagnostic(error),
-  )
-}
-
 export async function restoreRevision(
   runtime: Runtime,
   member: Member,
@@ -328,7 +138,6 @@ export async function restoreRevision(
         current,
         source,
         action: 'artefact.restore_revision',
-        detail: { source },
       },
       ctx,
     )
@@ -451,7 +260,7 @@ export async function publish(
           audience,
           message: input.message,
           action: 'artefact.publish',
-          detail: { mode: input.mode, tags },
+          mode: input.mode,
           carry,
           newFiles,
           uploaded,
@@ -543,11 +352,9 @@ export async function editNotes(
         id: artefact.id,
         slug: input.slug,
         current: artefact.revision,
-        source: artefact.revision,
         notes,
         message: input.message,
         action: 'artefact.notes',
-        detail: {},
       },
       ctx,
     )
