@@ -144,7 +144,7 @@ export function AccessSettings({ config, artefact, path, t }: SettingsProps) {
   const { grantSnapshot } = artefact
   if (grantSnapshot === null) return null
   return (
-    <details class="forge-detail__disclosure">
+    <details class="forge-detail__disclosure forge-detail__access">
       <summary>{labels.manageAudience}</summary>
       <Action
         action="access"

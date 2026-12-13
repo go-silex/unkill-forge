@@ -69,6 +69,7 @@ export function CatalogueControls({
           <label>
             {t('tagFilter')}
             <input
+              class="forge-tag-filter"
               type="text"
               name="tag"
               value={tag}
