@@ -56,7 +56,9 @@ To switch examples, copy the chosen stylesheet to the same destination and redep
 
 ## Return to native styling
 
-Remove the `assets` configuration that supplies `THEME` from the selected deployment section and redeploy. Remove `BRAND.logo` and `BRAND.favicon` if configured: these require `THEME`. Remove any optional `schemeChoice` setting added for the example; keep unrelated `BRAND` fields as desired. Without the binding, Forge uses its bundled styles and marks. This does not change published artefact files or revisions.
+Remove the effective `assets` binding for `THEME`. For the root deployment, remove it from the root configuration. For a named deployment (`CLOUDFLARE_ENV`), check both `env.<name>.assets` and root `assets`: deleting only the override restores the inherited root theme. If other deployments need that root binding, use a separate private configuration for this deployment with neither binding.
+
+Remove `BRAND.logo` and `BRAND.favicon` if configured: these require `THEME`. Remove any optional `schemeChoice` setting added for the example; keep unrelated `BRAND` fields as desired. Redeploy the same target with the updated configuration. Without the binding, Forge uses its bundled styles and marks. This does not change published artefact files or revisions.
 
 ## Provenance and licences
 
