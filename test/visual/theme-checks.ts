@@ -24,17 +24,25 @@ export async function wrapped(locator: Locator) {
 }
 
 export async function focused(locator: Locator, page: Page) {
-  await page.keyboard.press('Tab')
-  await locator.focus()
+  // Bound the walk so a skipped or unreachable target fails without wrapping forever.
+  for (let step = 0; step < 40; step++) {
+    await page.keyboard.press('Tab')
+    if (await locator.evaluate((element) => element.matches(':focus-visible'))) break
+  }
   await expect(locator).toBeFocused()
+  await expect(locator).toBeInViewport()
   await expect(locator).toHaveCSS('outline-style', 'solid')
   await expect(locator).not.toHaveCSS('outline-width', '0px')
+  await contrast(locator, 'outline')
 }
 
-// Resolve the actual text and composited backgrounds, not the theme's declared tokens.
-export async function contrast(locator: Locator) {
+// Resolve the rendered colours against their composited backdrop, not declared tokens.
+export async function contrast(locator: Locator, target: 'text' | 'outline' = 'text') {
   await expect(locator).toBeVisible()
-  const ratio = await locator.evaluate((element) => {
+  const ratio = await locator.evaluate((element, target) => {
+    const ink = getComputedStyle(element)
+    if (target === 'outline' && (!element.matches(':focus-visible') || Number(ink.opacity) !== 1))
+      throw new Error('Expected a visible keyboard focus indicator')
     const canvas = document.createElement('canvas')
     canvas.width = canvas.height = 1
     const context = canvas.getContext('2d')
@@ -46,7 +54,9 @@ export async function contrast(locator: Locator) {
       return Array.from(context.getImageData(0, 0, 1, 1).data, (channel) => channel / 255)
     }
     const layers: number[][] = []
-    for (let node: Element | null = element; node; node = node.parentElement) {
+    // The Forge focus ring sits outside the control, on its parent's background.
+    const backdrop = target === 'outline' ? element.parentElement : element
+    for (let node: Element | null = backdrop; node; node = node.parentElement) {
       const style = getComputedStyle(node)
       if (style.backgroundImage !== 'none' || Number(style.opacity) !== 1)
         throw new Error('Contrast requires a solid, opaque text backdrop')
@@ -62,7 +72,7 @@ export async function contrast(locator: Locator) {
         b * alpha + background[2] * (1 - alpha),
       ]
     }
-    const [r, g, b, alpha] = color(getComputedStyle(element).color)
+    const [r, g, b, alpha] = color(target === 'outline' ? ink.outlineColor : ink.color)
     const foreground = [
       r * alpha + background[0] * (1 - alpha),
       g * alpha + background[1] * (1 - alpha),
@@ -77,8 +87,8 @@ export async function contrast(locator: Locator) {
     const a = luminance(foreground)
     const bkg = luminance(background)
     return (Math.max(a, bkg) + 0.05) / (Math.min(a, bkg) + 0.05)
-  })
-  expect(ratio).toBeGreaterThanOrEqual(4.5)
+  }, target)
+  expect(ratio).toBeGreaterThanOrEqual(target === 'outline' ? 3 : 4.5)
 }
 
 export async function readyForCapture(page: Page) {
@@ -100,10 +110,6 @@ export async function readyForCapture(page: Page) {
 }
 
 export async function capture(page: Page, theme: string, project: string, surface: string) {
-  await page.evaluate(() => {
-    if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
-    window.scrollTo(0, 0)
-  })
   await readyForCapture(page)
   await page.screenshot({
     path: `test-results/themes/${theme}/${project}/${surface}.png`,
