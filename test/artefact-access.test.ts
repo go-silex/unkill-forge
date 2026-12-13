@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { apiAccess, forgeTools, oauthAccess, signInToRead } from './audience-fixtures'
-import { admin, formValue, listedId, navigation, read, runtime, setupStorage } from './http'
+import { admin, expectEntryBody, formValue, listedId, navigation, read, runtime, setupStorage } from './http'
 import { mockProvider, setupOidc } from './oidc'
 
 setupStorage()
@@ -121,7 +121,7 @@ it('enforces live audience changes on the read origin, Manage, and existing MCP 
     shareLinks: [{ id: share.id, label: 'Review copy' }],
   })
   expect((await colleague.post(path, access('public', 'none'))).status).toBe(303)
-  expect(await (await send(canonical(slug))).text()).toBe('<h1>Edited release notes</h1>')
+  expectEntryBody(await (await send(canonical(slug))).text(), '<h1>Edited release notes</h1>')
   expect(await (await send(`${read}/?q=release`)).text()).toContain(`href="${canonical(slug)}"`)
   expect((await guest.request(path)).status).toBe(200)
   const publicMetadata = await external('get_artefact', { slug })
@@ -141,7 +141,7 @@ it('enforces live audience changes on the read origin, Manage, and existing MCP 
   expect(await external('set_artefact_tags', { slug, tags: ['denied'] })).toMatchObject({
     error: 'forbidden',
   })
-  expect(await (await send(share.url)).text()).toBe('<h1>Edited release notes</h1>')
+  expectEntryBody(await (await send(share.url)).text(), '<h1>Edited release notes</h1>')
 
   expect((await owner.post(path, access('private', 'none'))).status).toBe(303)
   expect(await external('publish', original)).toMatchObject({ error: 'forbidden' })
@@ -278,5 +278,5 @@ it('lets admins recover an inactive owner without broadening the artefact audien
     revision: 1,
     shareLinks: [{ id: share.id }],
   })
-  expect(await (await send(share.url)).text()).toBe(files()[0].content)
+  expectEntryBody(await (await send(share.url)).text(), files()[0].content)
 })

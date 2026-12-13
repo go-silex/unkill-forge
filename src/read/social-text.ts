@@ -1,6 +1,7 @@
 import { Buffer, isUtf8 } from 'node:buffer'
 import { MIMEType } from 'node:util'
 import { openBlob, textSlice } from '../core/blobs'
+import { headElements, metaKey } from './head-elements'
 
 const MAX_HTML_BYTES = 64 * 1024
 const MAX_TITLE = 200
@@ -74,11 +75,16 @@ async function declaredDecoder(bytes: Uint8Array<ArrayBuffer>): Promise<TextDeco
 }
 
 async function htmlDecoder(bytes: Uint8Array<ArrayBuffer>, type: string) {
-  if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) return null
-  if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder('utf-16le')
-  if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder('utf-16be')
-  const charset = new MIMEType(type).params.get('charset')
-  return decoderFor(charset) ?? declaredDecoder(bytes)
+  if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf)
+    return { decoder: null, bom: 3, declared: false }
+  if (bytes[0] === 0xff && bytes[1] === 0xfe)
+    return { decoder: new TextDecoder('utf-16le'), bom: 2, declared: false }
+  if (bytes[0] === 0xfe && bytes[1] === 0xff)
+    return { decoder: new TextDecoder('utf-16be'), bom: 2, declared: false }
+  const transport = decoderFor(new MIMEType(type).params.get('charset'))
+  if (transport) return { decoder: transport, bom: 0, declared: false }
+  const decoder = await declaredDecoder(bytes)
+  return { decoder, bom: 0, declared: decoder !== null }
 }
 
 // Only for a malformed UTF-8 prefix. Latin-1 maps each byte to a distinct code
@@ -95,67 +101,72 @@ function decodeField(value: string, truncated = false) {
   }
 }
 
-export async function socialText(
-  bucket: R2Bucket,
-  file: { sha256: string; size: number; type: string },
-): Promise<{ title?: string; description?: string; twitterTitle?: string; twitterDescription?: string }> {
+export type HtmlPrefix = {
+  bytes: Uint8Array<ArrayBuffer>
+  bom: number
+  encoding: string
+  declared: boolean
+}
+
+export async function readSocialHead(bucket: R2Bucket, file: { sha256: string; size: number; type: string }) {
   const blob = await openBlob(
     bucket,
     file.sha256,
     file.size > 0 ? { offset: 0, length: Math.min(file.size, MAX_HTML_BYTES) } : undefined,
   )
   const bytes = new Uint8Array(await blob.arrayBuffer())
-  const decoder = await htmlDecoder(bytes, file.type)
-  const transcode = decoder && decoder.encoding !== 'utf-8'
-  const byteFields = !transcode && !isUtf8(bytes)
-  const truncated = file.size > bytes.length
+  const { decoder, bom, declared } = await htmlDecoder(bytes, file.type)
+  const encoding = decoder?.encoding ?? 'utf-8'
+  const byteFields = encoding === 'utf-8' && !isUtf8(bytes)
+  // A byte order mark is transport data, not a text node starting an implicit body.
+  const text = await fields(bytes.subarray(bom), decoder, byteFields, file.size > bytes.length)
+  return { bytes, encoding, bom, declared, text }
+}
+
+async function fields(
+  bytes: Uint8Array<ArrayBuffer>,
+  decoder: TextDecoder | null,
+  byteFields: boolean,
+  truncated: boolean,
+): Promise<{ title?: string; description?: string; twitterTitle?: string; twitterDescription?: string }> {
   const source = new Response(
-    transcode
+    decoder && decoder.encoding !== 'utf-8'
       ? decoder.decode(bytes, { stream: truncated })
       : byteFields
-        ? Buffer.from(bytes.buffer).toString('latin1')
+        ? Buffer.from(bytes.buffer, bytes.byteOffset, bytes.length).toString('latin1')
         : bytes,
   )
   const metadata = new Map<string, string>()
   let pageTitle = ''
   let titleSeen = false
   let collectingTitle = false
-  let inBody = false
-  const rewriter = new HTMLRewriter()
-    .on('body', {
-      element() {
-        inBody = true
-      },
-    })
-    .on('meta', {
-      element(element) {
-        if (inBody) return
-        const key = (element.getAttribute('property') ?? element.getAttribute('name'))?.trim().toLowerCase()
-        if (
-          !key ||
-          !['og:title', 'twitter:title', 'og:description', 'twitter:description', 'description'].includes(key)
-        )
-          return
-        const value = element.getAttribute('content')
-        if (value === null || metadata.has(key)) return
-        const field = byteFields ? decodeField(value) : value
-        if (field !== undefined) metadata.set(key, field)
-      },
-    })
-    .on('title', {
-      element(element) {
-        collectingTitle = !inBody && !titleSeen && element.namespaceURI === 'http://www.w3.org/1999/xhtml'
-        if (collectingTitle) {
-          titleSeen = true
-          element.onEndTag(() => {
-            collectingTitle = false
-          })
-        }
-      },
-      text(chunk) {
-        if (collectingTitle) pageTitle += chunk.text
-      },
-    })
+  const rewriter = headElements(
+    (tag, inHead) => {
+      if (!inHead) return
+      if (tag.tagName === 'title' && !titleSeen) {
+        titleSeen = true
+        collectingTitle = true
+      }
+      if (tag.tagName !== 'meta') return
+      const key = metaKey(tag)
+      if (
+        !['og:title', 'twitter:title', 'og:description', 'twitter:description', 'description'].includes(key)
+      )
+        return
+      const value = tag.getAttribute('content')
+      if (value === null || metadata.has(key)) return
+      const field = byteFields ? decodeField(value) : value
+      if (field !== undefined) metadata.set(key, field)
+    },
+    undefined,
+    () => {
+      collectingTitle = false
+    },
+  ).on('title', {
+    text(chunk) {
+      if (collectingTitle) pageTitle += chunk.text
+    },
+  })
   if (!(await parseHtml(rewriter, source))) return {}
   const heading = byteFields ? decodeField(pageTitle, collectingTitle && truncated) : pageTitle
   const twitterTitle = clean(metadata.get('twitter:title'), MAX_TITLE)

@@ -1,9 +1,15 @@
-import { openBlob } from '../core/blobs'
+import { hexChecksum, openBlob } from '../core/blobs'
 import { readHeaders } from './headers'
 
 const encoder = new TextEncoder()
 
-async function representationTag(sha256: string, type: string) {
+type Prefix = { bytes: Uint8Array<ArrayBuffer>; consumed: number }
+
+async function representationTag(sha256: string, type: string, prefix?: Prefix) {
+  if (prefix) {
+    const hash = hexChecksum(await crypto.subtle.digest('SHA-256', prefix.bytes))
+    sha256 = `${sha256}.${prefix.consumed}.${hash}`
+  }
   const digest = await crypto.subtle.digest('SHA-256', encoder.encode(type))
   return `"${sha256}.${new DataView(digest).getUint32(0).toString(16).padStart(8, '0')}"`
 }
@@ -37,16 +43,51 @@ function singleRange(value: string | null, size: number) {
   return { offset, length: end - offset + 1 }
 }
 
+// Offsets on the wire refer to the rewritten prefix followed by the untouched blob tail.
+async function fileBody(
+  bucket: R2Bucket,
+  sha256: string,
+  length: number,
+  range?: { offset: number; length: number },
+  prefix?: Prefix,
+) {
+  if (!prefix) return (await openBlob(bucket, sha256, range)).body
+  const offset = range?.offset ?? 0
+  const first = prefix.bytes.subarray(offset, offset + length)
+  if (first.length === length) return first
+  const tail = await openBlob(bucket, sha256, {
+    offset: prefix.consumed + Math.max(0, offset - prefix.bytes.length),
+    length: length - first.length,
+  })
+  if (!first.length) return tail.body
+
+  const { readable, writable } = new FixedLengthStream(length)
+  const writer = writable.getWriter()
+  const lead = writer.write(first)
+  writer.releaseLock()
+  // The response must begin draining before the write can finish. pipeTo propagates
+  // a failed tail to the response and cancels the R2 stream on client disconnect.
+  void lead
+    .then(
+      () => tail.body.pipeTo(writable),
+      (error) => tail.body.cancel(error),
+    )
+    .catch(() => {})
+  return readable
+}
+
 export async function serveFile(
   request: Request,
   bucket: R2Bucket,
   file: { sha256: string; size: number; type: string },
   isPublic: boolean,
   allowIndexing: boolean,
+  prefix?: Prefix,
 ): Promise<Response> {
+  const size = file.size + (prefix ? prefix.bytes.length - prefix.consumed : 0)
   const headers = readHeaders(isPublic, isPublic && allowIndexing)
   headers.set('Accept-Ranges', 'bytes')
-  const tag = isPublic ? await representationTag(file.sha256, file.type) : null
+  const tag = isPublic ? await representationTag(file.sha256, file.type, prefix) : null
   if (tag) headers.set('ETag', tag)
   if (tag && matchesETag(request.headers.get('If-None-Match'), tag)) {
     headers.set('Content-Type', file.type)
@@ -55,17 +96,18 @@ export async function serveFile(
   const ifRange = request.headers.get('If-Range')
   const range =
     request.method === 'GET' && (!ifRange || ifRange === tag)
-      ? singleRange(request.headers.get('Range'), file.size)
+      ? singleRange(request.headers.get('Range'), size)
       : undefined
   if (range === null) {
-    headers.set('Content-Range', `bytes */${file.size}`)
+    headers.set('Content-Range', `bytes */${size}`)
     return new Response(null, { status: 416, headers })
   }
   headers.set('Content-Type', file.type)
-  headers.set('Content-Length', String(range?.length ?? file.size))
+  const length = range?.length ?? size
+  headers.set('Content-Length', String(length))
   if (range) {
-    headers.set('Content-Range', `bytes ${range.offset}-${range.offset + range.length - 1}/${file.size}`)
+    headers.set('Content-Range', `bytes ${range.offset}-${range.offset + length - 1}/${size}`)
   }
-  const body = request.method === 'HEAD' ? null : (await openBlob(bucket, file.sha256, range)).body
+  const body = request.method === 'HEAD' ? null : await fileBody(bucket, file.sha256, length, range, prefix)
   return new Response(body, { status: range ? 206 : 200, headers })
 }

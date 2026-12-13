@@ -7,6 +7,12 @@
 - Self-hosters can use the [Atlas, Press and Relay reference themes](examples/themes/README.md) to customise Forge pages with three distinct light and dark styles. Published artefact content is unchanged.
 - An empty catalogue points internal members to a first publication prompt on **Connect an agent** and tells external readers how to request access. Empty searches always offer **Clear filters**.
 
+## v2.22.1 — 2026-12-13
+
+- Link inspectors, WhatsApp, X and browsers now get the same page with Open Graph and X metadata, including through short links. Public and actively shared HTML entries use the current Forge cover without a new upload. Stored files and private canonical pages are unchanged.
+- Partial downloads and cache validators refer to the HTML as served, including when a generated cover becomes available.
+- Upgrade: no D1 migration, binding or configuration change.
+
 ## v2.22.0 — 2026-12-13
 
 - Public HTML pages and active share links now show Open Graph and X cards to preview fetchers such as WhatsApp and X, including after a short-link redirect. Cards reuse the supplied or automatically generated cover of the current revision. A share's image URL stops working when that share is revoked; third parties may keep previously fetched copies.

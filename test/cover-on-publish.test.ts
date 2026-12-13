@@ -8,6 +8,7 @@ import {
   admin,
   configuredEnv,
   createdBotId,
+  expectEntryBody,
   flashNavigation,
   type Handle,
   location,
@@ -169,7 +170,7 @@ it('returns the publish receipt and serves the new head when cover registration 
   expect(background.waitUntil).toHaveBeenCalledTimes(2)
   const response = await send(url)
   expect(response.status).toBe(200)
-  expect(await response.text()).toBe(entry.content)
+  expectEntryBody(await response.text(), entry.content)
 })
 
 it('renders a matching, never-attempted head even when cron discovered it at a later time', async () => {
@@ -206,7 +207,7 @@ it('does not schedule cover generation when expectedRevision rejects a publish',
   await background.drain()
   expect(background.waitUntil).not.toHaveBeenCalled()
   expect(render).not.toHaveBeenCalled()
-  expect(await (await send(`${read}/a/report/current.html`)).text()).toBe(current.content)
+  expectEntryBody(await (await send(`${read}/a/report/current.html`)).text(), current.content)
   expect((await send(preview('report'))).status).toBe(404)
 })
 
@@ -236,7 +237,7 @@ it('leaves the publish successful after a render failure and recovers the cover 
     expect(await publish('report', [entry], 0)).toEqual({ revision: 1, url })
     expect(render).toHaveBeenCalledTimes(1)
     await makePublic('report')
-    expect(await (await send(url)).text()).toBe(entry.content)
+    expectEntryBody(await (await send(url)).text(), entry.content)
     expect((await send(preview('report'))).status).toBe(404)
 
     for (const elapsed of [120_001, 299_999]) {
