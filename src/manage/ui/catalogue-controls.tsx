@@ -17,7 +17,6 @@ export function CatalogueControls({
   choices,
   counts,
   tag,
-  showTag,
   facets,
   group,
   options,
@@ -36,7 +35,6 @@ export function CatalogueControls({
   choices: readonly CatalogueAccess[]
   counts: CatalogueCounts | null
   tag: string
-  showTag: boolean
   facets: string[]
   group: string
   options: CatalogueFacets
@@ -82,7 +80,7 @@ export function CatalogueControls({
               })}
             </select>
           </label>
-          {showTag && (
+          {!options.families.length ? (
             <label>
               {t('tagFilter')}
               <input
@@ -96,7 +94,17 @@ export function CatalogueControls({
                 placeholder={t('catalogueAllTags')}
               />
             </label>
-          )}
+          ) : tag ? (
+            <label>
+              {t('tagFilter')}
+              <select name="tag" class="forge-tag-filter">
+                <option value="">{t('catalogueAllTags')}</option>
+                <option value={tag} selected>
+                  {tag}
+                </option>
+              </select>
+            </label>
+          ) : null}
           {options.families.map((family) => {
             const selected = facets.find((facet) => facet.startsWith(family.prefix)) ?? ''
             const unavailable = selected && !family.values.some(({ tag: value }) => value === selected)

@@ -200,6 +200,23 @@ it('preserves filters in Manage continuations and binds both Manage and MCP curs
   }
 })
 
+it('allows a retained exact tag with all ten families and recovers when cleared', async () => {
+  const families = Array.from({ length: 10 }, (_, i) => ({
+    prefix: `tag${i}-`,
+    label: { en: `F${i}`, fr: `F${i}` },
+  }))
+  const { owner, send } = await groupFixture({ CATALOGUE_FACETS: JSON.stringify(families) })
+  const call = forgeTools(send, await apiAccess(owner))
+  const tags = families.map(({ prefix }) => `${prefix}value`)
+  const input = { files, mode: 'replace', expectedRevision: 0 }
+  await call('publish', { ...input, slug: 'full', tags })
+  await call('publish', { ...input, slug: 'old', tags: ['legacy'] })
+  const query = `/artefacts?view=list&facet=${tags.join('&facet=')}`
+  expect(slugs(await page(owner, `${query}&tag=legacy`))).toEqual([])
+  expect(slugs(await page(owner, query))).toEqual(['full'])
+  expect(slugs(await page(owner, '/artefacts?view=list&tag=legacy'))).toEqual(['old'])
+})
+
 it('rejects malformed or repeated selections', async () => {
   const fixture = await groupFixture({ CATALOGUE_FACETS: facets })
   for (const query of [

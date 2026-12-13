@@ -1060,7 +1060,7 @@ async function groupSearchContinuation(
     return
   }
   expect(continued).toContain('Your role or group memberships changed while you were browsing.')
-  expect(continued).not.toContain('data-catalogue-feed')
+  expect(continued).not.toContain('data-catalogue-feed=')
   expect(continued).not.toContain('Next page')
   const restart = /href="([^"]+)">Return to the first page<\/a>/
     .exec(continued)?.[1]

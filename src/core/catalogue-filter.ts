@@ -1,6 +1,6 @@
 import type { Config } from '../config'
 import { ArtefactError } from './artefact-error'
-import { checkSlug, normaliseTags } from './artefact-head'
+import { checkSlug, checkTag } from './artefact-head'
 import { visibleGroupSql } from './group-access'
 
 // Both queries use a for live, readable artefacts. Bind tags last, one indexed lookup per tag
@@ -16,16 +16,12 @@ export function catalogueFilterSql(member: string, group: string, firstTag: numb
   return sql
 }
 
+// Each surface supplies its own validated, canonical selection. Neither comma nor colon
+// is a valid tag or slug character. A single tag keeps its old cursor key.
 export function catalogueFilter(tags: string[], group?: string) {
   if (group !== undefined) checkSlug(group)
-  const exact = tags.length ? normaliseTags(tags) : tags
-  // Neither comma nor colon is a valid tag or slug character. A single tag keeps its old cursor key.
-  const key = exact.join(',') + (group ? `:${group}` : '')
-  return {
-    key: key || undefined,
-    tags: exact,
-    group: group ?? null,
-  }
+  const key = tags.join(',') + (group ? `:${group}` : '')
+  return { key: key || undefined, tags, group: group ?? null }
 }
 
 export function manageFilters(params: URLSearchParams, families: Config['catalogueFacets']) {
@@ -38,12 +34,14 @@ export function manageFilters(params: URLSearchParams, families: Config['catalog
     families.find(({ prefix }) => value.startsWith(prefix) && value !== prefix)
   for (const value of params.getAll('facet')) {
     if (!value) continue
+    checkTag(value)
     const family = familyOf(value)
     if (!family || selected.has(family.prefix)) throw new ArtefactError('invalid_input', 'Invalid tag family')
     selected.set(family.prefix, value)
   }
   // Old links can name a tag inside or outside the configured families.
   let tag = params.get('tag') || ''
+  if (tag) checkTag(tag)
   const legacy = tag && familyOf(tag)
   if (legacy) {
     if (selected.has(legacy.prefix) && selected.get(legacy.prefix) !== tag)
@@ -52,5 +50,6 @@ export function manageFilters(params: URLSearchParams, families: Config['catalog
     tag = ''
   }
   const facets = [...selected.values()].sort()
+  // A retained tag plus ten families is a valid (necessarily empty) intersection.
   return { tag, facets, group, filter: catalogueFilter(tag ? [...facets, tag] : facets, group || undefined) }
 }

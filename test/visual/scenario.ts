@@ -100,10 +100,10 @@ export async function scenario() {
       vi.setSystemTime(start + 120_000)
     }
 
-    if (sample === 'facets') {
+    if (sample === 'facets' || sample === 'paginated') {
       await createGroup(owner, 'review-team', 'Review team', 'internal')
       for (const [slug, title, tags, granted] of [
-        ['acme-brief', 'Acme brief', ['client-acme', 'type-brief'], true],
+        ['acme-brief', 'Acme brief', ['client-acme', 'type-brief', 'legacy'], true],
         ['acme-report', 'Acme report', ['client-acme', 'type-report'], false],
         ['beta-brief', 'Beta brief', ['client-beta', 'type-brief'], false],
       ] as const) {
@@ -122,6 +122,13 @@ export async function scenario() {
             files: [{ path: 'index.html', content: `<!doctype html><h1>${title}</h1>` }],
           }),
         ).toMatchObject({ revision: 1 })
+      }
+      if (sample === 'paginated') {
+        const { DB } = env as typeof env & { DB: D1Database }
+        await DB.prepare(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<50)
+          INSERT INTO artefacts (id, slug, title, visibility, current_revision, created_by, created_at, updated_at)
+          SELECT printf('10000000-0000-4000-8000-%012d', i), printf('item-%03d', i), 'Weekly report',
+            visibility, current_revision, created_by, created_at, updated_at+i FROM artefacts, n WHERE slug='acme-report'`).run()
       }
       return
     }

@@ -154,6 +154,7 @@ export async function searchArtefacts(
   } as const
   const after = await readCatalogueContinuation(config, cursor, settings)
   const result = { query: search.query, sort, tag, facets, group, continued: after !== undefined } as const
+  if (filter.tags.length > 10) return { ...result, artefacts: [], changed: false, nextCursor: undefined }
   const restart = () => ({ ...result, artefacts: [], changed: true, nextCursor: undefined })
   const reader = await catalogueState(db, member.id)
   if (after && after.reader !== reader) return restart()

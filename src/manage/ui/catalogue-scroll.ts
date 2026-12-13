@@ -1,11 +1,11 @@
-export const catalogueScrollScriptSource = "'sha256-/D49EagtOnqumi/K6VhZR9YMtvz9UGMIkIf2WtSHUYI='"
+export const catalogueScrollScriptSource = "'sha256-CpAd7pwvqzJ4Q3Q9fqCNjZLRMVpMpLic3qnqyTV5We4='"
 
 // The Manage CSP test hashes the exact script emitted in a catalogue response.
 export const catalogueScrollScript = `(() => {
   const form = document.querySelector('form.forge-catalogue-controls');
   let feed = document.querySelector('[data-catalogue-feed]');
-  if (!form || !feed) return;
-  let summary = document.querySelector('.forge-catalogue-summary');
+  if (!form) return;
+  const summary = document.querySelector('.forge-catalogue-summary');
   let observer;
   let request;
   let timer;
@@ -17,7 +17,7 @@ export const catalogueScrollScript = `(() => {
     clearTimeout(timer);
     request?.abort();
     observer?.disconnect();
-    feed.querySelector('[data-catalogue-results]')?.removeAttribute('aria-busy');
+    feed?.querySelector('[data-catalogue-results]')?.removeAttribute('aria-busy');
   };
   const fetchPage = async (url, signal) => {
     const response = await fetch(url, { credentials: 'same-origin', mode: 'same-origin', redirect: 'manual', signal });
@@ -106,6 +106,7 @@ export const catalogueScrollScript = `(() => {
     if (viewReturn) viewReturn.value = returnUrl.pathname + returnUrl.search;
     const current = generation;
     timer = setTimeout(async () => {
+      if (!feed) return location.assign(url.href);
       const controller = new AbortController();
       request = controller;
       try {
@@ -168,5 +169,5 @@ export const catalogueScrollScript = `(() => {
     if (event.target === summary?.querySelector('form.forge-catalogue-views')) cancel();
   });
   window.addEventListener('popstate', () => { cancel(); location.reload(); });
-  watch();
+  if (feed) watch();
 })();`

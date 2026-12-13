@@ -3,7 +3,7 @@ import { z } from 'zod'
 import type { Runtime } from '../config'
 import { accessLevel, accessRankSql, requireMember } from './artefact-access'
 import { ArtefactError } from './artefact-error'
-import { decodeCursor, type Visibility } from './artefact-head'
+import { decodeCursor, normaliseTags, type Visibility } from './artefact-head'
 import { artefactOwner, artefactOwnerColumns, type OwnerColumns } from './artefact-queries'
 import { catalogueState } from './catalogue-consistency'
 import { catalogueFilter, catalogueFilterSql } from './catalogue-filter'
@@ -32,7 +32,8 @@ export async function listArtefacts(
   { query = '', cursor, tag, tags = [], group }: ListFilters,
 ) {
   requireMember(member)
-  const filter = catalogueFilter(tag === undefined ? tags : [tag, ...tags], group)
+  const selected = tag === undefined ? tags : [tag, ...tags]
+  const filter = catalogueFilter(selected.length ? normaliseTags(selected) : selected, group)
   const after = cursor === undefined ? undefined : decodeCursor(cursor, listCursor)
   if (after && (after[2] !== query || after[3] !== filter.key))
     throw new ArtefactError('invalid_input', 'Cursor belongs to a different query')

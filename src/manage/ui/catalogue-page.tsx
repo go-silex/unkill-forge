@@ -1,3 +1,4 @@
+import { raw } from 'hono/html'
 import { z } from 'zod'
 import { catalogueCounts, searchArtefacts } from '../../core/catalogue'
 import { catalogueFacets } from '../../core/catalogue-facets'
@@ -7,6 +8,7 @@ import type { AdminTranslate } from '../../i18n'
 import { manageError } from '../access'
 import { CatalogueControls } from './catalogue-controls'
 import { CatalogueResults } from './catalogue-results'
+import { catalogueScrollScript } from './catalogue-scroll'
 import { catalogueView, isCatalogueView } from './catalogue-view'
 import { Notice, page, pageLink, type UiContext } from './page'
 
@@ -78,7 +80,6 @@ export async function cataloguePage(c: UiContext, session: BrowserSession, actor
         choices={access.options}
         counts={changed ? null : counts}
         tag={tag}
-        showTag={!config.catalogueFacets.length || !!tag}
         facets={facets}
         group={group}
         options={options}
@@ -113,6 +114,7 @@ export async function cataloguePage(c: UiContext, session: BrowserSession, actor
           clear={filtered ? url(unfiltered) : undefined}
         />
       )}
+      <script>{raw(catalogueScrollScript)}</script>
     </>,
   )
 }
