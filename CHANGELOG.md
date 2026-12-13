@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Instance themes can target the current revision with `.forge-detail__current`, the manager’s audience controls with `.forge-detail__access` and the Manage tag input with `.forge-tag-filter`. Scope public select styles to `.forge-public-search .forge-tag-filter`. See [theme migration](docs/self-hosting.md#migrating-catalogue-and-detail-rules) for catalogue, detail and reading-room hooks.
+
 ## v2.21.2 — 2026-12-11
 
 - In Manage, managers can copy an active share link directly from the artefact’s share-link list without leaving the page. If the browser blocks clipboard access, the URL is shown for manual copying. The copy button in the link-creation notice also falls back to selecting the URL.
