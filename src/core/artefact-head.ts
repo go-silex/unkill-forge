@@ -44,7 +44,7 @@ export function checkSlug(slug: string) {
   }
 }
 
-export function checkTag(tag: string) {
+function checkTag(tag: string) {
   if (!isArtefactTag(tag))
     throw new ArtefactError(
       'invalid_input',
