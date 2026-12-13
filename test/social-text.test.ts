@@ -102,6 +102,42 @@ it.each([
   expect(await socialText(bucket, { sha256, type, size: bytes.length })).toEqual({ title: 'Café' })
 })
 
+it.each([
+  `"text/html; charset='windows-1252 typo'"`,
+  `'text/html; charset="windows-1252;typo"'`,
+  `"text/html; charset='windows-1252"`,
+])('skips the whole invalid pragma %s and accepts the next declaration', async (content) => {
+  const file = await document(`<meta http-equiv="content-type" content=${content}>
+    <meta charset="utf-8"><title>Café</title>`)
+  expect(await socialText(bucket, { ...file, type: 'text/html' })).toEqual({ title: 'Café' })
+})
+
+it('preserves both titles when the body has an invalid byte, and falls back only for a damaged field', async () => {
+  const sha256 = crypto.randomUUID()
+  const source = `<head><meta property="og:title" content="Report">
+    <meta name="twitter:title" content="Short report">
+    <meta property="og:description" content="Café">
+    <meta name="description" content="Intact description"></head><body>Café</body>`
+  const bytes = Uint8Array.from(source, (c) => c.charCodeAt(0))
+  await bucket.put(`blobs/${sha256}`, bytes)
+  expect(await socialText(bucket, { sha256, type: 'text/html', size: bytes.length })).toEqual({
+    title: 'Report',
+    twitterTitle: 'Short report',
+    description: 'Intact description',
+  })
+})
+
+it('keeps readable metadata when only the body is malformed', async () => {
+  const sha256 = crypto.randomUUID()
+  const source = `<meta property="og:title" content="Report"><meta name="twitter:title" content="News"><body>Café`
+  const bytes = Uint8Array.from(source, (c) => c.charCodeAt(0))
+  await bucket.put(`blobs/${sha256}`, bytes)
+  expect(await socialText(bucket, { sha256, type: 'text/html', size: bytes.length })).toEqual({
+    title: 'Report',
+    twitterTitle: 'News',
+  })
+})
+
 it('uses UTF-8 when both charset labels are unknown and ignores late declarations', async () => {
   const file = await document(
     `<meta charset=unknown>${' '.repeat(1024)}<meta charset=windows-1252><title>Café</title>`,

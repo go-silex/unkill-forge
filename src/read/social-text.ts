@@ -16,7 +16,8 @@ const entities: Record<string, string> = {
 }
 
 function clean(value: string | undefined, limit: number): string | undefined {
-  if (!value) return undefined
+  // A decoding error invalidates this field, not other fields or the whole HTML prefix.
+  if (!value || value.includes('\ufffd')) return undefined
   const decoded = value.replace(/&(#(?:x[\da-f]+|\d+)|[a-z][\da-z]+);/gi, (original, entity: string) => {
     if (entity[0] !== '#') return Object.hasOwn(entities, entity) ? entities[entity] : original
     const hex = entity[1]?.toLowerCase() === 'x'
@@ -49,7 +50,9 @@ async function declaredDecoder(bytes: Uint8Array<ArrayBuffer>): Promise<TextDeco
       let label = tag.getAttribute('charset')
       if (!label && tag.getAttribute('http-equiv')?.trim().toLowerCase() === 'content-type') {
         const content = tag.getAttribute('content') ?? ''
-        label = /(?:^|;)\s*charset\s*=\s*['"]?([^;'"\s]+)/i.exec(content)?.[1] ?? null
+        // A quoted label is one value, even if it contains spaces or semicolons.
+        const match = /(?:^|;)\s*charset\s*=\s*(?:"([^"]*)"|'([^']*)'|([^'";\s]+))/i.exec(content)
+        label = match?.[1] ?? match?.[2] ?? match?.[3] ?? null
       }
       decoder = decoderFor(label)
       if (decoder?.encoding.startsWith('utf-16')) decoder = new TextDecoder()
@@ -69,16 +72,7 @@ async function htmlSource(bytes: Uint8Array<ArrayBuffer>, type: string) {
 
   const charset = new MIMEType(type).params.get('charset')
   const decoder = decoderFor(charset) ?? (await declaredDecoder(bytes))
-  if (decoder) return new Response(decoder.encoding === 'utf-8' ? bytes : decoder.decode(bytes))
-
-  // Do not turn malformed, unlabeled text into a title full of replacement characters.
-  try {
-    const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false })
-    return new Response(utf8.decode(bytes, { stream: bytes.length === MAX_HTML_BYTES }))
-  } catch (error) {
-    if (error instanceof TypeError) return null
-    throw error
-  }
+  return new Response(decoder && decoder.encoding !== 'utf-8' ? decoder.decode(bytes) : bytes)
 }
 
 export async function socialText(
@@ -91,7 +85,6 @@ export async function socialText(
     file.size > 0 ? { offset: 0, length: Math.min(file.size, MAX_HTML_BYTES) } : undefined,
   )
   const source = await htmlSource(new Uint8Array(await blob.arrayBuffer()), file.type)
-  if (!source) return {}
   const metadata = new Map<string, string>()
   let pageTitle = ''
   let titleSeen = false
