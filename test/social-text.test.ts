@@ -149,6 +149,22 @@ it('preserves an intentional replacement character even with malformed bytes els
   expect(await socialText(bucket, { ...file, sha256, size: bytes.length })).toEqual(expected)
 })
 
+it.each(['LE', 'BE'])('does not flush a split UTF-16%s surrogate pair into the card title', async (order) => {
+  for (const prefix of ['', 'Café']) {
+    const start = `<title>${prefix}`
+    const padding = ' '.repeat(32 * 1024 - 2 - start.length)
+    const page = `${padding}${start}${String.fromCodePoint(0x1d7d9)} continued</title>`
+    const bytes = new Uint8Array((page.length + 1) * 2)
+    const view = new DataView(bytes.buffer)
+    view.setUint16(0, 0xfeff, order === 'LE')
+    for (let i = 0; i < page.length; i++) view.setUint16(2 * (i + 1), page.charCodeAt(i), order === 'LE')
+    const sha256 = crypto.randomUUID()
+    await bucket.put(`blobs/${sha256}`, bytes)
+    const text = await socialText(bucket, { sha256, type: 'text/html', size: bytes.length })
+    expect(text.title).toBe(prefix || undefined)
+  }
+})
+
 it('keeps the complete title characters before the 64 KiB boundary', async () => {
   const prefix = '<title>First part'
   const content = `${' '.repeat(64 * 1024 - prefix.length - 1)}${prefix}é continued</title>`

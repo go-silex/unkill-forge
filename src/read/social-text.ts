@@ -108,8 +108,13 @@ export async function socialText(
   const decoder = await htmlDecoder(bytes, file.type)
   const transcode = decoder && decoder.encoding !== 'utf-8'
   const byteFields = !transcode && !isUtf8(bytes)
+  const truncated = file.size > bytes.length
   const source = new Response(
-    transcode ? decoder.decode(bytes) : byteFields ? Buffer.from(bytes.buffer).toString('latin1') : bytes,
+    transcode
+      ? decoder.decode(bytes, { stream: truncated })
+      : byteFields
+        ? Buffer.from(bytes.buffer).toString('latin1')
+        : bytes,
   )
   const metadata = new Map<string, string>()
   let pageTitle = ''
@@ -152,7 +157,7 @@ export async function socialText(
       },
     })
   if (!(await parseHtml(rewriter, source))) return {}
-  const heading = byteFields ? decodeField(pageTitle, collectingTitle && file.size > bytes.length) : pageTitle
+  const heading = byteFields ? decodeField(pageTitle, collectingTitle && truncated) : pageTitle
   const twitterTitle = clean(metadata.get('twitter:title'), MAX_TITLE)
   const twitterDescription = clean(metadata.get('twitter:description'), MAX_DESCRIPTION)
   const title = clean(metadata.get('og:title'), MAX_TITLE) ?? twitterTitle ?? clean(heading, MAX_TITLE)
