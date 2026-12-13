@@ -144,6 +144,46 @@ it('applies the MCP comment rules to internal, external and bot members and neve
   expect(everything[0].body.viewer).toMatchObject({ affiliation: 'internal', access: 'manager' })
 })
 
+it('reports removed documents only for visible threads on the requested page', async () => {
+  const fixture = await groupFixture()
+  const owner = forgeTools(fixture.send, await apiAccess(fixture.owner))
+  const guest = await addMember(fixture, 'room-reviewer')
+  const group = await createGroup(fixture.owner, 'reviewers', 'Reviewers')
+  await groupChange(fixture.owner, group, 'add-member', { memberId: guest.id })
+  const slug = 'room-paths'
+  const files = ['index.html', 'appendix.html', 'draft.html'].map((path) => ({ path, content: path }))
+  await owner('publish', {
+    slug,
+    mode: 'replace',
+    files,
+    audience: { groups: [{ group: 'reviewers', access: 'reader' }] },
+  })
+  const manager = room(fixture.owner, slug)
+  const external = room(guest.browser, slug)
+  for (const { path } of files) {
+    const result = await manager.post({
+      action: 'add',
+      body: path,
+      scope: path === 'draft.html' ? 'internal' : 'shared',
+      target: { type: 'slide', key: path === 'index.html' ? 'intro' : 'extra', index: 1, path },
+    })
+    expect(result.status).toBe(200)
+  }
+  expect((await external.get()).body.missingPaths).toEqual([])
+  await owner('publish', { slug, mode: 'replace', files: [files[0]], expectedRevision: 1 })
+  expect((await manager.get()).body.missingPaths.sort()).toEqual(['appendix.html', 'draft.html'])
+  const visible = (await external.get()).body
+  expect(visible.missingPaths).toEqual(['appendix.html'])
+  expect(visible.threads.map(({ body }: { body: string }) => body).sort()).toEqual([
+    'appendix.html',
+    'index.html',
+  ])
+  expect((await external.get('?slide=intro')).body).toMatchObject({
+    threads: [{ target: { path: 'index.html' } }],
+    missingPaths: [],
+  })
+})
+
 it('keeps the room endpoint same-origin, typed, bounded and limited to readers', async () => {
   const fixture = await groupFixture()
   const owner = forgeTools(fixture.send, await apiAccess(fixture.owner))

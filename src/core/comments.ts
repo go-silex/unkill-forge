@@ -1,7 +1,7 @@
 import { base64url } from 'jose'
 import { z } from 'zod'
 import { ArtefactError } from './artefact-error'
-import { checkSlug, decodeCursor } from './artefact-head'
+import { type ArtefactHead, checkSlug, decodeCursor } from './artefact-head'
 import type { listCommentsInput } from './comment-input'
 import {
   type CommentRow,
@@ -101,4 +101,19 @@ export async function listComments(
     }
   }
   return { threads: [...threads.values()], ...(nextCursor === undefined ? {} : { nextCursor }) }
+}
+
+// Only consider targets from the viewer's filtered page, never all comments on the artefact.
+export async function missingCommentPaths(db: D1Database, head: ArtefactHead, threads: readonly Thread[]) {
+  const paths = new Set<string>()
+  for (const { target } of threads) {
+    if (target?.path) paths.add(target.path)
+  }
+  if (!paths.size) return []
+  const { results } = await db
+    .prepare(`SELECT value AS path FROM json_each(?3)
+      WHERE value NOT IN (SELECT path FROM files WHERE artefact_id = ?1 AND revision = ?2)`)
+    .bind(head.id, head.revision, JSON.stringify([...paths]))
+    .all<{ path: string }>()
+  return results.map(({ path }) => path)
 }
