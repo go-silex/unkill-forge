@@ -5,6 +5,7 @@ import {
   admin,
   configuredEnv,
   createdBotId,
+  expectEntryBody,
   flashNavigation,
   formValue,
   location,
@@ -115,7 +116,13 @@ it('fills a missing gallery cover from the exact committed head without changing
   expect(gallery).not.toContain(`src="${preview}"`)
   expect(await (await owner.request('/artefacts?view=list')).text()).not.toContain(`src="${preview}"`)
   expect((await send(publicPreview)).status).toBe(404)
-  expect(await (await send(entryUrl)).text()).toBe(html)
+  const beforeEntry = await send(entryUrl)
+  const beforeTag = beforeEntry.headers.get('etag')
+  expect(beforeTag).toMatch(/^"[^"]+"$/)
+  const beforeHtml = await beforeEntry.text()
+  expectEntryBody(beforeHtml, html)
+  expect(beforeHtml).not.toMatch(/(?:property|name)=["'](?:og:image|twitter:image)["']/i)
+  expect(await call('read_file', { slug, path: entry })).toMatchObject({ text: html })
 
   const render = vi.fn<Renderer>(async () => jpeg)
   await generate(render)
@@ -150,7 +157,14 @@ it('fills a missing gallery cover from the exact committed head without changing
   await expectImage(manageCover, jpeg)
   expect(await call('get_artefact', { slug })).toEqual(before)
   expect(await call('list_revisions', { slug })).toEqual(revisions)
-  expect(await (await send(entryUrl)).text()).toBe(html)
+  const afterEntry = await send(entryUrl, { headers: { 'If-None-Match': beforeTag as string } })
+  expect(afterEntry.status).toBe(200)
+  expect(afterEntry.headers.get('etag')).not.toBe(beforeTag)
+  const afterHtml = await afterEntry.text()
+  expectEntryBody(afterHtml, html)
+  expect(afterHtml).toMatch(/(?:property|name)=["']og:image["']/i)
+  expect(afterHtml).toMatch(/(?:property|name)=["']twitter:image["']/i)
+  expect(await call('read_file', { slug, path: entry })).toMatchObject({ text: html })
   expect((await send(`${publicUrl}og.jpg`)).status).toBe(404)
 })
 
@@ -295,7 +309,7 @@ it('never serves the previous cover or an in-flight render after the head change
     expect.objectContaining({ path: 'latest.html' }),
   ])
   await expectImage(await send(publicPreview), newerJpeg)
-  expect(await (await send(`${publicUrl}latest.html`)).text()).toBe('<h1>Third head</h1>')
+  expectEntryBody(await (await send(`${publicUrl}latest.html`)).text(), '<h1>Third head</h1>')
 })
 
 it('keeps the newer attempt’s cover when an expired attempt finishes on the same revision', async () => {
@@ -365,7 +379,7 @@ it('retries when a delete and restore temporarily hide the claimed revision’s 
   expect(restoreStatus).toBe(303)
   expect(render).not.toHaveBeenCalled()
   expect(await call('get_artefact', { slug })).toMatchObject({ revision: 1 })
-  expect(await (await send(publicUrl)).text()).toBe(html)
+  expectEntryBody(await (await send(publicUrl)).text(), html)
   expect((await send(publicPreview)).status).toBe(404)
 
   await generate(render, now + 5 * 60 * 1000)
@@ -385,7 +399,7 @@ it('keeps publishing and reading available when the renderer fails, then retries
   await generate(fail, now)
   expect(fail).toHaveBeenCalledTimes(1)
   expect((await send(publicPreview)).status).toBe(404)
-  expect(await (await send(publicUrl)).text()).toBe(html)
+  expectEntryBody(await (await send(publicUrl)).text(), html)
   expect(await call('get_artefact', { slug })).toMatchObject({ revision: 1, url: publicUrl })
 
   const recover = vi.fn<Renderer>().mockResolvedValue(jpeg)

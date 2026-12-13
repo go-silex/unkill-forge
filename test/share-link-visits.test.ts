@@ -67,11 +67,61 @@ async function shared(call: Call, slug = 'deck') {
       },
       { path: 'site.css', content: 'body{}' },
       { path: 'report.pdf', content: '%PDF-1.4\n%%EOF' },
+      { path: 'notes.html', content: '<p>Notes</p>' },
     ],
   })
   const share = await call('create_share_link', { slug, label: 'Client' })
   return { ...share, key: new URL(share.url).pathname.split('/')[3] as string }
 }
+
+it('excludes known preview fetches of the HTML entry without excluding other navigation', async () => {
+  const send = runtime()
+  const call = await bot(send)
+  const { id, url } = await shared(call)
+  const agents = [
+    'WhatsApp/2.24.20.89',
+    'facebookexternalhit/1.1',
+    'Facebot/1.0',
+    'LinkedInBot/1.0',
+    'Slackbot-LinkExpanding 1.0',
+    'Discordbot/2.0',
+    'TelegramBot/1.0',
+    'SkypeUriPreview/1.0',
+    'Twitterbot/1.0',
+  ]
+  const stats = () => call('get_share_link_stats', { slug: 'deck', id, days: 7 })
+  for (const agent of agents) {
+    for (const range of [undefined, 'bytes=0-9']) {
+      const headers: Record<string, string> = { Accept: 'text/html', 'User-Agent': agent }
+      if (range) headers.Range = range
+      const response = await send(url, { headers })
+      expect(response.status).toBe(range ? 206 : 200)
+    }
+  }
+  expect((await stats()).stats).toMatchObject({ visits: 0, nonBotVisits: 0 })
+
+  for (const agent of ['curl/8.0', `${chrome} WhatsApp/2.24.20.89`]) {
+    expect((await send(url, { headers: { Accept: 'text/html', 'User-Agent': agent } })).status).toBe(200)
+  }
+  expect((await stats()).stats.visits).toBe(2)
+
+  const subpage = await send(new URL('notes.html', url), {
+    headers: { Accept: 'text/html', 'User-Agent': 'Twitterbot/1.0' },
+  })
+  expect(subpage.status).toBe(200)
+  expect(await subpage.text()).toBe('<p>Notes</p>')
+  expect((await stats()).stats.visits).toBe(3)
+
+  for (const agent of agents) {
+    const response = await send(new URL('report.pdf', url), {
+      headers: { ...download, 'User-Agent': agent },
+    })
+    expect(response.status).toBe(200)
+  }
+  const link = (await call('list_share_links', { slug: 'deck' })).shareLinks[0]
+  expect(link).toMatchObject({ id, visits: 3 + agents.length })
+  expect((await stats()).stats.visits).toBe(3 + agents.length)
+})
 
 it('counts page views and downloads, but not subresources, frames, prefetches, redirects or unserved files', async () => {
   const send = runtime()

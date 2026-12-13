@@ -14,6 +14,7 @@ import {
   admin,
   Browser,
   createdBotId,
+  expectEntryBody,
   flashNavigation,
   formValue,
   type Handle,
@@ -1789,9 +1790,9 @@ it('restores a revision, copies and revokes share links, then renames and restor
   expect(copied.headers.get('location')).toBeNull()
   expect(copied.headers.get('cache-control')).toBe('no-store')
   expect(await copied.json()).toEqual({ url })
-  expect(await (await send(url)).text()).toBe('<p>Revised version</p>')
+  expectEntryBody(await (await send(url)).text(), '<p>Revised version</p>')
   await post(owner, detail, { action: 'restore-revision', revision: '1', ...identity })
-  expect(await (await send(url)).text()).toBe('<p>Original version</p>')
+  expectEntryBody(await (await send(url)).text(), '<p>Original version</p>')
   await post(owner, detail, { action: 'revoke-share', id: shareId, ...identity })
   expect((await send(url)).status).toBe(404)
   await post(owner, detail, { action: 'access', visibility: 'public', internalAccess: 'editor', ...identity })
@@ -1816,7 +1817,7 @@ it('restores a revision, copies and revokes share links, then renames and restor
     slug: formValue(restore.form, 'slug'),
     artefactId: formValue(restore.form, 'artefactId'),
   })
-  expect(await (await send(`${read}/a/renamed-report/`)).text()).toBe('<p>Original version</p>')
+  expectEntryBody(await (await send(`${read}/a/renamed-report/`)).text(), '<p>Original version</p>')
 })
 
 it('copies only an active share bound to the current artefact and rejects unsafe requests', async () => {
@@ -1902,14 +1903,14 @@ it('keeps bearer links independent from access and rejects a stale revoke-all co
   if (!secondUrl) throw new Error('Expected the new link to be shown once')
 
   expect(await setAccess('public', 'reader')).not.toContain('data-secret-flash=""')
-  expect(await (await send(canonical)).text()).toBe('<h1>Report</h1>')
+  expectEntryBody(await (await send(canonical)).text(), '<h1>Report</h1>')
   expect(await setAccess('private', 'none')).not.toContain('data-secret-flash=""')
   const staleResult = await post(owner, detail, { action: 'revoke-all', confirmedCount: stale, ...identity })
   expect(staleResult).toContain('No links were revoked. Active share links: 2.')
   expect(staleResult).toContain('Review')
   expect(staleResult).toContain('Archive')
   expect(staleResult).not.toContain(key)
-  for (const url of [firstUrl, secondUrl]) expect(await (await send(url)).text()).toBe('<h1>Report</h1>')
+  for (const url of [firstUrl, secondUrl]) expectEntryBody(await (await send(url)).text(), '<h1>Report</h1>')
 
   await setAccess('public', 'reader')
   const currentForm = openedSheet(await html(owner, detail), 'Revoke all', detail)
@@ -1917,7 +1918,7 @@ it('keeps bearer links independent from access and rejects a stale revoke-all co
   expect(current).toBe('2')
   await post(owner, detail, { action: 'revoke-all', confirmedCount: current, ...identity })
   for (const url of [firstUrl, secondUrl]) expect((await send(url)).status).toBe(404)
-  expect(await (await send(canonical)).text()).toBe('<h1>Report</h1>')
+  expectEntryBody(await (await send(canonical)).text(), '<h1>Report</h1>')
 })
 
 it('marks the entry and head, restores older versions only, and keeps long messages readable', async () => {
@@ -2057,7 +2058,7 @@ it.each(['en', 'fr'] as const)(
     }
     const response = await send(canonical)
     expect(response.status).toBe(200)
-    expect(await response.text()).toBe(entry)
+    expectEntryBody(await response.text(), entry)
   },
 )
 

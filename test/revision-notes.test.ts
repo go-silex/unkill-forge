@@ -4,7 +4,16 @@ import { configuration } from '../src/config'
 import type { Member } from '../src/core'
 import { purgeArtefact } from '../src/core/purge'
 import { apiAccess, forgeTools, oauthAccess } from './audience-fixtures'
-import { admin, configuredEnv, type Handle, listedId, read, runtime, setupStorage } from './http'
+import {
+  admin,
+  configuredEnv,
+  expectEntryBody,
+  type Handle,
+  listedId,
+  read,
+  runtime,
+  setupStorage,
+} from './http'
 import { mockProvider, setupOidc } from './oidc'
 
 setupStorage()
@@ -182,8 +191,8 @@ it('restricts notes to internal readers while public and share delivery expose o
     expect(JSON.stringify(result)).not.toContain('Private speaker text')
     expect(JSON.stringify(result)).not.toContain('Private slide text')
   }
-  expect(await (await send(`${read}/a/${slug}/`)).text()).toBe(files[0].content)
-  expect(await (await send(share.url)).text()).toBe(files[0].content)
+  expectEntryBody(await (await send(`${read}/a/${slug}/`)).text(), files[0].content)
+  expectEntryBody(await (await send(share.url)).text(), files[0].content)
   expect((await send(`${read}/a/${slug}/notes`)).status).toBe(404)
   expect((await send(`${share.url}notes`)).status).toBe(404)
   const body = JSON.stringify({

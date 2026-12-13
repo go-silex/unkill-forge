@@ -5,6 +5,7 @@ import {
   admin,
   Browser,
   createdBotId,
+  expectEntryBody,
   flashNavigation,
   formValue,
   type Handle,
@@ -393,7 +394,7 @@ describe('MCP discovery and bot credentials', () => {
       const { id, url: createdUrl } = await call('create_share_link', { slug, key })
       expect(createdUrl).toBe(url)
       expect(await call('create_share_link', { slug, key })).toMatchObject({ error: 'conflict' })
-      expect(await (await send(url)).text()).toBe('Shared')
+      expectEntryBody(await (await send(url)).text(), 'Shared')
       expect(await call('revoke_share_link', { id })).toEqual({})
       expect(await call('create_share_link', { slug, key })).toMatchObject({ error: 'conflict' })
       expect((await send(url)).status).toBe(404)

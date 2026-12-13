@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { apiAccess, forgeTools } from './audience-fixtures'
-import { admin, read, runtime, setupStorage } from './http'
+import { admin, expectEntryBody, read, runtime, setupStorage } from './http'
 import { mockProvider, setupOidc } from './oidc'
 
 setupStorage()
@@ -182,5 +182,5 @@ it.each([false, true])('exposes usable theme hooks on Forge pages (theme: %s)', 
 
   const published = await send(`${read}/a/theme-report/`)
   expect(published.status).toBe(200)
-  expect(await published.text()).toBe(content)
+  expectEntryBody(await published.text(), content)
 })
