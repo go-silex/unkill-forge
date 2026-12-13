@@ -78,3 +78,13 @@ jobs:
       - run: bun node_modules/.bin/tsc --noEmit -p src/reading-room/browser
       - run: bun test ./scripts
       - run: node node_modules/.bin/vitest run --coverage && bun scripts/check-coverage-floors.ts
+      - name: Compare rendered Forge pages
+        id: visual
+        run: bun scripts/test-visual.ts
+      - name: Upload browser failures
+        if: failure() && steps.visual.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: forge-visual
+          path: test-results/visual/**/*.png
+          retention-days: 7

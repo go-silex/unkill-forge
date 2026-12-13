@@ -14,5 +14,11 @@
     "noEmit": true
   },
   "include": ["src", "test", "vitest.config.ts"],
-  "exclude": ["src/reading-room/browser", "test/browser"]
+  "exclude": [
+    "src/reading-room/browser",
+    "test/browser",
+    "test/visual/fixture.ts",
+    "test/visual/*.spec.ts",
+    "test/visual/playwright.config.ts"
+  ]
 }
