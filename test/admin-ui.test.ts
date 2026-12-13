@@ -1398,13 +1398,16 @@ it('composes exact tags, text search, access, presentation and catalogue paginat
 it('clears only search and filters, without using the true empty-catalogue state', async () => {
   const send = runtime()
   const owner = await mockProvider().signedIn(send, admin)
-  expect(await html(owner, '/artefacts')).toContain('No artefacts yet.')
+  const firstUse = await html(owner, '/artefacts')
+  expect(firstUse).toContain('No artefacts yet.')
+  expect(firstUse).toContain('<a href="/connect">Connect an agent</a>')
   expect(await html(owner, '/artefacts?q=unknown')).not.toContain('Clear filters')
   await publish(send, await issueToken(owner, 'Empty state fixture'), 'sample', 'Sample report')
   for (const filter of ['q=unknown', 'visibility=public', 'tag=missing']) {
     const empty = await html(owner, `/artefacts?${filter}&sort=title&view=list`)
     expect(empty).not.toContain('No artefacts yet.')
     expect(empty).toContain('No results.')
+    expect(empty).not.toContain('<a href="/connect">Connect an agent</a>')
     const target = /href="([^"]+)">Clear filters<\/a>/.exec(empty)?.[1]?.replaceAll('&amp;', '&')
     expect(target).toBe('/artefacts?sort=title&view=list')
     if (!target) throw new Error('Expected the clear-filters link')
@@ -2651,6 +2654,10 @@ it.each(['en', 'fr'] as const)(
     const owner = await idp.signedIn(send, admin)
     const pending = await idp.signedIn(send, 'awaiting-approval')
     const anonymous = new Browser(send)
+    const emptyCatalogue = await html(owner, '/artefacts')
+    expect(emptyCatalogue).toContain(
+      `<a href="/connect">${french ? 'Connecter un agent' : 'Connect an agent'}</a>`,
+    )
     const token = await issueToken(owner, 'Locale test')
     await publish(send, token, slug, 'Quarterly report')
     const pages = [

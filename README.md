@@ -14,6 +14,20 @@ Forge supports private and public artefacts, revocable share links, revision his
 4. For manual provisioning, leave `routes` empty and run `bun run deploy -- --config /path/to/private/wrangler.jsonc` to apply migrations and deploy the unrouted Worker. Set Worker secrets, add both Custom Domains to `routes`, and deploy with the same private config. Sign in at the manage origin and verify your admin role.
 5. Open **Connect an agent** on the manage host or follow the [MCP guide](docs/mcp.md) to publish your first private page.
 
+## Inside Forge
+
+In Manage, select a title to check its audience and versions, or choose **Read** to open the document with comments. Press <kbd>Ctrl</kbd> + <kbd>K</kbd> (<kbd>⌘</kbd> + <kbd>K</kbd> on Mac) to search.
+
+![Manage catalogue with cover thumbnails, access badges and separate Read actions](docs/screenshots/catalogue.webp)
+
+[Artefact details](docs/screenshots/detail.webp) · [Reading room](docs/screenshots/room.webp) · [Mobile catalogue](docs/screenshots/catalogue-mobile.webp)
+
+The public gallery is **off by default**. With `PUBLIC_INDEX=true`, visitors can browse public documents by title or tag. Private work stays out of the gallery.
+
+![Opt-in gallery with a featured public document and a grid of covers](docs/screenshots/gallery.webp)
+
+[Mobile gallery](docs/screenshots/gallery-mobile.webp) · [Customize the look](docs/self-hosting.md#css-classes)
+
 ## Reference
 
 - [Self-hosting](docs/self-hosting.md) — providers, deployment, Cloudflare edge, branding and locale, upgrades and backups.
