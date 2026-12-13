@@ -1,5 +1,6 @@
 import { env } from 'cloudflare:test'
 import { expect, it } from 'vitest'
+import { headElements } from '../src/read/head-elements'
 import { embedCard } from '../src/read/social-head'
 import { readSocialHead } from '../src/read/social-text'
 
@@ -14,6 +15,30 @@ async function document(content: string) {
   await bucket.put(`blobs/${sha256}`, content)
   return { sha256, size: new TextEncoder().encode(content).byteLength, type: 'text/html; charset=utf-8' }
 }
+
+it('classifies complete text nodes when the input stream splits a character reference', async () => {
+  const source = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const piece of ['<head>&#', 'x2', '0;&New', 'Line;<meta name="kept">&#', '65;<meta name="body">'])
+        controller.enqueue(new TextEncoder().encode(piece))
+      controller.close()
+    },
+  })
+  const names: string[] = []
+  const parser = headElements((tag, inHead) => {
+    if (inHead && tag.tagName === 'meta') names.push(tag.getAttribute('name') ?? '')
+  })
+  await parser.transform(new Response(source)).text()
+  expect(names).toEqual(['kept'])
+})
+
+it('inserts before the first full text node without consuming the prologue or encoded text', async () => {
+  const prologue = '<!doctype html><html lang="fr">'
+  const text = 'Café &#32; menu'
+  const head = await readSocialHead(bucket, await document(prologue + text))
+  const tags = '<meta property="og:title" content="Menu">'
+  expect(new TextDecoder().decode((await embedCard(head, tags)).bytes)).toBe(prologue + tags + text)
+})
 
 it('preserves independent social text and decodes entities once', async () => {
   const file = await document(`<!doctype html><html><head>

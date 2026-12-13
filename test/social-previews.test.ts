@@ -180,6 +180,21 @@ it('preserves social-looking body meta tags with explicit or implicit head closu
   }
 })
 
+it('retains the head across HTML space references but stops before real body characters', async () => {
+  const { send, call } = await fixture()
+  const spaces = ' &#32;&#x20;&#9;&#10;&#12;&#13;&Tab;&NewLine;'
+  const body = '&#65;<meta property="og:image" content="body-only"><p>Suite</p>'
+  const content = `<!doctype html><html><head>${spaces}<title>Author title</title>${spaces}<meta property="og:image" content="stale">${body}</html>`
+  await call('publish', { slug: 'spaces', mode: 'replace', files: [{ path: 'index.html', content }] })
+  const { url } = await call('create_share_link', { slug: 'spaces' })
+  const page = await (await send(url)).text()
+  const head = page.slice(0, page.indexOf(body))
+  expect(page.endsWith(`${body}</html>`)).toBe(true)
+  expect(head).toContain(`${spaces}<title>Author title</title>${spaces}`)
+  expect(metadata(head).get('og:title')).toBe('Author title')
+  expect(metadata(head).has('og:image')).toBe(false)
+})
+
 it('recognizes entity-encoded social keys and removes image keys without a cover', async () => {
   const { send, call } = await fixture()
   const content = `<!doctype html><html><head><title>Original title</title>

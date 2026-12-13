@@ -13,6 +13,7 @@ const mark = '\ue000'
 async function locate(source: string) {
   let inserted = false
   let body = false
+  let precedingText = 0
   const options = { html: true }
   const parser = headElements(
     (tag, inHead) => {
@@ -27,10 +28,11 @@ async function locate(source: string) {
         tag.after(mark, options)
       }
     },
-    (chunk) => {
+    (chunk, precedingLength) => {
       body = true
-      if (!inserted) chunk.before(mark, options)
-      inserted = true
+      if (inserted) return
+      chunk.before(mark, options)
+      precedingText = precedingLength
     },
   )
   let html: string
@@ -41,6 +43,9 @@ async function locate(source: string) {
   }
   const offsets: number[] = []
   for (let i = html.indexOf(mark); i >= 0; i = html.indexOf(mark, i + 1)) offsets.push(i - offsets.length)
+  // In a text-only fragment the marker is on the last chunk of the first
+  // body node. Insert before the whole node, not in the middle of its bytes.
+  if (precedingText) offsets[0] -= precedingText
   return { offsets, body }
 }
 

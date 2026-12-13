@@ -1,18 +1,20 @@
-// HTMLRewriter reports source attributes, not the character references a reader sees.
-// Social field names use ASCII letters and the punctuation below.
+// Only ASCII references can contribute to a social key or HTML whitespace.
+// Other references remain non-whitespace and cannot match a managed field.
 const names: Record<string, string> = { colon: ':', lowbar: '_', UnderBar: '_', Tab: '\t', NewLine: '\n' }
+
+function structuralText(source: string) {
+  if (!source.includes('&')) return source
+  return source.replace(/&#(x[\da-f]+|\d+);?|&([a-z]+);/gi, (original, number: string, name: string) => {
+    if (name) return Object.hasOwn(names, name) ? names[name] : original
+    const hex = number[0].toLowerCase() === 'x'
+    const code = Number.parseInt(hex ? number.slice(1) : number, hex ? 16 : 10)
+    return code < 128 ? String.fromCharCode(code) : original
+  })
+}
 
 export function metaKey(tag: Element) {
   const key = tag.getAttribute('property') ?? tag.getAttribute('name') ?? ''
-  return key
-    .replace(/&#(x[\da-f]+|\d+);?|&([a-z]+);/gi, (original, number: string, name: string) => {
-      if (name) return Object.hasOwn(names, name) ? names[name] : original
-      const hex = number[0].toLowerCase() === 'x'
-      const code = Number.parseInt(hex ? number.slice(1) : number, hex ? 16 : 10)
-      return code < 128 ? String.fromCharCode(code) : original
-    })
-    .trim()
-    .toLowerCase()
+  return structuralText(key).trim().toLowerCase()
 }
 
 const empty = ['base', 'basefont', 'bgsound', 'link', 'meta']
@@ -23,11 +25,12 @@ const containers = ['title', 'script', 'style', 'noscript', 'template', 'noframe
 // Contents of scripts, templates, etc. are not metadata of the surrounding page.
 export function headElements(
   element: (tag: Element, inHead: boolean) => void,
-  bodyText?: (chunk: Text) => void,
+  bodyText?: (chunk: Text, precedingLength: number) => void,
   endTitle?: () => void,
 ) {
   let closed = false
   let nested = false
+  let pending = ''
   return new HTMLRewriter()
     .on('*', {
       element(tag) {
@@ -49,9 +52,17 @@ export function headElements(
     })
     .onDocument({
       text(chunk) {
-        if (closed || nested || !/[^\t\n\f\r ]/.test(chunk.text)) return
+        if (closed || nested) return
+        // Chunk boundaries can fall inside a reference. Decide once per text node,
+        // keeping the source length separate from the decoded character count.
+        const precedingLength = pending.length
+        pending += chunk.text
+        if (!chunk.lastInTextNode) return
+        const text = structuralText(pending)
+        pending = ''
+        if (!/[^\t\n\f\r ]/.test(text)) return
         closed = true
-        bodyText?.(chunk)
+        bodyText?.(chunk, precedingLength)
       },
     })
 }
