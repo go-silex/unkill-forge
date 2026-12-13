@@ -91,7 +91,9 @@ Use the same `query` (up to 100 characters) when following a `list_groups` curso
 
 In Codex, make the first publish in an interactive session so you can approve the tool call. For unattended `codex exec` runs, configure an explicit per-server [`default_tools_approval_mode`](https://learn.chatgpt.com/docs/config-file/config-reference) under `[mcp_servers.forge]`.
 
-For a first publish, call `publish` with:
+From an empty catalogue, internal members can choose **Connect an agent** and copy the prompt under **Publish your first page**. Check the instance, content and default audience before approving. The example creates `hello` only if the slug is free. Open the returned URL or follow **Find hello in Artefacts** and choose **Read**.
+
+For the same first publish, call `publish` with:
 
 ```json
 {

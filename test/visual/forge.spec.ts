@@ -28,6 +28,75 @@ async function screenshot(page: Page, name: string) {
   await expect(page).toHaveScreenshot(name)
 }
 
+test('first publication from an empty catalogue', async ({ page, forge }, testInfo) => {
+  const catalogue = `${manage}/artefacts`
+  const results = page.locator('[data-catalogue-results]')
+
+  await forge.firstUse('reader')
+  await page.goto(catalogue)
+  await expect(page.locator('html')).toHaveAttribute('lang', testInfo.project.name === 'mobile' ? 'fr' : 'en')
+  const readerEmpty = results.locator('.forge-empty')
+  await expect(readerEmpty).toBeVisible()
+  await expect(readerEmpty).toContainText(
+    testInfo.project.name === 'mobile' ? 'un administrateur Forge' : 'a Forge admin',
+  )
+  await expect(results.locator('a[href="/connect"]')).toHaveCount(0)
+  await noOverflow(page)
+  await page.goto(`${manage}/connect`)
+  await expect(page.locator('#first-publish')).toHaveCount(0)
+
+  await forge.firstUse('publisher')
+  await page.goto(catalogue)
+  const connect = results.locator('a[href="/connect"]')
+  await expect(connect).toBeVisible()
+  await results.focus()
+  await page.keyboard.press('Tab')
+  await expect(connect).toBeFocused()
+  await connect.scrollIntoViewIfNeeded()
+  await onScreen(connect)
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(`${manage}/connect`)
+
+  const firstPublish = page.locator('#first-publish')
+  await expect(firstPublish).toBeVisible()
+  await expect(firstPublish).toContainText('hello')
+  await expect(firstPublish).toContainText('index.html')
+  await expect(firstPublish).toContainText('<!doctype html><h1>Hello Forge</h1>')
+  await expect(firstPublish).toContainText(/expectedRevision["']?\s*:\s*0/)
+  await expect(firstPublish).toContainText(/private|privé/i)
+  await expect(firstPublish).toContainText(/internal|interne/i)
+  await expect(firstPublish).toContainText(/editor|édit/i)
+  await noOverflow(page)
+  await firstPublish.screenshot({ path: testInfo.outputPath('first-publish.png') })
+
+  // This confirms publication of this synthetic file to the default private audience.
+  await forge.confirmFirstPublish()
+  await firstPublish.locator('a[href="/artefacts?q=hello"]').click()
+  await expect(page.locator('.forge-catalogue-title')).toHaveText(['hello'])
+
+  const search = page.locator('.forge-catalogue-controls input[name="q"]')
+  await search.fill('no-such-artefact')
+  await search.press('Enter')
+  await expect(results.locator('.forge-empty')).toBeVisible()
+  await expect(results.locator('.forge-empty')).toContainText(/No results|Aucun résultat/)
+  await expect(results.locator('a[href="/connect"]')).toHaveCount(0)
+  const clear = results.locator('a[href^="/artefacts"]')
+  await expect(clear).toBeVisible()
+  await noOverflow(page)
+  await clear.click()
+  await expect(page.locator('.forge-catalogue-title')).toHaveText(['hello'])
+  await page.locator('.forge-catalogue-table tbody tr .forge-catalogue-action a').click()
+  await expect(page).toHaveURL(`${manage}/view/hello`)
+  await expect(page.locator('#forge-room-status')).toHaveAttribute('data-state', 'ready')
+  await expect(
+    page
+      .frameLocator('.forge-room__frame')
+      .frameLocator('#forge-guest-artefact')
+      .getByRole('heading', { name: 'Hello Forge' }),
+  ).toBeVisible()
+  await noOverflow(page)
+})
+
 test('visitor journeys across Manage and Read', async ({ page, forge }, testInfo) => {
   const mobile = testInfo.project.name === 'mobile'
   const catalogue = `${manage}/artefacts`

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- An empty catalogue points internal members to a first publication prompt on **Connect an agent** and tells external readers how to request access. Empty searches always offer **Clear filters**.
+
 ## v2.22.0 — 2026-12-13
 
 - Public HTML pages and active share links now show Open Graph and X cards to preview fetchers such as WhatsApp and X, including after a short-link redirect. Cards reuse the supplied or automatically generated cover of the current revision. A share's image URL stops working when that share is revoked; third parties may keep previously fetched copies.

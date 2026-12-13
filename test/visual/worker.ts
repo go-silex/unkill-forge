@@ -28,6 +28,16 @@ it('serves the browser journey', async () => {
       reply = null
       continue
     }
+    if (command.op === 'first-use') {
+      await forge.firstUse(command.identity)
+      reply = null
+      continue
+    }
+    if (command.op === 'confirm-first-publish') {
+      await forge.confirmFirstPublish()
+      reply = null
+      continue
+    }
     const { mode, url, method, headers, body } = command
     const result = await forge.request(mode, new URL(url), { method, headers, body })
     const outgoing = Object.fromEntries(result.headers)

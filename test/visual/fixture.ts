@@ -9,7 +9,12 @@ import { type Command, httpsPort, type Mode, type Reply } from './protocol'
 export const manage = 'https://manage.forge.example'
 export const read = 'https://read.forge.example'
 
-type Forge = { seed(): Promise<void>; mode(value: Mode): void }
+type Forge = {
+  seed(): Promise<void>
+  firstUse(identity: 'publisher' | 'reader'): Promise<void>
+  confirmFirstPublish(): Promise<void>
+  mode(value: Mode): void
+}
 
 // workerd can send requests to the test process but cannot listen on a host port.
 // Serialize concurrent browser requests through its single outstanding POST.
@@ -99,6 +104,12 @@ export const test = base.extend<{ forge: Forge }>({
       await use({
         async seed() {
           await worker.send({ op: 'seed' })
+        },
+        async firstUse(identity) {
+          await worker.send({ op: 'first-use', identity })
+        },
+        async confirmFirstPublish() {
+          await worker.send({ op: 'confirm-first-publish' })
         },
         mode(value) {
           mode = value
