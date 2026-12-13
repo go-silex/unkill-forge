@@ -6,9 +6,10 @@ import relay from '../../examples/themes/relay/theme.css?raw'
 import { apiAccess, forgeTools } from '../audience-fixtures'
 import { admin, Browser, type Handle, listedId, manage, read, runtime } from '../http'
 import { mockProvider } from '../oidc'
+import { internal, publications } from './demo-content'
 import horizonsHtml from './horizons.html?raw'
 import horizonsImage from './horizons.jpg?inline'
-import { longTitle, type Mode } from './protocol'
+import { type Command, longTitle, type Mode } from './protocol'
 import terrainImage from './terrain.jpg?inline'
 
 const referenceTheme = (css: string) => ({
@@ -51,8 +52,8 @@ export async function scenario() {
   let reader: Browser | undefined
   let member = owner
 
-  async function seed(withLongTitle = false) {
-    const title = withLongTitle ? longTitle : 'Horizons 2027'
+  async function seed(sample: Extract<Command, { op: 'seed' }>['sample']) {
+    const title = sample === 'long-title' ? longTitle : 'Horizons 2027'
     const call = forgeTools(send, await apiAccess(owner))
     let tick = 0
     async function publish(
@@ -77,6 +78,44 @@ export async function scenario() {
     }
     async function makePublic(slug: string) {
       expect(await call('set_visibility', { slug, visibility: 'public' })).toEqual({ visibility: 'public' })
+    }
+
+    async function review(slug: string, body: string) {
+      const comment = await call('add_comment', { slug, scope: 'internal', body })
+      expect(comment).toMatchObject({ scope: 'internal', revision: 2 })
+      // D1 timestamps comments with unixepoch(), independently of the Worker clock.
+      const { DB } = env as typeof env & { DB: D1Database }
+      await DB.prepare('UPDATE comments SET created_at = ? WHERE id = ?')
+        .bind(start + 60_000, comment.id)
+        .run()
+      vi.setSystemTime(start + 120_000)
+    }
+
+    if (sample === 'demo') {
+      await publish(internal.slug, internal.title, internal.tag, [
+        { path: 'index.html', content: internal.html },
+      ])
+      for (const { slug, title, tag, html, cover } of publications) {
+        const versioned = slug === 'after-dusk'
+        if (versioned) {
+          await publish(slug, title, tag, [
+            {
+              path: 'index.html',
+              content: '<!doctype html><h1>After dusk</h1><p>Walk outline: sky, water and shore.</p>',
+            },
+          ])
+        }
+        await publish(
+          slug,
+          title,
+          tag,
+          [{ path: 'index.html', content: html }, image(cover)],
+          versioned ? 1 : 0,
+        )
+        await makePublic(slug)
+      }
+      await review('after-dusk', 'Keep the last stop in the walk. It gives the group time to compare notes.')
+      return
     }
 
     await publish('field-notes', 'Field notes', 'notes', [
@@ -106,18 +145,7 @@ export async function scenario() {
     await publish('horizons-2027', title, 'strategy', [{ path: 'index.html', content: '<h1>Draft</h1>' }])
     await makePublic('horizons-2027')
     await publish('horizons-2027', title, 'strategy', horizonsFiles, 1)
-    const comment = await call('add_comment', {
-      slug: 'horizons-2027',
-      scope: 'internal',
-      body: 'The new opening works well.',
-    })
-    expect(comment).toMatchObject({ scope: 'internal', revision: 2 })
-    // D1 timestamps comments with unixepoch(), independently of the Worker clock.
-    const { DB } = env as typeof env & { DB: D1Database }
-    await DB.prepare('UPDATE comments SET created_at = ? WHERE id = ?')
-      .bind(start + 60_000, comment.id)
-      .run()
-    vi.setSystemTime(start + 120_000)
+    await review('horizons-2027', 'The new opening works well.')
   }
 
   async function firstUse(identity: 'publisher' | 'reader') {

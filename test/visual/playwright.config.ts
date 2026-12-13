@@ -1,18 +1,26 @@
 import { defineConfig } from '@playwright/test'
 import { httpsPort } from './protocol'
 
+const demo = process.env.FORGE_DEMO
+const visualSpec = process.env.FORGE_VISUAL_THEMES === '1' ? 'themes.spec.ts' : 'forge.spec.ts'
+
 export default defineConfig({
-  testMatch: process.env.FORGE_VISUAL_THEMES === '1' ? 'themes.spec.ts' : 'forge.spec.ts',
+  testMatch: demo ? 'demo.spec.ts' : visualSpec,
   workers: 1,
-  timeout: 60_000,
+  timeout: process.env.FORGE_DEMO_INTERACTIVE === '1' ? 0 : 60_000,
   forbidOnly: true,
   reporter: 'list',
   outputDir: '../../test-results/visual',
   snapshotPathTemplate: '{testDir}/references/{projectName}/{arg}{ext}',
   updateSnapshots: 'none',
   use: {
-    launchOptions: { args: [`--host-resolver-rules=MAP *.forge.example 127.0.0.1:${httpsPort}`] },
-    ignoreHTTPSErrors: true, // Ephemeral local certificate; the container only has loopback.
+    launchOptions: {
+      args: [
+        '--no-proxy-server',
+        `--host-resolver-rules=MAP *.forge.example 127.0.0.1:${httpsPort}, MAP * ~NOTFOUND`,
+      ],
+    },
+    ignoreHTTPSErrors: true, // Ephemeral certificate on the two loopback origins.
     serviceWorkers: 'block',
     screenshot: 'only-on-failure',
     timezoneId: 'UTC',

@@ -24,7 +24,7 @@ it('serves the browser journey', async () => {
     const command = await response.json<Command>()
     if (command.op === 'stop') break
     if (command.op === 'seed') {
-      await forge.seed(command.longTitle)
+      await forge.seed(command.sample)
       reply = null
       continue
     }
@@ -49,4 +49,4 @@ it('serves the browser journey', async () => {
       body: Buffer.from(await result.arrayBuffer()).toString('base64'),
     }
   }
-}, 60_000)
+})
