@@ -4,6 +4,7 @@ import atlas from '../../examples/themes/atlas/theme.css?raw'
 import press from '../../examples/themes/press/theme.css?raw'
 import relay from '../../examples/themes/relay/theme.css?raw'
 import { apiAccess, forgeTools } from '../audience-fixtures'
+import { createGroup } from '../groups-helpers'
 import { admin, Browser, type Handle, listedId, manage, read, runtime } from '../http'
 import { mockProvider } from '../oidc'
 import { internal, publications } from './demo-content'
@@ -29,6 +30,14 @@ export async function scenario() {
   const common = { FORGE_NAME: 'Forge', MAX_INLINE_BYTES: '500000' }
   const transports = {
     default: runtime({ ...common, PUBLIC_INDEX: 'true' }),
+    facets: runtime({
+      ...common,
+      PUBLIC_INDEX: 'true',
+      CATALOGUE_FACETS: JSON.stringify([
+        { prefix: 'client-', label: { en: 'Client', fr: 'Client' } },
+        { prefix: 'type-', label: { en: 'Type', fr: 'Type' } },
+      ]),
+    }),
     off: runtime({ ...common, PUBLIC_INDEX: 'false' }),
     themed: runtime({
       ...common,
@@ -89,6 +98,32 @@ export async function scenario() {
         .bind(start + 60_000, comment.id)
         .run()
       vi.setSystemTime(start + 120_000)
+    }
+
+    if (sample === 'facets') {
+      await createGroup(owner, 'review-team', 'Review team', 'internal')
+      for (const [slug, title, tags, granted] of [
+        ['acme-brief', 'Acme brief', ['client-acme', 'type-brief'], true],
+        ['acme-report', 'Acme report', ['client-acme', 'type-report'], false],
+        ['beta-brief', 'Beta brief', ['client-beta', 'type-brief'], false],
+      ] as const) {
+        vi.setSystemTime(start + ++tick * 1000)
+        expect(
+          await call('publish', {
+            slug,
+            title,
+            tags,
+            mode: 'replace',
+            expectedRevision: 0,
+            audience: {
+              internalAccess: 'reader',
+              groups: granted ? [{ group: 'review-team', access: 'reader' }] : [],
+            },
+            files: [{ path: 'index.html', content: `<!doctype html><h1>${title}</h1>` }],
+          }),
+        ).toMatchObject({ revision: 1 })
+      }
+      return
     }
 
     if (sample === 'demo' || sample === 'showcase') {

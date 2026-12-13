@@ -2,9 +2,10 @@ import type { Runtime } from '../config'
 import { accessRankSql, type InternalAccess, requireMember } from './artefact-access'
 import { ArtefactError } from './artefact-error'
 import { type AudiencePreset, audiencePreset, hasGroupGrantsSql } from './artefact-grants'
-import { isArtefactTag, unpackArtefactTags } from './artefact-tags'
+import { unpackArtefactTags } from './artefact-tags'
 import { catalogueEligibleSql, catalogueState, hasActiveShareLinksSql } from './catalogue-consistency'
 import { encodeCatalogueCursor, readCatalogueContinuation } from './catalogue-cursor'
+import { catalogueFilterSql, manageFilters } from './catalogue-filter'
 import { catalogueCountLimit, catalogueSearch, scanCataloguePage } from './catalogue-search'
 import type { Member } from './index'
 import { cacheRevisionEntries, computeRevisionEntry, entryUrl, type RevisionEntry } from './revision-entry'
@@ -20,16 +21,17 @@ const columns = [
   current_revision AS revision, updated_at AS updatedAt`,
 ].join(' ')
 const readable = `${accessRankSql('a', '?1')} >= 1`
-const eligible = catalogueEligibleSql
 // Merge both visibility index seeks before LIMIT, in the same order used for resumption.
-const orderedCandidates = (sort: 'recent' | 'title') => {
+const orderedCandidates = (sort: 'recent' | 'title', tagCount: number) => {
   const title = sort === 'title'
   const candidate = [
     'SELECT',
     columns,
     title ? ', a.display_title_key AS titleKey' : '',
     `FROM artefacts a INDEXED BY artefacts_catalogue_${title ? 'title_seek' : 'recent'} WHERE`,
-    eligible,
+    catalogueEligibleSql,
+    'AND',
+    catalogueFilterSql('?1', '?5', 9, tagCount),
     title ? 'AND (a.display_title_key, a.id) > (?3, ?4)' : 'AND (updated_at, id) < (?3, ?4)',
   ].join(' ')
   return [
@@ -138,15 +140,20 @@ export async function searchArtefacts(
 ) {
   requireMember(member)
   const search = catalogueSearch(params.get('q') ?? '')
-  const tag = params.get('tag') || undefined
-  if (tag !== undefined && !isArtefactTag(tag)) throw new ArtefactError('invalid_input', 'Invalid tag filter')
+  const { tag, facets, group, filter } = manageFilters(params, config.catalogueFacets)
   const sort = params.get('sort') || 'recent'
   if (sort !== 'recent' && sort !== 'title')
     throw new ArtefactError('invalid_input', 'Invalid catalogue sort')
   const selected = access ?? null
-  const settings = { member: member.id, query: search.query, access: selected, sort, tag } as const
+  const settings = {
+    member: member.id,
+    query: search.query,
+    access: selected,
+    sort,
+    filter: filter.key,
+  } as const
   const after = await readCatalogueContinuation(config, cursor, settings)
-  const result = { query: search.query, sort, tag: tag ?? '', continued: after !== undefined } as const
+  const result = { query: search.query, sort, tag, facets, group, continued: after !== undefined } as const
   const restart = () => ({ ...result, artefacts: [], changed: true, nextCursor: undefined })
   const reader = await catalogueState(db, member.id)
   if (after && after.reader !== reader) return restart()
@@ -157,7 +164,7 @@ export async function searchArtefacts(
       : access === 'private' || access === 'internal' || access === 'groups'
         ? ['private']
         : ['private', 'public']
-  const statement = db.prepare(orderedCandidates(sort))
+  const statement = db.prepare(orderedCandidates(sort, filter.tags.length))
   const { artefacts, next } = await scanCataloguePage(
     search,
     after,
@@ -168,10 +175,11 @@ export async function searchArtefacts(
           scope,
           position?.order ?? (sort === 'title' ? '' : Number.MAX_SAFE_INTEGER),
           position?.id ?? '',
-          tag ?? null,
+          filter.group,
           limit,
           selected,
           otherScope ?? null,
+          ...filter.tags,
         )
         .all<Row & { titleKey?: string }>()
       return results

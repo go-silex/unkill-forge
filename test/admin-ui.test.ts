@@ -1135,7 +1135,18 @@ it('serves paginated catalogue hooks and allows only the emitted scripts in Mana
       if (q) await setSlug('item-002')
       expect(laterIds).toHaveLength(2)
       expect(last).not.toContain('class="forge-page-link"')
-      expect(last.match(/<script>/g)).toHaveLength(2)
+      const lastHashes = Array.from(last.matchAll(/<script>([\s\S]*?)<\/script>/g), ([, script]) => {
+        return `'sha256-${createHash('sha256').update(script).digest('base64')}'`
+      })
+      expect(lastHashes).toHaveLength(3)
+      const lastPolicy = second.headers.get('Content-Security-Policy')?.split('; ')
+      expect(
+        lastPolicy
+          ?.find((rule) => rule.startsWith('script-src '))
+          ?.slice(11)
+          .split(' ')
+          .sort(),
+      ).toEqual(lastHashes.sort())
     }
   }
   expect((await html(owner, '/connect')).match(/<script>/g)).toHaveLength(2)

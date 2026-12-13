@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { activeInternalSql } from './artefact-access'
 import { ArtefactError } from './artefact-error'
 import { decodeCursor, artefactSlug as groupSlug } from './artefact-head'
-import { groupAdminSql, groupManagerSql, manageGroupSql } from './group-access'
+import { groupAdminSql, groupManagerSql, manageGroupSql, visibleGroupSql } from './group-access'
 import type { Affiliation } from './index'
 import { adminPageSize, trimLookahead } from './pagination'
 
@@ -36,11 +36,9 @@ const listVisible = [
   canManage,
   `AS manageable, (SELECT count(*) FROM group_members gm JOIN members m ON m.id = gm.member_id
     WHERE gm.group_id = g.id AND m.status = 'active' AND m.affiliation = g.affiliation) AS memberCount
-  FROM groups g WHERE g.slug > ?2 AND (`,
-  internal,
-  'OR',
-  manager,
-  ') ORDER BY g.slug LIMIT ?3',
+  FROM groups g WHERE g.slug > ?2 AND`,
+  visibleGroupSql('g', '?1'),
+  'ORDER BY g.slug LIMIT ?3',
 ].join(' ')
 const probeManager = [
   'SELECT 1 FROM group_managers gm JOIN groups g ON g.id = gm.group_id WHERE gm.member_id = ?1 AND',

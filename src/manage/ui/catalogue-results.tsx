@@ -131,7 +131,7 @@ export function CatalogueResults({
         )}
       </div>
       {next}
-      {next && <script>{raw(catalogueScrollScript)}</script>}
+      <script>{raw(catalogueScrollScript)}</script>
     </div>
   )
 }

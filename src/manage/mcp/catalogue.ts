@@ -15,9 +15,18 @@ export function catalogueTools(
   return [
     tool(
       'list_artefacts',
-      'Find readable artefacts by slug, display title or tag. Search ignores case, surrounding whitespace and emoji presentation selectors. Results include their owner and your access. Use nextCursor with the same filters for more, even when a page is empty.',
-      z.strictObject({ query: z.string().max(catalogueQueryLimit).optional(), tag: tag.optional(), cursor }),
-      (input) => listArtefacts(runtime, member, input.query, input.cursor, input.tag),
+      'Find readable artefacts by slug, display title or tag. Search ignores case, surrounding whitespace and emoji presentation selectors. All exact tags and the group grant must match. Results include the owner and your access. Use nextCursor with the same filters, even when a page is empty.',
+      z.strictObject({
+        query: z.string().max(catalogueQueryLimit).optional(),
+        tag: tag.optional(),
+        tags: z.array(tag).optional().describe('Up to 10 distinct exact tags including tag, in any order'),
+        group: z
+          .string()
+          .optional()
+          .describe('Slug of a group visible to you with a direct grant on the artefact'),
+        cursor,
+      }),
+      (input) => listArtefacts(runtime, member, input),
       true,
     ),
     tool(

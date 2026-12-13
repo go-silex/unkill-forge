@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Manage updates the catalogue as you change filters or pause typing. Configure [tag families](docs/self-hosting.md#catalogue-filters) to combine menus such as Client and Type with a granted group. `list_artefacts` accepts multiple exact `tags` and a `group` even without menu configuration.
 - Preview the [public showcase](examples/showcase/README.md) locally with `bun run showcase`. Browse three redistributable publications in Éditions, Atlas, Press or Relay without changing a deployment.
 - Run [the local demo](examples/demo/README.md) to try Forge with synthetic publications, revisions and comments, or start with an empty catalogue. The optional gallery runs only in the demo.
 - Self-hosters can use the [Atlas, Press and Relay reference themes](examples/themes/README.md) to customise Forge pages with three distinct light and dark styles. Published artefact content is unchanged.

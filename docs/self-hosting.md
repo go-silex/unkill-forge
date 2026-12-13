@@ -145,8 +145,6 @@ Both galleries use a supported raster preview from the current revision. You can
 
 WhatsApp and X previews of public HTML pages and active share links use the same cover, even when the public gallery is off. Set `<title>` and `<meta name="description">` near the top of the HTML. Until a cover is available, the card is text only. For a predictable image on the first share, supply a cover when publishing. Messaging services may keep their own copies [even after revocation](security.md#browser-origins-and-bearer-links).
 
-Manage shows access counts for catalogues of up to 1,000 live artefacts. The counts are catalogue-wide, not limited to search matches. Larger catalogues still offer the same filters, without counts.
-
 To generate missing covers for HTML artefacts after publication, add a [Browser Run binding](https://developers.cloudflare.com/browser-run/reference/wrangler/#bindings). Keep the separate cover trigger for retries and backfill:
 
 ```jsonc
@@ -155,6 +153,24 @@ To generate missing covers for HTML artefacts after publication, add a [Browser 
 ```
 
 Publication does not wait for capture. The scheduled pass also discovers existing artefacts without a cover and takes at most one capture per run. Removing `COVER_BROWSER` disables both paths without removing existing previews. The HTML revision must have at most 128 files; the capture can read up to 4 MiB per file and 16 MiB across all requests. External resources and audio or video playback are disabled; use a local poster or supply a cover for those decks, larger artefacts or a particular frame.
+
+### Catalogue filters
+
+Manage filters the catalogue as you select an option or pause typing. **Apply** also works without JavaScript. By default you can search, choose an audience and type one exact tag.
+
+To offer menus for your own tag families, set `CATALOGUE_FACETS` in the private configuration's `vars` as a JSON **string**:
+
+```json
+{
+  "CATALOGUE_FACETS": "[{\"prefix\":\"client-\",\"label\":{\"en\":\"Client\",\"fr\":\"Client\"}},{\"prefix\":\"type-\",\"label\":{\"en\":\"Type\",\"fr\":\"Type\"}}]"
+}
+```
+
+A document tagged `client-acme` and `type-report` appears under **Client → acme** and **Type → report**. The menus follow the configured order. Choose one value per family. A group menu appears for groups in your Manage directory with direct grants on readable documents. Choosing **review-team** narrows the results to documents granted to that group, even if you can already read them another way. All filters must match.
+
+- Define up to ten prefixes. Each starts with a lowercase ASCII letter or digit and contains 1–31 lowercase ASCII letters, digits or hyphens. One prefix cannot start with another. Provide both labels (1–40 characters each). Only tags with a non-empty suffix supply a choice.
+- Choices and counts come from the member's readable catalogue, regardless of the current search. Above 1,000 readable artefacts the menus remain available without counts.
+- Omit the setting or use `"[]"` to return to the single field. Tags, grants, existing `?tag=` links and the public gallery are unchanged. [MCP filters](mcp.md) work with or without these menus.
 
 ## 5. Cloudflare edge
 
@@ -370,7 +386,8 @@ For example, add these rules to `theme.css` to distinguish the two catalogues, e
 | Hook                                                                                                            | Where it applies                                                                                                                                               |
 | --------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `.forge-catalogue-controls`, `.forge-catalogue-controls__search`                                                | Filter form and search label. The catalogue has one search field, not a second one in the tray.                                                                |
-| `.forge-catalogue-controls [name="visibility"]`, `.forge-tag-filter`, `.forge-catalogue-controls [name="sort"]` | Access select, exact-tag text input and sort select. Access counts, when available, are part of the option text.                                               |
+| `.forge-catalogue-controls [name="visibility"]`, `.forge-tag-filter`, `.forge-catalogue-controls [name="sort"]` | Access select, exact-tag input or family selects, and sort select. Counts appear in the option text when available.                                            |
+| `.forge-catalogue-controls [name="facet"]`, `.forge-catalogue-controls [name="group"]`                          | Configured tag-family menus and the granted-group menu.                                                                                                        |
 | `.forge-catalogue-summary`, `[data-catalogue-count]`                                                            | Summary row and number of results shown. A request to restart pagination omits the count and feed.                                                             |
 | `.forge-catalogue-views`                                                                                        | View preference form. Target the selected button with `[aria-pressed="true"]`.                                                                                 |
 | `[data-catalogue-feed="list"]`, `[data-catalogue-feed="grid"]`, `[data-catalogue-results]`                      | View wrapper and results inside it. The results have `aria-busy="true"` while loading more. An empty result uses `.forge-empty` instead of a table or gallery. |

@@ -44,6 +44,33 @@ const parseJson = z.string().transform((value, ctx): unknown => {
     return z.NEVER
   }
 })
+const catalogueFacets = z
+  .array(
+    z.strictObject({
+      prefix: z.string().regex(/^[a-z0-9][a-z0-9-]{0,30}$(?![\s\S])/),
+      label: z.strictObject({
+        en: z.string().trim().min(1).max(40),
+        fr: z.string().trim().min(1).max(40),
+      }),
+    }),
+  )
+  .max(10)
+  .superRefine((facets, ctx) => {
+    for (const [index, facet] of facets.entries()) {
+      for (let previous = 0; previous < index; previous++) {
+        const prefix = facets[previous].prefix
+        if (prefix.startsWith(facet.prefix) || facet.prefix.startsWith(prefix)) {
+          ctx.addIssue({
+            code: 'custom',
+            path: [index, 'prefix'],
+            message: 'Facet prefixes must not overlap',
+          })
+          break
+        }
+      }
+    }
+  })
+
 const providerBase = {
   id: z.string().regex(/^[a-z0-9][a-z0-9_-]*$/),
   label: z.string().trim().min(1),
@@ -166,6 +193,7 @@ export const settings = z.object({
   ALLOW_DCR: booleanVar,
   PUBLIC_INDEX: booleanVar,
   ALLOW_INDEXING: booleanVar,
+  CATALOGUE_FACETS: parseJson.pipe(catalogueFacets).default([]),
   MAX_FILES_PER_ARTEFACT: positiveInt.pipe(z.int().max(MAX_ARTEFACT_FILES)).default(1_000),
   MAX_BLOB_WRITES_PER_CALL: positiveInt.pipe(z.int().max(900)).default(500),
   MAX_INLINE_BYTES: positiveInt.pipe(z.int().max(8 * 1024 * 1024)).default(2_097_152),

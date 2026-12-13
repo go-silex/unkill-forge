@@ -3,9 +3,10 @@ import { z } from 'zod'
 import type { Runtime } from '../config'
 import { accessLevel, accessRankSql, requireMember } from './artefact-access'
 import { ArtefactError } from './artefact-error'
-import { checkTag, decodeCursor, type Visibility } from './artefact-head'
+import { decodeCursor, type Visibility } from './artefact-head'
 import { artefactOwner, artefactOwnerColumns, type OwnerColumns } from './artefact-queries'
 import { catalogueState } from './catalogue-consistency'
+import { catalogueFilter, catalogueFilterSql } from './catalogue-filter'
 import { catalogueSearch, scanCataloguePage } from './catalogue-search'
 import type { Member } from './index'
 
@@ -23,17 +24,17 @@ type Row = OwnerColumns & {
   rank: number
 }
 
+type ListFilters = { query?: string; cursor?: string; tag?: string; tags?: string[]; group?: string }
+
 export async function listArtefacts(
   { env: { DB: db } }: Runtime,
   member: Member,
-  query = '',
-  cursor?: string,
-  tag?: string,
+  { query = '', cursor, tag, tags = [], group }: ListFilters,
 ) {
   requireMember(member)
-  if (tag !== undefined) checkTag(tag)
+  const filter = catalogueFilter(tag === undefined ? tags : [tag, ...tags], group)
   const after = cursor === undefined ? undefined : decodeCursor(cursor, listCursor)
-  if (after && (after[2] !== query || after[3] !== tag))
+  if (after && (after[2] !== query || after[3] !== filter.key))
     throw new ArtefactError('invalid_input', 'Cursor belongs to a different query')
   const search = catalogueSearch(query)
   const reader = search.query ? await catalogueState(db, member.id) : undefined
@@ -47,7 +48,8 @@ export async function listArtefacts(
     'AS rank',
     'FROM artefacts a JOIN members owner ON owner.id = a.owner_id WHERE a.deleted_at IS NULL',
     'AND a.updated_at <= ?1 AND (a.updated_at < ?1 OR a.id > ?2) AND rank > 0',
-    'AND (?3 IS NULL OR EXISTS (SELECT 1 FROM artefact_tags WHERE artefact_id = a.id AND tag = ?3))',
+    'AND',
+    catalogueFilterSql('?4', '?3', 6, filter.tags.length),
     'ORDER BY a.updated_at DESC, a.id LIMIT ?5',
   ].join(' ')
   const statement = db.prepare(sql)
@@ -56,7 +58,14 @@ export async function listArtefacts(
     after ? ([after[0], after[1]] as Position) : undefined,
     async (position: Position | undefined, limit: number) => {
       const { results } = await statement
-        .bind(position?.[0] ?? Number.MAX_SAFE_INTEGER, position?.[1] ?? '', tag ?? null, member.id, limit)
+        .bind(
+          position?.[0] ?? Number.MAX_SAFE_INTEGER,
+          position?.[1] ?? '',
+          filter.group,
+          member.id,
+          limit,
+          ...filter.tags,
+        )
         .all<Row>()
       return results
     },
@@ -85,7 +94,7 @@ export async function listArtefacts(
   return {
     artefacts: page.artefacts,
     nextCursor: page.next
-      ? base64url.encode(JSON.stringify([page.next[0], page.next[1], query, ...(tag ? [tag] : [])]))
+      ? base64url.encode(JSON.stringify([...page.next, query, ...(filter.key ? [filter.key] : [])]))
       : undefined,
   }
 }
