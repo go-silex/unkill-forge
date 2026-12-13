@@ -21,7 +21,9 @@ test('first publication from an empty catalogue', async ({ page, forge }, testIn
   await expect(page.locator('html')).toHaveAttribute('lang', testInfo.project.name === 'mobile' ? 'fr' : 'en')
   const readerEmpty = results.locator('.forge-empty')
   await expect(readerEmpty).toBeVisible()
-  await expect(readerEmpty).toContainText(/ask|demandez|demander/i)
+  await expect(readerEmpty).toContainText(
+    testInfo.project.name === 'mobile' ? 'un administrateur Forge' : 'a Forge admin',
+  )
   await expect(results.locator('a[href="/connect"]')).toHaveCount(0)
   await noOverflow(page)
   await page.goto(`${manage}/connect`)
