@@ -1,22 +1,22 @@
 import { env } from 'cloudflare:test'
 import { expect, vi } from 'vitest'
+import atlas from '../../examples/themes/atlas/theme.css?raw'
+import press from '../../examples/themes/press/theme.css?raw'
+import relay from '../../examples/themes/relay/theme.css?raw'
 import { apiAccess, forgeTools } from '../audience-fixtures'
 import { admin, Browser, type Handle, listedId, manage, read, runtime } from '../http'
 import { mockProvider } from '../oidc'
 import horizonsHtml from './horizons.html?raw'
 import horizonsImage from './horizons.jpg?inline'
-import type { Mode } from './protocol'
+import { longTitle, type Mode } from './protocol'
 import terrainImage from './terrain.jpg?inline'
 
-const theme = {
+const referenceTheme = (css: string) => ({
   fetch(request: Request) {
     if (new URL(request.url).pathname !== '/theme.css') return new Response(null, { status: 404 })
-    return new Response(
-      ':root{--forge-font-sans:monospace;--forge-text-title:29px}.forge-content{padding:13px}.forge-room__panel{border-inline-start:5px solid red}',
-      { headers: { 'content-type': 'text/css' } },
-    )
+    return new Response(css, { headers: { 'content-type': 'text/css' } })
   },
-}
+})
 
 const image = (content: string) => ({
   path: 'og.jpg',
@@ -29,7 +29,16 @@ export async function scenario() {
   const transports = {
     default: runtime({ ...common, PUBLIC_INDEX: 'true' }),
     off: runtime({ ...common, PUBLIC_INDEX: 'false' }),
-    themed: runtime({ ...common, PUBLIC_INDEX: 'true', THEME: theme }),
+    themed: runtime({
+      ...common,
+      PUBLIC_INDEX: 'true',
+      THEME: referenceTheme(
+        ':root{--forge-font-sans:monospace;--forge-text-title:29px}.forge-content{padding:13px}.forge-room__panel{border-inline-start:5px solid red}',
+      ),
+    }),
+    atlas: runtime({ ...common, PUBLIC_INDEX: 'true', THEME: referenceTheme(atlas) }),
+    press: runtime({ ...common, PUBLIC_INDEX: 'true', THEME: referenceTheme(press) }),
+    relay: runtime({ ...common, PUBLIC_INDEX: 'true', THEME: referenceTheme(relay) }),
   }
   let mode: Mode = 'default'
   const send: Handle = (path, init) => transports[mode](path, init)
@@ -42,7 +51,8 @@ export async function scenario() {
   let reader: Browser | undefined
   let member = owner
 
-  async function seed() {
+  async function seed(withLongTitle = false) {
+    const title = withLongTitle ? longTitle : 'Horizons 2027'
     const call = forgeTools(send, await apiAccess(owner))
     let tick = 0
     async function publish(
@@ -93,11 +103,9 @@ export async function scenario() {
       },
     ])
     const horizonsFiles = [{ path: 'index.html', content: horizonsHtml }, image(horizonsImage)]
-    await publish('horizons-2027', 'Horizons 2027', 'strategy', [
-      { path: 'index.html', content: '<h1>Draft</h1>' },
-    ])
+    await publish('horizons-2027', title, 'strategy', [{ path: 'index.html', content: '<h1>Draft</h1>' }])
     await makePublic('horizons-2027')
-    await publish('horizons-2027', 'Horizons 2027', 'strategy', horizonsFiles, 1)
+    await publish('horizons-2027', title, 'strategy', horizonsFiles, 1)
     const comment = await call('add_comment', {
       slug: 'horizons-2027',
       scope: 'internal',

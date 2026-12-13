@@ -10,7 +10,7 @@ export const manage = 'https://manage.forge.example'
 export const read = 'https://read.forge.example'
 
 type Forge = {
-  seed(): Promise<void>
+  seed(options?: { longTitle?: boolean }): Promise<void>
   firstUse(identity: 'publisher' | 'reader'): Promise<void>
   confirmFirstPublish(): Promise<void>
   mode(value: Mode): void
@@ -102,8 +102,8 @@ export const test = base.extend<{ forge: Forge }>({
       server.listen(httpsPort, '127.0.0.1')
       await once(server, 'listening')
       await use({
-        async seed() {
-          await worker.send({ op: 'seed' })
+        async seed(options) {
+          await worker.send({ op: 'seed', ...options })
         },
         async firstUse(identity) {
           await worker.send({ op: 'first-use', identity })

@@ -2,7 +2,7 @@ import { defineConfig } from '@playwright/test'
 import { httpsPort } from './protocol'
 
 export default defineConfig({
-  testMatch: 'forge.spec.ts',
+  testMatch: process.env.FORGE_VISUAL_THEMES === '1' ? 'themes.spec.ts' : 'forge.spec.ts',
   workers: 1,
   timeout: 60_000,
   forbidOnly: true,

@@ -1,11 +1,6 @@
 import { expect, type Locator, type Page } from '@playwright/test'
 import { manage, read, test } from './fixture'
-
-async function noOverflow(page: Page) {
-  expect(
-    await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth),
-  ).toBe(true)
-}
+import { noOverflow, readyForCapture } from './theme-checks'
 
 async function onScreen(locator: Locator) {
   await expect(locator).toBeVisible()
@@ -13,18 +8,7 @@ async function onScreen(locator: Locator) {
 }
 
 async function screenshot(page: Page, name: string) {
-  await noOverflow(page)
-  for (const frame of page.frames()) {
-    await frame.evaluate(async () => {
-      await document.fonts.ready
-      const visible = Array.from(document.images).filter((image) => {
-        const { width, top, bottom } = image.getBoundingClientRect()
-        return width > 0 && top < innerHeight && bottom > 0
-      })
-      await Promise.all(visible.map((image) => image.decode()))
-    })
-  }
-  await page.mouse.move(0, 0)
+  await readyForCapture(page)
   await expect(page).toHaveScreenshot(name)
 }
 

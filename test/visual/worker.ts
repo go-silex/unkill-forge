@@ -24,7 +24,7 @@ it('serves the browser journey', async () => {
     const command = await response.json<Command>()
     if (command.op === 'stop') break
     if (command.op === 'seed') {
-      await forge.seed()
+      await forge.seed(command.longTitle)
       reply = null
       continue
     }

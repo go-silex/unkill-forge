@@ -249,6 +249,8 @@ Set the optional `TIMEZONE` to an IANA time zone name (default `UTC`, for exampl
 
 ## Theme
 
+For ready-to-use CSS examples, see the [Atlas, Press and Relay reference themes](../examples/themes/README.md), including installation, rollback and licence information.
+
 Without a theme, Forge-authored pages use Forge's bundled light and dark styles, logo and favicon. To override them without forking, ship a private theme directory with your Worker deploy. Merge the following into your external `wrangler.jsonc` (keep the other keys and vars):
 
 ```jsonc

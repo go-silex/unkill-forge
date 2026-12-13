@@ -1,0 +1,42 @@
+/* Relay: a technical workspace with teal signals and monospace type. */
+:root {
+  --forge-font-sans: ui-monospace, "Courier New", monospace;
+  --forge-font-mono: ui-monospace, "Courier New", monospace;
+  --forge-page: light-dark(#eff8f6, #0d211f);
+  --forge-surface: light-dark(#ffffff, #16312e);
+  --forge-ink: light-dark(#17332f, #e6f8f2);
+  --forge-muted: light-dark(#405e59, #b4d1c9);
+  --forge-hairline: light-dark(#6b8c84, #81aaa0);
+  --forge-accent: light-dark(#006a60, #8bdbca);
+  --forge-on-accent: light-dark(#ffffff, #092b25);
+  --forge-link: light-dark(#00665c, #9be4d3);
+  --forge-danger: light-dark(#a12435, #ffb4bc);
+  --forge-focus: light-dark(#005e55, #b3f1df);
+  --forge-radius: 0.125rem;
+  --forge-control-height: 44px;
+  --forge-space: 0.5rem;
+  --forge-text-small: 0.875rem;
+  --forge-text-base: 0.9375rem;
+  --forge-text-heading: 1.125rem;
+  --forge-text-title: clamp(1.5rem, 4vw, 2rem);
+}
+
+.forge-tray,
+.forge-public-intro {
+  border-block-end: 2px solid var(--forge-link);
+}
+
+.forge-detail__current,
+.forge-room__panel {
+  border-inline-start: 4px solid var(--forge-link);
+}
+
+.forge-catalogue-title,
+.forge-gallery__title {
+  overflow-wrap: anywhere;
+}
+
+.forge-nav__group-label,
+.forge-catalogue-summary {
+  letter-spacing: 0.04em;
+}
