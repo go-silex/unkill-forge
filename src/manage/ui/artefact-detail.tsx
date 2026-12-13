@@ -211,6 +211,60 @@ export function ArtefactDetail({
           {labels.openWithoutComments}
         </a>
       </div>
+      <div class="forge-detail__document">
+        {preview && (
+          <a class="forge-detail__cover" href={roomPath(artefact.slug)} aria-label={labels.readAndComment}>
+            <img
+              class="forge-detail__preview"
+              src={`${previewPrefix}${artefact.slug}`}
+              alt=""
+              width="1600"
+              height="900"
+              decoding="async"
+            />
+          </a>
+        )}
+        <section class="forge-panel-card forge-detail__current">
+          <h2>{t('currentRevision')}</h2>
+          <strong>{labels.version(artefact.revision)}</strong>
+          {revisionMeta?.message && (
+            <RevisionMessage message={revisionMeta.message} label={labels.fullMessage} />
+          )}
+          {revisionMeta && (
+            <p class="forge-detail__meta">
+              {time(config, revisionMeta.createdAt)} · {revisionMeta.author} · {fileCount}
+            </p>
+          )}
+        </section>
+        <details class="forge-detail__disclosure" open={params.has('revisions')}>
+          <summary>{t('revisions')}</summary>
+          <RevisionHistory
+            {...settings}
+            revisions={revisions.filter(({ number }) => number < artefact.revision)}
+          />
+          {revisionsNext}
+        </details>
+        <details class="forge-detail__disclosure" open={params.has('files')}>
+          <summary>{t('files')}</summary>
+          <RevisionFiles {...{ artefact, readBase, labels, t }} />
+          {filesNext}
+        </details>
+        {artefact.access !== 'reader' && (
+          <details class="forge-detail__disclosure" open={!!query}>
+            <summary>{labels.settings}</summary>
+            <div class="forge-detail__aside">
+              {eligibleOwners && (
+                <section class="forge-panel-card">
+                  <h2>{audience.transfer}</h2>
+                  <OwnerTransfer {...{ config, t, artefact, query, params, path }} owners={eligibleOwners} />
+                </section>
+              )}
+              <TagSettings {...settings} />
+              {artefact.access === 'manager' && <ManagerSettings {...settings} />}
+            </div>
+          </details>
+        )}
+      </div>
       <div class="forge-detail__overview">
         <EffectiveAudience {...settings} />
         <section class="forge-panel-card">
@@ -220,56 +274,6 @@ export function ArtefactDetail({
         </section>
         <ShareLinks {...settings} customKeys={customKeys} />
       </div>
-      <section class="forge-panel-card forge-detail__current">
-        <h2>{t('currentRevision')}</h2>
-        <strong>{labels.version(artefact.revision)}</strong>
-        {revisionMeta?.message && (
-          <RevisionMessage message={revisionMeta.message} label={labels.fullMessage} />
-        )}
-        {revisionMeta && (
-          <p class="forge-detail__meta">
-            {time(config, revisionMeta.createdAt)} · {revisionMeta.author} · {fileCount}
-          </p>
-        )}
-      </section>
-      {preview && (
-        <img
-          class="forge-detail__preview"
-          src={`${previewPrefix}${artefact.slug}`}
-          alt=""
-          width="1600"
-          height="900"
-          decoding="async"
-        />
-      )}
-      <details class="forge-detail__disclosure" open={params.has('revisions')}>
-        <summary>{t('revisions')}</summary>
-        <RevisionHistory
-          {...settings}
-          revisions={revisions.filter(({ number }) => number < artefact.revision)}
-        />
-        {revisionsNext}
-      </details>
-      <details class="forge-detail__disclosure" open={params.has('files')}>
-        <summary>{t('files')}</summary>
-        <RevisionFiles {...{ artefact, readBase, labels, t }} />
-        {filesNext}
-      </details>
-      {artefact.access !== 'reader' && (
-        <details class="forge-detail__disclosure" open={!!query}>
-          <summary>{labels.settings}</summary>
-          <div class="forge-detail__aside">
-            {eligibleOwners && (
-              <section class="forge-panel-card">
-                <h2>{audience.transfer}</h2>
-                <OwnerTransfer {...{ config, t, artefact, query, params, path }} owners={eligibleOwners} />
-              </section>
-            )}
-            <TagSettings {...settings} />
-            {artefact.access === 'manager' && <ManagerSettings {...settings} />}
-          </div>
-        </details>
-      )}
     </div>
   )
 }

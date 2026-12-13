@@ -28,14 +28,13 @@ export async function cataloguePage(c: UiContext, session: BrowserSession, actor
     searchArtefacts(c.env, actor, searchParams, selected, cursor),
     catalogueCounts(c.env, actor),
   ])
-  const previews =
-    view === 'grid' && artefacts.length
-      ? await galleryPreviewSlugs(
-          c.env,
-          artefacts.map(({ slug }) => slug),
-          actor,
-        )
-      : noPreviews
+  const previews = artefacts.length
+    ? await galleryPreviewSlugs(
+        c.env,
+        artefacts.map(({ slug }) => slug),
+        actor,
+      )
+    : noPreviews
   const params = new URLSearchParams()
   if (sort === 'title' || searchParams.get('sort') === 'recent') params.set('sort', sort)
   const unfiltered = new URLSearchParams(params)
@@ -96,6 +95,7 @@ export async function cataloguePage(c: UiContext, session: BrowserSession, actor
           view={view}
           next={nextCursor ? pageLink(url(nextParams), t('next')) : null}
           empty={t(empty)}
+          firstUse={emptyCatalogue}
           clear={filtered && !emptyCatalogue ? url(unfiltered) : undefined}
         />
       )}

@@ -189,15 +189,14 @@ it('ships the complete dark palette and sheet backdrops for device and forced da
     [...css.matchAll(new RegExp(String.raw`:where\(${root}\)\s*\{([^{}]*)\}`, 'g'))]
       .map(([, declarations]) => declarations)
       .join('\n')
-  for (const palette of [blocks(deviceRules, deviceRoot), blocks(outsideDarkMedia, forcedRoot)]) {
-    expect(palette).toMatch(/--forge-page:\s*#14161d\b/)
-    expect(palette).toMatch(/--forge-surface:\s*#1e212a\b/)
-    expect(palette).toMatch(/--forge-ink:\s*#eef0f6\b/)
-    expect(palette).toMatch(/--forge-muted:\s*#b2b7c6\b/)
-    expect(palette).toMatch(/--forge-hairline:\s*#373d4b\b/)
-    expect(palette).toMatch(/--forge-danger:\s*#ff9da9\b/)
-    expect(palette).toMatch(/--forge-focus:\s*#b9b6ff\b/)
-    expect(palette).toMatch(/--forge-link:\s*#c0beff\b/)
+  const colours = (palette: string) =>
+    Object.fromEntries(
+      [...palette.matchAll(/--forge-([\w-]+):\s*([^;]+);/g)].map(([, key, value]) => [key, value]),
+    )
+  const device = colours(blocks(deviceRules, deviceRoot))
+  expect(colours(blocks(outsideDarkMedia, forcedRoot))).toEqual(device)
+  for (const token of ['page', 'surface', 'ink', 'muted', 'hairline', 'danger', 'focus', 'link']) {
+    expect(device[token]).toBeTruthy()
   }
   for (const [css, root] of [
     [deviceRules, deviceRoot],

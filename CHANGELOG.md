@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Manage now opens on a compact list with small covers, visible access and a separate Read action. The detail page puts the document next to its audience, and the reading room keeps comments beside the document on wide screens and below it on phones.
+- The opt-in public gallery now highlights the first result when it has a cover and other results follow. Search, tags and list view still work without covers. `PUBLIC_INDEX` stays off by default. Published HTML keeps its own styles.
 - Instance themes can target the current revision with `.forge-detail__current`, the manager’s audience controls with `.forge-detail__access` and the Manage tag input with `.forge-tag-filter`. Scope public select styles to `.forge-public-search .forge-tag-filter`. See [theme migration](docs/self-hosting.md#migrating-catalogue-and-detail-rules) for catalogue, detail and reading-room hooks.
 
 ## v2.21.2 — 2026-12-11

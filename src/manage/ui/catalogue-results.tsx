@@ -5,7 +5,7 @@ import type { CatalogueEntry } from '../../core/catalogue'
 import { previewPrefix } from '../../core/gallery-previews'
 import { time } from '../../dates'
 import { Gallery, type GalleryView } from '../../gallery'
-import type { AdminTranslate } from '../../i18n'
+import { type AdminTranslate, messages } from '../../i18n'
 import { roomPath } from '../../reading-room/paths'
 import { TagChips } from '../../tag-chips'
 import { artefactLabels } from './artefact-labels'
@@ -20,6 +20,7 @@ export function CatalogueResults({
   view,
   next,
   empty,
+  firstUse,
   clear,
 }: {
   artefacts: readonly CatalogueEntry[]
@@ -29,6 +30,7 @@ export function CatalogueResults({
   view: GalleryView
   next: Child
   empty: string
+  firstUse: boolean
   clear?: string
 }) {
   const entries = artefacts.map((entry) => ({
@@ -44,6 +46,12 @@ export function CatalogueResults({
         {!entries.length ? (
           <p class="forge-empty">
             {empty}
+            {firstUse && (
+              <>
+                {' '}
+                <a href="/connect">{messages(config).connect}</a>
+              </>
+            )}
             {clear !== undefined && (
               <>
                 {' '}
@@ -67,15 +75,22 @@ export function CatalogueResults({
               </tr>
             </thead>
             <tbody>
-              {entries.map(({ id, href, slug, title, updated, badge, revision, tags }) => (
+              {entries.map(({ id, href, slug, title, preview, updated, badge, revision, tags }) => (
                 <tr data-artefact-id={id}>
                   <td class="forge-catalogue-name">
-                    <a class="forge-catalogue-title" href={href}>
-                      <span>{title}</span>
-                    </a>
-                    <div class="forge-catalogue-secondary">
-                      <span>{slug}</span>
-                      <TagChips tags={tags} />
+                    <div class="forge-catalogue-identity">
+                      <span class="forge-catalogue-cover" aria-hidden="true">
+                        {preview && <img src={preview} alt="" loading="lazy" />}
+                      </span>
+                      <div class="forge-catalogue-text">
+                        <a class="forge-catalogue-title" href={href}>
+                          <span>{title}</span>
+                        </a>
+                        <div class="forge-catalogue-secondary">
+                          <span>{slug}</span>
+                          <TagChips tags={tags} />
+                        </div>
+                      </div>
                     </div>
                   </td>
                   <td class="forge-catalogue-access">{badge}</td>
