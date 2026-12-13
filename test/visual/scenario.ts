@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:test'
 import { expect, vi } from 'vitest'
 import { apiAccess, forgeTools } from '../audience-fixtures'
-import { admin, Browser, type Handle, manage, read, runtime } from '../http'
+import { admin, Browser, type Handle, listedId, manage, read, runtime } from '../http'
 import { mockProvider } from '../oidc'
 import horizonsHtml from './horizons.html?raw'
 import horizonsImage from './horizons.jpg?inline'
@@ -35,8 +35,12 @@ export async function scenario() {
   const send: Handle = (path, init) => transports[mode](path, init)
   const start = Date.UTC(2026, 0, 15, 12)
   vi.setSystemTime(start)
-  const owner = await mockProvider().signedIn(send, admin, { userinfo: { name: 'Léa Martin' } })
+  const idp = mockProvider()
+  const owner = await idp.signedIn(send, admin, { userinfo: { name: 'Léa Martin' } })
   const visitor = new Browser(send)
+  let publisher: Browser | undefined
+  let reader: Browser | undefined
+  let member = owner
 
   async function seed() {
     const call = forgeTools(send, await apiAccess(owner))
@@ -108,12 +112,45 @@ export async function scenario() {
     vi.setSystemTime(start + 120_000)
   }
 
+  async function firstUse(identity: 'publisher' | 'reader') {
+    if (!publisher || !reader) {
+      publisher = await idp.signedIn(send, 'publisher')
+      reader = await idp.signedIn(send, 'reader')
+      const id = await listedId(owner, '/admin/members', 'reader@example.test')
+      const response = await owner.post('/admin/members', {
+        action: 'affiliation',
+        id,
+        affiliation: 'external',
+      })
+      expect(response.status).toBe(303)
+    }
+    member = identity === 'publisher' ? publisher : reader
+  }
+
+  async function confirmFirstPublish() {
+    if (!publisher || member !== publisher) throw new Error('First publication requires the publisher')
+    const call = forgeTools(send, await apiAccess(publisher))
+    expect(
+      await call('publish', {
+        slug: 'hello',
+        mode: 'replace',
+        expectedRevision: 0,
+        files: [{ path: 'index.html', content: '<!doctype html><h1>Hello Forge</h1>' }],
+      }),
+    ).toMatchObject({ revision: 1, url: `${read}/a/hello/` })
+    expect(await call('get_artefact', { slug: 'hello' })).toMatchObject({
+      visibility: 'private',
+      audience: { internalAccess: 'editor', groups: [] },
+      shareLinks: [],
+    })
+  }
+
   async function request(selected: Mode, url: URL, init: RequestInit): Promise<Response> {
     if (url.origin !== manage && url.origin !== read)
       throw new Error(`Unexpected visual scenario origin: ${url.origin}`)
     mode = selected
-    return (url.origin === manage ? owner : visitor).request(url, init)
+    return (url.origin === manage ? member : visitor).request(url, init)
   }
 
-  return { seed, request }
+  return { seed, firstUse, confirmFirstPublish, request }
 }

@@ -818,7 +818,7 @@ function ConnectClient({
 
 adminPages.get(
   connectPath,
-  browser('member', async (c, session, _actor, t) => {
+  browser('member', async (c, session, actor, t) => {
     const origin = c.env.config.manageOrigin
     const labels = messages(c.env.config)
     const url = `${origin}/mcp`
@@ -906,6 +906,17 @@ adminPages.get(
         <Notice config={c.env.config} tone="info" title={t('verifyConnection')}>
           <p>{t('verifyAgent')}</p>
         </Notice>
+        {actor.affiliation === 'internal' && (
+          <section id="first-publish" class="forge-panel-card" aria-labelledby="first-publish-title">
+            <h2 id="first-publish-title">{t('firstPublish')}</h2>
+            <p>{t('firstAudience')}</p>
+            <CopyField value={t('firstPrompt')} labels={labels} block />
+            <p>{t('firstOpen')}</p>
+            <a class="forge-button" href={`${cataloguePath}?q=hello`}>
+              {t('findHello')}
+            </a>
+          </section>
+        )}
       </>,
     )
   }),

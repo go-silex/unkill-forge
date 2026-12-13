@@ -4,6 +4,8 @@ export const httpsPort = 8443
 export type Mode = 'default' | 'off' | 'themed'
 export type Command =
   | { op: 'seed' }
+  | { op: 'first-use'; identity: 'publisher' | 'reader' }
+  | { op: 'confirm-first-publish' }
   | { op: 'stop' }
   | {
       op: 'request'

@@ -221,7 +221,9 @@ const en = {
     catalogueShown: 'Results shown:',
     catalogueRead: 'Read',
     catalogueClear: 'Clear filters',
-    catalogueEmpty: 'No artefacts yet.',
+    catalogueEmpty: 'No artefacts in your catalogue yet.',
+    catalogueNothingShared:
+      'Nothing is available to you yet. Ask the owner to share the artefact with your group.',
     catalogueChanged: 'Your role or group memberships changed while you were browsing.',
     catalogueRestart: 'Return to the first page',
     visibility: 'Visibility',
@@ -306,6 +308,13 @@ const en = {
     clientRobot: 'Robot',
     verifyConnection: 'Verify the connection',
     verifyAgent: 'After connecting, run the whoami tool to check the instance and your role.',
+    firstPublish: 'Publish your first page',
+    firstAudience:
+      'New pages are private, but all internal members can read and edit them by default. Only approve this example if that audience is right for you.',
+    firstPrompt:
+      'Use whoami to show me the Forge instance and my account. Propose a new page with slug hello and one file, index.html: <!doctype html><h1>Hello Forge</h1>. Wait for my confirmation of the content and internal Editor access. Only then call publish with expectedRevision: 0. If hello exists, stop. Do not make it public or create a share link. Verify the audience with get_artefact and return the page URL.',
+    firstOpen: 'Open the URL your agent returns, or choose Read in the catalogue.',
+    findHello: 'Find hello in Artefacts',
     claudeAiIndividual:
       'Individual accounts: in Customize → Connectors, choose + Add → Add custom connector.',
     claudeAiTeam:
@@ -568,7 +577,9 @@ const fr: typeof en = {
     catalogueShown: 'Résultats affichés :',
     catalogueRead: 'Lire',
     catalogueClear: 'Effacer les filtres',
-    catalogueEmpty: 'Aucun artefact pour le moment.',
+    catalogueEmpty: 'Votre catalogue est vide pour le moment.',
+    catalogueNothingShared:
+      'Vous n’avez accès à aucun artefact pour le moment. Demandez au propriétaire de partager l’artefact avec votre groupe.',
     catalogueChanged: 'Votre rôle ou vos groupes ont changé pendant votre navigation.',
     catalogueRestart: 'Revenir à la première page',
     visibility: 'Visibilité',
@@ -653,6 +664,13 @@ const fr: typeof en = {
     clientRobot: 'Robot',
     verifyConnection: 'Vérifier la connexion',
     verifyAgent: 'Une fois connecté, lancez l’outil whoami pour vérifier l’instance et votre rôle.',
+    firstPublish: 'Publier votre première page',
+    firstAudience:
+      'Les nouvelles pages sont privées, mais tous les membres internes peuvent les lire et les modifier par défaut. Ne validez cet exemple que si ces accès vous conviennent.',
+    firstPrompt:
+      'Utilise whoami pour me montrer l’instance Forge et mon compte. Propose une page avec l’identifiant hello et un seul fichier, index.html : <!doctype html><h1>Hello Forge</h1>. Attends ma confirmation du contenu et de l’accès Éditeur des membres internes avant d’appeler publish avec expectedRevision: 0. Si hello existe, arrête-toi. Ne rends pas la page publique et ne crée pas de lien de partage. Vérifie les accès avec get_artefact et donne-moi l’URL de la page.',
+    firstOpen: 'Ouvrez l’URL renvoyée par votre agent ou choisissez Lire dans le catalogue.',
+    findHello: 'Retrouver hello dans les artefacts',
     claudeAiIndividual:
       'Compte individuel : dans Personnaliser → Connecteurs, sélectionnez + Ajouter → Ajouter un connecteur personnalisé.',
     claudeAiTeam:

@@ -311,6 +311,11 @@ it('refuses every browser mutation without the manage origin and refuses insuffi
     publisherTokens.match(/<a class="forge-account-menu__item" href="\/tokens" aria-current="page">/g),
   ).toHaveLength(2)
   const viewerConnect = await html(viewer, '/connect')
+  expect(viewerConnect).not.toContain('id="first-publish"')
+  expect(await html(publisher, '/connect')).toContain('id="first-publish"')
+  const readerCatalogue = await html(viewer, '/artefacts')
+  expect(readerCatalogue).toContain('Ask the owner to share the artefact with your group.')
+  expect(readerCatalogue).not.toContain('<a href="/connect">Connect an agent</a>')
   expect(
     viewerConnect.match(/<a class="forge-account-menu__item" href="\/connect" aria-current="page">/g),
   ).toHaveLength(2)
@@ -1399,13 +1404,16 @@ it('clears only search and filters, without using the true empty-catalogue state
   const send = runtime()
   const owner = await mockProvider().signedIn(send, admin)
   const firstUse = await html(owner, '/artefacts')
-  expect(firstUse).toContain('No artefacts yet.')
+  expect(firstUse).toContain('No artefacts in your catalogue yet.')
   expect(firstUse).toContain('<a href="/connect">Connect an agent</a>')
-  expect(await html(owner, '/artefacts?q=unknown')).not.toContain('Clear filters')
+  const filtered = await html(owner, '/artefacts?q=unknown')
+  expect(filtered).toContain('No results.')
+  expect(filtered).toContain('<a href="/artefacts">Clear filters</a>')
+  expect(filtered).not.toContain('<a href="/connect">Connect an agent</a>')
   await publish(send, await issueToken(owner, 'Empty state fixture'), 'sample', 'Sample report')
   for (const filter of ['q=unknown', 'visibility=public', 'tag=missing']) {
     const empty = await html(owner, `/artefacts?${filter}&sort=title&view=list`)
-    expect(empty).not.toContain('No artefacts yet.')
+    expect(empty).not.toContain('No artefacts in your catalogue yet.')
     expect(empty).toContain('No results.')
     expect(empty).not.toContain('<a href="/connect">Connect an agent</a>')
     const target = /href="([^"]+)">Clear filters<\/a>/.exec(empty)?.[1]?.replaceAll('&amp;', '&')
@@ -2730,8 +2738,12 @@ it.each(['en', 'fr'] as const)(
       `<div class="forge-copy forge-copy--block"><pre><code>[\\s\\S]+?</code></pre>${copyControl.source}</div>`,
       'g',
     )
-    expect(connect.match(block)).toHaveLength(5)
-    expect(connect.match(/<pre>/g)).toHaveLength(5)
+    const publication = /<section id="first-publish"[^>]*>(.*?)<\/section>/s.exec(connect)?.[1]
+    expect(publication).toMatch(block)
+    expect(publication).toContain(french ? 'tous les membres internes' : 'all internal members')
+    expect(publication).toContain(french ? 'Attends ma confirmation' : 'Wait for my confirmation')
+    expect(publication).toContain('expectedRevision: 0')
+    expect(publication).toContain('href="/artefacts?q=hello"')
     const script = /<script>([^<]+)<\/script>/.exec(connect)?.[1]
     if (!script) throw new Error('Expected the copy script on the connection page')
     const hash = createHash('sha256').update(script).digest('base64')
@@ -2751,6 +2763,7 @@ it.each(['en', 'fr'] as const)(
       'Hermes',
     ])
     expect(panels.filter(([, open]) => open).map(([, , client]) => client)).toEqual(['Claude Code'])
+    for (const [, , , , steps] of panels.slice(2)) expect(steps).toMatch(block)
     expect(
       panels.map(([, , , , steps]) => steps.replace(/<ul>[\s\S]*?<\/ul>/g, '').match(/<li>/g)?.length),
     ).toEqual([2, 1, 2, 1, 3, 3])

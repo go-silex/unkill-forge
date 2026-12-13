@@ -48,17 +48,17 @@ export async function cataloguePage(c: UiContext, session: BrowserSession, actor
   const nextParams = new URLSearchParams(params)
   nextParams.set('view', view)
   if (nextCursor) nextParams.set('cursor', nextCursor)
-  const emptyCatalogue = counts?.all === 0
   const filtered = !!(q || selected || tag)
-  const empty = emptyCatalogue
-    ? 'catalogueEmpty'
-    : nextCursor
-      ? 'noNewMatches'
-      : filtered
-        ? 'noResults'
-        : continued
-          ? 'noMoreResults'
-          : 'catalogueEmpty'
+  const internal = actor.affiliation === 'internal'
+  const empty = nextCursor
+    ? 'noNewMatches'
+    : filtered
+      ? 'noResults'
+      : continued
+        ? 'noMoreResults'
+        : internal
+          ? 'catalogueEmpty'
+          : 'catalogueNothingShared'
   return page(
     c,
     session,
@@ -95,8 +95,8 @@ export async function cataloguePage(c: UiContext, session: BrowserSession, actor
           view={view}
           next={nextCursor ? pageLink(url(nextParams), t('next')) : null}
           empty={t(empty)}
-          firstUse={emptyCatalogue}
-          clear={filtered && !emptyCatalogue ? url(unfiltered) : undefined}
+          firstUse={empty === 'catalogueEmpty' && counts?.all === 0}
+          clear={filtered ? url(unfiltered) : undefined}
         />
       )}
     </>,
