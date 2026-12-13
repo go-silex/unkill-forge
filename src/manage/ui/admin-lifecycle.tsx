@@ -1,0 +1,191 @@
+import type { Hono } from 'hono'
+import type { Child } from 'hono/jsx'
+import { z } from 'zod'
+import type { Runtime } from '../../config'
+import {
+  deletedRetentionMs,
+  listDeletedArtefacts,
+  listEligibleOwners,
+  listInactiveOwners,
+  restoreDeletedArtefact,
+  transferArtefact,
+} from '../../core/artefacts'
+import { purgeArtefact } from '../../core/purge'
+import { artefactPath } from '../../core/read-path'
+import { absoluteTime, time } from '../../dates'
+import { type AdminTranslate, messages } from '../../i18n'
+import { browser, nextPage, runAction } from './admin-browser'
+import { artefactLabels } from './artefact-labels'
+import { InactiveOwners, ownerQuery, ownersPath } from './artefact-owners'
+import { cataloguePath } from './catalogue-page'
+import { Action, Badge, Fold, Notice, page, Table, type TableColumn } from './page'
+
+const deletedPath = '/admin/deleted'
+const detailPath = (slug: string) => `${cataloguePath}/${slug}`
+const hourMs = 60 * 60 * 1_000
+const dayMs = 24 * hourMs
+const id = z.uuid()
+const slug = z
+  .string()
+  .max(64)
+  .refine((value) => artefactPath(`/a/${value}`)?.slug === value)
+const transferFields = { artefactId: id, expectedOwnerId: id, newOwnerId: id }
+const inactiveOwnerAction = z.strictObject({ action: z.literal('transfer'), slug, ...transferFields })
+const deletedAction = z.discriminatedUnion('action', [
+  z.strictObject({ action: z.literal('restore'), slug, artefactId: id }),
+  z.strictObject({ action: z.literal('purge'), slug, id }),
+])
+
+function table(columns: TableColumn[], rows: Child[], t: AdminTranslate) {
+  if (rows.length === 0) return <p class="forge-empty">{t('noResults')}</p>
+  return <Table columns={columns}>{rows}</Table>
+}
+
+export function registerOwnerAndDeletedPages(app: Hono<{ Bindings: Runtime }>) {
+  app.get(
+    ownersPath,
+    browser('admin', async (c, session, actor, t) => {
+      const cursor = c.req.query('cursor')
+      const { config } = c.env
+      const { artefacts, nextCursor } = await listInactiveOwners(c.env, actor, cursor)
+      const selected = c.req.query('ownerFor')
+      const target = artefacts.find(({ slug }) => slug === selected)
+      const query = ownerQuery(c.req.query('ownerQuery'))
+      const owners = target
+        ? (await listEligibleOwners(c.env, actor, target.slug, target.id, query)).owners
+        : []
+      return page(
+        c,
+        session,
+        artefactLabels(config).inactiveOwners,
+        <>
+          <InactiveOwners {...{ config, t, artefacts, selected, owners, query, cursor }} />
+          {nextPage(ownersPath, nextCursor, t('next'))}
+        </>,
+      )
+    }),
+  )
+
+  app.post(
+    ownersPath,
+    browser('admin', (c, session, actor, t) => {
+      const cursor = c.req.query('cursor')
+      const path = cursor ? `${ownersPath}?${new URLSearchParams({ cursor })}` : ownersPath
+      return runAction(c, session, t, path, inactiveOwnerAction, async (input) => {
+        await transferArtefact(
+          c.env,
+          actor,
+          input.slug,
+          input.newOwnerId,
+          input.expectedOwnerId,
+          input.artefactId,
+        )
+        return { notice: artefactLabels(c.env.config).ownershipTransferred }
+      })
+    }),
+  )
+
+  app.get(
+    deletedPath,
+    browser('admin', async (c, session, actor, t) => {
+      const now = Date.now()
+      const cursor = c.req.query('cursor')
+      const actionPath = cursor ? `${deletedPath}?${new URLSearchParams({ cursor })}` : deletedPath
+      const { artefacts, nextCursor } = await listDeletedArtefacts(c.env, actor, cursor, now)
+      const { adminSheets, confirmation } = messages(c.env.config)
+      return page(
+        c,
+        session,
+        t('deleted'),
+        <>
+          <Notice config={c.env.config} tone="warn">
+            <p>{t('purgeHelp')}</p>
+          </Notice>
+          {table(
+            [t('title'), { folded: t('deletedAt') }, { folded: t('status') }, t('actions')],
+            artefacts.map((entry) => {
+              const deletedAt = time(c.env.config, entry.deletedAt)
+              const title = entry.title?.trim()
+              const deadline = entry.deletedAt === null ? null : entry.deletedAt + deletedRetentionMs
+              const remaining = deadline === null ? 0 : deadline - now
+              const unit = remaining >= dayMs ? 'day' : 'hour'
+              const quantity = Math.floor(remaining / (unit === 'day' ? dayMs : hourMs))
+              const status = (
+                <>
+                  <Badge variant={entry.purging ? 'warn' : entry.restorable ? 'ok' : 'muted'}>
+                    {t(entry.purging ? 'purging' : entry.restorable ? 'restorable' : 'expired')}
+                  </Badge>
+                  {entry.restorable && (
+                    <small class="forge-admin-meta" title={absoluteTime(c.env.config, deadline)}>
+                      {adminSheets.restoreWindow(quantity, unit)}
+                    </small>
+                  )}
+                </>
+              )
+              return (
+                <tr>
+                  <td title={title || entry.slug}>
+                    {title && <strong>{title}</strong>}
+                    <code class="forge-admin-meta">{entry.slug}</code>
+                    <Fold label={t('deletedAt')}>{deletedAt}</Fold>
+                    <Fold>{status}</Fold>
+                  </td>
+                  <td class="forge-col--folded">{deletedAt}</td>
+                  <td class="forge-col--folded">{status}</td>
+                  <td>
+                    <div class="forge-row-actions">
+                      {entry.restorable && (
+                        <Action
+                          path={actionPath}
+                          action="restore"
+                          label={t('restoreDeleted')}
+                          fields={{ slug: entry.slug, artefactId: entry.id }}
+                        />
+                      )}
+                      <Action
+                        path={actionPath}
+                        action="purge"
+                        variant="danger"
+                        label={t(entry.purging ? 'resumePurge' : 'purge')}
+                        fields={{ id: entry.id, slug: entry.slug }}
+                        confirm={
+                          entry.purging
+                            ? undefined
+                            : {
+                                title: confirmation.purgeTitle(entry.title?.trim() || entry.slug),
+                                body: confirmation.purgeBody,
+                                label: confirmation.purgeLabel,
+                                cancel: confirmation.cancel,
+                              }
+                        }
+                      />
+                    </div>
+                  </td>
+                </tr>
+              )
+            }),
+            t,
+          )}
+          {nextPage(deletedPath, nextCursor, t('next'))}
+        </>,
+      )
+    }),
+  )
+
+  app.post(
+    deletedPath,
+    browser('admin', (c, session, actor, t) => {
+      const cursor = c.req.query('cursor')
+      const path = cursor ? `${deletedPath}?${new URLSearchParams({ cursor })}` : deletedPath
+      return runAction(c, session, t, path, deletedAction, async (input) => {
+        if (input.action === 'restore') {
+          await restoreDeletedArtefact(c.env, actor, input.slug, input.artefactId)
+          return { message: 'artefactRestored', path: detailPath(input.slug) }
+        }
+        const { done } = await purgeArtefact(c.env, actor, input.id, input.slug)
+        // A purge step resumes safely, so a failed notice keeps the 503.
+        return { message: done ? 'purgeDone' : 'purgePending', recorded: false }
+      })
+    }),
+  )
+}

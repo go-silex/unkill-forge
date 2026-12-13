@@ -15,7 +15,7 @@ import { createGroupInvite, inviteKey, listGroupInvites, revokeGroupInvite } fro
 import { readForm } from '../../http'
 import { messages } from '../../i18n'
 import { manageError } from '../access'
-import { browser, nextPage } from './admin-pages'
+import { browser, nextPage } from './admin-browser'
 import { flash } from './flash'
 import { GroupDetailsView, GroupNameField, GroupSource } from './groups-members'
 import { AffiliationSelect } from './member-actions'

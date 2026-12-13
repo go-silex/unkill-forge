@@ -2151,6 +2151,31 @@ it('restores retained files and their entry path as a new revision without chang
   ).toBe('docs/old page.html')
 })
 
+it.each(['restore_revision', 'edit_notes'] as const)(
+  'reports the winning head rather than retrying a concurrent %s',
+  async (operation) => {
+    const { call } = await bot(runtime())
+    const slug = 'revision-race'
+    const initial = { slug, mode: 'replace', files: [file('index.html', 'original')] }
+    expect(await call('publish', initial)).toMatchObject({ revision: 1 })
+    let committed = false
+    const racing = runtime({
+      DB: watchBatches(async (sql) => {
+        if (committed || !sql.some((text) => text.includes('INSERT INTO revisions'))) return
+        committed = true
+        const winner = { ...initial, files: [file('index.html', 'winner')], notes: { global: 'Winner' } }
+        expect(await call('publish', winner)).toMatchObject({ revision: 2 })
+      }),
+    })
+    const input =
+      operation === 'restore_revision' ? { slug, revision: 1 } : { slug, notes: null, expectedRevision: 1 }
+    expect(await call(operation, input, racing)).toMatchObject({ error: 'conflict', currentRevision: 2 })
+    expect(await call('get_notes', { slug })).toMatchObject({ revision: 2, notes: { global: 'Winner' } })
+    expect(await call('read_file', { slug, path: 'index.html' })).toMatchObject({ text: 'winner' })
+    expect((await call('list_revisions', { slug })).revisions).toMatchObject([{ number: 2 }, { number: 1 }])
+  },
+)
+
 it('lists revision history by cursor and rejects reads and restores outside retention', async () => {
   const { call } = await bot(runtime({ REVISION_RETENTION: '22' }))
   const slug = 'retention'

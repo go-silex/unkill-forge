@@ -18,7 +18,7 @@ import {
   replyComment,
   setCommentStatus,
 } from '../../core/comment-writes'
-import { listComments } from '../../core/comments'
+import { listComments, missingCommentPaths } from '../../core/comments'
 import { formBodyLimit, readBoundedBody } from '../../http'
 import { roomPath } from '../../reading-room/paths'
 import { requireBrowserSession } from '../login'
@@ -68,19 +68,10 @@ async function list(db: D1Database, member: Member, slug: string, url: URL) {
   const input = listInput(url, slug)
   if (!input) return failure('invalid_input')
   const page = await listComments(db, member.id, input)
-  const paths = [...new Set(page.threads.flatMap(({ target }) => (target?.path ? [target.path] : [])))]
-  // The room orphans a thread whose document the head no longer has: the guest only sees the shown one.
-  const missing = paths.length
-    ? await db
-        .prepare(`SELECT value AS path FROM json_each(?3)
-          WHERE value NOT IN (SELECT path FROM files WHERE artefact_id = ?1 AND revision = ?2)`)
-        .bind(artefact.id, artefact.revision, JSON.stringify(paths))
-        .all<{ path: string }>()
-    : { results: [] }
   return Response.json({
     ...page,
     viewer: { id: member.id, affiliation: member.affiliation, access: levels[artefact.rank - 1] },
-    missingPaths: missing.results.map(({ path }) => path),
+    missingPaths: await missingCommentPaths(db, artefact, page.threads),
   })
 }
 
