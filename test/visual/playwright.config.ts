@@ -5,7 +5,7 @@ const demo = process.env.FORGE_DEMO
 const visualSpec = process.env.FORGE_VISUAL_THEMES === '1' ? 'themes.spec.ts' : 'forge.spec.ts'
 
 export default defineConfig({
-  testMatch: demo ? 'demo.spec.ts' : visualSpec,
+  testMatch: demo === 'showcase' ? 'showcase.spec.ts' : demo ? 'demo.spec.ts' : visualSpec,
   workers: 1,
   timeout: process.env.FORGE_DEMO_INTERACTIVE === '1' ? 0 : 60_000,
   forbidOnly: true,

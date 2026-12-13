@@ -7,14 +7,10 @@ const titles = ['After dusk: a shore walk', 'Tide log: seven mornings', 'A field
 const gallery = `${read}/?public=1`
 const catalogue = `${manage}/artefacts`
 
-test('explore a disposable local Forge', async ({ page, context, forge }) => {
-  await context.route(
-    (url) => url.origin !== manage && url.origin !== read,
-    (route) => route.abort(),
-  )
+test('explore a disposable local Forge', async ({ page, forge }) => {
   forge.mode(mode === 'gallery' ? 'default' : 'off')
   if (mode === 'empty') await forge.firstUse('publisher')
-  else await forge.demo()
+  else await forge.demo('demo')
 
   await page.goto(catalogue)
   if (mode === 'empty') {
