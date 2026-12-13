@@ -13,7 +13,7 @@ export const shellStyle = `
   @media (hover: none) { .forge-search__key { display: none } }
 `
 export const roomStyle = `
-  .forge-content:has(.forge-room) { max-width: none; padding: calc(2 * var(--forge-space)) clamp(1rem, 2vw, 2rem) }
+  .forge-content:where(:has(.forge-room)) { max-width: none; padding: calc(2 * var(--forge-space)) clamp(1rem, 2vw, 2rem) }
   :where(.forge-content:has(.forge-room)) > p:first-child { margin: 0; font-size: var(--forge-text-small) }
   :where(.forge-content:has(.forge-room)) > p:first-child a { display: inline-flex; align-items: center; min-height: var(--forge-control-height) }
   .forge-room { display: grid; grid-template-columns: minmax(0, 1fr) clamp(17rem, 27%, 22rem); gap: calc(2.5 * var(--forge-space)); align-items: start }

@@ -6,7 +6,7 @@ import { commentsStyle } from './comments-style'
 import type { Config } from './config'
 import { catalogueControlsStyle } from './manage/ui/catalogue-controls-style'
 import { catalogueStyle } from './manage/ui/catalogue-style'
-import { publicGalleryStyle } from './public-gallery-style'
+import { defaultGalleryType, publicGalleryStyle } from './public-gallery-style'
 
 const darkTokens = `
     --forge-page: #1c1b19;
@@ -69,7 +69,7 @@ const style = `
   ${shellNavStyle}
   ${roomStyle}${presenterStyle}
   ${commentsStyle}
-  .forge-content { min-width: 0; width: 100%; max-width: 88rem; margin-inline: auto; padding: calc(4 * var(--forge-space)) clamp(1rem, 3.5vw, 3.5rem); overflow-wrap: anywhere }
+  :where(.forge-content) { min-width: 0; width: 100%; max-width: 88rem; margin-inline: auto; padding: calc(4 * var(--forge-space)) clamp(1rem, 3.5vw, 3.5rem); overflow-wrap: anywhere }
   .forge-title { margin: 0 0 calc(3 * var(--forge-space)); font-size: var(--forge-text-title); font-weight: 650; letter-spacing: -.04em; line-height: 1.15 }
   .forge-page-head { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: var(--forge-space) calc(2 * var(--forge-space)); margin-block-end: calc(3 * var(--forge-space)) }
   :where(.forge-page-head) > div { min-inline-size: 0 }
@@ -276,7 +276,7 @@ const style = `
   }
   @media (max-width: 45rem) {
     ${narrowShellStyle}
-    .forge-content { padding-block: calc(3 * var(--forge-space)) }
+    :where(.forge-content) { padding-block: calc(3 * var(--forge-space)) }
     :where(.forge-detail) > .forge-detail__actions > a { flex-basis: 100%; justify-content: center }
     .forge-page-actions { flex-basis: 100% }
     .forge-col--secondary, .forge-col--folded { display: none }
@@ -357,7 +357,7 @@ export function brandAsset(method: string, path: string, config: Config) {
     method === 'HEAD'
       ? null
       : css
-        ? `:root{--forge-accent:${config.brand.accent}}${style}`
+        ? `:root{--forge-accent:${config.brand.accent}}${style}${config.theme ? '' : defaultGalleryType}`
         : path === '/logo.svg'
           ? logo
           : favicon,

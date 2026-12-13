@@ -1,12 +1,18 @@
 const lead = ':where(.forge-panel--gallery .forge-gallery__item:has(.forge-gallery__read))'
 
+// With a theme, inherit its UI font and keep the standard .forge-title size token.
+export const defaultGalleryType = `
+  :where(.forge-panel--gallery) :is(.forge-title, .forge-gallery__title) { font-family: Georgia, 'Times New Roman', serif }
+  :where(.forge-public-intro) .forge-title { font-size: clamp(2rem, 5vw, 3.5rem) }
+`
+
 export const publicGalleryStyle = `
   .forge-panel.forge-panel--gallery { width: 100%; margin-block: 0; padding-inline: clamp(1rem, 4vw, 3rem) }
   .forge-panel--gallery > :is(.forge-panel__header, .forge-panel__body) { width: min(100%, 76rem); margin-inline: auto }
   .forge-panel--gallery .forge-panel__header { overflow-wrap: anywhere; padding-block: var(--forge-space); border-block-end: 1px solid var(--forge-hairline) }
   .forge-panel--gallery .forge-language-switch { margin-inline-start: auto }
   .forge-public-intro { padding-block: calc(2 * var(--forge-space)) calc(3 * var(--forge-space)) }
-  :where(.forge-public-intro) .forge-title { margin: 0; font-family: Georgia, 'Times New Roman', serif; font-weight: 400; font-size: clamp(2rem, 5vw, 3.5rem); line-height: 1.05 }
+  :where(.forge-public-intro) .forge-title { margin: 0; font-weight: 400; line-height: 1.05 }
   .forge-public-search { flex: 1 1 24rem; min-inline-size: 0 }
   :where(.forge-public-search) form { display: flex; flex-wrap: wrap; gap: var(--forge-space) }
   :where(.forge-public-search) input[type="search"] { flex: 1 1 11rem; min-inline-size: 0; max-inline-size: 24rem }
@@ -22,7 +28,7 @@ export const publicGalleryStyle = `
   :where(.forge-panel--gallery) .forge-gallery__card { border-radius: 0 }
   :where(.forge-panel--gallery) .forge-gallery__preview { border-radius: 0; background: var(--forge-surface) }
   :where(.forge-panel--gallery) .forge-gallery__caption { padding: calc(1.5 * var(--forge-space)) 0 0; min-height: 0 }
-  :where(.forge-panel--gallery) .forge-gallery__title { display: block; font-family: Georgia, 'Times New Roman', serif; font-size: clamp(1.3rem, 2vw, 1.65rem); font-weight: 400; line-height: 1.15 }
+  :where(.forge-panel--gallery) .forge-gallery__title { display: block; font-size: clamp(1.3rem, 2vw, 1.65rem); font-weight: 400; line-height: 1.15 }
   :where(.forge-panel--gallery) .forge-gallery__meta { margin-block-start: var(--forge-space) }
   :where(.forge-panel--gallery) .forge-gallery__detail { padding: var(--forge-space) 0 0 }
   :where(.forge-panel--gallery .forge-gallery:not(.forge-gallery--list)) .forge-gallery__card:where(:not(:has(> .forge-gallery__preview))) { padding-block-start: var(--forge-space); border-block-start: 2px solid var(--forge-link) }
