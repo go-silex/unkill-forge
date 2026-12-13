@@ -220,7 +220,7 @@ export function ArtefactDetail({
         </section>
         <ShareLinks {...settings} customKeys={customKeys} />
       </div>
-      <section class="forge-panel-card">
+      <section class="forge-panel-card forge-detail__current">
         <h2>{t('currentRevision')}</h2>
         <strong>{labels.version(artefact.revision)}</strong>
         {revisionMeta?.message && (

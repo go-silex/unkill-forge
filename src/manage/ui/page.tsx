@@ -116,7 +116,7 @@ export function Badge({
   variant,
   children,
 }: {
-  variant: CatalogueAccess | 'current' | 'entry' | 'ok' | 'warn' | 'muted'
+  variant: CatalogueAccess | 'entry' | 'ok' | 'warn' | 'muted'
   children: Child
 }) {
   return <span class={`forge-badge forge-badge--${variant}`}>{children}</span>

@@ -4,6 +4,7 @@
 
 - Public HTML pages and active share links now show Open Graph and X cards to preview fetchers such as WhatsApp and X, including after a short-link redirect. Cards reuse the supplied or automatically generated cover of the current revision. A share's image URL stops working when that share is revoked; third parties may keep previously fetched copies.
 - Upgrade: no D1 migration, binding or configuration change.
+- Instance themes can target the current revision with `.forge-detail__current`, the manager’s audience controls with `.forge-detail__access` and the Manage tag input with `.forge-tag-filter`. Scope public select styles to `.forge-public-search .forge-tag-filter`. See [theme migration](docs/self-hosting.md#migrating-catalogue-and-detail-rules) for catalogue, detail and reading-room hooks.
 
 ## v2.21.2 — 2026-12-11
 
