@@ -6,6 +6,8 @@ Forge supports private and public artefacts, revocable share links, revision his
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/go-silex/unkill-forge)
 
+**Try Forge locally** — [open the disposable demo](examples/demo/README.md) to explore the catalogue, review a presentation and browse the public gallery. No hosted account or deployment required.
+
 ## Quick start
 
 1. Get a Cloudflare account with an active zone. Choose distinct read and manage hostnames on one site, such as `forge.example.com` and `manage.forge.example.com`. Install Bun 1.4+ and Node.js 24+ (Wrangler runs on Node.js).

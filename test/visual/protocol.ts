@@ -1,4 +1,4 @@
-// One browser worker, inside a network-isolated container.
+// One browser worker, bound to loopback.
 export const httpsPort = 8443
 
 export const longTitle =
@@ -7,7 +7,7 @@ export const longTitle =
 export type Theme = 'atlas' | 'press' | 'relay'
 export type Mode = 'default' | 'off' | 'themed' | Theme
 export type Command =
-  | { op: 'seed'; longTitle?: boolean }
+  | { op: 'seed'; sample: 'references' | 'long-title' | 'demo' }
   | { op: 'first-use'; identity: 'publisher' | 'reader' }
   | { op: 'confirm-first-publish' }
   | { op: 'stop' }

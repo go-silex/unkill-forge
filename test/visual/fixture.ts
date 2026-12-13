@@ -11,6 +11,7 @@ export const read = 'https://read.forge.example'
 
 type Forge = {
   seed(options?: { longTitle?: boolean }): Promise<void>
+  demo(): Promise<void>
   firstUse(identity: 'publisher' | 'reader'): Promise<void>
   confirmFirstPublish(): Promise<void>
   mode(value: Mode): void
@@ -86,10 +87,15 @@ export const test = base.extend<{ forge: Forge }>({
       for (const [name, value] of Object.entries(request.headers)) {
         if (typeof value === 'string' && name !== 'cookie') headers[name] = value
       }
+      const origin = `https://${headers.host}`
+      if (origin !== manage && origin !== read) {
+        response.writeHead(421).end()
+        return
+      }
       const result = await worker.send({
         op: 'request',
         mode,
-        url: `https://${headers.host}${request.url}`,
+        url: `${origin}${request.url}`,
         method: request.method ?? 'GET',
         headers,
         body: request.method === 'POST' ? await text(request) : null,
@@ -103,7 +109,10 @@ export const test = base.extend<{ forge: Forge }>({
       await once(server, 'listening')
       await use({
         async seed(options) {
-          await worker.send({ op: 'seed', ...options })
+          await worker.send({ op: 'seed', sample: options?.longTitle ? 'long-title' : 'references' })
+        },
+        async demo() {
+          await worker.send({ op: 'seed', sample: 'demo' })
         },
         async firstUse(identity) {
           await worker.send({ op: 'first-use', identity })
@@ -115,7 +124,7 @@ export const test = base.extend<{ forge: Forge }>({
           mode = value
         },
       })
-      expect(await page.pageErrors()).toEqual([])
+      if (!page.isClosed()) expect(await page.pageErrors()).toEqual([])
     } finally {
       server.close()
       server.closeAllConnections()

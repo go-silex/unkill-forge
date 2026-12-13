@@ -9,6 +9,7 @@
     "test": "bun test ./scripts && vitest run",
     "test:scripts": "bun test ./scripts",
     "test:visual": "bun scripts/test-visual.ts",
+    "demo": "bun scripts/demo.ts",
     "test:coverage": "vitest run --coverage && bun scripts/check-coverage-floors.ts",
     "lint": "bun node_modules/.bin/biome ci .",
     "format": "bun node_modules/.bin/biome check --write .",

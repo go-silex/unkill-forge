@@ -27,6 +27,7 @@ export default defineConfig({
         ],
         test: {
           name: 'worker',
+          ...(visualPort && { testTimeout: process.env.FORGE_DEMO_INTERACTIVE === '1' ? 0 : 60_000 }),
           // Vitest otherwise replaces even raw stylesheet imports with empty strings.
           css: { include: /\/examples\/themes\/[^/]+\/theme\.css/ },
           include: ['test/**/*.test.ts', ...(visualPort ? ['test/visual/worker.ts'] : [])],
