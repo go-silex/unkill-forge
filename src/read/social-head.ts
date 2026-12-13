@@ -12,12 +12,10 @@ const managed =
 const mark = '\ue000'
 async function locate(source: string) {
   let inserted = false
-  let body = false
   let precedingText = 0
   const options = { html: true }
   const parser = headElements(
     (tag, inHead) => {
-      body = !inHead
       if (!inserted) {
         if (tag.tagName === 'head') tag.prepend(mark, options)
         else tag.before(mark, options) // omitted head start tag
@@ -29,49 +27,48 @@ async function locate(source: string) {
       }
     },
     (chunk, precedingLength) => {
-      body = true
       if (inserted) return
       chunk.before(mark, options)
       precedingText = precedingLength
     },
   )
-  let html: string
   try {
-    html = await parser.transform(new Response(source)).text()
+    const html = await parser.transform(new Response(source)).text()
+    return { html, precedingText }
   } catch {
     return null
   }
-  const offsets: number[] = []
-  for (let i = html.indexOf(mark); i >= 0; i = html.indexOf(mark, i + 1)) offsets.push(i - offsets.length)
-  // In a text-only fragment the marker is on the last chunk of the first
-  // body node. Insert before the whole node, not in the middle of its bytes.
-  if (precedingText) offsets[0] -= precedingText
-  return { offsets, body }
+}
+
+// A strict parse may reject an ambiguous body after a valid head. Only parse
+// success determines the longest readable prefix. Never trust a probe's idea
+// of where the body starts: its artificial EOF can split a character reference.
+async function readablePrefix(source: string) {
+  const full = await locate(source)
+  if (full) return full
+  let best = { html: '', precedingText: 0 }
+  let low = 0
+  let high = source.length
+  while (high - low > 1) {
+    const mid = (low + high) >>> 1
+    const result = await locate(source.slice(0, mid))
+    if (result) {
+      best = result
+      low = mid
+    } else high = mid
+  }
+  return best
 }
 
 async function boundaries(source: string) {
-  const full = await locate(source)
-  if (full?.offsets.length) return full.offsets
-
-  // Strict parsing can reject an ambiguous body *after* a valid head. Recover
-  // the head spans from a parseable prefix, never from a regex over arbitrary HTML.
-  // Stop at the first successful probe reaching the body (at most 16 probes).
-  if (!full) {
-    let low = 0
-    let high = source.length
-    let last: number[] = []
-    while (high - low > 1) {
-      const mid = (low + high) >>> 1
-      const result = await locate(source.slice(0, mid))
-      if (result) {
-        if (result.body) return result.offsets
-        last = result.offsets
-        low = mid
-      } else high = mid
-    }
-    if (last.length) return last
-  }
-  return [/^(?:\s|<!--[\s\S]*?-->|<!doctype\b[^>]*>)*/i.exec(source)?.[0].length ?? 0]
+  const { html, precedingText } = await readablePrefix(source)
+  const offsets: number[] = []
+  for (let i = html.indexOf(mark); i >= 0; i = html.indexOf(mark, i + 1)) offsets.push(i - offsets.length)
+  if (!offsets.length) return [/^(?:\s|<!--[\s\S]*?-->|<!doctype\b[^>]*>)*/i.exec(source)?.[0].length ?? 0]
+  // In a text-only fragment the marker is on the last chunk of the first
+  // body node. Insert before the whole node, not in the middle of its bytes.
+  offsets[0] -= precedingText
+  return offsets
 }
 
 export async function embedCard({ bytes, encoding, bom, declared }: HtmlPrefix, markup: string) {

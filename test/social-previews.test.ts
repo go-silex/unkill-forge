@@ -161,6 +161,31 @@ it('removes stale head images when malformed body markup forces the fallback wit
   expect(tags.has('twitter:image')).toBe(false)
 })
 
+it.each(['&Tab;', '&#32;', '&#x20;'])(
+  'removes stale images after a split %s and a rejected body',
+  async (space) => {
+    const { send, call } = await fixture()
+    const start = '<!doctype html><html><head><title>Before the error</title>'
+    const body = '<body><select><template><textarea>Ambiguous</textarea></template></select></body></html>'
+    const rest = `${space}<meta property="og:image" content="stale"><meta name="twitter:image" content="old"></head>${body}`
+    // Place the midpoint two characters into the reference. The first half alone
+    // looks like visible body text; the whole document contains only head whitespace here.
+    const content = start.padEnd(rest.length - 4, ' ') + rest
+    await call('publish', {
+      slug: 'split-reference',
+      mode: 'replace',
+      files: [{ path: 'index.html', content }],
+    })
+    const { url } = await call('create_share_link', { slug: 'split-reference' })
+    const page = await (await send(url)).text()
+    expect(page.endsWith(`${space}</head>${body}`)).toBe(true)
+    const tags = metadata(page)
+    expect(tags.get('og:title')).toBe('split reference')
+    expect(tags.has('og:image')).toBe(false)
+    expect(tags.has('twitter:image')).toBe(false)
+  },
+)
+
 it('preserves social-looking body meta tags with explicit or implicit head closure', async () => {
   const { send, call } = await fixture()
   const body =
