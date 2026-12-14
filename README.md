@@ -8,7 +8,7 @@ Forge is a self-hosted workspace for HTML reports, slide decks and sites. Your M
 
 **Publish a draft.** Ask your [MCP agent](docs/mcp.md) to publish the _Horizons 2027_ presentation (`index.html` and its images) under the slug `horizons-2027`. Check the files and audience before approving. The agent calls `publish` and returns a URL ending in `/a/horizons-2027/`. By default, internal members can edit the draft and the public cannot read it.
 
-**Find it in Manage.** Search for `Horizons` with <kbd>Ctrl</kbd> + <kbd>K</kbd> (<kbd>⌘</kbd> + <kbd>K</kbd> on Mac). The catalogue shows who can read each document. In this example the team has made _Horizons 2027_ public.
+**Find it in Manage.** Search for `Horizons` with <kbd>Ctrl</kbd> + <kbd>K</kbd> (<kbd>⌘</kbd> + <kbd>K</kbd> on Mac). Select the star to save it to your private **Favourites**. The catalogue shows who can read each document. In this example the team has made _Horizons 2027_ public.
 
 <picture>
   <source media="(max-width: 640px)" srcset="docs/screenshots/catalogue-mobile.webp">

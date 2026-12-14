@@ -1,11 +1,12 @@
 import { Hono } from 'hono'
 import type { Runtime } from '../../config'
 import { registerArtefactPages } from './admin-artefacts'
-import { browser } from './admin-browser'
+import { artefactBrowser, browser } from './admin-browser'
 import { registerConnectPage } from './admin-connect'
 import { registerOwnerAndDeletedPages } from './admin-lifecycle'
 import { registerRedirectPages } from './admin-redirects'
 import { registerTokenPages } from './admin-tokens'
+import { catalogueFavourite } from './catalogue-favourite'
 import { cataloguePage, cataloguePath } from './catalogue-page'
 
 export const adminPages = new Hono<{ Bindings: Runtime }>({
@@ -13,6 +14,10 @@ export const adminPages = new Hono<{ Bindings: Runtime }>({
 })
 
 adminPages.get(cataloguePath, browser('member', cataloguePage))
+adminPages.post(
+  cataloguePath,
+  artefactBrowser((c, _session, actor, t) => catalogueFavourite(c, actor, t)),
+)
 registerArtefactPages(adminPages)
 registerOwnerAndDeletedPages(adminPages)
 registerTokenPages(adminPages)

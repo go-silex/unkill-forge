@@ -72,7 +72,7 @@ async function runPurgeStep(
   }
   const { slug } = pending
   if (!pending.deleted) {
-    const [, , , , , , , , hardDelete] = await db.batch([
+    const [, , , , , , , , , hardDelete] = await db.batch([
       db
         .prepare(`INSERT OR IGNORE INTO purge_candidates (slug, sha256)
           SELECT ?1, sha256 FROM (
@@ -124,12 +124,18 @@ async function runPurgeStep(
         ) AND changes() = 0 AND EXISTS (SELECT 1 FROM artefact_purges WHERE artefact_id = ?1)`)
         .bind(id, rowStep),
       db
+        .prepare(`DELETE FROM artefact_favourites WHERE rowid IN (
+          SELECT rowid FROM artefact_favourites WHERE artefact_id = ?1 LIMIT ?2
+        ) AND EXISTS (SELECT 1 FROM artefact_purges WHERE artefact_id = ?1)`)
+        .bind(id, rowStep),
+      db
         .prepare(`DELETE FROM artefacts WHERE id = ?1 AND deleted_at IS NOT NULL
           AND NOT EXISTS (SELECT 1 FROM files WHERE artefact_id = ?1)
           AND NOT EXISTS (SELECT 1 FROM share_links WHERE artefact_id = ?1)
           AND NOT EXISTS (SELECT 1 FROM redirects WHERE target_artefact_id = ?1)
           AND NOT EXISTS (SELECT 1 FROM revisions WHERE artefact_id = ?1)
           AND NOT EXISTS (SELECT 1 FROM comments WHERE artefact_id = ?1)
+          AND NOT EXISTS (SELECT 1 FROM artefact_favourites WHERE artefact_id = ?1)
           AND EXISTS (SELECT 1 FROM artefact_purges WHERE artefact_id = ?1)`)
         .bind(id),
     ])

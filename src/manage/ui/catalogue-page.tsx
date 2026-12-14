@@ -2,11 +2,13 @@ import { raw } from 'hono/html'
 import { z } from 'zod'
 import { catalogueCounts, searchArtefacts } from '../../core/catalogue'
 import { catalogueFacets } from '../../core/catalogue-facets'
+import { hasReadableFavourites } from '../../core/favourites'
 import { galleryPreviewSlugs } from '../../core/gallery-previews'
 import type { BrowserSession, Member } from '../../core/index'
 import type { AdminTranslate } from '../../i18n'
 import { manageError } from '../access'
 import { CatalogueControls } from './catalogue-controls'
+import { catalogueLabels } from './catalogue-labels'
 import { CatalogueResults } from './catalogue-results'
 import { catalogueScrollScript } from './catalogue-scroll'
 import { catalogueView, isCatalogueView } from './catalogue-view'
@@ -27,12 +29,15 @@ export async function cataloguePage(c: UiContext, session: BrowserSession, actor
   const rawView = searchParams.get('view')
   const explicitView = isCatalogueView(rawView) ? rawView : undefined
   const view = catalogueView(c.req.raw, explicitView)
-  const [{ artefacts, query: q, tag, facets, group, sort, continued, nextCursor, changed }, counts, options] =
-    await Promise.all([
-      searchArtefacts(c.env, actor, searchParams, selected, cursor),
-      catalogueCounts(c.env, actor),
-      catalogueFacets(c.env, actor),
-    ])
+  const [
+    { artefacts, query: q, tag, facets, group, favourites, sort, continued, nextCursor, changed },
+    counts,
+    options,
+  ] = await Promise.all([
+    searchArtefacts(c.env, actor, searchParams, selected, cursor),
+    catalogueCounts(c.env, actor),
+    catalogueFacets(c.env, actor),
+  ])
   const previews = artefacts.length
     ? await galleryPreviewSlugs(
         c.env,
@@ -49,23 +54,26 @@ export async function cataloguePage(c: UiContext, session: BrowserSession, actor
   if (tag) params.set('tag', tag)
   for (const facet of facets) params.append('facet', facet)
   if (group) params.set('group', group)
+  if (favourites) params.set('favourites', '1')
   const viewParams = new URLSearchParams(params)
   if (!changed && continued && cursor) viewParams.set('cursor', cursor)
   // Pin the rendered view on continuation links, even if another tab changes the cookie.
   const nextParams = new URLSearchParams(params)
   nextParams.set('view', view)
+  const favouriteQuery = nextParams.toString()
   if (nextCursor) nextParams.set('cursor', nextCursor)
-  const filtered = !!(q || selected || tag || facets.length || group)
+  const narrowed = !!(q || selected || tag || facets.length || group)
+  const filtered = favourites || narrowed
   const internal = actor.affiliation === 'internal'
-  const empty = nextCursor
-    ? 'noNewMatches'
-    : filtered
-      ? 'noResults'
-      : continued
-        ? 'noMoreResults'
-        : internal
-          ? 'catalogueEmpty'
-          : 'catalogueNothingShared'
+  let empty = ''
+  if (!changed && !artefacts.length) {
+    if (nextCursor) empty = t('noNewMatches')
+    else if (continued) empty = t('noMoreResults')
+    else if (favourites && (!narrowed || !(await hasReadableFavourites(c.env, actor))))
+      empty = catalogueLabels(config).noFavourites
+    else if (filtered) empty = t('noResults')
+    else empty = t(internal ? 'catalogueEmpty' : 'catalogueNothingShared')
+  }
   return page(
     c,
     session,
@@ -80,14 +88,11 @@ export async function cataloguePage(c: UiContext, session: BrowserSession, actor
         choices={access.options}
         counts={changed ? null : counts}
         tag={tag}
+        favourites={favourites}
         facets={facets}
         group={group}
         options={options}
-        clear={
-          filtered && config.catalogueFacets.length && (changed || artefacts.length)
-            ? url(unfiltered)
-            : undefined
-        }
+        clear={filtered && (changed || artefacts.length) ? url(unfiltered) : undefined}
         sort={sort}
         view={view}
         explicitView={explicitView}
@@ -111,8 +116,9 @@ export async function cataloguePage(c: UiContext, session: BrowserSession, actor
           t={t}
           view={view}
           next={nextCursor ? pageLink(url(nextParams), t('next')) : null}
-          empty={t(empty)}
-          firstUse={empty === 'catalogueEmpty' && counts?.all === 0}
+          favouriteQuery={favouriteQuery}
+          empty={empty}
+          firstUse={internal && !filtered && !continued && counts?.all === 0}
           clear={filtered ? url(unfiltered) : undefined}
         />
       )}

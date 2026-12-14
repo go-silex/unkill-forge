@@ -1,4 +1,4 @@
-export const catalogueScrollScriptSource = "'sha256-8gFEtQ9t5k9TO+PUTo4bAJotRRgQ2LPpztsvA5aIJWU='"
+export const catalogueScrollScriptSource = "'sha256-5o7USmWXU1oT77hsRXWXm2c6KGa1Ho5YzrL7rV0/T8Q='"
 
 // The Manage CSP test hashes the exact script emitted in a catalogue response.
 export const catalogueScrollScript = `(() => {
@@ -7,6 +7,12 @@ export const catalogueScrollScript = `(() => {
   let panel = document.querySelector('[data-catalogue-panel]');
   if (!form || !panel || !summary) return;
   const view = panel.dataset.cataloguePanel;
+  const disclosure = form.querySelector('.forge-catalogue-filters');
+  const desktop = matchMedia('(width > 45rem)');
+  if (disclosure) {
+    disclosure.open = desktop.matches;
+    desktop.addEventListener('change', () => { disclosure.open = desktop.matches; });
+  }
   let observer;
   let request;
   let timer;
@@ -130,6 +136,9 @@ export const catalogueScrollScript = `(() => {
             select.value = value;
           }
         });
+        const filters = disclosure?.querySelector('summary');
+        const freshFilters = incomingForm.querySelector('.forge-catalogue-filters > summary');
+        if (filters && freshFilters) filters.replaceChildren(...freshFilters.childNodes);
         const clear = summary.querySelector(':scope > a');
         const incomingClear = incomingSummary.querySelector(':scope > a');
         if (clear && incomingClear) {
@@ -154,7 +163,7 @@ export const catalogueScrollScript = `(() => {
     }, delay);
   };
   form.addEventListener('change', (event) => {
-    if (event.target instanceof HTMLSelectElement) update(0);
+    if (event.target instanceof HTMLSelectElement || event.target.name === 'favourites') update(0);
   });
   form.addEventListener('input', (event) => {
     if (event.target instanceof HTMLInputElement && (event.target.name === 'q' || event.target.name === 'tag')) {
@@ -168,6 +177,14 @@ export const catalogueScrollScript = `(() => {
   form.addEventListener('submit', cancel);
   document.addEventListener('submit', (event) => {
     if (event.target === summary.querySelector('form.forge-catalogue-views')) cancel();
+    if (event.target.id === 'forge-favourite-form') {
+      cancel();
+      const url = filterUrl();
+      if (url) {
+        url.searchParams.set('view', view);
+        event.target.elements.query.value = url.searchParams.toString();
+      }
+    }
   });
   window.addEventListener('popstate', () => { cancel(); location.reload(); });
   watch();

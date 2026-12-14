@@ -13,6 +13,8 @@ import { cacheRevisionEntries, computeRevisionEntry, entryUrl, type RevisionEntr
 const shared = hasActiveShareLinksSql('a')
 const hasGroups = hasGroupGrantsSql('a')
 const groupsColumn = `CASE a.visibility WHEN 'private' THEN ${hasGroups} ELSE 0 END AS hasGroups`
+const favourite =
+  'EXISTS (SELECT 1 FROM artefact_favourites f WHERE f.member_id = ?1 AND f.artefact_id = a.id)'
 const columns = [
   `id, slug, catalogue_title AS displayTitle, visibility, internal_access AS internalAccess, ${groupsColumn},`,
   shared,
@@ -21,26 +23,27 @@ const columns = [
   current_revision AS revision, updated_at AS updatedAt`,
 ].join(' ')
 const readable = `${accessRankSql('a', '?1')} >= 1`
-// Merge both visibility index seeks before LIMIT, in the same order used for resumption.
-const orderedCandidates = (sort: 'recent' | 'title', tagCount: number) => {
+// Seek the member's saved IDs first for sparse favourites. Otherwise merge the two
+// ordered visibility seeks. Both paths apply access and filters before LIMIT.
+const orderedCandidates = (sort: 'recent' | 'title', tagCount: number, favourites: boolean) => {
   const title = sort === 'title'
   const candidate = [
     'SELECT',
     columns,
+    `, ${favourites ? '1' : favourite} AS favourite`,
     title ? ', a.display_title_key AS titleKey' : '',
-    `FROM artefacts a INDEXED BY artefacts_catalogue_${title ? 'title_seek' : 'recent'} WHERE`,
+    favourites
+      ? 'FROM artefact_favourites f CROSS JOIN artefacts a ON a.id = f.artefact_id WHERE f.member_id = ?1 AND'
+      : `FROM artefacts a INDEXED BY artefacts_catalogue_${title ? 'title_seek' : 'recent'} WHERE`,
     catalogueEligibleSql,
     'AND',
     catalogueFilterSql('?1', '?5', 9, tagCount),
     title ? 'AND (a.display_title_key, a.id) > (?3, ?4)' : 'AND (updated_at, id) < (?3, ?4)',
   ].join(' ')
-  return [
-    candidate,
-    'AND visibility = ?2 UNION ALL',
-    candidate,
-    'AND visibility = ?8',
-    title ? 'ORDER BY titleKey, id LIMIT ?6' : 'ORDER BY updatedAt DESC, id DESC LIMIT ?6',
-  ].join(' ')
+  const order = title ? 'ORDER BY titleKey, id LIMIT ?6' : 'ORDER BY updatedAt DESC, id DESC LIMIT ?6'
+  return favourites
+    ? `${candidate} AND visibility IN (?2, ?8) ${order}`
+    : `${candidate} AND visibility = ?2 UNION ALL ${candidate} AND visibility = ?8 ${order}`
 }
 export type CatalogueAccess = AudiencePreset | 'shared'
 export type CatalogueSort = 'recent' | 'title'
@@ -54,6 +57,7 @@ type Row = {
   internalAccess: InternalAccess
   hasGroups: number
   shared: number
+  favourite: number
   revision: number
   updatedAt: number
 }
@@ -61,6 +65,7 @@ export type CatalogueEntry = Pick<Row, 'id' | 'slug' | 'revision' | 'updatedAt'>
   title: string
   visibility: AudiencePreset
   shared: boolean
+  favourite: boolean
   tags: string[]
 }
 
@@ -141,6 +146,10 @@ export async function searchArtefacts(
   requireMember(member)
   const search = catalogueSearch(params.get('q') ?? '')
   const { tag, facets, group, filter } = manageFilters(params, config.catalogueFacets)
+  const favouriteParams = params.getAll('favourites')
+  if (favouriteParams.length > 1 || (favouriteParams.length === 1 && favouriteParams[0] !== '1'))
+    throw new ArtefactError('invalid_input', 'Invalid favourites filter')
+  const favourites = favouriteParams.length === 1
   const sort = params.get('sort') || 'recent'
   if (sort !== 'recent' && sort !== 'title')
     throw new ArtefactError('invalid_input', 'Invalid catalogue sort')
@@ -151,9 +160,18 @@ export async function searchArtefacts(
     access: selected,
     sort,
     filter: filter.key,
+    favourites,
   } as const
   const after = await readCatalogueContinuation(config, cursor, settings)
-  const result = { query: search.query, sort, tag, facets, group, continued: after !== undefined } as const
+  const result = {
+    query: search.query,
+    sort,
+    tag,
+    facets,
+    group,
+    favourites,
+    continued: after !== undefined,
+  } as const
   if (filter.tags.length > 10) return { ...result, artefacts: [], changed: false, nextCursor: undefined }
   const restart = () => ({ ...result, artefacts: [], changed: true, nextCursor: undefined })
   const reader = await catalogueState(db, member.id)
@@ -165,7 +183,7 @@ export async function searchArtefacts(
       : access === 'private' || access === 'internal' || access === 'groups'
         ? ['private']
         : ['private', 'public']
-  const statement = db.prepare(orderedCandidates(sort, filter.tags.length))
+  const statement = db.prepare(orderedCandidates(sort, filter.tags.length, favourites))
   const { artefacts, next } = await scanCataloguePage(
     search,
     after,
@@ -193,6 +211,7 @@ export async function searchArtefacts(
       tags,
       visibility: audiencePreset(row),
       shared: row.shared === 1,
+      favourite: row.favourite === 1,
       revision: row.revision,
       updatedAt: row.updatedAt,
     }),
