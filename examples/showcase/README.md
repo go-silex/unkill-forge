@@ -37,7 +37,9 @@ Run `bun run test:visual --examples` with the [browser prerequisites](../../CONT
 
 To publish a reviewed revision, enable **GitHub Actions** as the repository’s Pages source. Under **Actions → CI → Run workflow**, select `main` and paste its full reviewed commit SHA into `pages_sha`. Only a matching dispatch can publish. CI tests both widths and uploads just `test-results/pages/`. Pushes, tags and pull requests never deploy the demo. Check the deployment URL and try the three documents anonymously.
 
-To roll back, revert the change through a reviewed pull request and dispatch the resulting `main` SHA. To take the site offline, unpublish it under **Settings → Pages**. Neither operation changes a running Forge instance.
+**First publication or immediate takedown:** in **Settings → Pages**, open the menu next to the live URL and choose [Unpublish site](https://docs.github.com/en/pages/getting-started-with-github-pages/unpublishing-a-github-pages-site). Reverting the workflow alone leaves the site online and removes the dispatch button.
+
+**Later content changes:** restore the last good content through a reviewed pull request, keeping the Pages workflow intact. Dispatch the resulting `main` SHA and check the public URL again. Neither procedure changes a running Forge instance.
 
 ## Export the content, not a deployment
 
