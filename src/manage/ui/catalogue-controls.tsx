@@ -6,6 +6,7 @@ import { catalogueQueryLimit } from '../../core/catalogue-search'
 import type { GalleryView } from '../../gallery'
 import { type AdminTranslate, messages } from '../../i18n'
 import { audienceLabel } from './artefact-labels'
+import { catalogueLabels } from './catalogue-labels'
 import { catalogueViewPath } from './catalogue-view'
 
 export function CatalogueControls({
@@ -13,6 +14,7 @@ export function CatalogueControls({
   config,
   t,
   q,
+  favourites,
   access,
   choices,
   counts,
@@ -31,6 +33,7 @@ export function CatalogueControls({
   config: Config
   t: AdminTranslate
   q: string
+  favourites: boolean
   access: CatalogueAccess | undefined
   choices: readonly CatalogueAccess[]
   counts: CatalogueCounts | null
@@ -48,6 +51,17 @@ export function CatalogueControls({
   const labels = messages(config)
   const number = new Intl.NumberFormat(config.locale)
   const groupNames = options.groups.length ? Map.groupBy(options.groups, (group) => group.name) : undefined
+  const controlLabels = catalogueLabels(config)
+  const activeFilters = [
+    access && audienceLabel(config, t, access),
+    tag && `${t('tagFilter')}: ${tag}`,
+    ...options.families.flatMap((family) => {
+      const selected = facets.find((facet) => facet.startsWith(family.prefix))
+      return selected ? [`${family.label}: ${selected.slice(family.prefix.length)}`] : []
+    }),
+    group &&
+      `${labels.groups.title}: ${options.groups.find(({ slug }) => slug === group)?.name ?? labels.groups.unavailableFilter}`,
+  ].filter(Boolean)
   return (
     <>
       <search>
@@ -67,106 +81,125 @@ export function CatalogueControls({
               data-forge-search=""
             />
           </label>
-          <label>
-            {t('catalogueAccess')}
-            <select name="visibility">
-              {(['all', ...choices] as const).map((choice) => {
-                const label = choice === 'all' ? t('catalogueAllAccess') : audienceLabel(config, t, choice)
-                return (
-                  <option value={choice === 'all' ? '' : choice} selected={choice === (access ?? 'all')}>
-                    {counts ? `${label} (${number.format(counts[choice])})` : label}
-                  </option>
-                )
-              })}
-            </select>
-          </label>
-          {!options.families.length ? (
-            <label>
-              {t('tagFilter')}
-              <input
-                class="forge-tag-filter"
-                type="text"
-                name="tag"
-                value={tag}
-                maxlength={artefactTagMaxLength}
-                pattern="[a-z0-9](?:[a-z0-9\-]{0,30}[a-z0-9])?"
-                title={t('catalogueTagHint')}
-                placeholder={t('catalogueAllTags')}
-              />
-            </label>
-          ) : tag ? (
-            <label>
-              {t('tagFilter')}
-              <select name="tag" class="forge-tag-filter">
-                <option value="">{t('catalogueAllTags')}</option>
-                <option value={tag} selected>
-                  {tag}
-                </option>
-              </select>
-            </label>
-          ) : null}
-          {options.families.map((family) => {
-            const selected = facets.find((facet) => facet.startsWith(family.prefix)) ?? ''
-            const unavailable = selected && !family.values.some(({ tag: value }) => value === selected)
-            return (
-              <label>
-                {family.label}
-                <select class="forge-tag-filter" name="facet">
-                  <option value="" selected={!selected}>
-                    {t('catalogueAllTags')}
-                  </option>
-                  {unavailable && (
-                    <option value={selected} selected>
-                      {labels.groups.unavailableFilter}
-                    </option>
-                  )}
-                  {family.values.map(({ tag: value, count }) => (
-                    <option value={value} selected={value === selected}>
-                      {value.slice(family.prefix.length)}
-                      {counts ? ` (${number.format(count)})` : ''}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )
-          })}
-          {!!options.families.length && (!!options.groups.length || !!group) && (
-            <label>
-              {labels.groups.title}
-              <select name="group">
-                <option value="" selected={!group}>
-                  {labels.groups.all}
-                </option>
-                {group && !options.groups.some(({ slug }) => slug === group) && (
-                  <option value={group} selected>
-                    {labels.groups.unavailableFilter}
-                  </option>
-                )}
-                {options.groups.map(({ slug, name, count }) => (
-                  <option value={slug} selected={slug === group} title={slug}>
-                    {name}
-                    {groupNames?.get(name)?.length === 1 ? '' : ` (${slug})`}
-                    {counts ? ` (${number.format(count)})` : ''}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          <label>
-            {t('catalogueSort')}
-            <select name="sort">
-              <option value="recent" selected={sort === 'recent'}>
-                {t('catalogueRecent')}
-              </option>
-              <option value="title" selected={sort === 'title'}>
-                {t('title')}
-              </option>
-            </select>
+          <label class="forge-catalogue-favourites">
+            <input type="checkbox" name="favourites" value="1" checked={favourites} />
+            {controlLabels.favourites}
           </label>
           {explicitView && <input type="hidden" name="view" value={explicitView} />}
           <button class="forge-button forge-button--primary" type="submit">
             {t('catalogueApply')}
           </button>
+          <details class="forge-catalogue-filters">
+            <summary>
+              {controlLabels.filters}
+              {activeFilters.length ? `: ${activeFilters.join(' · ')}` : ''}
+            </summary>
+            <div class="forge-catalogue-filters__fields">
+              <label>
+                {t('catalogueAccess')}
+                <select name="visibility">
+                  {(['all', ...choices] as const).map((choice) => {
+                    const label =
+                      choice === 'all' ? t('catalogueAllAccess') : audienceLabel(config, t, choice)
+                    return (
+                      <option value={choice === 'all' ? '' : choice} selected={choice === (access ?? 'all')}>
+                        {counts ? `${label} (${number.format(counts[choice])})` : label}
+                      </option>
+                    )
+                  })}
+                </select>
+              </label>
+              {!options.families.length ? (
+                <label>
+                  {t('tagFilter')}
+                  <input
+                    class="forge-tag-filter"
+                    type="text"
+                    name="tag"
+                    value={tag}
+                    maxlength={artefactTagMaxLength}
+                    pattern="[a-z0-9](?:[a-z0-9\-]{0,30}[a-z0-9])?"
+                    title={t('catalogueTagHint')}
+                    aria-describedby="catalogue-tag-error"
+                    placeholder={t('catalogueAllTags')}
+                  />
+                </label>
+              ) : tag ? (
+                <label>
+                  {t('tagFilter')}
+                  <select name="tag" class="forge-tag-filter">
+                    <option value="">{t('catalogueAllTags')}</option>
+                    <option value={tag} selected>
+                      {tag}
+                    </option>
+                  </select>
+                </label>
+              ) : null}
+              {options.families.map((family) => {
+                const selected = facets.find((facet) => facet.startsWith(family.prefix)) ?? ''
+                const unavailable = selected && !family.values.some(({ tag: value }) => value === selected)
+                return (
+                  <label>
+                    {family.label}
+                    <select class="forge-tag-filter" name="facet">
+                      <option value="" selected={!selected}>
+                        {t('catalogueAllTags')}
+                      </option>
+                      {unavailable && (
+                        <option value={selected} selected>
+                          {labels.groups.unavailableFilter}
+                        </option>
+                      )}
+                      {family.values.map(({ tag: value, count }) => (
+                        <option value={value} selected={value === selected}>
+                          {value.slice(family.prefix.length)}
+                          {counts ? ` (${number.format(count)})` : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )
+              })}
+              {!!options.families.length && (!!options.groups.length || !!group) && (
+                <label>
+                  {labels.groups.title}
+                  <select name="group">
+                    <option value="" selected={!group}>
+                      {labels.groups.all}
+                    </option>
+                    {group && !options.groups.some(({ slug }) => slug === group) && (
+                      <option value={group} selected>
+                        {labels.groups.unavailableFilter}
+                      </option>
+                    )}
+                    {options.groups.map(({ slug, name, count }) => (
+                      <option value={slug} selected={slug === group} title={slug}>
+                        {name}
+                        {groupNames?.get(name)?.length === 1 ? '' : ` (${slug})`}
+                        {counts ? ` (${number.format(count)})` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <label>
+                {t('catalogueSort')}
+                <select name="sort">
+                  <option value="recent" selected={sort === 'recent'}>
+                    {t('catalogueRecent')}
+                  </option>
+                  <option value="title" selected={sort === 'title'}>
+                    {t('title')}
+                  </option>
+                </select>
+              </label>
+            </div>
+          </details>
+          {!options.families.length && (
+            <span id="catalogue-tag-error" role="alert">
+              {t('catalogueTagHint')}
+            </span>
+          )}
         </form>
       </search>
       <div class="forge-catalogue-summary">

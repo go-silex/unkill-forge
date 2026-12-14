@@ -4,7 +4,7 @@ export const catalogueStyle = `
   .forge-catalogue-table th:nth-child(2) { width: 10rem }
   .forge-catalogue-table th:nth-child(3) { width: 6rem }
   .forge-catalogue-table th:nth-child(4) { width: 9rem }
-  .forge-catalogue-table th:last-child { width: 5rem }
+  .forge-catalogue-table th:last-child { width: 8rem }
   .forge-catalogue-table th { font-weight: 500; font-size: var(--forge-text-small); letter-spacing: .015em }
   :where(.forge-catalogue-table tbody) tr:where(:hover, :focus-within) { background: color-mix(in srgb, var(--forge-ink) 3%, transparent) }
   .forge-catalogue-table :is(th, td) { padding: calc(.5 * var(--forge-space)) var(--forge-space) }
@@ -25,6 +25,15 @@ export const catalogueStyle = `
   .forge-catalogue-secondary > span:first-child { overflow: hidden; text-overflow: ellipsis }
   .forge-catalogue-secondary .forge-tags { flex-wrap: nowrap; margin: 0 }
   .forge-catalogue-access { overflow-wrap: anywhere }
+  .forge-catalogue-actions { display: flex; align-items: center; gap: var(--forge-space) }
+  .forge-catalogue-actions a { display: inline-flex; align-items: center; min-height: max(44px, var(--forge-control-height)) }
+  .forge-favourite {
+    display: inline-grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0;
+    background: transparent; border: 0; border-radius: var(--forge-radius); color: var(--forge-muted); cursor: pointer;
+  }
+  .forge-favourite:target { scroll-margin-block: 35vh }
+  .forge-favourite[aria-pressed="true"], .forge-favourite:is(:hover, :focus-visible) { color: var(--forge-link) }
+  .forge-favourite:is(:hover, :focus-visible) { background: color-mix(in srgb, currentColor 8%, transparent) }
   .forge-catalogue-action a { width: fit-content; min-width: 44px; justify-content: center; font-weight: 600; text-decoration: none; gap: calc(.5 * var(--forge-space)) }
   .forge-catalogue-action a:where(:hover, :focus-visible) { text-decoration: underline }
   .forge-catalogue-action a::after { content: ''; height: .4em; width: .4em; border-block-start: 1.5px solid; border-inline-end: 1.5px solid; transform: rotate(45deg) }

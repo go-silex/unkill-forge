@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Star documents in Manage and choose **Favourites** to find them again on any device. Only you see your selection. On small screens, **Filters** folds away without hiding your active criteria. Self-hosters: apply [migration 0024](docs/self-hosting.md#upgrades-maintenance-and-backups) before upgrading.
 - Manage updates the catalogue as you change filters or pause typing. Configure [tag families](docs/self-hosting.md#catalogue-filters) to combine menus such as Client and Type with a granted group. `list_artefacts` accepts multiple exact `tags` and a `group` even without menu configuration.
 - Preview the [public showcase](examples/showcase/README.md) locally with `bun run showcase`. Browse three redistributable publications in Éditions, Atlas, Press or Relay without changing a deployment.
 - Run [the local demo](examples/demo/README.md) to try Forge with synthetic publications, revisions and comments, or start with an empty catalogue. The optional gallery runs only in the demo.

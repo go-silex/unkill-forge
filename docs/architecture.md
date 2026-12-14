@@ -31,6 +31,8 @@ Core resolves per-artefact access from the highest level that applies: admin, ac
 
 ## Manage UI
 
+Manage keeps personal favourites in D1 by member and artefact ID. A star changes only that pair. The catalogue intersects the member's saved IDs with current read access and the other filters before pagination. Purge removes favourites in batches before deleting the artefact.
+
 Server-rendered Hono pages share audience-aware navigation. Active members browse only readable artefacts under `/artefacts`, open them in the reading room and can connect a client at `/connect`. Internal members can discover groups, manage personal tokens at `/tokens` and use `/links` when a short host is configured. Admins manage groups and member admission, robots, inactive owners, aliases, and deleted artefacts or purge progress. Group managers can inspect and remove members and issue invitations for their own manual groups. Admins declare synced groups and inspect their members but cannot assign members, managers or invites to them. Sign-in, invite entry, pending access and OAuth consent use the same manage origin.
 
 On an artefact's detail page, Editors manage content, Managers manage its audience, share links and lifecycle, and only its owner or an admin can transfer it. The audience preset is derived from visibility, internal access and whether there are group grants. The catalogue's Shared marker and filter are independent of that preset. Share statistics are restricted to Managers, and never display the bearer key. A short link backed by a share link is likewise visible only to the artefact's Managers.

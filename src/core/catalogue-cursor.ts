@@ -9,6 +9,7 @@ type Settings = {
   access: string | null
   sort: 'recent' | 'title'
   filter?: string
+  favourites?: boolean
 }
 
 const payload = z.object({
@@ -33,11 +34,15 @@ function key(config: Config) {
   return value
 }
 
-function parameters(iv: Uint8Array<ArrayBuffer>, { member, query, access, sort, filter }: Settings) {
+function parameters(
+  iv: Uint8Array<ArrayBuffer>,
+  { member, query, access, sort, filter, favourites }: Settings,
+) {
+  const values = [member, query, access, sort, filter]
   return {
     name: 'AES-GCM',
     iv,
-    additionalData: encoder.encode(JSON.stringify([member, query, access, sort, filter])),
+    additionalData: encoder.encode(JSON.stringify(favourites ? [...values, true] : values)),
   }
 }
 

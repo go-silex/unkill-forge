@@ -8,6 +8,12 @@ function params(page: Page) {
   return new URL(page.url()).searchParams
 }
 
+async function showFilters(page: Page, control: string) {
+  if (!(await page.locator(control).first().isVisible())) {
+    await page.locator('.forge-catalogue-filters > summary').click()
+  }
+}
+
 test('configured catalogue filters update without Apply', async ({ page, forge }, testInfo) => {
   forge.mode('facets')
   await forge.demo('facets')
@@ -27,6 +33,7 @@ test('configured catalogue filters update without Apply', async ({ page, forge }
   await readyForCapture(page)
   await page.screenshot({ path: testInfo.outputPath('configured-catalogue.png') })
 
+  await showFilters(page, 'select[name="facet"]')
   await client.selectOption('client-acme')
   await expect(titles).toHaveText(['Acme report', 'Acme brief'])
   await expect.poll(() => params(page).getAll('facet')).toEqual(['client-acme'])
@@ -41,6 +48,10 @@ test('configured catalogue filters update without Apply', async ({ page, forge }
   await expect(client).toHaveValue('client-acme')
   await expect(type).toHaveValue('type-brief')
 
+  if (testInfo.project.name === 'mobile') {
+    await page.locator('.forge-catalogue-filters > summary').click()
+    await page.evaluate(() => window.scrollTo(0, 0))
+  }
   const first = results.locator('.forge-catalogue-table tbody tr').first()
   await expect(first.locator('.forge-catalogue-access')).toBeVisible()
   await expect(first.locator('.forge-catalogue-access')).toBeInViewport({ ratio: 1 })
@@ -69,6 +80,7 @@ test('configured catalogue filters update without Apply', async ({ page, forge }
   expect(params(page).has('group')).toBe(false)
 
   // Quick changes must settle on the latest filters, not an earlier response.
+  await showFilters(page, 'select[name="facet"]')
   await client.selectOption('client-acme')
   await client.selectOption('client-beta')
   await type.selectOption('type-report')
@@ -90,6 +102,7 @@ test('a retained tag can be cleared without conflicting with a family', async ({
   const legacy = page.locator('select[name="tag"]')
   await expect(legacy.locator('option')).toHaveCount(2)
   await expect(legacy).toHaveValue('legacy')
+  await showFilters(page, 'select[name="facet"]')
   await page.locator('select[name="facet"]').first().selectOption('client-beta')
   await expect(page.locator('.forge-empty')).toBeVisible()
   await legacy.selectOption('')
@@ -141,6 +154,7 @@ test('filters restart at the first page after membership changes', async ({ page
 
   await page.goto(stale)
   await expect(page.locator('[data-catalogue-feed]')).toHaveCount(0)
+  await showFilters(page, 'select[name="facet"]')
   await page.locator('select[name="facet"]').first().selectOption('client-beta')
   await expect(page.locator('.forge-catalogue-title')).toHaveText(['Beta brief'])
   expect(params(page).has('cursor')).toBe(false)
@@ -153,6 +167,7 @@ test('unconfigured catalogue filters update automatically', async ({ page, forge
   const controls = page.locator('.forge-catalogue-controls')
   await expect(controls.locator('select[name="facet"], select[name="group"]')).toHaveCount(0)
   const tag = controls.locator('input[name="tag"]')
+  await showFilters(page, 'input[name="tag"]')
   await tag.fill('strategy')
   await expect(page.locator('.forge-catalogue-title')).toHaveText(['Horizons 2027'])
   await expect.poll(() => params(page).get('tag')).toBe('strategy')
@@ -181,6 +196,7 @@ test.describe('native form without JavaScript', () => {
     await page.goto(`${catalogue}?view=list&tag=legacy`)
     const controls = page.locator('.forge-catalogue-controls')
     const families = controls.locator('select[name="facet"]')
+    await showFilters(page, 'select[name="tag"]')
     await controls.locator('select[name="tag"]').selectOption('')
     await families.nth(0).selectOption('client-acme')
     await families.nth(1).selectOption('type-brief')
