@@ -2,14 +2,17 @@
 
 ## Unreleased
 
-- Browse the [read-only Éditions demo](examples/showcase/README.md#static-demo) without a Forge account. Follow the same shore walk from outline to internal review in the [local demo](examples/demo/README.md).
+## v2.23.0 — 2026-12-14
+
+- Browse the [read-only Éditions demo](https://go-silex.github.io/unkill-forge/) without a Forge account. Follow the same shore walk from outline to internal review in the [local demo](examples/demo/README.md).
 - Self-hosters can [move Manage navigation into Menu or use equal-width public cards](docs/self-hosting.md#layout-settings) independently, with or without a theme. Existing installations keep the sidebar and illustrated lead by default.
-- Star documents in Manage and choose **Favourites** to find them again on any device. Only you see your selection. On small screens, **Filters** folds away without hiding your active criteria. Self-hosters: apply [migration 0024](docs/self-hosting.md#upgrades-maintenance-and-backups) before upgrading.
+- Star documents in Manage and choose **Favourites** to find them again on any device. Only you see your selection. On small screens, **Filters** folds away without hiding your active criteria.
 - Manage updates the catalogue as you change filters or pause typing. Configure [tag families](docs/self-hosting.md#catalogue-filters) to combine menus such as Client and Type with a granted group. `list_artefacts` accepts multiple exact `tags` and a `group` even without menu configuration.
 - Preview the [public showcase](examples/showcase/README.md) locally with `bun run showcase`. Browse three redistributable publications in Éditions, Atlas, Press or Relay without changing a deployment.
 - Run [the local demo](examples/demo/README.md) to try Forge with synthetic publications, revisions and comments, or start with an empty catalogue. The optional gallery runs only in the demo.
 - Self-hosters can use the [Atlas, Press and Relay reference themes](examples/themes/README.md) to customise Forge pages with three distinct light and dark styles. Published artefact content is unchanged.
 - An empty catalogue points internal members to a first publication prompt on **Connect an agent** and tells external readers how to request access. Empty searches always offer **Clear filters**.
+- **Upgrade:** apply [D1 migration 0024](docs/self-hosting.md#upgrades-maintenance-and-backups) before activating the new Worker. `bun run deploy` applies migrations first. No new bindings or configuration changes are required.
 
 ## v2.22.1 — 2026-12-13
 
