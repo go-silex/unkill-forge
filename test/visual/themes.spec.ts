@@ -83,7 +83,21 @@ for (const theme of themes) {
     await focused(titleLink, page)
     await wrapped(titleLink.locator('span'))
     await contrast(titleLink.locator('span'))
+    if (mobile) await expect(page.locator('.forge-catalogue-filters')).not.toHaveAttribute('open', '')
     await capture(page, theme, testInfo.project.name, 'catalogue')
+
+    await page.goto(catalogue)
+    const filters = page.locator('.forge-catalogue-filters')
+    if (mobile) {
+      await expect(filters).not.toHaveAttribute('open', '')
+      await filters.locator('summary').click()
+    }
+    await expect(filters).toHaveAttribute('open', '')
+    const tagFilter = filters.locator('.forge-tag-filter[name="tag"]')
+    await expect(tagFilter).toBeVisible()
+    await focused(tagFilter, page)
+    await expect(tagFilter).toBeInViewport({ ratio: 1 })
+    await capture(page, theme, testInfo.project.name, 'catalogue-filter')
 
     await page.goto(detail)
     const detailTitle = page.getByRole('heading', { name: longTitle, exact: true })
@@ -109,6 +123,13 @@ for (const theme of themes) {
     await contrast(galleryTitle)
     await focused(card, page)
     await capture(page, theme, testInfo.project.name, 'gallery')
+
+    await page.goto(gallery)
+    const publicTagFilter = page.locator('.forge-tag-filter[name="tag"]')
+    await expect(publicTagFilter).toBeVisible()
+    await focused(publicTagFilter, page)
+    await expect(publicTagFilter).toBeInViewport({ ratio: 1 })
+    await capture(page, theme, testInfo.project.name, 'gallery-filter')
 
     const themed = await publicDocument(page)
     expect(themed.html).toBe(original.html)

@@ -17,7 +17,7 @@ bun install --frozen-lockfile
 bun run test:visual --themes
 ```
 
-The [isolated browser fixture](../../CONTRIBUTING.md#browser-references) loads the actual stylesheets, checks long titles, focus and text contrast, then verifies that the document stays unchanged and the native styles return after removing the theme. It writes full-size PNGs to `test-results/themes/<theme>/<desktop|mobile>/` without changing the default references. Each row below shows the catalogue, details, reading room and public gallery, in that order.
+The [isolated browser fixture](../../CONTRIBUTING.md#browser-references) loads the actual stylesheets, checks long titles, focus and text contrast, then verifies that the document stays unchanged and the native styles return after removing the theme. It writes full-size PNGs to `test-results/themes/<theme>/<desktop|mobile>/` without changing the default references. The sheets below use the four normal viewport captures: `catalogue.png`, `detail.png`, `room.png` and `gallery.png`, in that order. On mobile, the catalogue has Filters folded. Separate `catalogue-filter.png` and `gallery-filter.png` captures show the focused tag fields for the [contribution exercise](../../CONTRIBUTING.md#first-change-highlight-one-filter); they are not part of the sheets.
 
 | Theme | Desktop · light · English              | Mobile · dark · French               |
 | ----- | -------------------------------------- | ------------------------------------ |
