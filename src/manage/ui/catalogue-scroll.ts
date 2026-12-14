@@ -1,4 +1,4 @@
-export const catalogueScrollScriptSource = "'sha256-5o7USmWXU1oT77hsRXWXm2c6KGa1Ho5YzrL7rV0/T8Q='"
+export const catalogueScrollScriptSource = "'sha256-cvKmQLddZYU4ksDy+swiqYAUH8D3CZp1gQKccECulvM='"
 
 // The Manage CSP test hashes the exact script emitted in a catalogue response.
 export const catalogueScrollScript = `(() => {
@@ -11,8 +11,12 @@ export const catalogueScrollScript = `(() => {
   const desktop = matchMedia('(width > 45rem)');
   if (disclosure) {
     disclosure.open = desktop.matches;
+    disclosure.addEventListener('invalid', () => { disclosure.open = true; }, true);
     desktop.addEventListener('change', () => { disclosure.open = desktop.matches; });
   }
+  // Appended rows share one form but come from different continuation URLs.
+  const sourcePages = new WeakMap();
+  let pendingFilters;
   let observer;
   let request;
   let timer;
@@ -72,6 +76,7 @@ export const catalogueScrollScript = `(() => {
               target?.append(item);
               firstAppended ??= item;
             }
+            sourcePages.set(item, next);
             shown.set(id, item);
           }
         }
@@ -95,7 +100,7 @@ export const catalogueScrollScript = `(() => {
     observer.observe(link);
   };
   const filterUrl = () => {
-    if (!form.checkValidity()) return;
+    if (form.matches(':invalid')) return;
     const url = new URL(form.action, location.href);
     url.search = '';
     for (const [name, value] of new FormData(form)) {
@@ -106,6 +111,7 @@ export const catalogueScrollScript = `(() => {
   const update = (delay) => {
     cancel();
     const url = filterUrl();
+    pendingFilters = url;
     if (!url) return;
     const viewReturn = summary.querySelector('input[name="return"]');
     const returnUrl = new URL(url);
@@ -151,6 +157,7 @@ export const catalogueScrollScript = `(() => {
         if (returnField && incomingReturn) returnField.value = incomingReturn.value;
         panel.replaceWith(incoming);
         panel = incoming;
+        pendingFilters = undefined;
         const count = summary.querySelector('[data-catalogue-count]');
         const incomingCount = incomingSummary.querySelector('[data-catalogue-count]');
         if (count && incomingCount) count.textContent = incomingCount.textContent;
@@ -163,7 +170,12 @@ export const catalogueScrollScript = `(() => {
     }, delay);
   };
   form.addEventListener('change', (event) => {
-    if (event.target instanceof HTMLSelectElement || event.target.name === 'favourites') update(0);
+    if (!(event.target instanceof HTMLSelectElement) && event.target.name !== 'favourites') return;
+    if (!form.reportValidity()) {
+      if (event.target.name === 'favourites') event.target.checked = !event.target.checked;
+      return;
+    }
+    update(0);
   });
   form.addEventListener('input', (event) => {
     if (event.target instanceof HTMLInputElement && (event.target.name === 'q' || event.target.name === 'tag')) {
@@ -179,10 +191,12 @@ export const catalogueScrollScript = `(() => {
     if (event.target === summary.querySelector('form.forge-catalogue-views')) cancel();
     if (event.target.id === 'forge-favourite-form') {
       cancel();
-      const url = filterUrl();
-      if (url) {
-        url.searchParams.set('view', view);
-        event.target.elements.query.value = url.searchParams.toString();
+      const source = sourcePages.get(event.submitter?.closest('[data-artefact-id]'));
+      if (pendingFilters) {
+        pendingFilters.searchParams.set('view', view);
+        event.target.elements.query.value = pendingFilters.searchParams.toString();
+      } else if (source) {
+        event.target.elements.query.value = new URL(source).searchParams.toString();
       }
     }
   });

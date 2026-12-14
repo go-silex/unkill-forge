@@ -18,6 +18,7 @@ const catalogueFields: Record<string, true> = {
   facet: true,
   group: true,
   favourites: true,
+  cursor: true,
   sort: true,
   view: true,
 }
@@ -32,6 +33,7 @@ export async function catalogueFavourite(c: UiContext, actor: Member, t: AdminTr
   for (const [name, value] of new URLSearchParams(input.data.query)) {
     if (Object.hasOwn(catalogueFields, name)) query.append(name, value)
   }
+  if (query.has('favourites')) query.delete('cursor')
   const action = input.data
   const id = 'save' in action ? action.save : action.remove
   await setFavourite(c.env, actor, id, 'save' in action)

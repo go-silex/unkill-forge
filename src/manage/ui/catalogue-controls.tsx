@@ -120,6 +120,7 @@ export function CatalogueControls({
                     maxlength={artefactTagMaxLength}
                     pattern="[a-z0-9](?:[a-z0-9\-]{0,30}[a-z0-9])?"
                     title={t('catalogueTagHint')}
+                    aria-describedby="catalogue-tag-error"
                     placeholder={t('catalogueAllTags')}
                   />
                 </label>
@@ -194,6 +195,11 @@ export function CatalogueControls({
               </label>
             </div>
           </details>
+          {!options.families.length && (
+            <span id="catalogue-tag-error" role="alert">
+              {t('catalogueTagHint')}
+            </span>
+          )}
         </form>
       </search>
       <div class="forge-catalogue-summary">

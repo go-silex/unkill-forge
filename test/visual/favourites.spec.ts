@@ -148,6 +148,59 @@ test('star documents in the default catalogue and filter by exact tag', async ({
   await expect(page.locator('.forge-catalogue-title')).toHaveText(['Horizons 2027'])
 })
 
+for (const javaScriptEnabled of [true, false]) {
+  test.describe(javaScriptEnabled ? 'live catalogue' : 'native catalogue', () => {
+    test.use({ javaScriptEnabled })
+
+    test('star on the second page keeps the document and its new state in view', async ({ page, forge }) => {
+      forge.mode('facets')
+      await forge.demo('paginated')
+      await page.goto(`${catalogue}?view=list`)
+      const next = page.locator('.forge-page-link')
+      const target = page
+        .locator('[data-artefact-id]')
+        .filter({ hasText: 'Acme brief' })
+        .locator('.forge-favourite')
+      await expect(target).toHaveCount(0)
+      if (javaScriptEnabled) await next.scrollIntoViewIfNeeded()
+      else await next.click()
+      await expect(target).toHaveAttribute('name', 'save')
+      await target.press('Enter')
+      await expect(target).toHaveAttribute('name', 'remove')
+      await expect(target).toBeInViewport({ ratio: 1 })
+      expect(new URL(page.url()).searchParams.has('cursor')).toBe(true)
+      await target.press('Enter')
+      await expect(target).toHaveAttribute('name', 'save')
+      await expect(target).toBeInViewport({ ratio: 1 })
+    })
+
+    test('a folded invalid tag explains why filtering is blocked', async ({ page, forge }, testInfo) => {
+      await forge.seed()
+      await page.goto(catalogue)
+      const disclosure = page.locator('.forge-catalogue-filters > summary')
+      const tag = page.locator('input[name="tag"]')
+      if (!(await tag.isVisible())) await disclosure.click()
+      await tag.fill('Finance')
+      if (testInfo.project.name === 'mobile') await disclosure.click()
+      const checkbox = page.locator('input[name="favourites"]')
+      await checkbox.press('Space')
+      if (!javaScriptEnabled) await page.locator('.forge-catalogue-controls button[type="submit"]').click()
+      await expect(page.locator('#catalogue-tag-error')).toBeVisible()
+      if (javaScriptEnabled) {
+        await expect(tag).toBeFocused()
+        await expect(checkbox).not.toBeChecked()
+      }
+      expect(new URL(page.url()).searchParams.has('favourites')).toBe(false)
+      if (!(await tag.isVisible())) await disclosure.click()
+      await tag.fill('finance')
+      if (javaScriptEnabled) await checkbox.check()
+      else await page.locator('.forge-catalogue-controls button[type="submit"]').click()
+      await expect(page.locator('.forge-empty')).toContainText(/No favourites yet|Aucun favori/i)
+      expect(new URL(page.url()).searchParams.get('tag')).toBe('finance')
+    })
+  })
+}
+
 test.describe('favourites without JavaScript', () => {
   test.use({ javaScriptEnabled: false })
 

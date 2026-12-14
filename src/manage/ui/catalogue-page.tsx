@@ -60,7 +60,11 @@ export async function cataloguePage(c: UiContext, session: BrowserSession, actor
   // Pin the rendered view on continuation links, even if another tab changes the cookie.
   const nextParams = new URLSearchParams(params)
   nextParams.set('view', view)
-  const favouriteQuery = nextParams.toString()
+  // A star leaves an ordinary page intact. Removing a favourite can empty its page.
+  const favouriteQuery =
+    !favourites && continued && cursor
+      ? `${nextParams}&cursor=${encodeURIComponent(cursor)}`
+      : nextParams.toString()
   if (nextCursor) nextParams.set('cursor', nextCursor)
   const narrowed = !!(q || selected || tag || facets.length || group)
   const filtered = favourites || narrowed
