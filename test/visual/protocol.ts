@@ -6,7 +6,7 @@ export const longTitle =
 
 export const showcaseThemes = ['editions', 'atlas', 'press', 'relay'] as const
 export type Theme = Exclude<(typeof showcaseThemes)[number], 'editions'>
-export type Mode = 'default' | 'off' | 'themed' | 'facets' | Theme
+export type Mode = 'default' | 'off' | 'themed' | 'facets' | 'atlas-directory' | 'press-publication' | Theme
 export type Command =
   | { op: 'seed'; sample: 'references' | 'long-title' | 'demo' | 'showcase' | 'facets' | 'paginated' }
   | { op: 'first-use'; identity: 'publisher' | 'reader' }

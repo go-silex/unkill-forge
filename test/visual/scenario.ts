@@ -47,7 +47,21 @@ export async function scenario() {
       ),
     }),
     atlas: runtime({ ...common, PUBLIC_INDEX: 'true', THEME: referenceTheme(atlas) }),
+    'atlas-directory': runtime({
+      ...common,
+      PUBLIC_INDEX: 'true',
+      MANAGE_NAVIGATION: 'sidebar',
+      PUBLIC_GALLERY_LAYOUT: 'uniform',
+      THEME: referenceTheme(atlas),
+    }),
     press: runtime({ ...common, PUBLIC_INDEX: 'true', THEME: referenceTheme(press) }),
+    'press-publication': runtime({
+      ...common,
+      PUBLIC_INDEX: 'true',
+      MANAGE_NAVIGATION: 'topbar',
+      PUBLIC_GALLERY_LAYOUT: 'featured',
+      THEME: referenceTheme(press),
+    }),
     relay: runtime({ ...common, PUBLIC_INDEX: 'true', THEME: referenceTheme(relay) }),
   }
   let mode: Mode = 'default'

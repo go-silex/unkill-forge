@@ -265,6 +265,28 @@ Set the optional `TIMEZONE` to an IANA time zone name (default `UTC`, for exampl
 }
 ```
 
+## Layout settings
+
+Choose the Manage navigation and the public grid independently. Set either or both as plain strings in the **selected deployment's `vars`**, not inside `BRAND`. For example, to give a Relay workspace more room for tables and its public directory equal-width cards:
+
+```json
+{
+  "MANAGE_NAVIGATION": "topbar",
+  "PUBLIC_GALLERY_LAYOUT": "uniform"
+}
+```
+
+| Variable                | Default                                                                                                   | Alternative                                                                                                        |
+| ----------------------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `MANAGE_NAVIGATION`     | `sidebar` — Atelier keeps sections and account visible beside the page on wide screens.                   | `topbar` — open **Menu** above the page for the same links and account. The catalogue gets the full content width. |
+| `PUBLIC_GALLERY_LAYOUT` | `featured` — Éditions gives the first match a full row only if it has a cover and there is another match. | `uniform` — use regular cards throughout the grid, with or without covers.                                         |
+
+At 45rem and below, both navigation choices use the same Menu. Outside the catalogue, Ctrl K (⌘K on Apple devices) opens Menu if needed and focuses search. The reading room keeps its own layout. The grid choice applies only with `PUBLIC_INDEX=true`; it never enables the public gallery. Search, order, list view, URLs, access rules and published HTML are unchanged.
+
+Merge the example into your existing `vars` and [redeploy](#4-open-the-instance-and-bootstrap). Values are case-sensitive; the deploy check rejects unknown values. Existing configurations and themes need no changes. To restore either default, remove its variable or set the default value and redeploy the same target. No migration or stylesheet change is needed.
+
+See the [Atlas and Press examples](../examples/themes/README.md#layout-examples) and the [design decision](architecture.md#layout-decision). These are instance settings, not per-page templates. There is no script, slot or custom ordering option.
+
 ## Theme
 
 For ready-to-use CSS examples, see the [Atlas, Press and Relay reference themes](../examples/themes/README.md), including installation, rollback and licence information.
@@ -404,7 +426,7 @@ For example, add these rules to `theme.css` to distinguish the two catalogues, e
 
 The read host shows the public gallery only with `PUBLIC_INDEX=true`. With the index off, the public landing card uses `.forge-panel--landing` without `.forge-panel--gallery`.
 
-In the default grid, Éditions gives the first result a full row and a `.forge-gallery__read` label inside its link when it has a cover and there is at least one other result. Search and tag filters apply first. A single result, a first item without a cover and the list view use the regular layout. No separate featured item is fetched.
+In the default grid, Éditions gives the first result a full row and a `.forge-gallery__read` label inside its link when it has a cover and there is at least one other result. Search and tag filters apply first. A single result, a first item without a cover, the list view and the [uniform grid](#layout-settings) never render that label. No separate featured item is fetched.
 
 | Hook                                                                          | Where it applies                                                                                                                             |
 | ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -437,9 +459,10 @@ In the default grid, Éditions gives the first result a full row and a `.forge-g
 
 | Class                                                                                             | Purpose                                                                                                    |
 | ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `.forge-shell`, `.forge-tray`, `.forge-content`                                                   | Signed-in manage grid, navigation/brand tray, and main content                                             |
-| `.forge-tray__sections`, `.forge-bar`                                                             | Desktop section navigation and account controls; top bar on narrow screens                                 |
-| `.forge-drawer`, `.forge-menu`, `.forge-drawer__panel`                                            | Native narrow-screen disclosure, summary control and panel; use `[open]` on `.forge-drawer` for its state  |
+| `.forge-shell`, `.forge-tray`, `.forge-content`                                                   | Signed-in Manage shell, navigation/brand tray and main content                                             |
+| `.forge-shell--topbar`                                                                            | Modifier for top-bar navigation, absent in the reading room                                                |
+| `.forge-tray__sections`, `.forge-bar`                                                             | Desktop sidebar controls (absent with `topbar`); brand and Menu bar in both layouts                        |
+| `.forge-drawer`, `.forge-menu`, `.forge-drawer__panel`                                            | Native disclosure, summary and panel on narrow screens or with `topbar`; use `[open]` on `.forge-drawer`   |
 | `.forge-brand`, `.forge-brand__logo`, `.forge-brand__icon`                                        | Instance mark/label group, height-sized logo, and Manage tray favicon icon (hidden by default)             |
 | `.forge-nav`, `.forge-nav__link`                                                                  | Section navigation and links; use `[aria-current="page"]` for the active section                           |
 | `.forge-nav__group`, `.forge-nav__group-label`                                                    | Role-gated section group (Content, Administration) and its visible label                                   |
@@ -497,7 +520,7 @@ The tray search submits a plain GET to the `/artefacts` search. Its shortcut hin
 
 The sign-in panel promotes the first configured identity provider and gives the other providers secondary buttons. Consent uses a paired form with Deny first and Allow second; the buttons stack on narrow screens.
 
-On narrow screens, opening the native drawer pushes the page down. Keep row identifiers and actions visible when hiding secondary table metadata. Dense table buttons use the compact height when the primary pointer is fine, `@media (pointer: fine)`. Gate a theme's own density on the primary pointer the same way: some desktop browsers also report a touch screen the machine lacks, so adding `not (any-pointer: coarse)` keeps touch sizes on those desktops. Phones and tablets have a coarse primary pointer and keep full-size targets.
+Opening the native drawer pushes the page down, including on wide screens with `topbar`. Keep row identifiers and actions visible when hiding secondary table metadata. Dense table buttons use the compact height when the primary pointer is fine, `@media (pointer: fine)`. Gate a theme's own density on the primary pointer the same way: some desktop browsers also report a touch screen the machine lacks, so adding `not (any-pointer: coarse)` keeps touch sizes on those desktops. Phones and tablets have a coarse primary pointer and keep full-size targets.
 
 Personal tokens fold last use and revocation, Members folds email, provider, role, status and dates where present, and deleted artefacts fold slug, deletion time and state. At widths up to `45rem`, the built-in stylesheet displays `.forge-fold` and hides `.forge-col--folded` with `display: none`. On wider screens and without CSS, the columns are visible and the folded copies stay `hidden`. Preserve this swap when styling folds so each value is visible and exposed to assistive technology only once.
 

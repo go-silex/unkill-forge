@@ -219,7 +219,9 @@ test('deploys an unrouted bootstrap config before any secret is set', () => {
 })
 
 test('checks the environment that CLOUDFLARE_ENV selects', () => {
-  const staging = { vars: bootstrapVars }
+  const staging = {
+    vars: { ...bootstrapVars, MANAGE_NAVIGATION: 'topbar', PUBLIC_GALLERY_LAYOUT: 'uniform' },
+  }
   const config = JSON.stringify({ name: 'fixture', main: 'src/index.ts', routes: [], env: { staging } })
   const result = deploy(config, { environment: 'staging' })
   expect(result.status, result.stderr).toBe(0)
@@ -233,6 +235,17 @@ test('checks the environment that CLOUDFLARE_ENV selects', () => {
   expect(refused.stdout).not.toContain('remote command')
   expect(refused.stderr).toContain('vars.MANAGE_ORIGIN: Read and manage origins must differ')
 })
+
+for (const name of ['MANAGE_NAVIGATION', 'PUBLIC_GALLERY_LAYOUT']) {
+  test(`rejects invalid ${name} in the selected environment before remote commands`, () => {
+    const staging = { vars: { ...bootstrapVars, [name]: 'custom' } }
+    const config = JSON.stringify({ ...privateConfig, env: { staging } })
+    const result = deploy(config, { environment: 'staging' })
+    expect(result.status).toBe(1)
+    expect(result.stdout).not.toContain('remote command')
+    expect(result.stderr).toContain(`vars.${name}:`)
+  })
+}
 
 test('pins Wrangler to the checked root when CLOUDFLARE_ENV is set only in a .env file', () => {
   const equal = { vars: { ...bootstrapVars, MANAGE_ORIGIN: readOrigin } }

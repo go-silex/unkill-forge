@@ -182,6 +182,8 @@ export const settings = z.object({
   LOCALE: z.enum(['en', 'fr']).default('en'),
   TIMEZONE: timeZone.default('UTC'),
   BRAND: parseJson.pipe(brand).default({ accent }),
+  MANAGE_NAVIGATION: z.enum(['sidebar', 'topbar']).default('sidebar'),
+  PUBLIC_GALLERY_LAYOUT: z.enum(['featured', 'uniform']).default('featured'),
   READ_ORIGIN: origin,
   MANAGE_ORIGIN: origin,
   SHORT_ORIGIN: z.preprocess((value) => (value === '' ? undefined : value), origin.optional()),
