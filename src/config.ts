@@ -48,6 +48,8 @@ export type Config = {
   scheme?: ForcedScheme
   brand: Brand
   theme?: Fetcher
+  manageNavigation: z.output<typeof settings>['MANAGE_NAVIGATION']
+  publicGalleryLayout: z.output<typeof settings>['PUBLIC_GALLERY_LAYOUT']
   readOrigin: string
   manageOrigin: string
   shortOrigin?: string
@@ -102,6 +104,8 @@ export function instanceConfiguration(env: Env): InstanceConfiguration | null {
         timeZone: value.TIMEZONE,
         brand: value.BRAND,
         theme: value.THEME,
+        manageNavigation: value.MANAGE_NAVIGATION,
+        publicGalleryLayout: value.PUBLIC_GALLERY_LAYOUT,
         readOrigin: value.READ_ORIGIN,
         manageOrigin: value.MANAGE_ORIGIN,
         shortOrigin: value.SHORT_ORIGIN,

@@ -1,8 +1,25 @@
 export const shellStyle = `
-  .forge-shell { min-height: 100vh; display: grid; grid-template-columns: clamp(12rem, 19vw, 15rem) minmax(0, 1fr) }
-  .forge-tray { position: sticky; top: 0; height: 100vh; height: 100dvh; overflow-y: auto; background: color-mix(in srgb, var(--forge-ink) 4%, var(--forge-page)); border-inline-end: 1px solid var(--forge-hairline); padding: calc(2 * var(--forge-space)); display: flex; flex-direction: column; gap: calc(3 * var(--forge-space)) }
-  .forge-tray__sections { display: flex; flex: 1; flex-direction: column; gap: calc(3 * var(--forge-space)) }
-  .forge-drawer { display: none }
+  .forge-shell { min-height: 100vh }
+  .forge-tray { display: flex; flex-direction: column; gap: var(--forge-space); background: color-mix(in srgb, var(--forge-ink) 4%, var(--forge-page)); border-bottom: 1px solid var(--forge-hairline); padding: var(--forge-space) calc(2 * var(--forge-space)) }
+  .forge-tray__sections { display: none; flex: 1; flex-direction: column; gap: calc(3 * var(--forge-space)) }
+  .forge-bar { position: relative }
+  :where(.forge-bar .forge-brand) { max-inline-size: 70% }
+  .forge-drawer { display: block }
+  summary.forge-menu { display: list-item; list-style-position: inside; position: absolute; inset-block-start: 0; inset-inline-end: 0; white-space: nowrap }
+  .forge-drawer__panel { margin-block-start: var(--forge-space); padding: var(--forge-space); border: 1px solid var(--forge-hairline); border-radius: var(--forge-radius); overflow-wrap: anywhere }
+  :where(.forge-drawer__panel) :where(.forge-search, .forge-nav) { margin-block-end: calc(2 * var(--forge-space)) }
+  @media (width > 45rem) {
+    .forge-shell:where(:not(.forge-shell--topbar)) { display: grid; grid-template-columns: clamp(12rem, 19vw, 15rem) minmax(0, 1fr) }
+    :where(.forge-shell:not(.forge-shell--topbar)) .forge-tray { position: sticky; top: 0; height: 100vh; height: 100dvh; overflow-y: auto; border-inline-end: 1px solid var(--forge-hairline); border-bottom: 0; padding-block: calc(2 * var(--forge-space)); gap: calc(3 * var(--forge-space)) }
+    :where(.forge-shell:not(.forge-shell--topbar) .forge-bar .forge-brand) { max-inline-size: none }
+    .forge-tray__sections { display: flex }
+    :where(.forge-shell:not(.forge-shell--topbar)) .forge-drawer { display: none }
+    :where(.forge-shell--topbar) .forge-tray { padding-inline: calc(max(0px, (100% - 88rem) / 2) + clamp(1rem, 3.5vw, 3.5rem)) }
+    :where(.forge-shell--topbar) .forge-drawer__panel { display: grid; grid-template-columns: minmax(0, 1fr) minmax(14rem, 25%); gap: calc(2 * var(--forge-space)); align-items: start; padding: calc(2 * var(--forge-space)) }
+    :where(.forge-shell--topbar .forge-drawer__panel) > search { grid-column: 1 / -1 }
+    :where(.forge-shell--topbar) .forge-nav { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); margin: 0 }
+    :where(.forge-shell--topbar) .forge-account { margin: 0; border: 0; padding: 0 }
+  }
   .forge-brand__icon { display: none }
   .forge-search { position: relative; display: flex; align-items: center }
   .forge-search__icon { position: absolute; inset-inline-start: calc(1.5 * var(--forge-space)); color: var(--forge-muted); pointer-events: none }
@@ -130,16 +147,4 @@ export const shellNavStyle = `
     .forge-account__trigger { display: none }
     .forge-account-menu { box-shadow: none }
   }
-`
-
-export const narrowShellStyle = `
-    .forge-shell { display: block }
-    .forge-tray { position: static; height: auto; overflow-y: visible; border-inline-end: 0; border-bottom: 1px solid var(--forge-hairline); padding-block: var(--forge-space); gap: var(--forge-space) }
-    .forge-bar { position: relative }
-    :where(.forge-bar .forge-brand) { max-inline-size: 70% }
-    .forge-tray__sections { display: none }
-    .forge-drawer { display: block }
-    .forge-menu { display: list-item; list-style-position: inside; position: absolute; inset-block-start: 0; inset-inline-end: 0; white-space: nowrap }
-    .forge-drawer__panel { margin-block-start: var(--forge-space); padding: var(--forge-space); border: 1px solid var(--forge-hairline); border-radius: var(--forge-radius); overflow-wrap: anywhere }
-    :where(.forge-drawer__panel) :where(.forge-search, .forge-nav) { margin-block-end: calc(2 * var(--forge-space)) }
 `

@@ -35,7 +35,7 @@ The gallery is **off by default**. Set `PUBLIC_INDEX=true` to let visitors brows
   <img alt="Éditions gallery featuring Horizons 2027 with its cover, strategy tag and Read document button" src="docs/screenshots/gallery.webp">
 </picture>
 
-[Explore the Éditions showcase](examples/showcase/README.md) · [Customize the look](docs/self-hosting.md#css-classes) · [Try three reference themes](examples/themes/README.md)
+[Explore the Éditions showcase](examples/showcase/README.md) · [Choose a layout](docs/self-hosting.md#layout-settings) · [Customize the look](docs/self-hosting.md#css-classes) · [Try three reference themes](examples/themes/README.md)
 
 ## Quick start
 

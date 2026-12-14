@@ -1,4 +1,4 @@
-import { narrowShellStyle, presenterStyle, roomStyle, shellNavStyle, shellStyle } from './brand-shell'
+import { presenterStyle, roomStyle, shellNavStyle, shellStyle } from './brand-shell'
 import { commentsStyle } from './comments-style'
 import { catalogueControlsStyle } from './manage/ui/catalogue-controls-style'
 import { catalogueStyle } from './manage/ui/catalogue-style'
@@ -59,10 +59,10 @@ const style = `
   :where(pre) { white-space: pre-wrap; background: var(--forge-surface); border: 1px solid var(--forge-hairline); border-radius: var(--forge-radius); padding: calc(2 * var(--forge-space)) }
   :where(dt) { font-size: var(--forge-text-small); color: var(--forge-muted) }
   :where(dd) { margin: 0 0 var(--forge-space) }
-  ${shellStyle}
   .forge-brand { display: flex; align-items: center; gap: var(--forge-space); min-height: var(--forge-control-height); color: var(--forge-ink); font-size: var(--forge-text-heading); font-weight: 700; letter-spacing: -.035em; text-decoration: none; overflow-wrap: anywhere }
   .forge-brand__logo { display: block; height: calc(4 * var(--forge-space)); width: auto; max-width: 50%; object-fit: contain }
   ${shellNavStyle}
+  ${shellStyle}
   ${roomStyle}${presenterStyle}
   ${commentsStyle}
   :where(.forge-content) { min-width: 0; width: 100%; max-width: 88rem; margin-inline: auto; padding: calc(4 * var(--forge-space)) clamp(1rem, 3.5vw, 3.5rem); overflow-wrap: anywhere }
@@ -271,7 +271,6 @@ const style = `
     .forge-admin-panel--first, .forge-admin-panel--first + :where(section) { grid-column: auto; grid-row: auto }
   }
   @media (max-width: 45rem) {
-    ${narrowShellStyle}
     :where(.forge-content) { padding-block: calc(3 * var(--forge-space)) }
     :where(.forge-detail) > .forge-detail__actions > a { flex-basis: 100%; justify-content: center }
     .forge-page-actions { flex-basis: 100% }

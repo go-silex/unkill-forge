@@ -39,6 +39,17 @@ On an artefact's detail page, Editors manage content, Managers manage its audien
 
 An artefact form submits the displayed stable ID with the slug. Most mutations redirect to a destination-bound, one-use D1 flash; only the continuation ID goes in the URL. A valid document navigation consumes it and can display a previously sealed secret. Copying an existing share link instead makes a same-origin POST bound to the link and stable artefact IDs and receives the URL without a navigation or flash. See [UI security](security.md#manage-ui-forms-and-one-use-notices) for the access checks and referrer policy.
 
+### Layout decision
+
+For [#229](https://github.com/go-silex/unkill-forge/issues/229), the maintainer chose **two independent instance settings**. Forge decides which controls to render and in what order. A theme styles those controls; it does not select a layout.
+
+- **Manage navigation:** a civic directory like Atlas benefits from visible sections. A technical workspace like Relay can trade one Menu action for more space for wide tables. On a phone both use the same disclosure.
+- **Public grid:** a publication like Press can lead with its latest illustrated result. A directory can give all results equal weight without changing which documents appear or which one comes first.
+
+CSS alone cannot remove the redundant desktop navigation or decide whether to render the lead's reading label. Two bundled presets would tie the public editorial choice to the team's workspace. Free-form templates could reorder landmarks or drop role-specific actions. Instead, the four combinations share the same header, permitted links, search, account, main heading and content. Filters, favourites, access and Read remain available in Manage. The public gallery keeps language, sign-in, search, view links, document links and footer. Neither choice changes permissions, the reading room or published files.
+
+See [layout settings and examples](self-hosting.md#layout-settings) for the values and rollback.
+
 ## Maintenance
 
 The daily 03:00 UTC trigger calls core with a cutoff no later than the current time. Every task gets its turn despite earlier failures; the event fails at the end if any task failed. Logs contain task names and counts, not binding errors or credentials. Work advances in pages across runs; cleanup is not the authority for credential validity.

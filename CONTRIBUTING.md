@@ -190,6 +190,8 @@ the empty and populated catalogue, details, reading room, public gallery and ind
 against `test/visual/references/`. Keyboard focus, filtering, access, Read, the actual document,
 overflow and [theme overrides](docs/self-hosting.md#css-classes) are checked separately.
 The catalogue journeys also exercise automatic filtering and native submission without JavaScript.
+The [layout examples](examples/themes/README.md#layout-examples) pair a restricted Manage member
+with an anonymous gallery visitor. Their full-page captures are evidence, not new reference images.
 Keep the focused Worker and browser protocol tests; these journeys do not replace them.
 
 On a mismatch, open the failed **CI** run's **forge-visual** artifact (retained for seven days)

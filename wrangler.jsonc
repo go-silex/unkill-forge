@@ -16,6 +16,8 @@
     "LOCALE": "en",
     "TIMEZONE": "UTC",
     "BRAND": "{}",
+    "MANAGE_NAVIGATION": "sidebar",
+    "PUBLIC_GALLERY_LAYOUT": "featured",
     "READ_ORIGIN": "https://forge.example.com",
     "MANAGE_ORIGIN": "https://manage.forge.example.com",
     "ADMIN_EMAILS": "",

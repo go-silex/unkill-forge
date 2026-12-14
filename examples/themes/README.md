@@ -25,6 +25,29 @@ The [isolated browser fixture](../../CONTRIBUTING.md#browser-references) loads t
 | Press | [Desktop](previews/press-desktop.webp) | [Mobile](previews/press-mobile.webp) |
 | Relay | [Desktop](previews/relay-desktop.webp) | [Mobile](previews/relay-mobile.webp) |
 
+## Layout examples
+
+A stylesheet never selects a layout. To try these combinations, merge the keys from one example into the selected deployment's `vars` alongside the existing values. The public examples assume you have already opted into `PUBLIC_INDEX`. See [layout settings](../../docs/self-hosting.md#layout-settings) for the limits and defaults.
+
+**Atlas directory.** Keep section links in view on desktop and give every document the same weight.
+
+```json
+{ "MANAGE_NAVIGATION": "sidebar", "PUBLIC_GALLERY_LAYOUT": "uniform" }
+```
+
+**Press publication.** Move navigation into Menu to widen the workspace, but keep the illustrated lead in the public grid.
+
+```json
+{ "MANAGE_NAVIGATION": "topbar", "PUBLIC_GALLERY_LAYOUT": "featured" }
+```
+
+| Example           | Restricted member · Manage                                                                                          | Anonymous visitor · public gallery                                                                                    |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| Atlas directory   | [Desktop](previews/atlas-directory-desktop-manage.webp) · [Mobile](previews/atlas-directory-mobile-manage.webp)     | [Desktop](previews/atlas-directory-desktop-gallery.webp) · [Mobile](previews/atlas-directory-mobile-gallery.webp)     |
+| Press publication | [Desktop](previews/press-publication-desktop-manage.webp) · [Mobile](previews/press-publication-mobile-manage.webp) | [Desktop](previews/press-publication-desktop-gallery.webp) · [Mobile](previews/press-publication-mobile-gallery.webp) |
+
+Run `bun run test:visual` without `--themes` to reproduce these journeys and their `manage.png` and `gallery.png` captures under `test-results/visual/`. To return to Atelier and Éditions, remove both layout variables and redeploy. Removing a stylesheet alone does not reset them.
+
 ## Install
 
 From a clean checkout, follow the [self-hosting guide](../../docs/self-hosting.md) to install dependencies and prepare the private external Wrangler configuration. From the checkout root, choose one of `atlas`, `press` or `relay` and copy its stylesheet next to that configuration:

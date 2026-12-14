@@ -53,6 +53,7 @@ export function ManageShell({
   children: Child
 } & PageHead) {
   const t = messages(config)
+  const topbar = config.manageNavigation === 'topbar' && !path.startsWith('/view/')
   const navigation = member.status === 'active' && (
     <>
       {path !== '/artefacts' && <TraySearch label={t.tray.search} placeholder={t.tray.searchPlaceholder} />}
@@ -114,7 +115,7 @@ export function ManageShell({
     <html lang={config.locale} data-forge-scheme={config.scheme}>
       <DocumentHead config={config} title={`${title} · ${config.name}`} />
       <body>
-        <div class="forge-shell">
+        <div class={topbar ? 'forge-shell forge-shell--topbar' : 'forge-shell'}>
           <header class="forge-tray">
             <div class="forge-bar">
               <BrandBlock config={config} variant="home-link" icon />
@@ -126,10 +127,12 @@ export function ManageShell({
                 </div>
               </details>
             </div>
-            <div class="forge-tray__sections">
-              {navigation}
-              <AccountMenu config={config} member={member} path={path} place="tray" />
-            </div>
+            {!topbar && (
+              <div class="forge-tray__sections">
+                {navigation}
+                <AccountMenu config={config} member={member} path={path} place="tray" />
+              </div>
+            )}
           </header>
           <main class="forge-content">
             {beforeTitle}

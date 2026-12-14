@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Self-hosters can [move Manage navigation into Menu or use equal-width public cards](docs/self-hosting.md#layout-settings) independently, with or without a theme. Existing installations keep the sidebar and illustrated lead by default.
 - Star documents in Manage and choose **Favourites** to find them again on any device. Only you see your selection. On small screens, **Filters** folds away without hiding your active criteria. Self-hosters: apply [migration 0024](docs/self-hosting.md#upgrades-maintenance-and-backups) before upgrading.
 - Manage updates the catalogue as you change filters or pause typing. Configure [tag families](docs/self-hosting.md#catalogue-filters) to combine menus such as Client and Type with a granted group. `list_artefacts` accepts multiple exact `tags` and a `group` even without menu configuration.
 - Preview the [public showcase](examples/showcase/README.md) locally with `bun run showcase`. Browse three redistributable publications in Éditions, Atlas, Press or Relay without changing a deployment.
