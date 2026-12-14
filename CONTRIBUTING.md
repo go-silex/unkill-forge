@@ -37,7 +37,7 @@ Manage and the public gallery both use `.forge-tag-filter`. Try adding a blue ed
    node node_modules/.bin/vitest run test/theme-hooks.test.ts
    ```
 
-4. Run `bun run test:visual --themes` to load the actual [reference themes](examples/themes/README.md#preview-without-deploying) in Chromium. Open `catalogue.png` and `gallery.png` in both `test-results/themes/atlas/desktop/` and `test-results/themes/atlas/mobile/`. The tag field in the catalogue should have a thick blue left edge. The gallery selector should not. Inspect the images even if the tests pass: they check focus, contrast and wrapping, not your choice of border.
+4. Run `bun run test:visual --themes` to load the actual [reference themes](examples/themes/README.md#preview-without-deploying) in Chromium. Open `catalogue-filter.png` and `gallery-filter.png` in both `test-results/themes/atlas/desktop/` and `test-results/themes/atlas/mobile/`: the Manage tag field should have a thick blue left edge, but the public tag selector should not. The separate `catalogue.png` captures show the normal view, with Filters folded on mobile. Inspect the images even if the tests pass: they check focus, visibility, overflow, contrast and wrapping, not your choice of border.
 
 Remove just the rule you added when you finish the exercise. No default screenshot needs updating.
 For a real change, run the test closest to the behaviour while you edit. Add a case under `test/` when changing a policy or request flow.
@@ -76,9 +76,10 @@ bun run typecheck
 bun run test:scripts
 bun run test:coverage
 bun run test:visual
+bun run test:visual --examples
 ```
 
-Pre-push runs the quality and test checks through coverage. CI also runs the default browser comparisons (`bun run test:visual`), separate from the theme exercise. Worker tests use `workerd` with isolated D1, R2 and KV bindings. Use Biome for formatting and linting.
+Pre-push runs the quality and test checks through coverage. CI also runs the [browser comparisons and example journeys](#browser-references). Worker tests use `workerd` with isolated D1, R2 and KV bindings. Use Biome for formatting and linting.
 
 ### Browser scripts and tooling
 
@@ -181,7 +182,7 @@ independence on its own.
 Run `bun run test:visual` after `bun install --frozen-lockfile` on Linux x86-64 with Docker.
 The first run pulls the pinned Playwright image. The test container has no external network:
 Chromium drives the actual Forge Worker in Vitest, with isolated storage, a local test identity,
-a fixed clock and two sample covers from the [README](README.md#inside-forge). No deployment,
+a fixed clock and synthetic publications. No deployment,
 Cloudflare login or `.dev.vars` is needed. The image fixes Chromium, fonts and rendering libraries.
 Keep its version and manifest digest in `scripts/test-visual.ts` aligned with `@playwright/test`.
 
@@ -193,6 +194,13 @@ The catalogue journeys also exercise automatic filtering and native submission w
 The [layout examples](examples/themes/README.md#layout-examples) pair a restricted Manage member
 with an anonymous gallery visitor. Their full-page captures are evidence, not new reference images.
 Keep the focused Worker and browser protocol tests; these journeys do not replace them.
+
+`bun run test:visual --examples` exercises the populated, gallery and first-publication demos,
+the reference themes, all four anonymous showcase appearances and the [static export](examples/showcase/README.md#static-demo).
+It does not update the comparison images. To refresh the [README](README.md#inside-forge) on both widths,
+convert `test-results/story/<desktop|mobile>/{room,detail,catalogue}.png` and
+`test-results/showcase/editions/<desktop|mobile>/grid.png` (gallery) to lossless WebP in
+`docs/screenshots/`. Use `-mobile` before the extension for the phone captures.
 
 On a mismatch, open the failed **CI** run's **forge-visual** artifact (retained for seven days)
 or inspect `test-results/visual/` locally. Compare the expected, actual and diff PNGs. For a

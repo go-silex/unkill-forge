@@ -4,6 +4,12 @@ on:
   push:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+    inputs:
+      pages_sha:
+        description: "Publish the static demo only if this reviewed full SHA is the selected main commit"
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -80,7 +86,9 @@ jobs:
       - run: node node_modules/.bin/vitest run --coverage && bun scripts/check-coverage-floors.ts
       - name: Compare rendered Forge pages
         id: visual
-        run: bun scripts/test-visual.ts
+        run: |
+          bun scripts/test-visual.ts
+          bun scripts/test-visual.ts --examples
       - name: Upload browser failures
         if: failure() && steps.visual.outcome == 'failure'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -88,3 +96,24 @@ jobs:
           name: forge-visual
           path: test-results/visual/**/*.png
           retention-days: 7
+      - name: Package the verified public demo
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.pages_sha == github.sha
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: test-results/pages
+
+  pages:
+    name: Publish the static demo
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.pages_sha == github.sha
+    needs: ci
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Deploy the verified artifact
+        id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

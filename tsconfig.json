@@ -19,6 +19,7 @@
     "test/browser",
     "test/visual/fixture.ts",
     "test/visual/theme-checks.ts",
+    "test/visual/pages-export.ts",
     "test/visual/*.spec.ts",
     "test/visual/playwright.config.ts"
   ]

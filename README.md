@@ -1,41 +1,50 @@
-# unkill-forge
+# Forge
 
-Forge is a self-hosted workspace for HTML reports, slide decks and sites. Your MCP agent publishes a page, a teammate comments on it, and the next revision opens at the same URL.
+**Your AI publishes. Your team reviews. One URL stays.**
 
-**[Try the local demo](examples/demo/README.md)** · [Preview the public gallery](examples/showcase/README.md) · [Quick start](#quick-start) · [Guides](#reference)
+Turn AI-generated HTML into reports, slide decks and sites your team can review and share. Forge is open source, self-hosted on Cloudflare Workers and built for MCP.
+
+**[Try the local demo](examples/demo/README.md)** · [Deploy your own](#quick-start) · [Connect your agent](docs/mcp.md)
 
 ## Inside Forge
 
-**Publish a draft.** Ask your [MCP agent](docs/mcp.md) to publish the _Horizons 2027_ presentation (`index.html` and its images) under the slug `horizons-2027`. Check the files and audience before approving. The agent calls `publish` and returns a URL ending in `/a/horizons-2027/`. By default, internal members can edit the draft and the public cannot read it.
-
-**Find it in Manage.** Search for `Horizons` with <kbd>Ctrl</kbd> + <kbd>K</kbd> (<kbd>⌘</kbd> + <kbd>K</kbd> on Mac). Select the star to save it to your private **Favourites**. The catalogue shows who can read each document. In this example the team has made _Horizons 2027_ public.
-
-<picture>
-  <source media="(max-width: 640px)" srcset="docs/screenshots/catalogue-mobile.webp">
-  <img alt="Manage catalogue with Horizons 2027 marked Public, an internal report below it and a Read action for each document" src="docs/screenshots/catalogue.webp">
-</picture>
-
-**Review the page.** Choose **Read** next to _Horizons 2027_. In the reading room, a teammate asks, “Shall we use this cover for the printed edition too?” They post the comment to **Internal members**. Visitors can read the public presentation without seeing that conversation.
+A teammate opens _After dusk: a shore walk_ and leaves a note beside the slides: “Keep the last stop in the walk. It gives the group time to compare notes.” The slides are public. The comment is for **Internal members** only.
 
 <picture>
   <source media="(max-width: 640px)" srcset="docs/screenshots/room-mobile.webp">
-  <img alt="Horizons 2027 in the reading room, with the illustrated cover, one comment and a Details button" src="docs/screenshots/room.webp">
+  <img alt="After dusk open in the reading room with a teammate’s internal comment on the presentation" src="docs/screenshots/room.webp">
 </picture>
 
-**Find an earlier revision.** Once you approve the update for the current audience, the agent publishes version 2 under the same slug. In the reading room, choose **Details**, then expand **Revisions** to find version 1. Selecting the title in the catalogue opens the same [details screen](docs/screenshots/detail.webp).
+**One address for every revision.** Ask your [MCP agent](docs/mcp.md) to publish `index.html` and its images under the slug `after-dusk`. Check the files and audience before approving. New documents start private. When you approve an update, the agent publishes to the same `/a/after-dusk/` address. Readers see the new version without needing another link.
 
-To try this workflow without a Cloudflare account or deployment, open _After dusk: a shore walk_ in the [local demo](examples/demo/README.md). It includes two revisions and an internal review thread.
+In the [local demo](examples/demo/README.md), choose the title in Manage and expand **Revisions**. Find the first revision below the current one, then choose **Read and comment** to see the finished slides and the review.
+
+<picture>
+  <source media="(max-width: 640px)" srcset="docs/screenshots/detail-mobile.webp">
+  <img alt="After dusk document details with the current audience and the two revisions" src="docs/screenshots/detail.webp">
+</picture>
 
 ## Optional public gallery
 
-The gallery is **off by default**. Set `PUBLIC_INDEX=true` to let visitors browse public documents by title or tag. This does not make private documents public. A revocable share link lets someone read a private document without listing it in the gallery or giving them access to comments.
+**Éditions** shows only public work. Try the `report` tag to find _Tide log: seven mornings_, or open the slides and the rock pool guide. The station’s internal checklist and the review thread stay out of the gallery.
 
 <picture>
   <source media="(max-width: 640px)" srcset="docs/screenshots/gallery-mobile.webp">
-  <img alt="Éditions gallery featuring Horizons 2027 with its cover, strategy tag and Read document button" src="docs/screenshots/gallery.webp">
+  <img alt="Éditions gallery with After dusk, Tide log and A field guide to rock pools" src="docs/screenshots/gallery.webp">
 </picture>
 
-[Explore the Éditions showcase](examples/showcase/README.md) · [Choose a layout](docs/self-hosting.md#layout-settings) · [Customize the look](docs/self-hosting.md#css-classes) · [Try three reference themes](examples/themes/README.md)
+The gallery is **off by default**. Set `PUBLIC_INDEX=true` to list public documents without changing their audience. To share a private document without listing it, use a revocable share link. It gives the recipient access to the document, not the comments.
+
+## Your workspace
+
+**Atelier** is the workspace you see in Manage. The same three public documents appear alongside _Station handover_, the internal checklist. Press <kbd>Ctrl</kbd> + <kbd>K</kbd> (<kbd>⌘</kbd> + <kbd>K</kbd> on Mac) to search. Results update as you change filters or pause typing. Star a document to keep it in your private **Favourites**.
+
+<picture>
+  <source media="(max-width: 640px)" srcset="docs/screenshots/catalogue-mobile.webp">
+  <img alt="Manage lists three public documents and the internal Station handover, with access labels and a star for each document" src="docs/screenshots/catalogue.webp">
+</picture>
+
+[Compare four gallery styles](examples/showcase/README.md) · [Try three reference themes](examples/themes/README.md) · [Choose a layout](docs/self-hosting.md#layout-settings) · [Customize the look](docs/self-hosting.md#css-classes)
 
 ## Quick start
 
@@ -56,6 +65,6 @@ The gallery is **off by default**. Set `PUBLIC_INDEX=true` to let visitors brows
 - [Architecture](docs/architecture.md) — the two origins, data model boundaries and maintenance.
 - [Security and known limits](docs/security.md) — the trust model and operating constraints.
 - [Product specification](docs/spec.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Report a vulnerability](SECURITY.md)
-- [Runtime size target](docs/spec.md#2-goals-and-non-goals) — measure tracked TypeScript with `git ls-files 'src/*.ts' 'src/*.tsx' | xargs wc -l`.
+- [Runtime size](docs/spec.md#2-goals-and-non-goals) — track growth with `git ls-files 'src/*.ts' 'src/*.tsx' | xargs wc -l`. CI enforces [per-file limits](CONTRIBUTING.md#pre-push-and-source-limits), not a total line count.
 
 MIT, see [LICENSE](LICENSE).

@@ -1,6 +1,6 @@
 # Éditions · a public Forge showcase
 
-A night walk in four slides, a week of tide readings and a guide to rock pools. This is the real public gallery, not a separate site. The three documents come from the [local demo](../demo/README.md); both browser origins start signed out.
+A night walk in four slides, a week of tide readings and a guide to rock pools. The local preview runs the real Forge gallery with both origins signed out. The [static demo](#static-demo) uses its Éditions layout and the same three [sample publications](../demo/README.md#inventory-and-rights).
 
 [![Éditions gallery with the three coastal publications](captures/editions-desktop.webp)](captures/editions-desktop.webp)
 
@@ -30,6 +30,14 @@ Stay in the Chromium window that opens. Its `.example` addresses point to loopba
 | Relay    | `bun run showcase --theme relay` | [Grid](captures/relay-desktop.webp)    | [Grid](captures/relay-mobile.webp)    |
 
 `bun run showcase --check` runs the anonymous walkthrough for all four looks on desktop and mobile, including public reading and the visibility checks. It writes full-page grid, list and empty-state PNGs under `test-results/showcase/<theme>/<desktop|mobile>/`. Add `--theme press` to check only Press. The checked-in WebP previews are compressed from these grid captures. [Reference theme setup and rollback](../themes/README.md).
+
+## Static demo
+
+Run `bun run test:visual --examples` with the [browser prerequisites](../../CONTRIBUTING.md#browser-references). Open `test-results/pages/` through a local static server. The export supports search, tags, grid and list views. It has no sign-in, comments or workspace. For those features, use the [local demo](../demo/README.md).
+
+To publish a reviewed revision, enable **GitHub Actions** as the repository’s Pages source. Under **Actions → CI → Run workflow**, select `main` and paste its full reviewed commit SHA into `pages_sha`. Only a matching dispatch can publish. CI tests both widths and uploads just `test-results/pages/`. Pushes, tags and pull requests never deploy the demo. Check the deployment URL and try the three documents anonymously.
+
+To roll back, revert the change through a reviewed pull request and dispatch the resulting `main` SHA. To take the site offline, unpublish it under **Settings → Pages**. Neither operation changes a running Forge instance.
 
 ## Export the content, not a deployment
 

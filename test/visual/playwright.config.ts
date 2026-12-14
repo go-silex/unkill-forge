@@ -3,9 +3,11 @@ import { httpsPort } from './protocol'
 
 const demo = process.env.FORGE_DEMO
 const visualSpec =
-  process.env.FORGE_VISUAL_THEMES === '1'
-    ? 'themes.spec.ts'
-    : ['forge.spec.ts', 'facets.spec.ts', 'favourites.spec.ts', 'layouts.spec.ts']
+  process.env.FORGE_EXAMPLES === '1'
+    ? ['demo.spec.ts', 'showcase.spec.ts', 'pages.spec.ts', 'themes.spec.ts']
+    : process.env.FORGE_VISUAL_THEMES === '1'
+      ? 'themes.spec.ts'
+      : ['forge.spec.ts', 'facets.spec.ts', 'favourites.spec.ts', 'layouts.spec.ts']
 
 export default defineConfig({
   testMatch: demo === 'showcase' ? 'showcase.spec.ts' : demo ? 'demo.spec.ts' : visualSpec,
@@ -20,7 +22,7 @@ export default defineConfig({
     launchOptions: {
       args: [
         '--no-proxy-server',
-        `--host-resolver-rules=MAP *.forge.example 127.0.0.1:${httpsPort}, MAP * ~NOTFOUND`,
+        `--host-resolver-rules=MAP *.forge.example 127.0.0.1:${httpsPort}, MAP pages.test 127.0.0.1, MAP * ~NOTFOUND`,
       ],
     },
     ignoreHTTPSErrors: true, // Ephemeral certificate on the two loopback origins.
