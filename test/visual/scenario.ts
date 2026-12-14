@@ -4,6 +4,7 @@ import atlas from '../../examples/themes/atlas/theme.css?raw'
 import press from '../../examples/themes/press/theme.css?raw'
 import relay from '../../examples/themes/relay/theme.css?raw'
 import { apiAccess, forgeTools } from '../audience-fixtures'
+import { createGroup } from '../groups-helpers'
 import { admin, Browser, type Handle, listedId, manage, read, runtime } from '../http'
 import { mockProvider } from '../oidc'
 import { internal, publications } from './demo-content'
@@ -29,6 +30,14 @@ export async function scenario() {
   const common = { FORGE_NAME: 'Forge', MAX_INLINE_BYTES: '500000' }
   const transports = {
     default: runtime({ ...common, PUBLIC_INDEX: 'true' }),
+    facets: runtime({
+      ...common,
+      PUBLIC_INDEX: 'true',
+      CATALOGUE_FACETS: JSON.stringify([
+        { prefix: 'client-', label: { en: 'Client', fr: 'Client' } },
+        { prefix: 'type-', label: { en: 'Type', fr: 'Type' } },
+      ]),
+    }),
     off: runtime({ ...common, PUBLIC_INDEX: 'false' }),
     themed: runtime({
       ...common,
@@ -89,6 +98,39 @@ export async function scenario() {
         .bind(start + 60_000, comment.id)
         .run()
       vi.setSystemTime(start + 120_000)
+    }
+
+    if (sample === 'facets' || sample === 'paginated') {
+      await createGroup(owner, 'review-team', 'Review team', 'internal')
+      for (const [slug, title, tags, granted] of [
+        ['acme-brief', 'Acme brief', ['client-acme', 'type-brief', 'legacy'], true],
+        ['acme-report', 'Acme report', ['client-acme', 'type-report'], false],
+        ['beta-brief', 'Beta brief', ['client-beta', 'type-brief'], false],
+      ] as const) {
+        vi.setSystemTime(start + ++tick * 1000)
+        expect(
+          await call('publish', {
+            slug,
+            title,
+            tags,
+            mode: 'replace',
+            expectedRevision: 0,
+            audience: {
+              internalAccess: 'reader',
+              groups: granted ? [{ group: 'review-team', access: 'reader' }] : [],
+            },
+            files: [{ path: 'index.html', content: `<!doctype html><h1>${title}</h1>` }],
+          }),
+        ).toMatchObject({ revision: 1 })
+      }
+      if (sample === 'paginated') {
+        const { DB } = env as typeof env & { DB: D1Database }
+        await DB.prepare(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<50)
+          INSERT INTO artefacts (id, slug, title, visibility, current_revision, created_by, created_at, updated_at)
+          SELECT printf('10000000-0000-4000-8000-%012d', i), printf('item-%03d', i), 'Weekly report',
+            visibility, current_revision, created_by, created_at, updated_at+i FROM artefacts, n WHERE slug='acme-report'`).run()
+      }
+      return
     }
 
     if (sample === 'demo' || sample === 'showcase') {

@@ -1,3 +1,5 @@
+import { activeInternalSql } from './artefact-access'
+
 // Arguments are fixed SQL aliases and expressions, never request data.
 export function groupAdminSql(actor: string): string {
   return `EXISTS (SELECT 1 FROM members group_admin WHERE group_admin.id = ${actor}
@@ -13,6 +15,10 @@ export function groupManagerSql(group: string, actor: string): string {
     JOIN members group_manager ON group_manager.id = assignment.member_id
     WHERE assignment.group_id = ${group}.id AND group_manager.id = ${actor} AND group_manager.status = 'active'
       AND ${managerAffiliationSql(group, 'group_manager')}))`
+}
+
+export function visibleGroupSql(group: string, actor: string): string {
+  return `(${activeInternalSql(actor)} OR ${groupManagerSql(group, actor)})`
 }
 
 export function manageGroupSql(group: string, actor: string): string {

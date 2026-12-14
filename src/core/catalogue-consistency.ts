@@ -10,8 +10,7 @@ const hasGroups = hasGroupGrantsSql('a')
 export const catalogueEligibleSql = [
   'a.deleted_at IS NULL AND',
   `${accessRankSql('a', '?1')} >= 1`,
-  `AND (?5 IS NULL OR EXISTS (SELECT 1 FROM artefact_tags WHERE artefact_id = a.id AND tag = ?5))
-  AND CASE ?7 WHEN 'private' THEN a.internal_access = 'none' AND NOT ${hasGroups}
+  `AND CASE ?7 WHEN 'private' THEN a.internal_access = 'none' AND NOT ${hasGroups}
     WHEN 'internal' THEN a.internal_access <> 'none' AND NOT ${hasGroups}
     WHEN 'groups' THEN ${hasGroups} WHEN 'shared' THEN`,
   shared,

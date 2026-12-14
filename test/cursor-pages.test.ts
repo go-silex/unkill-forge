@@ -174,7 +174,7 @@ it('starts short-link and artefact list pages at their cursor', async () => {
   const artefacts = measured('ORDER BY a.updated_at DESC, a.id LIMIT')
   const slugs: string[] = []
   do {
-    const page = await listArtefacts(artefacts.core, viewer, '', cursor)
+    const page = await listArtefacts(artefacts.core, viewer, { cursor })
     slugs.push(...page.artefacts.map(({ slug }) => slug))
     cursor = page.nextCursor
   } while (cursor)

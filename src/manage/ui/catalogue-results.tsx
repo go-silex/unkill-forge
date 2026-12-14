@@ -1,4 +1,3 @@
-import { raw } from 'hono/html'
 import type { Child } from 'hono/jsx'
 import type { Config } from '../../config'
 import type { CatalogueEntry } from '../../core/catalogue'
@@ -9,7 +8,6 @@ import { type AdminTranslate, messages } from '../../i18n'
 import { roomPath } from '../../reading-room/paths'
 import { TagChips } from '../../tag-chips'
 import { artefactLabels } from './artefact-labels'
-import { catalogueScrollScript } from './catalogue-scroll'
 import { AudienceBadges } from './page'
 
 export function CatalogueResults({
@@ -41,7 +39,7 @@ export function CatalogueResults({
     badge: <AudienceBadges config={config} scope={entry.visibility} shared={entry.shared} t={t} />,
   }))
   return (
-    <div data-catalogue-feed={view}>
+    <div data-catalogue-panel={view} data-catalogue-feed={view}>
       <div data-catalogue-results="" tabindex={-1}>
         {!entries.length ? (
           <p class="forge-empty">
@@ -131,7 +129,6 @@ export function CatalogueResults({
         )}
       </div>
       {next}
-      {next && <script>{raw(catalogueScrollScript)}</script>}
     </div>
   )
 }

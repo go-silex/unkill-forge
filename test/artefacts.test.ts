@@ -150,13 +150,15 @@ it('bounds D1 catalogue reads when an exact tag is on thousands of artefacts', a
   const mcp = { ...core, env: { ...core.env, DB: measured } }
   const manage = { ...core, env: { ...core.env, DB: managed } }
   const tagParams = new URLSearchParams({ tag: 'common' })
-  const first = await listArtefacts(mcp, member, '', undefined, 'common')
+  const first = await listArtefacts(mcp, member, { tag: 'common' })
   const manageFirst = await searchArtefacts(manage, member, tagParams)
   expect(first.artefacts).toHaveLength(50)
   expect(manageFirst.artefacts).toHaveLength(50)
   expect(first.nextCursor).toBeDefined()
   expect(manageFirst.nextCursor).toBeDefined()
-  expect((await listArtefacts(mcp, member, '', first.nextCursor, 'common')).artefacts).toHaveLength(50)
+  expect(
+    (await listArtefacts(mcp, member, { cursor: first.nextCursor, tag: 'common' })).artefacts,
+  ).toHaveLength(50)
   expect(
     (await searchArtefacts(manage, member, tagParams, undefined, manageFirst.nextCursor)).artefacts,
   ).toHaveLength(50)

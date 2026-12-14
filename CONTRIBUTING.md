@@ -185,10 +185,11 @@ a fixed clock and two sample covers from the [README](README.md#inside-forge). N
 Cloudflare login or `.dev.vars` is needed. The image fixes Chromium, fonts and rendering libraries.
 Keep its version and manifest digest in `scripts/test-visual.ts` aligned with `@playwright/test`.
 
-The two journeys use English/light at 1366 × 900 and French/dark at 390 × 844. They compare
+The journeys use English/light at 1366 × 900 and French/dark at 390 × 844. They compare
 the empty and populated catalogue, details, reading room, public gallery and index-off landing
 against `test/visual/references/`. Keyboard focus, filtering, access, Read, the actual document,
 overflow and [theme overrides](docs/self-hosting.md#css-classes) are checked separately.
+The catalogue journeys also exercise automatic filtering and native submission without JavaScript.
 Keep the focused Worker and browser protocol tests; these journeys do not replace them.
 
 On a mismatch, open the failed **CI** run's **forge-visual** artifact (retained for seven days)

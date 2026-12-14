@@ -1,0 +1,55 @@
+import type { Config } from '../config'
+import { ArtefactError } from './artefact-error'
+import { checkSlug, checkTag } from './artefact-head'
+import { visibleGroupSql } from './group-access'
+
+// Both queries use a for live, readable artefacts. Bind tags last, one indexed lookup per tag
+// rather than walking a JSON table for every candidate. Only parameter numbers enter the SQL.
+export function catalogueFilterSql(member: string, group: string, firstTag: number, tagCount: number) {
+  let sql = `(${group} IS NULL OR EXISTS (
+    SELECT 1 FROM artefact_grants ag WHERE ag.artefact_id = a.id
+    AND ag.group_id = (SELECT g.id FROM groups g WHERE g.slug = ${group} AND ${visibleGroupSql('g', member)})
+  ))`
+  for (let i = 0; i < tagCount; i++) {
+    sql += ` AND EXISTS (SELECT 1 FROM artefact_tags t WHERE t.artefact_id = a.id AND t.tag = ?${firstTag + i})`
+  }
+  return sql
+}
+
+// Each surface supplies its own validated, canonical selection. Neither comma nor colon
+// is a valid tag or slug character. A single tag keeps its old cursor key.
+export function catalogueFilter(tags: string[], group?: string) {
+  if (group !== undefined) checkSlug(group)
+  const key = tags.join(',') + (group ? `:${group}` : '')
+  return { key: key || undefined, tags, group: group ?? null }
+}
+
+export function manageFilters(params: URLSearchParams, families: Config['catalogueFacets']) {
+  const groups = params.getAll('group')
+  const group = groups[0] || ''
+  if (groups.length > 1 || (group && !families.length))
+    throw new ArtefactError('invalid_input', 'Invalid group filter')
+  const selected = new Map<string, string>()
+  const familyOf = (value: string) =>
+    families.find(({ prefix }) => value.startsWith(prefix) && value !== prefix)
+  for (const value of params.getAll('facet')) {
+    if (!value) continue
+    checkTag(value)
+    const family = familyOf(value)
+    if (!family || selected.has(family.prefix)) throw new ArtefactError('invalid_input', 'Invalid tag family')
+    selected.set(family.prefix, value)
+  }
+  // Old links can name a tag inside or outside the configured families.
+  let tag = params.get('tag') || ''
+  if (tag) checkTag(tag)
+  const legacy = tag && familyOf(tag)
+  if (legacy) {
+    if (selected.has(legacy.prefix) && selected.get(legacy.prefix) !== tag)
+      throw new ArtefactError('invalid_input', 'Conflicting tag filters')
+    selected.set(legacy.prefix, tag)
+    tag = ''
+  }
+  const facets = [...selected.values()].sort()
+  // A retained tag plus ten families is a valid (necessarily empty) intersection.
+  return { tag, facets, group, filter: catalogueFilter(tag ? [...facets, tag] : facets, group || undefined) }
+}

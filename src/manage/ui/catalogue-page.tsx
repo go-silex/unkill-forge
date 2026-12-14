@@ -1,11 +1,14 @@
+import { raw } from 'hono/html'
 import { z } from 'zod'
 import { catalogueCounts, searchArtefacts } from '../../core/catalogue'
+import { catalogueFacets } from '../../core/catalogue-facets'
 import { galleryPreviewSlugs } from '../../core/gallery-previews'
 import type { BrowserSession, Member } from '../../core/index'
 import type { AdminTranslate } from '../../i18n'
 import { manageError } from '../access'
 import { CatalogueControls } from './catalogue-controls'
 import { CatalogueResults } from './catalogue-results'
+import { catalogueScrollScript } from './catalogue-scroll'
 import { catalogueView, isCatalogueView } from './catalogue-view'
 import { Notice, page, pageLink, type UiContext } from './page'
 
@@ -24,10 +27,12 @@ export async function cataloguePage(c: UiContext, session: BrowserSession, actor
   const rawView = searchParams.get('view')
   const explicitView = isCatalogueView(rawView) ? rawView : undefined
   const view = catalogueView(c.req.raw, explicitView)
-  const [{ artefacts, query: q, tag, sort, continued, nextCursor, changed }, counts] = await Promise.all([
-    searchArtefacts(c.env, actor, searchParams, selected, cursor),
-    catalogueCounts(c.env, actor),
-  ])
+  const [{ artefacts, query: q, tag, facets, group, sort, continued, nextCursor, changed }, counts, options] =
+    await Promise.all([
+      searchArtefacts(c.env, actor, searchParams, selected, cursor),
+      catalogueCounts(c.env, actor),
+      catalogueFacets(c.env, actor),
+    ])
   const previews = artefacts.length
     ? await galleryPreviewSlugs(
         c.env,
@@ -42,13 +47,15 @@ export async function cataloguePage(c: UiContext, session: BrowserSession, actor
   if (q) params.set('q', q)
   if (selected) params.set('visibility', selected)
   if (tag) params.set('tag', tag)
+  for (const facet of facets) params.append('facet', facet)
+  if (group) params.set('group', group)
   const viewParams = new URLSearchParams(params)
   if (!changed && continued && cursor) viewParams.set('cursor', cursor)
   // Pin the rendered view on continuation links, even if another tab changes the cookie.
   const nextParams = new URLSearchParams(params)
   nextParams.set('view', view)
   if (nextCursor) nextParams.set('cursor', nextCursor)
-  const filtered = !!(q || selected || tag)
+  const filtered = !!(q || selected || tag || facets.length || group)
   const internal = actor.affiliation === 'internal'
   const empty = nextCursor
     ? 'noNewMatches'
@@ -73,6 +80,14 @@ export async function cataloguePage(c: UiContext, session: BrowserSession, actor
         choices={access.options}
         counts={changed ? null : counts}
         tag={tag}
+        facets={facets}
+        group={group}
+        options={options}
+        clear={
+          filtered && config.catalogueFacets.length && (changed || artefacts.length)
+            ? url(unfiltered)
+            : undefined
+        }
         sort={sort}
         view={view}
         explicitView={explicitView}
@@ -80,12 +95,14 @@ export async function cataloguePage(c: UiContext, session: BrowserSession, actor
         shown={changed ? undefined : artefacts.length}
       />
       {changed ? (
-        <Notice config={config} tone="info">
-          <p>{t('catalogueChanged')}</p>
-          <a class="forge-button" href={url(nextParams)}>
-            {t('catalogueRestart')}
-          </a>
-        </Notice>
+        <div data-catalogue-panel={view}>
+          <Notice config={config} tone="info">
+            <p>{t('catalogueChanged')}</p>
+            <a class="forge-button" href={url(nextParams)}>
+              {t('catalogueRestart')}
+            </a>
+          </Notice>
+        </div>
       ) : (
         <CatalogueResults
           artefacts={artefacts}
@@ -99,6 +116,7 @@ export async function cataloguePage(c: UiContext, session: BrowserSession, actor
           clear={filtered ? url(unfiltered) : undefined}
         />
       )}
+      <script>{raw(catalogueScrollScript)}</script>
     </>,
   )
 }

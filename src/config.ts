@@ -59,6 +59,7 @@ export type Config = {
   allowDcr: boolean
   publicIndex: boolean
   allowIndexing: boolean
+  catalogueFacets: { prefix: string; label: Record<Locale, string> }[]
   maxFilesPerArtefact: number
   maxBlobWritesPerCall: number
   maxInlineBytes: number
@@ -112,6 +113,7 @@ export function instanceConfiguration(env: Env): InstanceConfiguration | null {
         allowDcr: value.ALLOW_DCR,
         publicIndex: value.PUBLIC_INDEX,
         allowIndexing: value.ALLOW_INDEXING,
+        catalogueFacets: value.CATALOGUE_FACETS,
         maxFilesPerArtefact: value.MAX_FILES_PER_ARTEFACT,
         maxBlobWritesPerCall: value.MAX_BLOB_WRITES_PER_CALL,
         maxInlineBytes: value.MAX_INLINE_BYTES,

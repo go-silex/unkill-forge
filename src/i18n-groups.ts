@@ -1,5 +1,7 @@
 export const enGroups = {
   title: 'Groups',
+  all: 'All groups',
+  unavailableFilter: 'Unavailable',
   lead: 'Browse groups and manage the ones you’re responsible for.',
   empty: 'No groups on this page.',
   name: 'Group name',
@@ -41,6 +43,8 @@ export const enGroups = {
 
 export const frGroups: typeof enGroups = {
   title: 'Groupes',
+  all: 'Tous les groupes',
+  unavailableFilter: 'Indisponible',
   lead: 'Consultez les groupes et gérez ceux dont vous avez la responsabilité.',
   empty: 'Aucun groupe sur cette page.',
   name: 'Nom du groupe',

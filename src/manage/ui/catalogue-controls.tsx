@@ -1,6 +1,7 @@
 import type { Config } from '../../config'
 import { artefactTagMaxLength } from '../../core/artefact-tags'
 import type { CatalogueAccess, CatalogueCounts, CatalogueSort } from '../../core/catalogue'
+import type { CatalogueFacets } from '../../core/catalogue-facets'
 import { catalogueQueryLimit } from '../../core/catalogue-search'
 import type { GalleryView } from '../../gallery'
 import { type AdminTranslate, messages } from '../../i18n'
@@ -16,6 +17,10 @@ export function CatalogueControls({
   choices,
   counts,
   tag,
+  facets,
+  group,
+  options,
+  clear,
   sort,
   view,
   explicitView,
@@ -30,6 +35,10 @@ export function CatalogueControls({
   choices: readonly CatalogueAccess[]
   counts: CatalogueCounts | null
   tag: string
+  facets: string[]
+  group: string
+  options: CatalogueFacets
+  clear: string | undefined
   sort: CatalogueSort
   view: GalleryView
   explicitView: GalleryView | undefined
@@ -38,10 +47,15 @@ export function CatalogueControls({
 }) {
   const labels = messages(config)
   const number = new Intl.NumberFormat(config.locale)
+  const groupNames = options.groups.length ? Map.groupBy(options.groups, (group) => group.name) : undefined
   return (
     <>
       <search>
-        <form class="forge-action forge-catalogue-controls" action={path} method="get">
+        <form
+          class={`forge-action forge-catalogue-controls${options.families.length ? ' forge-catalogue-controls--facets' : ''}`}
+          action={path}
+          method="get"
+        >
           <label class="forge-catalogue-controls__search">
             <span class="forge-sr-only">{labels.tray.search}</span>
             <input
@@ -66,19 +80,78 @@ export function CatalogueControls({
               })}
             </select>
           </label>
-          <label>
-            {t('tagFilter')}
-            <input
-              class="forge-tag-filter"
-              type="text"
-              name="tag"
-              value={tag}
-              maxlength={artefactTagMaxLength}
-              pattern="[a-z0-9](?:[a-z0-9\-]{0,30}[a-z0-9])?"
-              title={t('catalogueTagHint')}
-              placeholder={t('catalogueAllTags')}
-            />
-          </label>
+          {!options.families.length ? (
+            <label>
+              {t('tagFilter')}
+              <input
+                class="forge-tag-filter"
+                type="text"
+                name="tag"
+                value={tag}
+                maxlength={artefactTagMaxLength}
+                pattern="[a-z0-9](?:[a-z0-9\-]{0,30}[a-z0-9])?"
+                title={t('catalogueTagHint')}
+                placeholder={t('catalogueAllTags')}
+              />
+            </label>
+          ) : tag ? (
+            <label>
+              {t('tagFilter')}
+              <select name="tag" class="forge-tag-filter">
+                <option value="">{t('catalogueAllTags')}</option>
+                <option value={tag} selected>
+                  {tag}
+                </option>
+              </select>
+            </label>
+          ) : null}
+          {options.families.map((family) => {
+            const selected = facets.find((facet) => facet.startsWith(family.prefix)) ?? ''
+            const unavailable = selected && !family.values.some(({ tag: value }) => value === selected)
+            return (
+              <label>
+                {family.label}
+                <select class="forge-tag-filter" name="facet">
+                  <option value="" selected={!selected}>
+                    {t('catalogueAllTags')}
+                  </option>
+                  {unavailable && (
+                    <option value={selected} selected>
+                      {labels.groups.unavailableFilter}
+                    </option>
+                  )}
+                  {family.values.map(({ tag: value, count }) => (
+                    <option value={value} selected={value === selected}>
+                      {value.slice(family.prefix.length)}
+                      {counts ? ` (${number.format(count)})` : ''}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )
+          })}
+          {!!options.families.length && (!!options.groups.length || !!group) && (
+            <label>
+              {labels.groups.title}
+              <select name="group">
+                <option value="" selected={!group}>
+                  {labels.groups.all}
+                </option>
+                {group && !options.groups.some(({ slug }) => slug === group) && (
+                  <option value={group} selected>
+                    {labels.groups.unavailableFilter}
+                  </option>
+                )}
+                {options.groups.map(({ slug, name, count }) => (
+                  <option value={slug} selected={slug === group} title={slug}>
+                    {name}
+                    {groupNames?.get(name)?.length === 1 ? '' : ` (${slug})`}
+                    {counts ? ` (${number.format(count)})` : ''}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <label>
             {t('catalogueSort')}
             <select name="sort">
@@ -97,6 +170,7 @@ export function CatalogueControls({
         </form>
       </search>
       <div class="forge-catalogue-summary">
+        {clear && <a href={clear}>{t('catalogueClear')}</a>}
         {shown !== undefined && (
           <p aria-live="polite">
             {t('catalogueShown')} <span data-catalogue-count="">{number.format(shown)}</span>

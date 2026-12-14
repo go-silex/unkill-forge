@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { type Env, instanceConfiguration } from '../src/config'
 import { settings, settingsIssues } from '../src/settings'
 
 const oidc = {
@@ -63,6 +64,69 @@ describe('OIDC provider settings', () => {
     { domains: ['https://example.com'] },
   ])('rejects malformed affiliation rule %j', (internal) => {
     expect(parseProvider({ internal }).success).toBe(false)
+  })
+})
+
+describe('catalogue facets', () => {
+  const base = {
+    FORGE_NAME: 'Test Forge',
+    READ_ORIGIN: 'https://forge.example.com',
+    MANAGE_ORIGIN: 'https://manage.forge.example.com',
+    ADMIN_EMAILS: 'admin@example.test',
+    AUTH_PROVIDERS: JSON.stringify([{ ...oidc }]),
+  }
+  const facet = (prefix: string) => ({ prefix, label: { en: ' Client ', fr: ' Clientèle ' } })
+  const parse = (value: unknown) => settings.safeParse({ ...base, CATALOGUE_FACETS: value })
+
+  it('defaults to no families and preserves order and trimmed localized labels', () => {
+    expect(settings.safeParse(base).data?.CATALOGUE_FACETS).toEqual([])
+    expect(parse(JSON.stringify([facet('client-'), facet('type-')])).data?.CATALOGUE_FACETS).toEqual([
+      { prefix: 'client-', label: { en: 'Client', fr: 'Clientèle' } },
+      { prefix: 'type-', label: { en: 'Client', fr: 'Clientèle' } },
+    ])
+    expect(parse(JSON.stringify(Array.from({ length: 10 }, (_, index) => facet(`${index}-`)))).success).toBe(
+      true,
+    )
+  })
+
+  it('exposes configured families to both runtime locales', () => {
+    const env = {
+      ...base,
+      CATALOGUE_FACETS: JSON.stringify([facet('client-')]),
+      FORGE_COOKIE_KEY: 'c'.repeat(32),
+      FORGE_SEAL_KEY: 's'.repeat(32),
+      AUTH_TEAM_CLIENT_SECRET: 'secret',
+      DB: { prepare() {} },
+      BLOBS: { get() {}, put() {} },
+      OAUTH_KV: { get() {} },
+    } as unknown as Env
+    const configs = instanceConfiguration(env)
+    const expected = [{ prefix: 'client-', label: { en: 'Client', fr: 'Clientèle' } }]
+    expect(configs?.default.catalogueFacets).toEqual(expected)
+    expect(configs?.locales.en.catalogueFacets).toEqual(expected)
+    expect(configs?.locales.fr.catalogueFacets).toEqual(expected)
+  })
+
+  it.each([
+    '{',
+    '{}',
+    'null',
+    JSON.stringify([facet('')]),
+    JSON.stringify([facet('-client')]),
+    JSON.stringify([facet('Client-')]),
+    JSON.stringify([facet('a'.repeat(32))]),
+    JSON.stringify([facet('client_')]),
+    JSON.stringify([facet('client\n')]),
+    JSON.stringify([facet('client-'), facet('client-')]),
+    JSON.stringify([facet('client-'), facet('client-acme')]),
+    JSON.stringify([facet('client-acme'), facet('client-')]),
+    JSON.stringify(Array.from({ length: 11 }, (_, index) => facet(`${index}-`))),
+    JSON.stringify([{ prefix: 'client-', label: { en: 'Client', fr: ' ' } }]),
+    JSON.stringify([{ prefix: 'client-', label: { en: 'x'.repeat(41), fr: 'Client' } }]),
+    JSON.stringify([{ prefix: 'client-', label: { en: 'Client' } }]),
+    JSON.stringify([{ ...facet('client-'), extra: true }]),
+  ])('rejects invalid facet configuration %s', (value) => {
+    expect(parse(value).success).toBe(false)
   })
 })
 

@@ -1060,7 +1060,7 @@ async function groupSearchContinuation(
     return
   }
   expect(continued).toContain('Your role or group memberships changed while you were browsing.')
-  expect(continued).not.toContain('data-catalogue-feed')
+  expect(continued).not.toContain('data-catalogue-feed=')
   expect(continued).not.toContain('Next page')
   const restart = /href="([^"]+)">Return to the first page<\/a>/
     .exec(continued)?.[1]
@@ -1096,13 +1096,31 @@ it('serves paginated catalogue hooks and allows only the emitted scripts in Mana
   const renamedId = '10000000-0000-4000-8000-000000000002'
   const setSlug = (slug: string) =>
     db.prepare('UPDATE artefacts SET slug = ? WHERE id = ?').bind(slug, renamedId).run()
+  async function catalogueHtml(response: Response) {
+    expect(response.status).toBe(200)
+    const scripts: string[] = []
+    const reader = new HTMLRewriter().on('script', {
+      element() {
+        scripts.push('')
+      },
+      text(chunk) {
+        scripts[scripts.length - 1] += chunk.text
+      },
+    })
+    const body = await reader.transform(response).text()
+    const hashes = scripts.map((script) => `'sha256-${createHash('sha256').update(script).digest('base64')}'`)
+    expect(hashes).toHaveLength(3)
+    const policy = response.headers.get('Content-Security-Policy')?.split('; ')
+    const scriptPolicy = policy?.find((rule) => rule.startsWith('script-src '))
+    expect(scriptPolicy?.slice(11).split(' ').sort()).toEqual(hashes.sort())
+    expect(policy?.filter((rule) => rule.startsWith('connect-src '))).toEqual(["connect-src 'self'"])
+    return body
+  }
   let nextPath: string | undefined
   for (const q of ['', 'score']) {
     for (const view of ['grid', 'list']) {
       const path = `/artefacts?${new URLSearchParams({ q, view })}`
-      const first = await owner.request(path)
-      expect(first.status).toBe(200)
-      const body = await first.text()
+      const body = await catalogueHtml(await owner.request(path))
       expect(body).toContain(`data-catalogue-feed="${view}"`)
       expect(body).toContain('data-catalogue-results=""')
       const tag = view === 'grid' ? 'li' : 'tr'
@@ -1114,28 +1132,17 @@ it('serves paginated catalogue hooks and allows only the emitted scripts in Mana
       const firstIds = itemIds(body)
       expect(new Set(firstIds).size).toBe(50)
       expect(firstIds).toContain(renamedId)
-      const policy = first.headers.get('Content-Security-Policy')?.split('; ')
-      const hashes = Array.from(body.matchAll(/<script>([\s\S]*?)<\/script>/g), ([, script]) => {
-        return `'sha256-${createHash('sha256').update(script).digest('base64')}'`
-      })
-      expect(hashes).toHaveLength(3)
-      const scriptPolicy = policy?.find((rule) => rule.startsWith('script-src '))
-      expect(scriptPolicy?.slice(11).split(' ').sort()).toEqual(hashes.sort())
-      expect(policy?.filter((rule) => rule.startsWith('connect-src '))).toEqual(["connect-src 'self'"])
       const href = /<a class="forge-page-link" href="([^"]+)"/.exec(body)?.[1]
       if (!href) throw new Error('Expected a server-rendered continuation')
       nextPath = href.replaceAll('&amp;', '&')
       if (q) await setSlug('item-053')
-      const second = await owner.request(nextPath, { headers: navigation })
-      expect(second.status).toBe(200)
-      const last = await second.text()
+      const last = await catalogueHtml(await owner.request(nextPath, { headers: navigation }))
       expect(last).toContain('href="/artefacts/item-052"')
       const laterIds = itemIds(last)
       expect(laterIds).not.toContain(renamedId)
       if (q) await setSlug('item-002')
       expect(laterIds).toHaveLength(2)
       expect(last).not.toContain('class="forge-page-link"')
-      expect(last.match(/<script>/g)).toHaveLength(2)
     }
   }
   expect((await html(owner, '/connect')).match(/<script>/g)).toHaveLength(2)

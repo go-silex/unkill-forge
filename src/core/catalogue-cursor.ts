@@ -8,7 +8,7 @@ type Settings = {
   query: string
   access: string | null
   sort: 'recent' | 'title'
-  tag?: string
+  filter?: string
 }
 
 const payload = z.object({
@@ -33,11 +33,11 @@ function key(config: Config) {
   return value
 }
 
-function parameters(iv: Uint8Array<ArrayBuffer>, { member, query, access, sort, tag }: Settings) {
+function parameters(iv: Uint8Array<ArrayBuffer>, { member, query, access, sort, filter }: Settings) {
   return {
     name: 'AES-GCM',
     iv,
-    additionalData: encoder.encode(JSON.stringify([member, query, access, sort, tag])),
+    additionalData: encoder.encode(JSON.stringify([member, query, access, sort, filter])),
   }
 }
 
