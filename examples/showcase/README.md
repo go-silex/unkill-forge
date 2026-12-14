@@ -33,6 +33,8 @@ Stay in the Chromium window that opens. Its `.example` addresses point to loopba
 
 ## Static demo
 
+[Open the live gallery](https://go-silex.github.io/unkill-forge/) without an account. The static version is in English. Use the local preview to switch languages and compare themes.
+
 Run `bun run test:visual --examples` with the [browser prerequisites](../../CONTRIBUTING.md#browser-references). Open `test-results/pages/` through a local static server. The export supports search, tags, grid and list views. It has no sign-in, comments or workspace. For those features, use the [local demo](../demo/README.md).
 
 To publish a reviewed revision, enable **GitHub Actions** as the repository’s Pages source. Under **Actions → CI → Run workflow**, select `main` and paste its full reviewed commit SHA into `pages_sha`. Only a matching dispatch can publish. CI tests both widths and uploads just `test-results/pages/`. Pushes, tags and pull requests never deploy the demo. Check the deployment URL and try the three documents anonymously.

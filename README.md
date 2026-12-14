@@ -4,7 +4,7 @@
 
 Turn AI-generated HTML into reports, slide decks and sites your team can review and share. Forge is open source, self-hosted on Cloudflare Workers and built for MCP.
 
-**[Try the local demo](examples/demo/README.md)** · [Deploy your own](#quick-start) · [Connect your agent](docs/mcp.md)
+**[Explore the demo](https://go-silex.github.io/unkill-forge/)** · [Deploy your own](#quick-start) · [Connect your agent](docs/mcp.md)
 
 ## Inside Forge
 
@@ -26,7 +26,7 @@ In the [local demo](examples/demo/README.md), choose the title in Manage and exp
 
 ## Optional public gallery
 
-**Éditions** shows only public work. Try the `report` tag to find _Tide log: seven mornings_, or open the slides and the rock pool guide. The station’s internal checklist and the review thread stay out of the gallery.
+**Éditions** shows only public work. In the [read-only demo](https://go-silex.github.io/unkill-forge/), try the `report` tag to find _Tide log: seven mornings_, or open the slides and the rock pool guide. The station’s internal checklist and the review thread stay out of the gallery.
 
 <picture>
   <source media="(max-width: 640px)" srcset="docs/screenshots/gallery-mobile.webp">
