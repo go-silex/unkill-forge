@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-- Instance operators can [nominate verified OIDC administrators](docs/spec.md#10-sign-in-and-accounts) who each receive admin access at first sign-in. Existing installations keep the legacy `ADMIN_EMAILS` behavior unless they opt in.
+## v2.25.0 — 2026-12-15
+
+- Instance operators can [nominate verified OIDC administrators](docs/self-hosting.md#named-oidc-administrators) who each receive admin access at first sign-in. Existing installations keep the legacy `ADMIN_EMAILS` behavior unless they opt in. No new database migration is required.
 
 ## v2.24.0 — 2026-12-15
 
