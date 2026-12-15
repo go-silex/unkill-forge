@@ -32,7 +32,7 @@ export async function listMembers(
   const { results: members } = await db
     .prepare(`SELECT m.id, m.kind, m.name, COALESCE(i.email, m.email) AS email,
       CASE WHEN m.role = 'admin' THEN 'admin' ELSE 'member' END AS role, m.affiliation, m.status, i.provider,
-      m.created_at AS createdAt, m.removed_at AS removedAt, i.last_login_at AS lastSignInAt
+      m.created_at AS createdAt, m.removed_at AS removedAt, NULLIF(i.last_login_at, 0) AS lastSignInAt
     FROM (
       SELECT id, kind, name, email, role, affiliation, status, created_at, removed_at FROM members
       WHERE id > ? AND kind = ? AND (? IS NULL OR status = ?) ORDER BY id LIMIT ?

@@ -43,6 +43,7 @@ export async function startIdentitySession(db: D1Database, input: Admission): Pr
       SELECT ?, 'human', ?, ?, CASE WHEN bootstrap THEN 'admin' ELSE 'viewer' END, COALESCE(?, 'internal'),
         CASE WHEN bootstrap THEN 'active' ELSE 'pending' END, ? FROM candidate
       WHERE (bootstrap OR ?) AND NOT EXISTS (SELECT 1 FROM identities WHERE provider = ? AND subject = ?)
+        AND NOT EXISTS (SELECT 1 FROM identity_cutovers WHERE source_provider = ? AND source_subject = ?)
         AND NOT EXISTS (SELECT 1 FROM identity_revocations r WHERE r.provider = ? AND r.received_at >= ?
           AND ((r.sid IS NULL AND r.subject = ?) OR (r.sid = ? AND (r.subject IS NULL OR r.subject = ?))))`)
       .bind(
@@ -53,6 +54,8 @@ export async function startIdentitySession(db: D1Database, input: Admission): Pr
         affiliation,
         now,
         +(accessRequests || input.autoJoin || inviteHash !== null),
+        provider,
+        subject,
         provider,
         subject,
         provider,

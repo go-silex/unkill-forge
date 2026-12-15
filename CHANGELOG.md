@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Instance operators can [move an existing member to another sign-in provider](docs/self-hosting.md#move-a-member-to-another-sign-in-provider) without changing their documents, history or URLs. The member signs in anew and reconnects their MCP clients. Apply D1 migration `0025` before activating the new Worker.
+
 ## v2.23.0 — 2026-12-14
 
 - Browse the [read-only Éditions demo](https://go-silex.github.io/unkill-forge/) without a Forge account. Follow the same shore walk from outline to internal review in the [local demo](examples/demo/README.md).
