@@ -10,6 +10,7 @@ type Admission = ProviderMembership & {
   email: string | null
   emailVerified: boolean
   adminEmails: readonly string[]
+  bootstrapAdmin?: boolean
   autoJoin: boolean
   accessRequests: boolean
   inviteHash: string | null
@@ -24,20 +25,29 @@ type Admission = ProviderMembership & {
 
 type Result = Member | 'refused' | 'claim-denied' | 'invalid-session'
 
+function bootstrapAction({ affiliation, email, emailVerified, bootstrapAdmin, adminEmails }: Admission) {
+  if (affiliation === 'external' || !emailVerified || !email) return null
+  if (bootstrapAdmin) return 'member.bootstrap.oidc'
+  return adminEmails.includes(email.toLowerCase()) ? 'member.bootstrap' : null
+}
+
 export async function startIdentitySession(db: D1Database, input: Admission): Promise<Result> {
   const { provider, subject, name, email, emailVerified, now, affiliation, accessRequests } = input
-  const { flowGeneration, flowCreatedAt, sid, sessionHash, inviteHash } = input
+  const { flowGeneration, flowCreatedAt, sid, sessionHash } = input
+  // Nominative routes are not an invitation admission path.
+  const inviteHash = input.bootstrapAdmin ? null : input.inviteHash
   const id = crypto.randomUUID()
   const proof = crypto.randomUUID()
-  const bootstrap =
-    affiliation !== 'external' &&
-    !!(emailVerified && email && input.adminEmails.includes(email.toLowerCase()))
+  const bootstrap = bootstrapAction(input)
+  const bootstrapAudit = bootstrap ? crypto.randomUUID() : null
   const queries = [
     ...(affiliation === 'external' ? denyExternalAdmin(db, provider, subject, now) : []),
     db
       .prepare(`WITH candidate AS (
-        SELECT ? AND NOT EXISTS (SELECT 1 FROM audit_log WHERE action = 'member.bootstrap')
-          AND NOT EXISTS (SELECT 1 FROM members WHERE role = 'admin' AND status = 'active') AS bootstrap
+        SELECT ?1 = 'member.bootstrap.oidc'
+          OR (?1 = 'member.bootstrap'
+            AND NOT EXISTS (SELECT 1 FROM audit_log WHERE action = 'member.bootstrap')
+            AND NOT EXISTS (SELECT 1 FROM members WHERE role = 'admin' AND status = 'active')) AS bootstrap
       )
       INSERT INTO members (id, kind, name, email, role, affiliation, status, created_at)
       SELECT ?, 'human', ?, ?, CASE WHEN bootstrap THEN 'admin' ELSE 'viewer' END, COALESCE(?, 'internal'),
@@ -47,7 +57,7 @@ export async function startIdentitySession(db: D1Database, input: Admission): Pr
         AND NOT EXISTS (SELECT 1 FROM identity_revocations r WHERE r.provider = ? AND r.received_at >= ?
           AND ((r.sid IS NULL AND r.subject = ?) OR (r.sid = ? AND (r.subject IS NULL OR r.subject = ?))))`)
       .bind(
-        +bootstrap,
+        bootstrap ?? '',
         id,
         name,
         email,
@@ -72,9 +82,9 @@ export async function startIdentitySession(db: D1Database, input: Admission): Pr
       ? [
           db
             .prepare(`INSERT INTO audit_log (id, at, member_id, action, detail_json)
-        SELECT ?, ?, id, 'member.bootstrap', json_object('provider', ?, 'affiliation', affiliation)
+        SELECT ?, ?, id, ?, json_object('provider', ?, 'affiliation', affiliation)
         FROM members WHERE id = ? AND role = 'admin'`)
-            .bind(crypto.randomUUID(), now, provider, id),
+            .bind(bootstrapAudit, now, bootstrap, provider, id),
         ]
       : []),
     ...(inviteHash === null
@@ -137,8 +147,8 @@ export async function startIdentitySession(db: D1Database, input: Admission): Pr
       .prepare(`INSERT INTO audit_log (id, at, member_id, action, detail_json)
       SELECT ?, ?, m.id, 'member.join', json_object('provider', ?, 'affiliation', m.affiliation)
       FROM members m JOIN sessions s ON s.member_id = m.id WHERE m.id = ? AND s.id_hash = ?
-      AND NOT EXISTS (SELECT 1 FROM audit_log WHERE action = 'member.bootstrap' AND member_id = m.id)`)
-      .bind(crypto.randomUUID(), now, provider, id, sessionHash),
+      AND NOT EXISTS (SELECT 1 FROM audit_log WHERE id = ?)`)
+      .bind(crypto.randomUUID(), now, provider, id, sessionHash, bootstrapAudit),
     // A provisional member exists only inside this batch when an invite fails and requests are closed.
     ...(!accessRequests && inviteHash !== null && !input.autoJoin
       ? [

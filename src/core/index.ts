@@ -198,23 +198,26 @@ export async function revokeSession(db: D1Database, idHash: string, now: number)
   ])
 }
 
-export async function recordRevocation(
+export async function recordRevocations(
   db: D1Database,
-  input: { provider: string; jti: string; subject: string | null; sid: string | null; now: number },
+  providers: readonly string[],
+  { jti, subject, sid, now }: { jti: string; subject: string | null; sid: string | null; now: number },
 ): Promise<boolean> {
-  const { provider, jti, subject, sid, now } = input
-  const [result] = await db.batch([
-    db
-      .prepare(`INSERT INTO identity_revocations (provider, jti, subject, sid, received_at)
-        VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`)
-      .bind(provider, jti, subject, sid, now),
-    auditChange(db, now, null, 'identity.revoke', { provider, by: sid === null ? 'subject' : 'sid' }),
-    db
-      .prepare(`UPDATE sessions SET revoked_at = ? WHERE provider = ? AND revoked_at IS NULL AND changes() = 1
-      AND ((? IS NULL AND subject = ?) OR (sid = ? AND (? IS NULL OR subject = ?)))`)
-      .bind(now, provider, sid, subject, sid, subject, subject),
-  ])
-  return result.meta.changes === 1
+  const queries: D1PreparedStatement[] = []
+  for (const provider of providers) {
+    queries.push(
+      db
+        .prepare(`INSERT INTO identity_revocations (provider, jti, subject, sid, received_at)
+          VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`)
+        .bind(provider, jti, subject, sid, now),
+      auditChange(db, now, null, 'identity.revoke', { provider, by: sid === null ? 'subject' : 'sid' }),
+      db
+        .prepare(`UPDATE sessions SET revoked_at = ? WHERE provider = ? AND revoked_at IS NULL AND changes() = 1
+        AND ((? IS NULL AND subject = ?) OR (sid = ? AND (? IS NULL OR subject = ?)))`)
+        .bind(now, provider, sid, subject, sid, subject, subject),
+    )
+  }
+  return (await db.batch(queries)).some(({ meta }) => meta.changes > 0)
 }
 
 export function activeMember(db: D1Database, memberId: string): Promise<Member | null> {

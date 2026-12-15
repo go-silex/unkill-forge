@@ -34,7 +34,7 @@ mkdir -p "$(dirname "$FORGE_CONFIG")"
 (umask 077; cp wrangler.jsonc "$FORGE_CONFIG")
 ```
 
-Set `name` to your Worker name. Set the binding IDs/names and `FORGE_NAME`, `READ_ORIGIN`, `MANAGE_ORIGIN` and `ADMIN_EMAILS` in the private copy. Origins must be distinct canonical HTTPS origins, with no trailing slash. `ADMIN_EMAILS` is a comma-separated list of verified identity-provider email addresses; use one address you control for bootstrap. Leave `routes` empty until step 4. Keep `main` and `migrations_dir` relative to the checkout, not the private file. The deploy script targets the root section, or the environment named by `CLOUDFLARE_ENV` in its own process environment, and passes that target to every Wrangler command with `--env`; a `CLOUDFLARE_ENV` set only in a `.env` file is ignored. Before any remote change, it checks that section's `vars` with the Worker's rules and refuses the Wrangler keys the Worker scope check refuses; it names each problem without printing its value. Secrets are not needed for this check. It then temporarily copies the file to the checkout, applies pending D1 migrations by binding name, and deploys only after Wrangler confirms none remain.
+Set `name` to your Worker name. Set the binding IDs/names and `FORGE_NAME`, `READ_ORIGIN`, `MANAGE_ORIGIN` and `ADMIN_EMAILS` in the private copy. Origins must be distinct canonical HTTPS origins, with no trailing slash. `ADMIN_EMAILS` is a comma-separated list of verified identity-provider email addresses; use one address you control for legacy bootstrap, or set it to `""` for the named OIDC admin route below. Leave `routes` empty until step 4. Keep `main` and `migrations_dir` relative to the checkout, not the private file. The deploy script targets the root section, or the environment named by `CLOUDFLARE_ENV` in its own process environment, and passes that target to every Wrangler command with `--env`; a `CLOUDFLARE_ENV` set only in a `.env` file is ignored. Before any remote change, it checks that section's `vars` with the Worker's rules and refuses the Wrangler keys the Worker scope check refuses; it names each problem without printing its value. Secrets are not needed for this check. It then temporarily copies the file to the checkout, applies pending D1 migrations by binding name, and deploys only after Wrangler confirms none remain.
 
 To enable short links, set `SHORT_ORIGIN` to a distinct canonical HTTPS origin such as `https://short.forge.example.com` (no trailing slash). Omit it or set it to an empty string to leave short links disabled.
 
@@ -85,6 +85,7 @@ Google web clients use `client_secret_post`; the OIDC default is `client_secret_
 | Option           | Effect                                                                                                                                                                                                                                                                                                                             |
 | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `requireClaims`  | Require exact values in **both** the ID token and UserInfo. A mismatch refuses sign-in, even with an invitation.                                                                                                                                                                                                                   |
+| `bootstrapAdmin` | Defaults to `false`. For a closed OIDC provider, admit its exactly nominated new identity as an internal admin, independently of the legacy email bootstrap. See below.                                                                                                                                                            |
 | `hostedDomains`  | For Google, accept only the listed values of the authenticated Workspace `hd` claim. This is a sign-in restriction, not an affiliation rule: other domains and personal Google accounts cannot sign in even with an invitation. Omit it if you want to allow those accounts to sign in.                                            |
 | `internal`       | `{"domains": ["example.com"]}` declares members internal when Google's `hd` or, for other OIDC providers, the verified email domain matches. A non-match declares no affiliation, not External. `{"claim": "team_member"}` uses a UserInfo boolean: `true` means Internal, `false` External, and a missing claim declares neither. |
 | `autoJoin`       | Defaults to `false`. After bootstrap and invitations, `true` admits people the `internal` rule places, with the declared affiliation. With no `internal` rule, `true` admits every eligible identity as an internal member who can publish.                                                                                        |
@@ -92,6 +93,47 @@ Google web clients use `client_secret_post`; the OIDC default is `client_secret_
 | `groupsClaim`    | A UserInfo claim listing group slugs. Forge replaces an active member's synced memberships from this provider at sign-in and successful revalidation. A missing claim means no groups from this provider; more than 200 values fails like a required claim. Unknown slugs and groups of the other affiliation are ignored.         |
 
 In the Google example, people in `example.com` are automatically admitted as internal members; other people need an invitation. Adding `hostedDomains` would instead refuse sign-in outside the listed Workspace domains. In the Team SSO example, automatic admission is off, but the provider declaration still applies to an invited or already admitted member. In **Groups**, an admin declares each synced group with its slug, name, affiliation and source provider. That provider only supplies membership: it cannot create groups or assign their affiliation. Synced groups have read-only member lists and no manual members, managers or invitations.
+
+### Named OIDC administrators
+
+For explicitly nominated admins, set `ADMIN_EMAILS` to `""` and add a separate closed OIDC entry for each person. The following entries share one issuer and client registration but have distinct provider IDs and synthetic claim values; encode the array as the `AUTH_PROVIDERS` JSON string:
+
+```json
+[
+  {
+    "id": "admin-alex",
+    "type": "oidc",
+    "label": "Admin Alex",
+    "issuer": "https://id.example.com",
+    "clientId": "forge-client",
+    "bootstrapAdmin": true,
+    "requireClaims": { "sub": "subject-alex", "email": "alex@example.com", "email_verified": true },
+    "autoJoin": false,
+    "accessRequests": false
+  },
+  {
+    "id": "admin-blair",
+    "type": "oidc",
+    "label": "Admin Blair",
+    "issuer": "https://id.example.com",
+    "clientId": "forge-client",
+    "bootstrapAdmin": true,
+    "requireClaims": { "sub": "subject-blair", "email": "blair@example.com", "email_verified": true },
+    "autoJoin": false,
+    "accessRequests": false
+  }
+]
+```
+
+Register both callback URLs for the shared client, and configure both `AUTH_ADMIN_ALEX_CLIENT_SECRET` and `AUTH_ADMIN_BLAIR_CLIENT_SECRET` as Worker secrets using the interactive procedure below. Each binding needs the client secret for that registration; never put its value in the configuration or command arguments.
+
+If the shared client supports back-channel logout, register one of the enabled entries' logout URLs (`/login/<id>/backchannel-logout` on Manage). Forge applies a verified logout to the enabled named entries for that issuer and client, including open sign-in flows that the logout revokes.
+
+For each nomination, obtain the stable `sub` for this exact issuer and client registration from trusted provider records, and verify that it belongs to the intended person. Email alone is not an identity: Forge checks every required claim exactly in both the signed ID token and its bound UserInfo response, including the valid email and literal boolean `email_verified: true`. Configure the provider to return those claims in both. The same issuer/client/subject cannot be nominated twice.
+
+Provider IDs are part of Forge's identity key and determine callback URLs and secret binding names. Keep them stable; changing one creates a different identity, not a rename or a link. Plan any existing account move using the [provider cutover procedure](#move-a-member-to-another-sign-in-provider), rather than expecting this option to promote it. The route admits only a genuinely new `(provider, subject)`: existing or pending members retain their stored status and role, while removed, retired, or revocation-fenced identities are not re-admitted. A provider declaration of External cannot create an admin. This named route bypasses invitations and can admit its nominated identities even when another admin exists; it records a distinct `member.bootstrap.oidc` audit event per admission. Removing or demoting the last active admin remains forbidden.
+
+Leaving `bootstrapAdmin` off preserves the legacy `ADMIN_EMAILS` bootstrap and its once-per-instance behavior. The named route is opt-in and requires both `autoJoin: false` and `accessRequests: false` on each nominated provider, as well as an empty instance `ADMIN_EMAILS`; it cannot be combined with legacy bootstrap.
 
 Use only providers and claims you trust to define publishing rights. All internal members can publish HTML on the shared read origin, where scripts act with the reader's access. See [browser origins and bearer links](security.md#browser-origins-and-bearer-links) and the [sign-in spec](spec.md#10-sign-in-and-accounts).
 
@@ -135,9 +177,9 @@ Add a Cloudflare Configuration Rule matching the **read hostname** and turn off 
 
 For the [Rulesets API equivalent](https://developers.cloudflare.com/rules/configuration-rules/create-api/), add a rule to the zone's `http_config_settings` entrypoint. Set the expression to `http.host eq "forge.example.com"` (substitute your read hostname), the action to `set_config`, and `action_parameters` to `{"email_obfuscation": false, "rocket_loader": false, "automatic_https_rewrites": false}`.
 
-Set `ADMIN_EMAILS` **before** the intended admin ever signs in. The address must come from the provider as verified; GitHub uses only the primary verified address. A provider declaration of External disqualifies bootstrap. On Manage, sign in with a new eligible identity and confirm its admin role and access to Members. If that identity is already pending, changing `ADMIN_EMAILS` will not promote it on retry. Before anyone has bootstrapped, add another verified address and sign in with a not-yet-seen eligible identity; then approve or promote the original account from Members. After bootstrap, an existing admin must grant admin roles.
+For legacy bootstrap, set `ADMIN_EMAILS` **before** the intended admin ever signs in. The address must come from the provider as verified; GitHub uses only the primary verified address. A provider declaration of External disqualifies bootstrap. On Manage, sign in with a new eligible identity and confirm its admin role and access to Members. If that identity is already pending, changing `ADMIN_EMAILS` will not promote it on retry. Before anyone has bootstrapped, add another verified address and sign in with a not-yet-seen eligible identity; then approve or promote the original account from Members. After legacy bootstrap, an existing admin must grant admin roles unless the separately configured named OIDC route applies.
 
-Once provider sign-in requirements pass, bootstrap takes precedence, then an eligible one-use invitation, then provider auto-join, then a pending request or refusal. For new or pending members, a provider-declared affiliation overrides an invitation's affiliation. An admin's invitation drops groups of the other affiliation and cannot make someone declared external an admin; a group manager's invitation is not consumed when the declared affiliation differs. An ineligible invitation does not stop the next admission rule from applying. Invite URLs expire after seven days. Forge refuses to remove or demote the last active admin; promote another admin first. Removed members must get new sessions, OAuth grants and API tokens after reinstatement.
+Once provider sign-in requirements pass, the named OIDC admin route bypasses invitations. For other routes, bootstrap takes precedence, then an eligible one-use invitation, then provider auto-join, then a pending request or refusal. For new or pending members, a provider-declared affiliation overrides an invitation's affiliation. An admin's invitation drops groups of the other affiliation and cannot make someone declared external an admin; a group manager's invitation is not consumed when the declared affiliation differs. An ineligible invitation does not stop the next admission rule from applying. Invite URLs expire after seven days. Forge refuses to remove or demote the last active admin; promote another admin first. Removed members must get new sessions, OAuth grants and API tokens after reinstatement.
 
 By default the read origin shows a sign-in action without a public catalogue. Set `PUBLIC_INDEX=true` to show the public gallery. `ALLOW_INDEXING=true` separately allows search indexing of public canonical URLs. Neither setting enables public access to private artefacts.
 
@@ -556,7 +598,7 @@ Use this procedure on the **same instance** to change how an active human member
 
    A conflict leaves the member, bindings and credentials unchanged. On error, stop and check the approval and database rows rather than retrying with guessed values. On success, check the exact new pair in `identities` and the `identity.link` audit event for the member, and record completion in the private approval record outside D1. Keep the `identity_cutovers` record: it reserves the retired pair so it cannot sign in or join again, even if the old provider is still configured.
 
-4. Deploy the destination provider configuration without changing the instance origins, D1, R2 or OAuth KV. If the outgoing provider is the last usable sign-in route for existing admins, link at least one confirmed active admin before removing it. If the instance has **never bootstrapped**, a non-admin can move first. Reserve a different designated administrator's destination identity: it must never have signed in or been linked to any Forge member. Set their verified address in `ADMIN_EMAILS` before their first sign-in and verify that they can open **Members** before reopening. Bootstrap never promotes an existing member; the moved member stays a non-admin. Reconcile other members of the outgoing provider before removing it: cut over those who should retain access and [remove](#4-open-the-instance-and-bootstrap) those whose membership should end.
+4. Deploy the destination provider configuration without changing the instance origins, D1, R2 or OAuth KV. If the outgoing provider is the last usable sign-in route for existing admins, link at least one confirmed active admin before removing it. If the instance has **never bootstrapped**, a non-admin can move first. Reserve a different designated administrator's destination identity: it must never have signed in or been linked to any Forge member. Before their first sign-in, either set their verified address in `ADMIN_EMAILS` for legacy bootstrap or configure the [named OIDC admin route](#named-oidc-administrators) with its admission lock. Verify that they can open **Members** before reopening. Neither route promotes an existing member: never enable the named route on an already-linked destination expecting promotion, and the moved member stays a non-admin. Reconcile other members of the outgoing provider before removing it: cut over those who should retain access and [remove](#4-open-the-instance-and-bootstrap) those whose membership should end.
 5. Under the barrier, verify that the destination sign-in opens the original member's documents and history at their existing URLs. Check manual group access, the destination's synced groups, and refusal of old sessions and credentials. Outgoing-provider synced memberships are dropped, not copied by slug. Remove the outgoing provider from `AUTH_PROVIDERS` when no remaining member needs it, then reopen. If you restore a pre-cutover database, replay the verified cutovers before comparing members by provider and subject, as described below.
 
 ## Upgrades, maintenance and backups
