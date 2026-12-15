@@ -1,7 +1,17 @@
 import { env } from 'cloudflare:test'
 import { expect, it } from 'vitest'
 import { membersPath, revealInvite } from './groups-helpers'
-import { Browser, listedId, oidcTestSecret, provider, runtime, sessionCookie, setupStorage } from './http'
+import {
+  Browser,
+  listedId,
+  location,
+  navigation,
+  oidcTestSecret,
+  provider,
+  runtime,
+  sessionCookie,
+  setupStorage,
+} from './http'
 import { mockProvider, setupOidc } from './oidc'
 
 setupStorage()
@@ -238,11 +248,27 @@ it('fences a nominated sign-in when back-channel logout arrives during the open 
   const send = configured()
   const idp = mockProvider()
   const browser = new Browser(send)
-  const callback = await idp.issue(await idp.begin(browser), 'alice', { userinfo: { workforce: true } })
-  const logout = await idp.backchannel(send, 'logout-open-flow', { sub: 'alice' })
+  const callback = await idp.issue(await idp.begin(browser, 'backup'), 'bob', {
+    userinfo: { workforce: true },
+  })
+  const logout = await idp.backchannel(send, 'logout-open-flow', { sub: 'bob' })
   expect(logout.status).toBe(200)
   expect((await browser.request(callback)).status).toBe(403)
   expect(browser.cookie(sessionCookie)).toBeUndefined()
-  expect(await account('team', 'alice')).toBeNull()
+  expect(await account('backup', 'bob')).toBeNull()
   expect(await bootstrapAudits()).toEqual([])
+})
+
+it('revokes a backup nominee session by SID through team and rejects replay through backup', async () => {
+  const send = configured()
+  const idp = mockProvider()
+  const alice = await idp.signedIn(send, 'alice', { sid: 'alice-session', userinfo: { workforce: true } })
+  const bob = await idp.signedIn(send, 'bob', { sid: 'bob-session', userinfo: { workforce: true } }, 'backup')
+  const token = await idp.logoutToken('shared-registration-logout', { sid: 'bob-session' })
+
+  expect((await idp.sendLogout(send, token)).status).toBe(200)
+  expect(location(await bob.request('/', { headers: navigation })).pathname).toBe('/login')
+  expect((await alice.request(membersPath)).status).toBe(200)
+  expect((await idp.sendLogout(send, token, 'backup')).status).toBe(400)
+  expect((await alice.request(membersPath)).status).toBe(200)
 })

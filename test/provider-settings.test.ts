@@ -117,6 +117,16 @@ describe('nominative OIDC bootstrap settings', () => {
     ])
   })
 
+  it.each(['https://ID.EXAMPLE.COM', 'https://id.example.com:443/', 'https://id.example.com/a/..'])(
+    'rejects duplicate nominations with equivalent issuer %s',
+    (issuer) => {
+      const result = parse([nominated, { ...nominated, id: 'alternate', issuer }])
+      expect(result.error && settingsIssues(result.error)).toEqual([
+        'AUTH_PROVIDERS.1.bootstrapAdmin: Duplicate OIDC administrator nomination',
+      ])
+    },
+  )
+
   it('rejects mixed bootstrap modes without echoing the legacy address', () => {
     const result = parse([oidc, { ...nominated, id: 'alternate' }], 'legacy-owner@example.test')
     expect(result.error && settingsIssues(result.error)).toEqual([

@@ -142,7 +142,7 @@ const providersSchema = z
           message: 'bootstrapAdmin requires an exact sub, email, and email_verified: true',
         })
       } else {
-        const nominee = JSON.stringify([provider.issuer, provider.clientId, claims.data.sub])
+        const nominee = JSON.stringify([URL.parse(provider.issuer)?.href, provider.clientId, claims.data.sub])
         if (nominees.has(nominee))
           ctx.addIssue({
             code: 'custom',

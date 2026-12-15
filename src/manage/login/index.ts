@@ -9,7 +9,7 @@ import {
   putFlow,
   randomSecret,
   readSession,
-  recordRevocation,
+  recordRevocations,
   revalidateSession,
   revokeSession,
   sessionIsFresh,
@@ -18,17 +18,16 @@ import { consumeInviteContext, createInviteContext, inviteKey } from '../../core
 import { formBodyLimit, isDocumentNavigation, readBoundedBody, readCookie, writeCookie } from '../../http'
 import { messages } from '../../i18n'
 import { isUnambiguousBrowserPath, manageError } from '../access'
+import { backchannel } from './backchannel'
 import { IdentityDenied } from './provider-claims'
 import {
   authorizationEndpoint,
-  discover,
   githubIdentity,
   type Identity,
   InteractionRequired,
   InvalidProviderResponse,
   oidcIdentity,
   ProviderUnavailable,
-  parseLogoutToken,
   SessionDenied,
 } from './providers'
 
@@ -209,8 +208,7 @@ async function callback(
     if (error instanceof IdentityDenied || error instanceof SessionDenied) {
       if (!previous) return loginError(runtime, 401, text.loginRefused)
       if (error instanceof IdentityDenied) {
-        await recordRevocation(db, {
-          provider: provider.id,
+        await recordRevocations(db, [provider.id], {
           jti: `revalidation:${randomSecret()}`,
           subject: previous.subject,
           sid: null,
@@ -279,33 +277,6 @@ async function callback(
   const priorCookie = readOpaqueCookie(req, sessionCookie)
   if (priorCookie) await revokeSession(db, await hashSecret(priorCookie), validatedAt)
   return respond(302, null, path, writeCookie(sessionCookie, session, Math.floor(cap / 1_000)))
-}
-
-async function backchannel(req: Request, runtime: Runtime, provider: Provider): Promise<Response> {
-  if (provider.type !== 'oidc' || provider.backchannelLogout === false) return respond(404, 'Not found')
-  if (
-    req.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase() !==
-    'application/x-www-form-urlencoded'
-  ) {
-    return respond(400, 'Invalid logout request')
-  }
-  const body = await readBoundedBody(req, 16 * 1024)
-  if (body === null) return respond(413, 'Logout request body exceeds 16 KiB')
-  const tokens = new URLSearchParams(new TextDecoder().decode(body)).getAll('logout_token')
-  const token = tokens[0]
-  if (tokens.length !== 1 || !token) return respond(400, 'Invalid logout token')
-
-  const as = await discover(provider)
-  try {
-    const verified = await parseLogoutToken(as, provider, token)
-    if (await recordRevocation(runtime.env.DB, { ...verified, provider: provider.id, now: Date.now() })) {
-      return respond(200, null)
-    }
-    return respond(400, 'Invalid logout token')
-  } catch (error) {
-    if (error instanceof InvalidProviderResponse) return respond(400, 'Invalid logout token')
-    throw error
-  }
 }
 
 async function logout(req: Request, runtime: Runtime): Promise<Response> {

@@ -15,8 +15,6 @@ import {
 let signingKey: CryptoKey
 let publicJwk: JWK
 const kid = 'forge-test-key'
-const loginPath = '/login/team'
-const logoutPath = `${loginPath}/backchannel-logout`
 const epoch = () => Math.floor(Date.now() / 1000)
 
 export function setupOidc() {
@@ -218,13 +216,23 @@ export function mockProvider(
     expect(b.cookie(sessionCookie)).toBeTruthy()
     return b
   }
-  async function backchannel(send: Handle, jti: string, claims: JWTPayload) {
-    const token = await jwt({
+  function logoutToken(jti: string, claims: JWTPayload) {
+    return jwt({
       jti,
       events: { 'http://schemas.openid.net/event/backchannel-logout': {} },
       ...claims,
     })
-    return send(logoutPath, { method: 'POST', body: new URLSearchParams({ logout_token: token }) })
+  }
+
+  function sendLogout(send: Handle, token: string, providerId = 'team') {
+    return send(`/login/${providerId}/backchannel-logout`, {
+      method: 'POST',
+      body: new URLSearchParams({ logout_token: token }),
+    })
+  }
+
+  async function backchannel(send: Handle, jti: string, claims: JWTPayload) {
+    return sendLogout(send, await logoutToken(jti, claims))
   }
 
   return {
@@ -236,6 +244,8 @@ export function mockProvider(
     acceptInvite,
     revalidate,
     backchannel,
+    logoutToken,
+    sendLogout,
     get exchanges() {
       return exchanges
     },
