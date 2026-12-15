@@ -29,7 +29,13 @@ const source = {
   groupsClaim: 'teams',
   tokenAuthMethod: 'client_secret_post',
 }
-const destination = { ...provider, id: 'destination', issuer: destinationIssuer }
+const destination = {
+  ...provider,
+  id: 'destination',
+  issuer: destinationIssuer,
+  autoJoin: false,
+  accessRequests: false,
+}
 
 function cutover(member: string, from: string, toProvider: string, to: string, fromProvider = 'team') {
   return DB.prepare(`INSERT INTO identity_cutovers
@@ -190,13 +196,14 @@ it('moves a signed-in Google member without losing ownership or manual rights, a
     token: { email: 'original@example.test', email_verified: true },
     userinfo: { email: 'original@example.test', email_verified: true },
   }
-  await final.idp.signedIn(final.send, 'unrelated', sameEmail)
-  expect(await memberId('unrelated', 'destination')).not.toBe(id)
+  const unrelated = new Browser(final.send)
+  expect((await final.idp.login(unrelated, 'unrelated', sameEmail)).status).toBe(403)
+  expect(unrelated.cookie(sessionCookie)).toBeUndefined()
   expect(
-    await DB.prepare('SELECT email, email_verified FROM identities WHERE provider = ? AND subject = ?')
-      .bind('destination', 'unrelated')
-      .first(),
-  ).toEqual({ email: 'original@example.test', email_verified: 1 })
+    await DB.prepare(
+      "SELECT member_id FROM identities WHERE provider = 'destination' AND subject = 'unrelated'",
+    ).first(),
+  ).toBeNull()
   await final.idp.signedIn(final.send, 'bootstrap')
   const adminId = await memberId('bootstrap', 'destination')
   expect(adminId).not.toBe(id)
