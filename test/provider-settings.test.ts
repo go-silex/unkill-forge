@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { type Env, instanceConfiguration } from '../src/config'
-import { settings, settingsIssues } from '../src/settings'
+import { checkSettings, settings, settingsIssues } from '../src/settings'
 
 const oidc = {
   type: 'oidc',
@@ -64,6 +64,70 @@ describe('OIDC provider settings', () => {
     { domains: ['https://example.com'] },
   ])('rejects malformed affiliation rule %j', (internal) => {
     expect(parseProvider({ internal }).success).toBe(false)
+  })
+})
+
+describe('nominative OIDC bootstrap settings', () => {
+  const claims = { sub: 'designated', email: 'designated@example.test', email_verified: true }
+  const nominated = { ...oidc, bootstrapAdmin: true, requireClaims: claims, accessRequests: false }
+  const parse = (providers: unknown[], adminEmails = '') =>
+    settings.superRefine(checkSettings).safeParse({
+      FORGE_NAME: 'Test Forge',
+      READ_ORIGIN: 'https://forge.example.com',
+      MANAGE_ORIGIN: 'https://manage.forge.example.com',
+      ADMIN_EMAILS: adminEmails,
+      AUTH_PROVIDERS: JSON.stringify(providers),
+    })
+
+  it('accepts distinct exact subjects for the same issuer and client, with optional extra restrictions', () => {
+    const second = {
+      ...nominated,
+      id: 'alternate',
+      requireClaims: { ...claims, sub: 'other', email: 'other@example.test', workforce: true },
+    }
+    expect(parse([nominated, second]).success).toBe(true)
+  })
+
+  it.each([
+    undefined,
+    { email: claims.email, email_verified: true },
+    { ...claims, sub: ' ' },
+    { ...claims, sub: [claims.sub] },
+    { ...claims, email: undefined },
+    { ...claims, email: 'not-an-email' },
+    { ...claims, email_verified: undefined },
+    { ...claims, email_verified: false },
+    { ...claims, email_verified: 'true' },
+  ])('refuses incomplete or inexact nomination claims (%j) without echoing claim values', (requireClaims) => {
+    const result = parse([{ ...nominated, requireClaims }])
+    expect(result.error && settingsIssues(result.error)).toEqual([
+      'AUTH_PROVIDERS.0.requireClaims: bootstrapAdmin requires an exact sub, email, and email_verified: true',
+    ])
+  })
+
+  it.each([{ accessRequests: undefined }, { accessRequests: true }, { autoJoin: true }])(
+    'refuses a nomination on a route with open admission rules (%j)',
+    (options) => expect(parse([{ ...nominated, ...options }]).success).toBe(false),
+  )
+
+  it('rejects duplicate nominations even under different provider IDs', () => {
+    const result = parse([nominated, { ...nominated, id: 'alternate' }])
+    expect(result.error && settingsIssues(result.error)).toEqual([
+      'AUTH_PROVIDERS.1.bootstrapAdmin: Duplicate OIDC administrator nomination',
+    ])
+  })
+
+  it('rejects mixed bootstrap modes without echoing the legacy address', () => {
+    const result = parse([oidc, { ...nominated, id: 'alternate' }], 'legacy-owner@example.test')
+    expect(result.error && settingsIssues(result.error)).toEqual([
+      'ADMIN_EMAILS: ADMIN_EMAILS must be empty when an OIDC provider sets bootstrapAdmin',
+    ])
+  })
+
+  it('rejects bootstrapAdmin on GitHub and non-boolean OIDC switches', () => {
+    const { id, label, clientId } = oidc
+    expect(parse([{ id, label, clientId, type: 'github', bootstrapAdmin: true }]).success).toBe(false)
+    expect(parse([{ ...nominated, bootstrapAdmin: 'true' }]).success).toBe(false)
   })
 })
 

@@ -263,6 +263,7 @@ async function callback(
     ...identity,
     provider: provider.id,
     adminEmails: runtime.config.adminEmails,
+    bootstrapAdmin: provider.type === 'oidc' && provider.bootstrapAdmin,
     inviteHash: flow.inviteHash,
     flowGeneration: flow.generation,
     flowCreatedAt: flow.createdAt,

@@ -79,6 +79,11 @@ const providerBase = {
 }
 const scopes = z.array(z.string().regex(/^[^\s]+$/))
 const claimName = z.string().min(1)
+const nominatedClaims = z.object({
+  sub: z.string().regex(/\S/),
+  email: z.email(),
+  email_verified: z.literal(true),
+})
 const domain = z
   .string()
   .max(253)
@@ -102,6 +107,7 @@ const providersSchema = z
         issuer,
         scopes: scopes.default(['email', 'profile']),
         requireClaims: z.record(z.string(), z.json()).optional(),
+        bootstrapAdmin: z.boolean().default(false),
         hostedDomains: z.array(z.string().min(1)).min(1).optional(),
         autoJoin: z.boolean().default(false),
         internal: internalRule.optional(),
@@ -116,8 +122,9 @@ const providersSchema = z
   .min(1)
   .superRefine((providers, ctx) => {
     const names = new Set<string>()
-    for (const [index, { id }] of providers.entries()) {
-      const name = providerSecretName(id)
+    const nominees = new Set<string>()
+    for (const [index, provider] of providers.entries()) {
+      const name = providerSecretName(provider.id)
       if (names.has(name))
         ctx.addIssue({
           code: 'custom',
@@ -125,6 +132,31 @@ const providersSchema = z
           message: `Duplicate provider ID or secret name ${name}`,
         })
       names.add(name)
+      if (provider.type !== 'oidc' || !provider.bootstrapAdmin) continue
+
+      const claims = nominatedClaims.safeParse(provider.requireClaims)
+      if (!claims.success) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [index, 'requireClaims'],
+          message: 'bootstrapAdmin requires an exact sub, email, and email_verified: true',
+        })
+      } else {
+        const nominee = JSON.stringify([provider.issuer, provider.clientId, claims.data.sub])
+        if (nominees.has(nominee))
+          ctx.addIssue({
+            code: 'custom',
+            path: [index, 'bootstrapAdmin'],
+            message: 'Duplicate OIDC administrator nomination',
+          })
+        nominees.add(nominee)
+      }
+      if (provider.autoJoin || provider.accessRequests)
+        ctx.addIssue({
+          code: 'custom',
+          path: [index, 'bootstrapAdmin'],
+          message: 'bootstrapAdmin requires autoJoin: false and accessRequests: false',
+        })
     }
   })
 export type ProviderSettings = z.output<typeof providersSchema>[number]
@@ -213,7 +245,10 @@ export const settings = z.object({
     .pipe(z.array(z.string().regex(/^[A-Za-z_][A-Za-z0-9_-]{0,63}$/)).max(10)),
 })
 
-type Related = Pick<z.output<typeof settings>, 'READ_ORIGIN' | 'MANAGE_ORIGIN' | 'SHORT_ORIGIN' | 'BRAND'> & {
+type Related = Pick<
+  z.output<typeof settings>,
+  'READ_ORIGIN' | 'MANAGE_ORIGIN' | 'SHORT_ORIGIN' | 'BRAND' | 'ADMIN_EMAILS' | 'AUTH_PROVIDERS'
+> & {
   THEME?: unknown
 }
 
@@ -242,6 +277,12 @@ export function checkSettings<T extends Related>(
       code: 'custom',
       path: ['SHORT_ORIGIN'],
       message: 'The short origin must differ from the read and manage origins',
+    })
+  if (value.ADMIN_EMAILS.length && value.AUTH_PROVIDERS.some((p) => p.type === 'oidc' && p.bootstrapAdmin))
+    ctx.addIssue({
+      code: 'custom',
+      path: ['ADMIN_EMAILS'],
+      message: 'ADMIN_EMAILS must be empty when an OIDC provider sets bootstrapAdmin',
     })
   if (value.THEME === undefined && (value.BRAND.logo || value.BRAND.favicon))
     ctx.addIssue({

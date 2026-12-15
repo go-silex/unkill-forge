@@ -16,7 +16,6 @@ let signingKey: CryptoKey
 let publicJwk: JWK
 const kid = 'forge-test-key'
 const loginPath = '/login/team'
-const callbackPath = `${loginPath}/callback`
 const logoutPath = `${loginPath}/backchannel-logout`
 const epoch = () => Math.floor(Date.now() / 1000)
 
@@ -43,8 +42,12 @@ export function mockProvider(
   upstreamError?: string,
   issuer = defaultIssuer,
 ) {
-  const tokenReplies = new Map<string, { id_token: string; access_token: string; challenge: string }>()
+  const tokenReplies = new Map<
+    string,
+    { id_token: string; access_token: string; challenge: string; redirectUri: string }
+  >()
   const profiles = new Map<string, JWTPayload>()
+  const callbackPaths = new WeakMap<URL, string>()
   let serial = 0
   let exchanges = 0
   let requests = 0
@@ -108,7 +111,7 @@ export function mockProvider(
       tokenReplies.delete(code)
       const verifier = new TextEncoder().encode(String(params.get('code_verifier') ?? ''))
       const challenge = base64url.encode(new Uint8Array(await crypto.subtle.digest('SHA-256', verifier)))
-      if (challenge !== reply.challenge || params.get('redirect_uri') !== `${manage}${callbackPath}`) {
+      if (challenge !== reply.challenge || params.get('redirect_uri') !== reply.redirectUri) {
         return Response.json({ error: 'invalid_grant' }, { status: 400 })
       }
       return Response.json({
@@ -135,7 +138,7 @@ export function mockProvider(
   function callback(authorize: URL, params: Record<string, string>) {
     const state = authorize.searchParams.get('state')
     if (!state) throw new Error('Missing OAuth state')
-    const redirect = new URL(callbackPath, manage)
+    const redirect = new URL(callbackPaths.get(authorize) ?? '/login/team/callback', manage)
     redirect.search = new URLSearchParams({ state, ...params }).toString()
     return redirect
   }
@@ -162,31 +165,41 @@ export function mockProvider(
       auth_time: epoch(),
       ...options.token,
     })
-    tokenReplies.set(code, { id_token: idToken, access_token: access, challenge })
+    const redirectUri = new URL(callbackPaths.get(authorize) ?? '/login/team/callback', manage).href
+    tokenReplies.set(code, { id_token: idToken, access_token: access, challenge, redirectUri })
     profiles.set(access, { ...profile, ...options.userinfo })
     return callback(authorize, { code })
   }
 
-  async function begin(b: Browser) {
-    const response = await b.request(loginPath, { headers: navigation })
+  async function begin(b: Browser, providerId = 'team') {
+    const response = await b.request(`/login/${providerId}`, { headers: navigation })
     expect(response.status).toBe(302)
     const authorize = location(response)
     expect(authorize.origin).toBe(issuer)
+    callbackPaths.set(authorize, `/login/${providerId}/callback`)
     return authorize
   }
 
-  async function login(b: Browser, subject: string, options?: IdentityOptions) {
-    return b.request(await issue(await begin(b), subject, options))
+  async function login(b: Browser, subject: string, options?: IdentityOptions, providerId = 'team') {
+    return b.request(await issue(await begin(b, providerId), subject, options))
   }
 
-  async function acceptInvite(b: Browser, link: string, subject: string, options?: IdentityOptions) {
+  async function acceptInvite(
+    b: Browser,
+    link: string,
+    subject: string,
+    options?: IdentityOptions,
+    providerId = 'team',
+  ) {
     const entry = await b.request(link)
     expect(entry.status).toBe(303)
     const context = location(entry).searchParams.get('invite')
     if (!context) throw new Error('Missing invitation context')
-    const start = await b.request(`${loginPath}?invite=${context}`)
+    const start = await b.request(`/login/${providerId}?invite=${context}`)
     expect(start.status).toBe(302)
-    return b.request(await issue(location(start), subject, options))
+    const authorize = location(start)
+    callbackPaths.set(authorize, `/login/${providerId}/callback`)
+    return b.request(await issue(authorize, subject, options))
   }
 
   async function revalidate(b: Browser, subject: string, options?: IdentityOptions) {
@@ -198,9 +211,9 @@ export function mockProvider(
     return b.request(await issue(authorize, subject, options))
   }
 
-  async function signedIn(send: Handle, subject: string, options?: IdentityOptions) {
+  async function signedIn(send: Handle, subject: string, options?: IdentityOptions, providerId = 'team') {
     const b = new Browser(send)
-    const result = await login(b, subject, options)
+    const result = await login(b, subject, options, providerId)
     expect(result.status).toBe(302)
     expect(b.cookie(sessionCookie)).toBeTruthy()
     return b
