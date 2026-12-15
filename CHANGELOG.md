@@ -2,7 +2,10 @@
 
 ## Unreleased
 
-- Instance operators can [move an existing member to another sign-in provider](docs/self-hosting.md#move-a-member-to-another-sign-in-provider) without changing their documents, history or URLs. The member signs in anew and reconnects their MCP clients. Apply D1 migration `0025` before activating the new Worker.
+## v2.24.0 — 2026-12-15
+
+- Instance operators can [move an existing member to another sign-in provider](docs/self-hosting.md#move-a-member-to-another-sign-in-provider) without changing their documents, history or URLs. The member signs in again and reconnects their MCP clients. Matching email addresses never link accounts.
+- **Upgrade:** apply [D1 migration 0025](docs/self-hosting.md#upgrades-maintenance-and-backups) before activating the new Worker. Wait for rollout to finish before moving a member. Upgrading alone does not move anyone.
 
 ## v2.23.0 — 2026-12-14
 
