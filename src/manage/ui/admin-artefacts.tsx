@@ -3,6 +3,7 @@ import { z } from 'zod'
 import type { Runtime } from '../../config'
 import { artefactAccessValues, internalAccessValues } from '../../core/artefact-access'
 import { maxGroupGrants } from '../../core/artefact-grants'
+import { artefactGroupOptions } from '../../core/artefact-group-options'
 import {
   canReadArtefact,
   createShareLink,
@@ -42,6 +43,11 @@ const slug = z
   .max(64)
   .refine((value) => artefactPath(`/a/${value}`)?.slug === value)
 const visibility = z.enum(['private', 'public'])
+const groupChoice = z
+  .string()
+  .transform((value) => value.split(' '))
+  .pipe(z.tuple([z.string().regex(groupSlug), id]))
+  .transform(([group, expectedGroupId]) => ({ group, expectedGroupId }))
 const groupGrants = z
   .string()
   .transform((value) =>
@@ -51,7 +57,7 @@ const groupGrants = z
     }),
   )
   .pipe(z.array(z.tuple([z.string().regex(groupSlug), z.enum(artefactAccessValues)])).max(maxGroupGrants))
-  .transform((grants) => grants.map(([group, access]) => ({ group, access })))
+  .transform((grants) => grants.map(([group, access]) => ({ group, access, existingOnly: true as const })))
 const revision = z
   .string()
   .regex(/^[1-9][0-9]*$/)
@@ -70,10 +76,18 @@ const artefactAction = z.discriminatedUnion('action', [
       visibility,
       internalAccess: z.enum(internalAccessValues),
       groups: groupGrants.optional(),
+      groupChoice: z.union([z.literal(''), groupChoice]).optional(),
+      removeGroup: z.union([z.literal(''), z.string().regex(groupSlug)]).optional(),
+      groupAccess: z.enum(artefactAccessValues).optional(),
       grantSnapshot: z.string().min(1).optional(),
       artefactId: id,
     })
-    .refine(({ groups, grantSnapshot }) => groups === undefined || grantSnapshot !== undefined),
+    .refine(
+      ({ groups, grantSnapshot, groupChoice, groupAccess, removeGroup }) =>
+        (groups === undefined || grantSnapshot !== undefined) &&
+        (!removeGroup || (groups !== undefined && grantSnapshot !== undefined)) &&
+        (!groupChoice || (groups !== undefined && grantSnapshot !== undefined && groupAccess !== undefined)),
+    ),
   z.strictObject({ action: z.literal('revoke-all'), artefactId: id, confirmedCount }),
   z.strictObject({ action: z.literal('transfer'), ...transferFields }),
   z.strictObject({ action: z.literal('restore-revision'), revision, artefactId: id }),
@@ -111,10 +125,11 @@ export function registerArtefactPages(app: Hono<{ Bindings: Runtime }>) {
       const revisionCursor = c.req.query('revisions')
       const artefact = await getArtefactDetails(c.env, actor, currentSlug, fileCursor)
       const query = ownerQuery(c.req.query('ownerQuery'))
-      const [history, previews, eligible] = await Promise.all([
+      const [history, previews, eligible, groupOptions] = await Promise.all([
         listRevisions(c.env, actor, currentSlug, revisionCursor, artefact.id),
         galleryPreviewSlugs(c.env, [currentSlug], actor),
         artefact.canTransfer ? listEligibleOwners(c.env, actor, currentSlug, artefact.id, query) : undefined,
+        artefact.grantSnapshot !== null ? artefactGroupOptions(c.env, actor) : [],
       ])
       const { config } = c.env
       const { detail: labels } = messages(config)
@@ -134,6 +149,7 @@ export function registerArtefactPages(app: Hono<{ Bindings: Runtime }>) {
           filesNext={nextPage(path, artefact.nextCursor, t('nextFiles'), pageParams, 'files')}
           revisionsNext={nextPage(path, history.nextCursor, t('nextRevisions'), pageParams, 'revisions')}
           eligibleOwners={eligible?.owners}
+          groupOptions={groupOptions}
           customKeys={actor.role === 'admin'}
         />,
         {
@@ -180,6 +196,9 @@ export function registerArtefactPages(app: Hono<{ Bindings: Runtime }>) {
         async (input) => {
           switch (input.action) {
             case 'access': {
+              const groups = input.removeGroup
+                ? input.groups?.filter(({ group }) => group !== input.removeGroup)
+                : input.groups
               await setAudience(
                 c.env,
                 actor,
@@ -187,7 +206,10 @@ export function registerArtefactPages(app: Hono<{ Bindings: Runtime }>) {
                 {
                   visibility: input.visibility,
                   internalAccess: input.internalAccess,
-                  groups: input.groups,
+                  groups:
+                    input.groupChoice && groups && input.groupAccess
+                      ? [...groups, { ...input.groupChoice, access: input.groupAccess }]
+                      : groups,
                   grantSnapshot: input.grantSnapshot,
                 },
                 input.artefactId,

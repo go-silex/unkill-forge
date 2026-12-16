@@ -73,7 +73,7 @@ it('gives an external group reader precisely its private artefact and keeps exis
   expect(ownerPage).toContain('Secret link label')
   const guestPage = await page(guest.browser, detail(slug))
   expect(guestPage).toContain(`href="${canonical(slug)}"`)
-  expect(guestPage).toContain('<code>partner-review</code> · Reader')
+  expect(guestPage).toContain('<code>partner-review</code> · Uncategorized · Reader')
   expect(guestPage).toContain('1 active share link')
   expect(guestPage).toContain('<dt>Your access</dt><dd>Reader</dd>')
   expect(guestPage).toContain('<dt>Internal access</dt><dd>None</dd>')
@@ -172,8 +172,7 @@ it('gives an external group reader precisely its private artefact and keeps exis
     groups: 'other-review reader\nunknown-group reader',
     grantSnapshot: await grantSnapshot(),
   })
-  expect(invalid.status).toBe(303)
-  expect(await page(owner, location(invalid))).toContain('The action has invalid values.')
+  expect(invalid.status).toBe(400)
   expect(await own('get_artefact', { slug })).toMatchObject({
     visibility: 'private',
     audience: {
@@ -204,7 +203,14 @@ it('gives an external group reader precisely its private artefact and keeps exis
   expect(listed(await page(owner, catalogue('visibility=shared')))).toEqual([hidden, slug])
   expectEntryBody(await (await send(share.url)).text(), content)
   const partnerGrant = 'partner-review reader'
-  expect((await setAccess({ groups: partnerGrant, grantSnapshot: await grantSnapshot() })).status).toBe(303)
+  const grantPartner = async (groupId: string) =>
+    setAccess({
+      groups: '',
+      groupChoice: `partner-review ${groupId}`,
+      groupAccess: 'reader',
+      grantSnapshot: await grantSnapshot(),
+    })
+  expect((await grantPartner(partners.groupId)).status).toBe(303)
   await checkGuest(true)
 
   const staleSnapshot = await grantSnapshot()
@@ -225,7 +231,7 @@ it('gives an external group reader precisely its private artefact and keeps exis
   await checkGuest(false)
   expect(listed(await page(guest.browser, catalogue('visibility=groups')))).toEqual([])
   expectEntryBody(await (await send(share.url)).text(), content)
-  expect((await setAccess({ groups: partnerGrant, grantSnapshot: await grantSnapshot() })).status).toBe(303)
+  expect((await grantPartner(replacement.groupId)).status).toBe(303)
   await checkGuest(true)
 })
 

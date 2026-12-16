@@ -8,6 +8,7 @@ import { type AdminTranslate, messages } from '../../i18n'
 import { audienceLabel } from './artefact-labels'
 import { catalogueLabels } from './catalogue-labels'
 import { catalogueViewPath } from './catalogue-view'
+import { groupKindLabel } from './group-labels'
 
 export function CatalogueControls({
   path,
@@ -160,7 +161,7 @@ export function CatalogueControls({
                   </label>
                 )
               })}
-              {!!options.families.length && (!!options.groups.length || !!group) && (
+              {(!!options.groups.length || !!group) && (
                 <label>
                   {labels.groups.title}
                   <select name="group">
@@ -172,13 +173,20 @@ export function CatalogueControls({
                         {labels.groups.unavailableFilter}
                       </option>
                     )}
-                    {options.groups.map(({ slug, name, count }) => (
-                      <option value={slug} selected={slug === group} title={slug}>
-                        {name}
-                        {groupNames?.get(name)?.length === 1 ? '' : ` (${slug})`}
-                        {counts ? ` (${number.format(count)})` : ''}
-                      </option>
-                    ))}
+                    {Array.from(
+                      Map.groupBy(options.groups, ({ kind }) => kind),
+                      ([kind, groups]) => (
+                        <optgroup label={groupKindLabel(config, kind)}>
+                          {groups.map(({ slug, name, count }) => (
+                            <option value={slug} selected={slug === group} title={slug}>
+                              {name}
+                              {groupNames?.get(name)?.length === 1 ? '' : ` (${slug})`}
+                              {counts ? ` (${number.format(count)})` : ''}
+                            </option>
+                          ))}
+                        </optgroup>
+                      ),
+                    )}
                   </select>
                 </label>
               )}

@@ -14,7 +14,16 @@ export { type GroupDetails, getGroupDetails, getManageableGroup } from './groups
 export { groupSlug }
 
 type GroupRow = { slug: string; name: string; affiliation: Affiliation; synced: number }
-type ManagedRow = GroupRow & { id: string; memberCount: number; manageable: number }
+type ManagedRow = GroupRow & {
+  id: string
+  memberCount: number
+  manageable: number
+  provider: string | null
+  kind: string | null
+  status: GroupStatus
+  binding: string | null
+}
+type ManagedBinding = DirectoryGroupKey & { lastSyncedAt: number }
 export type InviteGroupChoice = Pick<ManagedRow, 'id' | 'name' | 'affiliation'>
 
 const slugCursor = z.string().regex(groupSlug)
@@ -29,7 +38,15 @@ const listCursor = z.tuple([
     z.string().max(256).nullable(),
   ]),
 ])
-const managedCursor = z.tuple([slugCursor])
+const managedCursor = z.tuple([
+  slugCursor,
+  z.tuple([
+    z.boolean(),
+    z.string().max(32).nullable(),
+    z.enum(['internal', 'external']).nullable(),
+    z.enum(groupStatusValues),
+  ]),
+])
 const internal = activeInternalSql('?1')
 const admin = groupAdminSql('?1')
 const manager = groupManagerSql('g', '?1')
@@ -49,13 +66,21 @@ const listInternal = [
   ORDER BY g.slug LIMIT ?9`,
 ].join(' ')
 const listVisible = [
-  'SELECT g.id, g.slug, g.name, g.affiliation, g.provider IS NOT NULL AS synced,',
+  `SELECT g.id, g.slug, g.name, g.affiliation, g.provider, g.kind, g.status, g.provider IS NOT NULL AS synced,
+  CASE WHEN b.group_id IS NOT NULL THEN json_object('source', b.source_id, 'externalType', b.external_type,
+    'externalId', b.external_id, 'lastSyncedAt', b.last_synced_at) END AS binding,`,
   canManage,
   `AS manageable, (SELECT count(*) FROM group_members gm JOIN members m ON m.id = gm.member_id
     WHERE gm.group_id = g.id AND m.status = 'active' AND m.affiliation = g.affiliation) AS memberCount
-  FROM groups g WHERE g.slug > ?2 AND`,
+  FROM groups g LEFT JOIN group_bindings b ON b.group_id = g.id WHERE g.slug > ?2
+    AND (?3 = 0 OR g.kind IS ?4) AND (?5 IS NULL OR g.affiliation = ?5) AND g.status = ?6 AND`,
   visibleGroupSql('g', '?1'),
-  'ORDER BY g.slug LIMIT ?3',
+  'ORDER BY g.slug LIMIT ?7',
+].join(' ')
+const visibleKinds = [
+  'SELECT DISTINCT g.kind FROM groups g WHERE',
+  visibleGroupSql('g', '?1'),
+  'ORDER BY g.kind',
 ].join(' ')
 const probeManager = [
   'SELECT 1 FROM group_managers gm JOIN groups g ON g.id = gm.group_id WHERE gm.member_id = ?1 AND',
@@ -126,20 +151,37 @@ export async function listGroups(
   }
 }
 
-export async function listManagedGroups(db: D1Database, actorId: string, cursor?: string) {
-  const after = cursor === undefined ? null : decodeCursor(cursor, managedCursor)[0]
-  const [authority, { results }] = await db.batch<ManagedRow>([
+export async function listManagedGroups(
+  db: D1Database,
+  actorId: string,
+  cursor?: string,
+  {
+    kind,
+    affiliation,
+    status = 'active',
+  }: { kind?: string | null; affiliation?: Affiliation; status?: GroupStatus } = {},
+) {
+  const filters = [kind !== undefined, kind ?? null, affiliation ?? null, status] as const
+  const after = cursor === undefined ? null : decodeCursor(cursor, managedCursor)
+  if (after?.[1].some((value, index) => value !== filters[index]))
+    throw new ArtefactError('invalid_input', 'Cursor belongs to different filters')
+  const [authority, { results }, kinds] = await db.batch<ManagedRow>([
     db.prepare(checkAdmin).bind(actorId),
-    db.prepare(listVisible).bind(actorId, after ?? '', adminPageSize + 1),
+    db
+      .prepare(listVisible)
+      .bind(actorId, after?.[0] ?? '', Number(filters[0]), ...filters.slice(1), adminPageSize + 1),
+    db.prepare(visibleKinds).bind(actorId),
   ])
   const last = trimLookahead(results, adminPageSize)
   return {
-    groups: results.map(({ synced, manageable, ...row }) => ({
+    groups: results.map(({ synced, manageable, binding, ...row }) => ({
       ...row,
       synced: !!synced,
       manageable: !!manageable,
+      binding: binding === null ? null : (JSON.parse(binding) as ManagedBinding),
     })),
-    nextCursor: last ? base64url.encode(JSON.stringify([last.slug])) : undefined,
+    kinds: kinds.results.map(({ kind }) => kind),
+    nextCursor: last ? base64url.encode(JSON.stringify([last.slug, filters])) : undefined,
     canCreate: authority.results.length > 0,
   }
 }

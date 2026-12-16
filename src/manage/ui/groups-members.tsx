@@ -2,8 +2,10 @@ import type { Config } from '../../config'
 import type { GroupDetails } from '../../core/groups'
 import type { GroupInviteRow } from '../../core/invites'
 import { messages } from '../../i18n'
+import { groupKindLabel, groupLabels, groupSourceLabel } from './group-labels'
+import { GroupBindingControls, GroupBindingDetails } from './groups-binding-view'
 import { GroupInvites } from './groups-invites'
-import { Action, Avatar, Fold, pageLink, Table } from './page'
+import { Action, Avatar, Badge, Fold, pageLink, Table } from './page'
 
 export function GroupNameField({ config, value }: { config: Config; value?: string }) {
   return (
@@ -12,11 +14,6 @@ export function GroupNameField({ config, value }: { config: Config; value?: stri
       <input type="text" name="name" value={value} maxlength={100} required />
     </label>
   )
-}
-
-export function GroupSource({ config, synced }: { config: Config; synced: boolean }) {
-  const { groups } = messages(config)
-  return synced ? groups.synced : groups.manual
 }
 
 type GroupCursors = {
@@ -118,6 +115,7 @@ export function GroupDetailsView({
   cursors: GroupCursors
 }) {
   const t = messages(config)
+  const copy = groupLabels(config)
   const fields = { groupId: group.id }
   const synced = group.provider !== null
   const next = (key: keyof GroupCursors, cursor: string | undefined, fragment: string, label: string) => {
@@ -139,17 +137,19 @@ export function GroupDetailsView({
         <dd>{t.affiliations[group.affiliation]}</dd>
         <dt>{t.groups.source}</dt>
         <dd>
-          <GroupSource config={config} synced={synced} />
+          <Badge variant="muted">{groupSourceLabel(config, group.provider)}</Badge>
         </dd>
-        {synced && (
-          <>
-            <dt>{t.groups.provider}</dt>
-            <dd>
-              <code>{group.provider}</code>
-            </dd>
-          </>
-        )}
+        <dt>{copy.kind}</dt>
+        <dd>
+          <Badge variant="muted">{groupKindLabel(config, group.kind)}</Badge>
+        </dd>
+        <dt>{copy.status}</dt>
+        <dd>
+          <Badge variant={group.status === 'archived' ? 'warn' : 'ok'}>{copy[group.status]}</Badge>
+        </dd>
+        <GroupBindingDetails config={config} group={group} />
       </dl>
+      <GroupBindingControls config={config} group={group} path={path} />
       {group.canAdminister && !synced && (
         <div class="forge-toolbar">
           <Action

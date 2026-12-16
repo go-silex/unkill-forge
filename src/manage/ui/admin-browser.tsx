@@ -1,6 +1,7 @@
 import type { z } from 'zod'
 import { requireMember } from '../../core/artefact-access'
 import { ArtefactError } from '../../core/artefact-error'
+import { GroupGrantWriteError } from '../../core/artefact-grants'
 import { AccessConfirmationError } from '../../core/artefacts'
 import type { BrowserSession, Member } from '../../core/index'
 import { readForm } from '../../http'
@@ -87,6 +88,7 @@ export async function runAction<S extends z.ZodType>(
     }
     if (
       !(error instanceof ArtefactError) ||
+      error instanceof GroupGrantWriteError ||
       error.code === 'forbidden' ||
       (detail && error.code === 'not_found')
     )

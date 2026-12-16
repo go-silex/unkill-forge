@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Manage can filter groups by kind, affiliation and status, and mark archived grants as inactive. Administrators can inspect directory bindings, edit synced group slugs and link or unlink groups. Operators can disable manual group creation.
 - MCP clients can filter groups by kind, status or directory binding, and grant artefact access by group slug or external binding.
 - **Upgrade:** apply D1 migration 0027 before deploying the Worker, and remove `groupsClaim` from `AUTH_PROVIDERS`. Existing memberships and grants are preserved, but OIDC sign-in no longer updates group memberships. Review those memberships before relying on them for access.
 

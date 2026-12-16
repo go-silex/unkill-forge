@@ -5,7 +5,7 @@ import { linkGroup, rekeyGroup, unlinkGroup } from '../src/core/group-bindings'
 import { changeGroup } from '../src/core/groups-changes'
 import { createInvite } from '../src/core/invites'
 import { addMember, createGroup, groupChange, groupFixture, groupsPath, page } from './groups-helpers'
-import { configuredEnv, setupStorage } from './http'
+import { configuredEnv, formValue, location, provider, read, setupStorage } from './http'
 import { setupOidc } from './oidc'
 
 setupStorage()
@@ -154,16 +154,115 @@ it('rejects membership and invitations for an archived manual group', async () =
   expect(html).not.toContain('value="create-invite"')
 })
 
-it('hides and rejects manual creation when disabled', async () => {
-  const { owner } = await groupFixture({ ALLOW_MANUAL_GROUPS: 'false' })
-  expect(await page(owner, groupsPath)).not.toContain('value="create"')
+it('manages directory bindings through confirmed forms and rejects stale identities', async () => {
+  const fixture = await groupFixture({
+    AUTH_PROVIDERS: JSON.stringify([
+      { ...provider, hostedDomains: ['example.com'], autoJoin: false, directorySync: true },
+    ]),
+    DIRECTORY_TEAM_TOKEN: 'a'.repeat(32),
+  })
+  const group = await createGroup(fixture.owner, 'ui-binding', 'UI binding')
+  const other = await createGroup(fixture.owner, 'ui-other', 'UI other')
+  const html = await page(fixture.owner, group.path)
+  expect(html).toContain('Linking immediately removes members')
+  const link = { action: 'link-directory', groupId: group.groupId, bindingVersion: '', ...source }
+  expect(
+    (await fixture.owner.post(group.path, link, 'https://manage.forge.example.evil.example')).status,
+  ).toBe(403)
+  expect((await fixture.owner.post(group.path, { ...link, externalType: 'INVALID' })).status).toBe(400)
+  expect((await fixture.owner.post(group.path, link)).status).toBe(303)
+  expect((await fixture.owner.post(other.path, { ...link, groupId: other.groupId })).status).toBe(409)
+  const synced = await page(fixture.owner, group.path)
+  expect(synced).toContain('unit-1')
+  expect(synced).toContain('Last synced')
+  expect(synced).not.toContain('value="add-member"')
+  const french = await fixture.owner.request(group.path, { headers: { 'Accept-Language': 'fr' } })
+  expect(french.status).toBe(200)
+  expect(await french.text()).toContain('Dernière synchronisation')
+  const version = formValue(synced, 'bindingVersion')
+  const snapshot = { groupId: group.groupId, bindingVersion: version, ...source }
+  expect(
+    (await fixture.owner.post(group.path, { ...snapshot, action: 'unlink-directory' }, read)).status,
+  ).toBe(403)
   expect(
     (
-      await owner.post(groupsPath, {
-        action: 'create',
-        slug: 'blocked',
-        name: 'Blocked',
-        affiliation: 'internal',
+      await fixture.owner.request(group.path, {
+        method: 'POST',
+        body: new URLSearchParams({ ...snapshot, action: 'rekey-directory', slug: 'no-origin' }),
+      })
+    ).status,
+  ).toBe(403)
+  await db
+    .prepare('UPDATE group_bindings SET last_synced_at = last_synced_at + 1 WHERE group_id = ?')
+    .bind(group.groupId)
+    .run()
+  expect(
+    (await fixture.owner.post(group.path, { ...snapshot, action: 'rekey-directory', slug: 'ui-other' }))
+      .status,
+  ).toBe(409)
+  expect(
+    (await fixture.owner.post(group.path, { ...snapshot, action: 'rekey-directory', slug: 'INVALID' }))
+      .status,
+  ).toBe(400)
+  const renamed = await fixture.owner.post(group.path, {
+    ...snapshot,
+    action: 'rekey-directory',
+    slug: 'ui-renamed',
+  })
+  expect(renamed.status).toBe(303)
+  expect(location(renamed).pathname).toBe('/groups/ui-renamed')
+  const path = '/groups/ui-renamed'
+  expect((await fixture.owner.post(path, { ...snapshot, action: 'unlink-directory' })).status).toBe(409)
+  const renamedSnapshot = {
+    ...snapshot,
+    bindingVersion: formValue(await page(fixture.owner, path), 'bindingVersion'),
+  }
+  expect((await fixture.owner.post(path, { ...renamedSnapshot, action: 'unlink-directory' })).status).toBe(
+    303,
+  )
+  const unlinked = await page(fixture.owner, path)
+  const nextVersion = formValue(unlinked, 'bindingVersion')
+  expect((await fixture.owner.post(path, { ...link, bindingVersion: nextVersion })).status).toBe(303)
+  expect((await fixture.owner.post(path, { ...renamedSnapshot, action: 'unlink-directory' })).status).toBe(
+    409,
+  )
+  expect(
+    (await fixture.owner.post(path, { ...renamedSnapshot, action: 'rekey-directory', slug: 'stale-slug' }))
+      .status,
+  ).toBe(409)
+  expect(
+    await db.prepare('SELECT provider FROM groups WHERE id = ?').bind(group.groupId).first('provider'),
+  ).toBe('team')
+  const current = formValue(await page(fixture.owner, path), 'bindingVersion')
+  const removed = await fixture.owner.post(path, {
+    ...snapshot,
+    bindingVersion: current,
+    action: 'unlink-directory',
+  })
+  expect(removed.status).toBe(303)
+  expect(
+    await db.prepare('SELECT provider FROM groups WHERE id = ?').bind(group.groupId).first('provider'),
+  ).toBeNull()
+})
+
+it('does not expose binding controls to a group manager', async () => {
+  const fixture = await groupFixture({
+    AUTH_PROVIDERS: JSON.stringify([
+      { ...provider, hostedDomains: ['example.com'], autoJoin: false, directorySync: true },
+    ]),
+    DIRECTORY_TEAM_TOKEN: 'a'.repeat(32),
+  })
+  const manager = await addMember(fixture, 'binding-manager')
+  const group = await createGroup(fixture.owner, 'managed-binding', 'Managed binding')
+  await groupChange(fixture.owner, group, 'add-manager', { memberId: manager.id })
+  expect(await page(manager.browser, group.path)).not.toContain('value="link-directory"')
+  expect(
+    (
+      await manager.browser.post(group.path, {
+        action: 'link-directory',
+        groupId: group.groupId,
+        bindingVersion: '',
+        ...source,
       })
     ).status,
   ).toBe(403)
