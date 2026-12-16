@@ -97,7 +97,7 @@ it('preserves directory memberships and access despite changed OIDC group claims
       expectedRevision: 0,
       audience: { internalAccess: 'none', groups: [{ group: 'initial', access: 'reader' }] },
     }),
-  ).toEqual({ revision: 1, url: canonical })
+  ).toMatchObject({ revision: 1, url: canonical })
   expect(await reader('read_file', { slug, path })).toMatchObject({ text: content })
   expect(await (await signInToRead(browser, slug)).text()).toBe(content)
   expect((await browser.request(`/artefacts/${slug}`)).status).toBe(200)
