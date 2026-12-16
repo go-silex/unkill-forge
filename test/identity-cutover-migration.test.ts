@@ -102,7 +102,6 @@ it('replays a previously approved pending snapshot and preserves retirement afte
       expiresAt: now + 60_000,
       adminEmails: [],
       affiliation: 'internal',
-      groups: null,
       autoJoin: true,
       accessRequests: true,
     })

@@ -1,5 +1,5 @@
 import type { Affiliation } from '../../core'
-import type { ProviderMembership } from '../../core/provider-membership'
+import type { ProviderAffiliation } from '../../core/provider-affiliation'
 import type { ProviderSettings } from '../../settings'
 
 type OidcSettings = Extract<ProviderSettings, { type: 'oidc' }>
@@ -32,7 +32,7 @@ export function providerClaims(
   payload: Record<string, unknown>,
   userInfo: Record<string, unknown>,
   verifiedEmail: string | null,
-): ProviderMembership & { workspaceAdmin?: { email: string; hd: string } } {
+): ProviderAffiliation & { workspaceAdmin?: { email: string; hd: string } } {
   for (const [claim, expected] of Object.entries(provider.requireClaims ?? {})) {
     if (
       !Object.hasOwn(payload, claim) ||
@@ -62,7 +62,7 @@ export function providerClaims(
     )
       throw new IdentityDenied('workspace_admin')
     // Nomination sets the initial role, not the member's continuing affiliation.
-    return { affiliation: null, groups: null, workspaceAdmin }
+    return { affiliation: null, workspaceAdmin }
   }
   const rule = provider.internal
   let affiliation: Affiliation | null = null
@@ -77,10 +77,5 @@ export function providerClaims(
     if (domain && rule.domains.includes(domain.toLowerCase())) affiliation = 'internal'
   }
 
-  const claim = provider.groupsClaim
-  if (claim === undefined) return { affiliation, groups: null }
-  const values = Object.hasOwn(userInfo, claim) ? userInfo[claim] : undefined
-  if (!Array.isArray(values)) return { affiliation, groups: [] }
-  if (values.length > 200) throw new IdentityDenied(`required_claim:${claim}`)
-  return { affiliation, groups: values.filter((value): value is string => typeof value === 'string') }
+  return { affiliation }
 }

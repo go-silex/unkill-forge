@@ -2,7 +2,7 @@ import { base64url } from 'jose'
 import type { Provider } from '../config'
 import { auditChange } from './audit'
 import { denyExternalAdmin } from './external-admin'
-import { applyProviderMembership, type ProviderMembership } from './provider-membership'
+import { applyProviderAffiliation, type ProviderAffiliation } from './provider-affiliation'
 
 export { auditChange } from './audit'
 
@@ -138,7 +138,7 @@ export function sessionIsFresh(provider: Provider, session: BrowserSession, now:
 export async function revalidateSession(
   db: D1Database,
   session: Pick<BrowserSession, 'idHash' | 'provider' | 'subject' | 'sid'> &
-    ProviderMembership & { now: number; flowCreatedAt: number; accessRequests: boolean },
+    ProviderAffiliation & { now: number; flowCreatedAt: number; accessRequests: boolean },
 ): Promise<'revalidated' | 'claim-denied' | 'stale'> {
   const { idHash, provider, subject, sid, now, flowCreatedAt } = session
   const proof = crypto.randomUUID()
@@ -175,7 +175,7 @@ export async function revalidateSession(
       .prepare(`INSERT INTO audit_log (id, at, member_id, action, detail_json)
       SELECT ?, ?, member_id, 'session.revalidate', '{}' FROM sessions WHERE id_hash = ? AND changes() = 1`)
       .bind(proof, now, idHash),
-    ...applyProviderMembership(db, proof, provider, session, now),
+    ...applyProviderAffiliation(db, proof, provider, session, now),
     db
       .prepare(
         'UPDATE identities SET last_login_at = ? WHERE member_id = (SELECT member_id FROM audit_log WHERE id = ?)',

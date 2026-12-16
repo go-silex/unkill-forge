@@ -10,7 +10,6 @@ import {
   hasManagedGroups,
   listManagedGroups,
 } from '../../core/groups'
-import { supportsGroupSync } from '../../core/groups-changes'
 import { createGroupInvite, inviteKey, listGroupInvites, revokeGroupInvite } from '../../core/invites'
 import { readForm } from '../../http'
 import { messages } from '../../i18n'
@@ -35,7 +34,6 @@ const createAction = z.strictObject({
   slug: z.string().regex(groupSlug),
   name,
   affiliation: z.enum(['internal', 'external']),
-  provider: z.string().optional(),
 })
 const detailAction = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('rename'), groupId: id, name }),
@@ -67,7 +65,6 @@ groupPages.get(
     const { groups, nextCursor, canCreate } = await listManagedGroups(db, actor.id, c.req.query('cursor'))
     if (actor.affiliation === 'external' && !groups.length && !(await hasManagedGroups(db, actor.id)))
       return groupError(c, 403)
-    const syncProviders = canCreate ? config.providers.filter(supportsGroupSync) : []
     return page(
       c,
       session,
@@ -113,7 +110,7 @@ groupPages.get(
       </>,
       {
         lead: t.groups.lead,
-        actions: canCreate && (
+        actions: canCreate && config.allowManualGroups && (
           <Action
             action="create"
             path={groupsPath}
@@ -127,19 +124,6 @@ groupPages.get(
               <input type="text" name="slug" maxlength={64} required />
             </label>
             <AffiliationSelect config={config} />
-            {syncProviders.length > 0 && (
-              <label>
-                {t.groups.source}
-                <select name="provider">
-                  <option value="">{t.groups.manual}</option>
-                  {syncProviders.map(({ id, label }) => (
-                    <option key={id} value={id}>
-                      {t.groups.syncedFrom(label)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
           </Action>
         ),
       },
@@ -157,14 +141,9 @@ groupPages.post(
       env: { DB: db },
       config,
     } = c.env
-    const { slug, name, affiliation, provider } = parsed.data
-    const result = await createGroup(
-      db,
-      actor.id,
-      { slug, name, affiliation, provider: provider || null },
-      config.providers,
-      Date.now(),
-    )
+    if (!config.allowManualGroups) return groupError(c, 403)
+    const { slug, name, affiliation } = parsed.data
+    const result = await createGroup(db, actor.id, { slug, name, affiliation }, Date.now())
     if (result === 'invalid') return groupError(c, 400)
     const t = messages(config)
     const recorded = result === 'created'
@@ -231,7 +210,7 @@ groupPages.post(
     const synced = group.provider !== null
     if (action === 'create-invite' || action === 'revoke-invite' || action === 'remove-member') {
       if (synced) return groupError(c, 403)
-    } else if (!group.canAdminister || (synced && action !== 'rename' && action !== 'delete')) {
+    } else if (!group.canAdminister || synced) {
       return groupError(c, 403)
     }
     if (action === 'create-invite') {

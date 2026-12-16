@@ -40,7 +40,7 @@ export function accessRankSql(artefact: string, memberId: string): string {
       COALESCE((SELECT MAX(CASE WHEN access_member.affiliation = 'external' THEN 1 ELSE ${rankSql('ag.access')} END)
         FROM artefact_grants ag
         CROSS JOIN group_members gm ON gm.group_id = ag.group_id AND gm.member_id = access_member.id
-        JOIN groups g ON g.id = ag.group_id AND g.affiliation = access_member.affiliation
+        JOIN groups g ON g.id = ag.group_id AND g.affiliation = access_member.affiliation AND g.status = 'active'
         WHERE ag.artefact_id = ${artefact}.id), 0)
     ) END FROM members access_member WHERE access_member.id = ${memberId} AND access_member.status = 'active'), 0)`
 }

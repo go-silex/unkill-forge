@@ -9,6 +9,7 @@ type GroupMetadata = {
   name: string
   affiliation: Affiliation
   provider: string | null
+  status: 'active' | 'archived'
   canAdminister: boolean
 }
 type GroupRow = Omit<GroupMetadata, 'canAdminister'> & {
@@ -34,7 +35,7 @@ const personPage = "AND m.status = 'active' AND m.id > ?3 ORDER BY m.id LIMIT ?4
 const managerAffiliation = managerAffiliationSql('g', 'm')
 
 const header = [
-  'SELECT g.id, g.slug, g.name, g.affiliation, g.provider,',
+  'SELECT g.id, g.slug, g.name, g.affiliation, g.provider, g.status,',
   admin,
   'AS canAdminister FROM groups g WHERE',
   detailGroup,

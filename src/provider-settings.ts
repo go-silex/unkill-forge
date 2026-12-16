@@ -5,7 +5,7 @@ const issuer = z.url({ protocol: /^https$/ }).refine((value) => {
   return url !== null && !url.username && !url.password && !url.search && !url.hash
 }, 'Expected an HTTPS issuer URL without credentials, query or fragment')
 const providerBase = {
-  id: z.string().regex(/^[a-z0-9][a-z0-9_-]*$/),
+  id: z.string().regex(/^[a-z0-9][a-z0-9_-]*$(?![\s\S])/),
   label: z.string().trim().min(1),
   clientId: z.string().min(1),
   sessionMaxHours: z.number().positive().max(8_760).default(8),
@@ -48,7 +48,7 @@ export const providersSchema = z
         hostedDomains: z.array(z.string().min(1)).min(1).optional(),
         autoJoin: z.boolean().default(false),
         internal: internalRule.optional(),
-        groupsClaim: claimName.optional(),
+        directorySync: z.boolean().default(false),
         accessRequests: z.boolean().default(true),
         revalidateAfterMinutes: z.union([z.literal(0), z.number().min(1)]).default(15),
         backchannelLogout: z.boolean().default(true),
@@ -70,6 +70,18 @@ export const providersSchema = z
         })
       names.add(name)
       if (provider.type !== 'oidc') continue
+      if (provider.directorySync && provider.id.length > 64)
+        ctx.addIssue({
+          code: 'custom',
+          path: [index, 'id'],
+          message: 'Directory source ID must be at most 64 characters',
+        })
+      if (provider.directorySync && (provider.bootstrapAdmin || provider.workspaceAdmins))
+        ctx.addIssue({
+          code: 'custom',
+          path: [index, 'directorySync'],
+          message: 'directorySync is not allowed on administrator bootstrap providers',
+        })
       if (provider.workspaceAdmins) {
         const emails = new Set<string>()
         for (const [adminIndex, admin] of provider.workspaceAdmins.entries()) {
@@ -89,7 +101,7 @@ export const providersSchema = z
           provider.accessRequests ||
           provider.bootstrapAdmin ||
           provider.internal !== undefined ||
-          provider.groupsClaim !== undefined
+          provider.directorySync
         )
           ctx.addIssue({
             code: 'custom',
@@ -126,7 +138,15 @@ export const providersSchema = z
     }
   })
 export type ProviderSettings = z.output<typeof providersSchema>[number]
+function normalizedProviderId(id: string) {
+  return id.toUpperCase().replaceAll(/[^A-Z0-9]/g, '_')
+}
+
 // The Worker secret that holds a provider's client secret.
 export function providerSecretName(id: string) {
-  return `AUTH_${id.toUpperCase().replaceAll(/[^A-Z0-9]/g, '_')}_CLIENT_SECRET`
+  return `AUTH_${normalizedProviderId(id)}_CLIENT_SECRET`
+}
+
+export function directoryTokenSecretName(id: string) {
+  return `DIRECTORY_${normalizedProviderId(id)}_TOKEN`
 }

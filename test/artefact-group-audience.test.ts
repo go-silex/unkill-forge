@@ -2,7 +2,7 @@ import { env } from 'cloudflare:test'
 import { expect, it } from 'vitest'
 import type { Env } from '../src/config'
 import { apiAccess, forgeTools } from './audience-fixtures'
-import { createGroup, groupFixture } from './groups-helpers'
+import { addMember, createGroup, groupChange, groupFixture } from './groups-helpers'
 import { admin, expectEntryBody, read, runtime, setupStorage } from './http'
 import { mockProvider, setupOidc } from './oidc'
 
@@ -86,6 +86,46 @@ it('bounds opt-in grants and rejects malformed, repeated, unknown or overpowered
     ]),
   )
   expect(results).toHaveLength(3)
+})
+
+it('preserves historical archived grants but refuses new or changed access in every audience write', async () => {
+  const fixture = await groupFixture()
+  const { send, owner } = fixture
+  const reader = await addMember(fixture, 'reviewer', 'internal')
+  const group = await createGroup(owner, 'review-team', 'Review team', 'internal')
+  await groupChange(owner, group, 'add-member', { memberId: reader.id })
+  const own = forgeTools(send, await apiAccess(owner))
+  const slug = 'document-under-review'
+  const newSlug = 'other-review-document'
+  const groups = [{ group: 'review-team', access: 'reader' }]
+  const audience = { internalAccess: 'none', groups }
+  const input = {
+    slug,
+    mode: 'replace',
+    files: [{ path: 'index.html', content: 'Review document' }],
+    expectedRevision: 0,
+  }
+  expect(await own('publish', { ...input, audience })).toMatchObject({ revision: 1 })
+  expect(await own('publish', { ...input, slug: newSlug })).toMatchObject({ revision: 1 })
+  const viewer = forgeTools(send, await apiAccess(reader.browser))
+  expect(await viewer('read_file', { slug, path: 'index.html' })).toMatchObject({ text: 'Review document' })
+  await db.prepare("UPDATE groups SET status = 'archived' WHERE id = ?").bind(group.groupId).run()
+  expect(await viewer('read_file', { slug, path: 'index.html' })).toMatchObject({ error: 'not_found' })
+
+  expect(await own('set_audience', { slug, groups })).toEqual(audience)
+  expect(
+    await own('set_audience', { slug, groups: [{ group: 'review-team', access: 'editor' }] }),
+  ).toMatchObject({ error: 'invalid_input' })
+  expect(await own('set_audience', { slug: newSlug, groups })).toMatchObject({ error: 'invalid_input' })
+  expect(await own('publish', { ...input, slug: newSlug, expectedRevision: 1, audience })).toMatchObject({
+    error: 'invalid_input',
+  })
+  expect(await own('get_artefact', { slug: newSlug })).toMatchObject({
+    revision: 1,
+    audience: { internalAccess: 'editor', groups: [] },
+  })
+  expect(await own('get_artefact', { slug })).toMatchObject({ revision: 1, audience })
+  expect(await own('set_audience', { slug, groups: [] })).toEqual({ internalAccess: 'none', groups: [] })
 })
 
 it('keeps the previous audience until a revision commits and audits only successful changes', async () => {
