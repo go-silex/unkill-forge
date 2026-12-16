@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v2.27.0 — 2026-12-16
+
 - Human administrators can change an active robot's role in **Bots and API tokens**. A role change revokes its existing tokens and requires fresh upload receipts. An Admin robot has full Forge permissions through MCP; Forge still requires at least one active human Admin.
 - [Directory Sync](docs/self-hosting.md#directory-sync) provisions and offboards members, synchronizes groups and memberships, and compares directory records with Forge without waiting for browser sign-in. Each source uses its own rotatable bearer secret. OIDC still authenticates members and denies admins declared external.
 - Manage filters groups by kind, affiliation and status, and marks archived grants inactive. Admins can inspect directory bindings, edit provider-owned group slugs, and link or unlink groups. Linking or unlinking clears the membership but preserves grants. Operators can disable manual group creation.
