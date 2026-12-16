@@ -68,16 +68,24 @@ export function GroupBindingControls({ config, group, path }: Props & { path: st
         </label>
         <label>
           {fr ? 'Identifiant externe' : 'External ID'}
-          <input name="externalId" maxlength={256} required />
+          <textarea name="externalId" rows={1} required />
         </label>
       </Action>
     )
   }
   const expected = {
-    ...fields,
-    source: group.provider,
-    externalType: group.binding?.externalType ?? '',
-    externalId: group.binding?.externalId ?? '',
+    groupId: group.id,
+    bindingSnapshot: JSON.stringify({
+      version: group.bindingVersion,
+      provider: group.provider,
+      binding: group.binding
+        ? {
+            source: group.binding.source,
+            externalType: group.binding.externalType,
+            externalId: group.binding.externalId,
+          }
+        : null,
+    }),
   }
   const unlink = fr ? 'Détacher de la source' : 'Unlink from source'
   const rekey = fr ? 'Modifier le slug' : 'Edit slug'
