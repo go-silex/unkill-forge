@@ -4,6 +4,7 @@ import { expect, it, vi } from 'vitest'
 import {
   admin,
   type Browser,
+  botTokenContext,
   createdBotId,
   flashNavigation,
   location,
@@ -40,7 +41,12 @@ async function createBot(owner: Browser, name: string) {
 }
 
 async function mint(owner: Browser, id: string) {
-  const response = await owner.post(bots, { action: 'token', id, name: 'Flash test token' })
+  const response = await owner.post(bots, {
+    action: 'token',
+    id,
+    name: 'Flash test token',
+    ...(await botTokenContext(id)),
+  })
   expect(response.status).toBe(303)
   const destination = location(response)
   expect(destination.pathname).toBe(bots)

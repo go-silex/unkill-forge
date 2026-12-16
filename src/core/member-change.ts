@@ -1,4 +1,4 @@
-import type { Affiliation, Member, Role } from './index'
+import type { Affiliation, BrowserSession, Member, Role } from './index'
 import { resetMemberCredentials } from './member-credentials'
 
 export type MemberChange = 'admit' | 'role' | 'affiliation' | 'remove' | 'reinstate'
@@ -14,6 +14,7 @@ export async function applyMemberChange(
   role?: Role,
   affiliation?: Affiliation,
   githubProviders: readonly string[] = [],
+  session?: BrowserSession,
 ): Promise<boolean> {
   const auditId = crypto.randomUUID()
   const [result] = await db.batch([
@@ -27,7 +28,10 @@ export async function applyMemberChange(
       affiliation = COALESCE(?7, affiliation), removed_at = CASE WHEN ?1 = 'remove' THEN ?3 ELSE removed_at END
       WHERE id = ?4 AND kind = ?8 AND EXISTS (SELECT 1 FROM members actor WHERE actor.id = ?5
         AND actor.status = 'active' AND actor.role = 'admin' AND actor.affiliation = 'internal'
-        AND (?8 <> 'bot' OR ?1 <> 'role' OR actor.kind = 'human'))
+        AND (?8 <> 'bot' OR ?1 <> 'role' OR actor.kind = 'human'
+          AND actor.generation = ?9 AND EXISTS (SELECT 1 FROM sessions s
+            WHERE s.id_hash = ?10 AND s.member_id = actor.id AND s.generation = ?9
+              AND s.revoked_at IS NULL AND s.expires_at > unixepoch('subsec') * 1000)))
       AND (?8 <> 'bot' OR ?1 <> 'role' OR affiliation = 'internal')
       AND (?1 = 'role' AND status = 'active' AND ?2 IS NOT NULL
         AND (?8 <> 'bot' AND (?2 <> 'admin' OR role <> 'admin')
@@ -41,7 +45,18 @@ export async function applyMemberChange(
         AND NOT EXISTS (SELECT 1 FROM members other WHERE other.id <> ?4 AND other.kind = 'human'
           AND other.status = 'active' AND other.role = 'admin' AND other.affiliation = 'internal'))
       RETURNING id`)
-      .bind(action, role ?? null, now, id, actor, expected ?? null, affiliation ?? null, kind),
+      .bind(
+        action,
+        role ?? null,
+        now,
+        id,
+        actor,
+        expected ?? null,
+        affiliation ?? null,
+        kind,
+        session?.generation ?? null,
+        session?.idHash ?? null,
+      ),
     db
       .prepare(`INSERT INTO audit_log (id, at, member_id, action, detail_json)
       SELECT ?, ?, ?, ?, ? WHERE changes() = 1`)

@@ -139,6 +139,16 @@ export async function listedId(adminBrowser: Browser, path: string, display: str
   return formValue(row, 'id')
 }
 
+export async function botTokenContext(id: string) {
+  const bot = await bindings.DB.prepare(
+    "SELECT CASE WHEN role = 'admin' THEN 'admin' ELSE 'member' END AS role, generation FROM members WHERE id = ? AND kind = 'bot'",
+  )
+    .bind(id)
+    .first<{ role: string; generation: number }>()
+  if (!bot) throw new Error('Expected a bot')
+  return { role: bot.role, generation: String(bot.generation) }
+}
+
 export async function createdBotId(name: string) {
   const id = await bindings.DB.prepare("SELECT id FROM members WHERE kind = 'bot' AND name = ? LIMIT 1")
     .bind(name)

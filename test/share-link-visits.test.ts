@@ -5,6 +5,7 @@ import type { Member } from '../src/core'
 import { purgeArtefact } from '../src/core/purge'
 import {
   admin,
+  botTokenContext,
   configuredEnv,
   createdBotId,
   flashNavigation,
@@ -30,7 +31,12 @@ async function bot(send: Handle, name = 'Share owner'): Promise<Call> {
   const owner = await mockProvider().signedIn(send, admin)
   expect((await owner.post('/admin/bots', { action: 'create', name })).status).toBe(303)
   const id = await createdBotId(name)
-  const created = await owner.post('/admin/bots', { action: 'token', id, name: 'Share token' })
+  const created = await owner.post('/admin/bots', {
+    action: 'token',
+    id,
+    name: 'Share token',
+    ...(await botTokenContext(id)),
+  })
   const tokenPage = await owner.request(location(created), { headers: flashNavigation })
   const token = /<code>(fgt_[A-Za-z0-9_-]+)<\/code>/.exec(await tokenPage.text())?.[1]
   if (!token) throw new Error('Expected a bot token')

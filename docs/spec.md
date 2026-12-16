@@ -455,7 +455,7 @@ Forge reserves the code's `grant_id` and `redeemed_at` in D1's `oauth_code_redem
 **API tokens, for bots and autonomous agents** (Hermes, CI, scheduled jobs).
 
 - Sent as `Authorization: Bearer fgt_…`; resolved through the provider's external-token hook.
-- The callback hashes the token and requires an unrevoked token of an active internal member. Tokens work on `/mcp` only.
+- The callback hashes the token and requires an unrevoked token of an active internal member. On MCP, access decisions and writes also check the credential and its original membership generation in D1. Rotation does not undo work already committed. Tokens work on `/mcp` only.
 - A robot authenticates with its own token, never a person's token. A robot with role `admin` receives the same role checks as a human Admin on MCP. API tokens do not authenticate the browser management UI.
 
 **Tools.**
@@ -595,7 +595,7 @@ The first successful sign-in atomically records the pin, creates an internal adm
 
 A removed member keeps `status = removed` and is never admitted again automatically; only an admin can reinstate them. Removing or demoting the last active human admin is refused atomically: a robot cannot sign in to Manage to recover the instance. A new `(provider, subject)` is separate by default. A matching email, name or domain never links identities.
 
-Robots start as internal Members. An active human Admin can change an active robot's role in **Bots and API tokens**. A role change revokes all of the robot's credentials in the same transaction; issue a new token after either promotion or demotion. Deactivating an Admin robot resets it to Member, so reinstating it cannot regrant Admin.
+Robots start as internal Members. A human Admin with a still-valid session can change an active robot's role in **Bots and API tokens**. A role change revokes all of the robot's credentials in the same transaction. After either promotion or demotion, reopen the robot's details to issue a new token: a form opened before the change cannot issue one. Deactivating an Admin robot resets it to Member, so reinstating it cannot regrant Admin.
 
 **Provider cutover.** An authorized instance operator can link an unused identity at a different provider to an existing active human member. The operator verifies both stable subjects and their assignment to the same person through trusted provider records, including the destination subject for Forge's OIDC registration. The [cutover procedure](self-hosting.md#move-a-member-to-another-sign-in-provider) records that approval, checks the exact source member and identity, rejects destinations already bound or retired, and switches the sign-in identity in one database statement. The source remains linked in the cutover record but cannot sign in again or be admitted as a new member. There is one usable identity per member at a time; this does not merge members and does not require a Forge admin to exist.
 
@@ -673,7 +673,7 @@ An invitation is valid for seven days and one admission, and only while its crea
 
 On a group page, managers see the creator, dates, affiliation and status of unused invitations that target that group, not their other group targets. A manager can revoke an invitation only if they manage all its target groups; otherwise only an admin can revoke it. Deleting a group revokes its unused invitations in the same transaction, rather than silently changing the link's group scope.
 
-**Robots** uses `after` for the 50-row list, `bot` to select a robot by ID and `tokenAfter` for its 50-row credential list. The list examines at most 101 credential records per robot (including revoked credentials). For a robot at that bound, `N+` is the lower bound for its active credentials (at most `100+`) and last use is labelled as sampled or unknown. A robot is an internal member, never an administrator. Deactivation revokes all its credentials; reactivation does not restore them. New personal and robot tokens are shown only in the one-use notice.
+**Robots** uses `after` for the 50-row list, `bot` to select a robot by ID and `tokenAfter` for its 50-row credential list. The list examines at most 101 credential records per robot (including revoked credentials). For a robot at that bound, `N+` is the lower bound for its active credentials (at most `100+`) and last use is labelled as sampled or unknown. A robot is internal and can be an Admin over MCP, but cannot sign in to Manage. Deactivation revokes all its credentials; reactivation does not restore them. New personal and robot tokens are shown only in the one-use notice.
 
 Management mutations use a 303 redirect and a one-use flash notice. Consent redirects to the registered OAuth callback, not to a management page. See [manage UI security](security.md#manage-ui-forms-and-one-use-notices) for form, continuation and secret-display boundaries.
 

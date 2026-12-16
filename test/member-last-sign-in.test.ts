@@ -4,6 +4,7 @@ import { absoluteTime, time } from '../src/dates'
 import {
   admin,
   type Browser,
+  botTokenContext,
   createdBotId,
   flashNavigation,
   location,
@@ -51,7 +52,12 @@ function cell(document: string, name: string, heading: string) {
 }
 
 async function botCredential(owner: Browser, id: string, name: string) {
-  const response = await owner.post(`${bots}?bot=${id}`, { action: 'token', id, name })
+  const response = await owner.post(`${bots}?bot=${id}`, {
+    action: 'token',
+    id,
+    name,
+    ...(await botTokenContext(id)),
+  })
   expect(response.status).toBe(303)
   const notice = await owner.request(location(response), { headers: flashNavigation })
   const token = /<code>(fgt_[A-Za-z0-9_-]{43})<\/code>/.exec(await notice.text())?.[1]

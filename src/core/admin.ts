@@ -4,6 +4,7 @@ import {
   type Affiliation,
   activeMember,
   auditChange,
+  type BrowserSession,
   hashSecret,
   type Member,
   type Role,
@@ -135,19 +136,34 @@ async function tokenPage(db: D1Database, memberId: string, after: string, limit:
 }
 
 export type BotDetails = {
-  bot: Pick<Member, 'id' | 'name' | 'role' | 'affiliation' | 'status'> & { createdAt: number }
+  bot: Pick<Member, 'id' | 'name' | 'role' | 'affiliation' | 'status'> & {
+    createdAt: number
+    generation: number
+  }
   tokens: TokenSummary[]
   nextCursor: string | undefined
 }
 
 export async function changeBotRole(
   db: D1Database,
-  actor: string,
+  actor: BrowserSession,
   id: string,
   role: Role,
   now: number,
 ): Promise<boolean> {
-  return applyMemberChange(db, actor, id, 'role', now, 'bot', 'active', role)
+  return applyMemberChange(
+    db,
+    actor.member.id,
+    id,
+    'role',
+    now,
+    'bot',
+    'active',
+    role,
+    undefined,
+    undefined,
+    actor,
+  )
 }
 
 export async function changeBot(
@@ -170,7 +186,7 @@ export async function getBotDetails(
   await uiActor(db, actor, 'admin')
   const bot = await db
     .prepare(`SELECT id, name, CASE WHEN role = 'admin' THEN 'admin' ELSE 'member' END AS role,
-      affiliation, status, created_at AS createdAt FROM members WHERE id = ? AND kind = 'bot'`)
+      affiliation, status, created_at AS createdAt, generation FROM members WHERE id = ? AND kind = 'bot'`)
     .bind(memberId)
     .first<BotDetails['bot']>()
   if (!bot) return null
@@ -192,8 +208,9 @@ export async function createApiToken(
   memberId: string,
   name: string,
   now: number,
+  expected: { role: Role; generation: number },
 ): Promise<{ token: string; ownerName: string } | null> {
-  const issued = await createToken(db, actor, memberId, name, now, false)
+  const issued = await createToken(db, actor, memberId, name, now, false, expected)
   return issued?.ownerName != null ? { token: issued.token, ownerName: issued.ownerName } : null
 }
 
@@ -208,6 +225,7 @@ async function createToken(
   name: string,
   now: number,
   own: boolean,
+  expected?: { role: Role; generation: number },
 ) {
   const token = `fgt_${randomSecret()}`
   const id = crypto.randomUUID()
@@ -218,7 +236,9 @@ async function createToken(
       WHERE target.id = ?7 AND target.status = 'active' AND actor.status = 'active'
       AND target.affiliation = 'internal' AND actor.affiliation = 'internal'
       AND actor.generation = ?9
-      AND (?8 = 1 AND target.id = actor.id OR ?8 = 0 AND target.kind = 'bot' AND actor.role = 'admin')
+      AND (?8 = 1 AND target.id = actor.id OR ?8 = 0 AND target.kind = 'bot'
+        AND actor.kind = 'human' AND actor.role = 'admin' AND target.generation = ?10
+        AND CASE WHEN target.role = 'admin' THEN 'admin' ELSE 'member' END = ?11)
       RETURNING CASE WHEN ?8 = 0 THEN (SELECT name FROM members WHERE id = ?7) END AS ownerName`)
       .bind(
         id,
@@ -230,6 +250,8 @@ async function createToken(
         memberId,
         Number(own),
         actor.generation,
+        expected?.generation ?? null,
+        expected?.role ?? null,
       ),
     auditChange(db, now, actor.id, 'token.create', { id, memberId }),
   ])
@@ -269,7 +291,8 @@ export async function useApiToken(db: D1Database, token: string, now: number) {
   return db
     .prepare(`UPDATE api_tokens SET last_used_at = ? WHERE token_hash = ? AND revoked_at IS NULL
     AND member_id IN (SELECT id FROM members WHERE status = 'active' AND affiliation = 'internal')
-    RETURNING member_id AS memberId, (SELECT generation FROM members WHERE id = member_id) AS generation`)
+    RETURNING id AS tokenId, member_id AS memberId,
+      (SELECT generation FROM members WHERE id = member_id) AS generation`)
     .bind(now, await hashSecret(token))
-    .first<{ memberId: string; generation: number }>()
+    .first<{ tokenId: string; memberId: string; generation: number }>()
 }

@@ -216,8 +216,18 @@ it('admits with semantic role and affiliation, and refuses external admins and b
     false,
   )
   expect(await storedRole(bot.id)).toBe('publisher')
-  expect(await createApiToken(db, { id: pending.id, generation: 0 }, bot.id, 'Denied', now)).toBeNull()
-  const botToken = await createApiToken(db, { id: owner.id, generation: 0 }, bot.id, 'Bot token', now)
+  const expected = { role: 'member', generation: 0 } as const
+  expect(
+    await createApiToken(db, { id: pending.id, generation: 0 }, bot.id, 'Denied', now, expected),
+  ).toBeNull()
+  const botToken = await createApiToken(
+    db,
+    { id: owner.id, generation: 0 },
+    bot.id,
+    'Bot token',
+    now,
+    expected,
+  )
   if (!botToken) throw new Error('Expected an admin-issued bot token')
   expect(await useApiToken(db, botToken.token, now)).toMatchObject({ memberId: bot.id })
 })

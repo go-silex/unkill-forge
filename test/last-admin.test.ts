@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:test'
 import { expect, it } from 'vitest'
 import type { Env } from '../src/config'
-import type { Role } from '../src/core'
+import { type Role, readSession } from '../src/core'
 import { changeBot, changeBotRole, createApiToken, createBot, useApiToken } from '../src/core/admin'
 import { admin, type Browser, flashNavigation, listedId, location, runtime, setupStorage } from './http'
 import { mockProvider, setupOidc } from './oidc'
@@ -45,7 +45,14 @@ async function soleAdmin() {
   const owner = await idp.signedIn(send, admin)
   const [ownerId] = await activeAdmins()
   if (!ownerId) throw new Error('Expected the bootstrap admin')
-  return { send, idp, owner, ownerId }
+  const idHash = await db
+    .prepare('SELECT id_hash FROM sessions WHERE member_id = ?')
+    .bind(ownerId)
+    .first<string>('id_hash')
+  if (!idHash) throw new Error('Expected an admin session')
+  const session = await readSession(db, idHash, Date.now())
+  if (!session) throw new Error('Expected a live admin session')
+  return { send, idp, owner, ownerId, session }
 }
 
 async function twoAdmins() {
@@ -71,14 +78,14 @@ it('refuses to remove or demote the last active admin without changing members, 
 })
 
 it.each(stepDowns)('refuses %o to the last human admin even when a bot is an admin', async (step) => {
-  const { owner, ownerId } = await soleAdmin()
+  const { owner, ownerId, session } = await soleAdmin()
   expect(await createBot(db, ownerId, 'Automation', Date.now())).toBe(true)
   const bot = await db
     .prepare("SELECT id FROM members WHERE kind = 'bot' AND name = ?")
     .bind('Automation')
     .first<{ id: string }>()
   if (!bot) throw new Error('Expected the bot')
-  expect(await changeBotRole(db, ownerId, bot.id, 'admin', Date.now())).toBe(true)
+  expect(await changeBotRole(db, session, bot.id, 'admin', Date.now())).toBe(true)
   const before = await snapshot()
   expect(await flashOf(owner, await change(owner, ownerId, step))).toContain('Member action not allowed')
   expect(await snapshot()).toEqual(before)
@@ -86,7 +93,7 @@ it.each(stepDowns)('refuses %o to the last human admin even when a bot is an adm
 })
 
 it.each(stepDowns)('keeps a human admin when bot promotion races with %o', async (step) => {
-  const { owner, ownerId } = await soleAdmin()
+  const { owner, ownerId, session } = await soleAdmin()
   expect(await createBot(db, ownerId, 'Automation', Date.now())).toBe(true)
   const bot = await db
     .prepare("SELECT id FROM members WHERE kind = 'bot' AND name = ?")
@@ -94,7 +101,7 @@ it.each(stepDowns)('keeps a human admin when bot promotion races with %o', async
     .first<{ id: string }>()
   if (!bot) throw new Error('Expected the bot')
   const [promoted, response] = await Promise.all([
-    changeBotRole(db, ownerId, bot.id, 'admin', Date.now()),
+    changeBotRole(db, session, bot.id, 'admin', Date.now()),
     change(owner, ownerId, step),
   ])
   expect(promoted).toBe(true)
@@ -103,7 +110,7 @@ it.each(stepDowns)('keeps a human admin when bot promotion races with %o', async
 })
 
 it('revokes bot credentials on both role changes and removal, but not on refused changes', async () => {
-  const { ownerId } = await soleAdmin()
+  const { ownerId, session } = await soleAdmin()
   const now = Date.now()
   expect(await createBot(db, ownerId, 'Automation', now)).toBe(true)
   const bot = await db
@@ -116,24 +123,33 @@ it('revokes bot credentials on both role changes and removal, but not on refused
     .first<{ id: string; generation: number }>()
   if (!bot || !actor) throw new Error('Expected the bot and owner')
   const issue = async () => {
-    const credential = await createApiToken(db, actor, bot.id, 'Automation token', now)
+    const target = await db
+      .prepare(
+        "SELECT CASE WHEN role = 'admin' THEN 'admin' ELSE 'member' END AS role, generation FROM members WHERE id = ?",
+      )
+      .bind(bot.id)
+      .first<{ role: Role; generation: number }>()
+    if (!target) throw new Error('Expected the bot')
+    const credential = await createApiToken(db, actor, bot.id, 'Automation token', now, target)
     if (!credential) throw new Error('Expected a token')
     return credential.token
   }
 
   const memberToken = await issue()
   const before = await snapshot()
-  expect(await changeBotRole(db, ownerId, bot.id, 'member', now)).toBe(false)
-  expect(await changeBotRole(db, bot.id, bot.id, 'admin', now)).toBe(false)
+  expect(await changeBotRole(db, session, bot.id, 'member', now)).toBe(false)
+  expect(
+    await changeBotRole(db, { ...session, member: { ...session.member, id: bot.id } }, bot.id, 'admin', now),
+  ).toBe(false)
   expect(await snapshot()).toEqual(before)
-  expect(await changeBotRole(db, ownerId, bot.id, 'admin', now)).toBe(true)
+  expect(await changeBotRole(db, session, bot.id, 'admin', now)).toBe(true)
   expect(await useApiToken(db, memberToken, now)).toBeNull()
 
   const adminToken = await issue()
-  expect(await changeBotRole(db, ownerId, bot.id, 'member', now)).toBe(true)
+  expect(await changeBotRole(db, session, bot.id, 'member', now)).toBe(true)
   expect(await useApiToken(db, adminToken, now)).toBeNull()
 
-  expect(await changeBotRole(db, ownerId, bot.id, 'admin', now)).toBe(true)
+  expect(await changeBotRole(db, session, bot.id, 'admin', now)).toBe(true)
   const removedToken = await issue()
   expect(await changeBot(db, ownerId, bot.id, 'remove', now, 'active')).toBe(true)
   expect(await useApiToken(db, removedToken, now)).toBeNull()
@@ -144,6 +160,37 @@ it('revokes bot credentials on both role changes and removal, but not on refused
     .first<{ role: string }>()
   expect(restored?.role).toBe('publisher')
 })
+
+it.each(['revoked', 'expired', 'generation', 'actor generation', 'wrong hash'] as const)(
+  'refuses a bot role change from a %s admin session without writes',
+  async (invalid) => {
+    const { send, idp, ownerId, session } = await soleAdmin()
+    await idp.signedIn(send, admin)
+    const now = Date.now()
+    expect(await createBot(db, ownerId, 'Automation', now)).toBe(true)
+    const bot = await db.prepare("SELECT id FROM members WHERE kind = 'bot'").first<{ id: string }>()
+    if (!bot) throw new Error('Expected the bot')
+    if (invalid === 'revoked') {
+      await db.prepare('UPDATE sessions SET revoked_at = ? WHERE id_hash = ?').bind(now, session.idHash).run()
+    } else if (invalid === 'expired') {
+      await db.prepare('UPDATE sessions SET expires_at = ? WHERE id_hash = ?').bind(now, session.idHash).run()
+    } else if (invalid === 'generation') {
+      await db
+        .prepare('UPDATE sessions SET generation = generation + 1 WHERE id_hash = ?')
+        .bind(session.idHash)
+        .run()
+    }
+    const actor =
+      invalid === 'wrong hash'
+        ? { ...session, idHash: crypto.randomUUID() }
+        : invalid === 'actor generation'
+          ? { ...session, generation: session.generation + 1 }
+          : session
+    const before = await snapshot()
+    expect(await changeBotRole(db, actor, bot.id, 'admin', now)).toBe(false)
+    expect(await snapshot()).toEqual(before)
+  },
+)
 
 it.each(stepDowns)('applies %o to an admin while another active admin remains', async (step) => {
   const { owner, ownerId, deputyId } = await twoAdmins()

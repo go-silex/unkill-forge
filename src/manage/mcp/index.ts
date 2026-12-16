@@ -1,7 +1,7 @@
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
 import type { Runtime } from '../../config'
-import type { Member } from '../../core'
+import { activeMember, type Member } from '../../core'
 import { artefactAccessValues, internalAccessValues } from '../../core/artefact-access'
 import { maxGroupGrants } from '../../core/artefact-grants'
 import {
@@ -20,6 +20,7 @@ import {
   setRedirects,
   setVisibility,
 } from '../../core/artefacts'
+import { McpCredentialRevoked } from '../../core/mcp-authority'
 import { maxRedirectPrefix } from '../../core/read-path'
 import { checkUploadCount, createUploads } from '../../core/uploads'
 import { MAX_ARTEFACT_FILES } from '../../settings'
@@ -96,8 +97,10 @@ export async function handleMcp(
       'whoami',
       'Show the authenticated Forge member, their current role and affiliation, and the instance URLs.',
       z.strictObject({}),
-      () => {
-        const { id, name, kind, role, affiliation } = member
+      async () => {
+        const current = await activeMember(runtime.env.DB, member.id)
+        if (!current) throw new McpCredentialRevoked()
+        const { id, name, kind, role, affiliation } = current
         return {
           member: { id, name, kind, role, affiliation },
           readUrl: config.readOrigin,

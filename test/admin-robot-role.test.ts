@@ -4,8 +4,10 @@ import { apiAccess, forgeTools } from './audience-fixtures'
 import {
   admin,
   type Browser,
+  botTokenContext,
   createdBotId,
   flashNavigation,
+  formValue,
   location,
   mcpCall,
   read,
@@ -22,7 +24,7 @@ const bots = '/admin/bots'
 const { DB: db } = env as typeof env & { DB: D1Database }
 
 async function mint(owner: Browser, id: string, name: string) {
-  const response = await owner.post(bots, { action: 'token', id, name })
+  const response = await owner.post(bots, { action: 'token', id, name, ...(await botTokenContext(id)) })
   expect(response.status).toBe(303)
   const landing = await owner.request(location(response), { headers: flashNavigation })
   expect(landing.status).toBe(200)
@@ -30,6 +32,52 @@ async function mint(owner: Browser, id: string, name: string) {
   if (!token) throw new Error('Expected a one-time robot credential')
   return token
 }
+
+it('rejects stale credential forms even after the robot returns to the same role', async () => {
+  const owner = await mockProvider().signedIn(runtime(), admin)
+  expect((await owner.post(bots, { action: 'create', name: 'Stale form robot' })).status).toBe(303)
+  const id = await createdBotId('Stale form robot')
+  const path = `${bots}?bot=${id}`
+  const response = await owner.request(path)
+  expect(response.status).toBe(200)
+  const page = await response.text()
+  const form = Array.from(page.matchAll(/<form\b[^>]*>.*?<\/form>/gs), ([html]) => html).find((html) =>
+    /name="action" value="token"/.test(html),
+  )
+  if (!form) throw new Error('Expected the credential form')
+  const stale = { role: formValue(form, 'role'), generation: formValue(form, 'generation') }
+  expect(stale.role).toBe('member')
+  const snapshot = async () => {
+    const [tokens, audit] = await db.batch([
+      db.prepare('SELECT id, member_id, revoked_at FROM api_tokens ORDER BY id'),
+      db.prepare('SELECT id, action, detail_json FROM audit_log ORDER BY id'),
+    ])
+    return [tokens.results, audit.results]
+  }
+  expect((await owner.post(path, { action: 'role', id, role: 'admin' })).status).toBe(303)
+  let before = await snapshot()
+  expect((await owner.post(path, { action: 'token', id, name: 'Stale member', ...stale })).status).toBe(303)
+  expect(await snapshot()).toEqual(before)
+  const current = await botTokenContext(id)
+  expect(
+    (
+      await owner.post(path, {
+        action: 'token',
+        id,
+        name: 'Wrong role',
+        ...current,
+        role: 'member',
+      })
+    ).status,
+  ).toBe(303)
+  expect(await snapshot()).toEqual(before)
+  expect((await owner.post(path, { action: 'role', id, role: 'member' })).status).toBe(303)
+  before = await snapshot()
+  expect((await owner.post(path, { action: 'token', id, name: 'Old generation', ...stale })).status).toBe(303)
+  expect(await snapshot()).toEqual(before)
+  const fresh = await mint(owner, id, 'Fresh credential')
+  expect(fresh).toMatch(/^fgt_/)
+})
 
 it('rotates robot credentials on role changes and grants only the current role’s access', async () => {
   const send = runtime()

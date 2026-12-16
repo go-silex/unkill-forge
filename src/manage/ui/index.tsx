@@ -78,7 +78,17 @@ const memberAction = z.discriminatedUnion('action', [
 ])
 const botAction = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('create'), name: labelSchema }),
-  z.strictObject({ action: z.literal('token'), id: idSchema, name: labelSchema }),
+  z.strictObject({
+    action: z.literal('token'),
+    id: idSchema,
+    name: labelSchema,
+    role: roleSchema,
+    generation: z
+      .string()
+      .regex(/^(0|[1-9]\d*)$/)
+      .transform(Number)
+      .pipe(z.int().nonnegative()),
+  }),
   z.strictObject({ action: z.literal('role'), id: idSchema, role: roleSchema }),
   z.strictObject({ action: z.literal('revoke'), id: idSchema }),
   z.strictObject({ action: z.literal('remove'), id: idSchema, expect: z.literal('active').optional() }),
@@ -524,7 +534,12 @@ function BotDetails({
       {bot.status === 'active' && (
         <>
           <h3>{robots.newCredential}</h3>
-          <Action path={path} action="token" label={robots.createCredential} fields={{ id: bot.id }}>
+          <Action
+            path={path}
+            action="token"
+            label={robots.createCredential}
+            fields={{ id: bot.id, role: bot.role, generation: String(bot.generation) }}
+          >
             <label>
               {robots.credentialName} <input name="name" required maxlength={120} />
             </label>
@@ -704,6 +719,7 @@ app.post(botsPath, async (c) => {
       data.id,
       data.name,
       now,
+      { role: data.role, generation: data.generation },
     )
     const path = withQuery(botsPath, { after, bot: data.id })
     return issued
@@ -721,7 +737,7 @@ app.post(botsPath, async (c) => {
     return flash(c, session, botsPath, created ? text.botCreated : text.botNotAllowed, { recorded: created })
   }
   if (data.action === 'role') {
-    const changed = await changeBotRole(db, actor, data.id, data.role, now)
+    const changed = await changeBotRole(db, session, data.id, data.role, now)
     const path = withQuery(botsPath, { after, bot: data.id })
     return flash(c, session, path, changed ? robots.roleDone : robots.roleNotAllowed, { recorded: changed })
   }

@@ -13,6 +13,7 @@ import { addMember, createGroup, groupChange, groupFixture, identity } from './g
 import {
   admin,
   Browser,
+  botTokenContext,
   createdBotId,
   expectEntryBody,
   flashNavigation,
@@ -478,7 +479,7 @@ it('selects robots and applies only the submitted lifecycle action and credentia
   }
   expect(await html(owner, `${selected}&after=${id}`)).toContain('id="bot-tokens"')
   const credential = async (name: string) => {
-    const result = await post(owner, selected, { action: 'token', id, name })
+    const result = await post(owner, selected, { action: 'token', id, name, ...(await botTokenContext(id)) })
     const secret = tokenPattern.exec(result)?.[1]
     if (!secret) throw new Error('Expected one-time credential')
     expect(result).toContain('data-secret-flash')
@@ -551,7 +552,7 @@ it('rejects malformed or human-targeted robot mutations without changing access,
   const human = await db.prepare("SELECT id FROM members WHERE kind = 'human'").first<string>('id')
   if (!human) throw new Error('Expected a human member')
   const selected = `${bots}?bot=${id}`
-  await post(owner, selected, { action: 'token', id, name: 'CI runner' })
+  await post(owner, selected, { action: 'token', id, name: 'CI runner', ...(await botTokenContext(id)) })
   await issueToken(owner, 'Personal fixture')
   const snapshot = async () => {
     const [members, credentials, audit] = await db.batch([
@@ -572,6 +573,16 @@ it('rejects malformed or human-targeted robot mutations without changing access,
     new URLSearchParams({ action: 'remove', id, expect: 'active', extra: 'unexpected' }),
     new URLSearchParams({ action: 'remove', expect: 'active' }),
     new URLSearchParams({ action: 'role', id, expect: 'active' }),
+    new URLSearchParams({ action: 'token', id, name: 'Missing context' }),
+    new URLSearchParams({ action: 'token', id, name: 'Missing generation', role: 'member' }),
+    new URLSearchParams({ action: 'token', id, name: 'Missing role', generation: '0' }),
+    new URLSearchParams({
+      action: 'token',
+      id,
+      name: 'Invalid generation',
+      role: 'member',
+      generation: '-1',
+    }),
   ]
   for (const body of malformed) {
     expect(
