@@ -16,9 +16,12 @@ import { messages } from '../../i18n'
 import { manageError } from '../access'
 import { browser, nextPage } from './admin-browser'
 import { flash } from './flash'
-import { GroupDetailsView, GroupNameField, GroupSource } from './groups-members'
+import { groupKindLabel, groupLabels, groupSourceLabel } from './group-labels'
+import { groupBindingAction, runGroupBindingAction } from './groups-binding-actions'
+import { GroupFiltersForm, groupFilterQuery, groupFilters } from './groups-filters'
+import { GroupDetailsView, GroupNameField } from './groups-members'
 import { AffiliationSelect } from './member-actions'
-import { Action, Fold, page, pageLink, Table, type UiContext } from './page'
+import { Action, Badge, Fold, page, pageLink, Table, type UiContext } from './page'
 
 export const groupPages = new Hono<{ Bindings: Runtime }>({
   getPath: (request) => new URL(request.url).pathname,
@@ -62,7 +65,15 @@ groupPages.get(
       env: { DB: db },
     } = c.env
     const t = messages(config)
-    const { groups, nextCursor, canCreate } = await listManagedGroups(db, actor.id, c.req.query('cursor'))
+    const copy = groupLabels(config)
+    const filters = groupFilters(new URL(c.req.url).searchParams)
+    if (!filters) return groupError(c, 400)
+    const { groups, nextCursor, canCreate, kinds } = await listManagedGroups(
+      db,
+      actor.id,
+      c.req.query('cursor'),
+      filters,
+    )
     if (actor.affiliation === 'external' && !groups.length && !(await hasManagedGroups(db, actor.id)))
       return groupError(c, 403)
     return page(
@@ -70,6 +81,7 @@ groupPages.get(
       session,
       t.groups.title,
       <>
+        <GroupFiltersForm config={config} path={groupsPath} kinds={kinds} filters={filters} />
         {groups.length ? (
           <Table
             columns={[
@@ -81,7 +93,7 @@ groupPages.get(
           >
             {groups.map((group) => {
               const affiliation = t.affiliations[group.affiliation]
-              const source = <GroupSource config={config} synced={group.synced} />
+              const source = <Badge variant="muted">{groupSourceLabel(config, group.provider)}</Badge>
               return (
                 <tr key={group.id}>
                   <td>
@@ -92,6 +104,12 @@ groupPages.get(
                     ) : (
                       <strong dir="auto">{group.name}</strong>
                     )}
+                    <div class="forge-member-identity">
+                      <Badge variant="muted">{groupKindLabel(config, group.kind)}</Badge>
+                      <Badge variant={group.status === 'archived' ? 'warn' : 'ok'}>
+                        {copy[group.status]}
+                      </Badge>
+                    </div>
                     <Fold>{group.slug}</Fold>
                     <Fold label={t.membership.affiliation}>{affiliation}</Fold>
                     <Fold label={t.groups.source}>{source}</Fold>
@@ -106,7 +124,7 @@ groupPages.get(
         ) : (
           <p class="forge-empty">{t.groups.empty}</p>
         )}
-        {nextPage(groupsPath, nextCursor, admin('next'))}
+        {nextPage(groupsPath, nextCursor, admin('next'), groupFilterQuery(filters))}
       </>,
       {
         lead: t.groups.lead,
@@ -134,6 +152,7 @@ groupPages.get(
 groupPages.post(
   groupsPath,
   browser('admin', async (c, session, actor) => {
+    if (!c.env.config.allowManualGroups) return groupError(c, 403)
     const form = await readForm(c.req.raw)
     const parsed = createAction.safeParse(form && Object.fromEntries(form))
     if (!parsed.success) return groupError(c, 400)
@@ -141,7 +160,6 @@ groupPages.post(
       env: { DB: db },
       config,
     } = c.env
-    if (!config.allowManualGroups) return groupError(c, 403)
     const { slug, name, affiliation } = parsed.data
     const result = await createGroup(db, actor.id, { slug, name, affiliation }, Date.now())
     if (result === 'invalid') return groupError(c, 400)
@@ -199,7 +217,10 @@ groupPages.post(
     const group = await getManageableGroup(db, actor.id, slug)
     if (!group) return groupError(c, 404)
     const form = await readForm(c.req.raw)
-    const parsed = detailAction.safeParse(form && Object.fromEntries(form))
+    const fields = form && Object.fromEntries(form)
+    const binding = groupBindingAction.safeParse(fields)
+    if (binding.success) return runGroupBindingAction(c, session, group, binding.data)
+    const parsed = detailAction.safeParse(fields)
     if (!parsed.success) return groupError(c, 400)
     const input = parsed.data
     if (input.groupId !== group.id) return groupError(c, 404)

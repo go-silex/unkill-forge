@@ -73,7 +73,7 @@ it('gives an external group reader precisely its private artefact and keeps exis
   expect(ownerPage).toContain('Secret link label')
   const guestPage = await page(guest.browser, detail(slug))
   expect(guestPage).toContain(`href="${canonical(slug)}"`)
-  expect(guestPage).toContain('<code>partner-review</code> · Reader')
+  expect(guestPage).toContain('<code>partner-review</code> · Uncategorized · Reader')
   expect(guestPage).toContain('1 active share link')
   expect(guestPage).toContain('<dt>Your access</dt><dd>Reader</dd>')
   expect(guestPage).toContain('<dt>Internal access</dt><dd>None</dd>')
@@ -172,8 +172,7 @@ it('gives an external group reader precisely its private artefact and keeps exis
     groups: 'other-review reader\nunknown-group reader',
     grantSnapshot: await grantSnapshot(),
   })
-  expect(invalid.status).toBe(303)
-  expect(await page(owner, location(invalid))).toContain('The action has invalid values.')
+  expect(invalid.status).toBe(400)
   expect(await own('get_artefact', { slug })).toMatchObject({
     visibility: 'private',
     audience: {

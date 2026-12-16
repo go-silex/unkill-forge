@@ -125,7 +125,16 @@ test('an administrator creates a manual group without selecting a sign-in provid
   await create.locator('input[name="slug"]').fill('document-review')
   await create.locator('select[name="affiliation"]').selectOption('internal')
   await create.locator('button[value="create"]').click()
-  await expect(page.getByRole('link', { name: 'Document review' })).toBeVisible()
+  const group = page.getByRole('link', { name: 'Document review' })
+  await expect(group).toBeVisible()
+  const filters = page.getByRole('form', { name: 'Group filters' })
+  await filters.locator('select[name="status"]').selectOption('archived')
+  await filters.getByRole('button', { name: 'Apply filters' }).click()
+  await expect(group).toHaveCount(0)
+  await filters.locator('select[name="status"]').selectOption('active')
+  await filters.locator('select[name="kind"]').selectOption({ label: 'Uncategorized' })
+  await filters.getByRole('button', { name: 'Apply filters' }).click()
+  await expect(group).toBeVisible()
 })
 
 test('filters restart at the first page after membership changes', async ({ page, forge }) => {

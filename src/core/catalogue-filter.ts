@@ -8,7 +8,7 @@ import { visibleGroupSql } from './group-access'
 export function catalogueFilterSql(member: string, group: string, firstTag: number, tagCount: number) {
   let sql = `(${group} IS NULL OR EXISTS (
     SELECT 1 FROM artefact_grants ag WHERE ag.artefact_id = a.id
-    AND ag.group_id = (SELECT g.id FROM groups g WHERE g.slug = ${group} AND ${visibleGroupSql('g', member)})
+    AND ag.group_id = (SELECT g.id FROM groups g WHERE g.slug = ${group} AND g.status = 'active' AND ${visibleGroupSql('g', member)})
   ))`
   for (let i = 0; i < tagCount; i++) {
     sql += ` AND EXISTS (SELECT 1 FROM artefact_tags t WHERE t.artefact_id = a.id AND t.tag = ?${firstTag + i})`
@@ -27,8 +27,7 @@ export function catalogueFilter(tags: string[], group?: string) {
 export function manageFilters(params: URLSearchParams, families: Config['catalogueFacets']) {
   const groups = params.getAll('group')
   const group = groups[0] || ''
-  if (groups.length > 1 || (group && !families.length))
-    throw new ArtefactError('invalid_input', 'Invalid group filter')
+  if (groups.length > 1) throw new ArtefactError('invalid_input', 'Invalid group filter')
   const selected = new Map<string, string>()
   const familyOf = (value: string) =>
     families.find(({ prefix }) => value.startsWith(prefix) && value !== prefix)

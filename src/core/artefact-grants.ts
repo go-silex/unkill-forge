@@ -12,7 +12,9 @@ import type { Affiliation } from './index'
 
 export const maxGroupGrants = 50
 type SlugGrant = { group: string; access: ArtefactAccess }
-type GrantInput = SlugGrant | { externalGroup: DirectoryGroupKey; access: ArtefactAccess }
+type GrantInput =
+  | (SlugGrant & { expectedGroupId?: string })
+  | { externalGroup: DirectoryGroupKey; access: ArtefactAccess }
 export type GroupGrant = SlugGrant & {
   name: string
   affiliation: Affiliation
@@ -49,7 +51,7 @@ export function prepareAudience({
           throw new ArtefactError('invalid_input', 'Invalid group access')
         if ('group' in grant) {
           checkSlug(grant.group)
-          return { group: grant.group, access }
+          return { group: grant.group, access, expectedGroupId: grant.expectedGroupId }
         }
         const { source, externalType, externalId } = grant.externalGroup
         const externalGroup = { source, externalType, externalId }
@@ -108,7 +110,9 @@ function resolveGroupGrantsSql(input: string) {
       ON target.source_id = json_extract(entry.value, '$.externalGroup.source')
       AND target.external_type = json_extract(entry.value, '$.externalGroup.externalType')
       AND target.external_id = json_extract(entry.value, '$.externalGroup.externalId')
-    LEFT JOIN groups g ON g.slug = json_extract(entry.value, '$.group') OR g.id = target.group_id`,
+    LEFT JOIN groups g ON (g.slug = json_extract(entry.value, '$.group')
+      AND (json_extract(entry.value, '$.expectedGroupId') IS NULL OR g.id = json_extract(entry.value, '$.expectedGroupId')))
+      OR g.id = target.group_id`,
   )
 }
 
@@ -197,11 +201,17 @@ export function replaceGroupGrants(db: D1Database, { id, actorId, now }: Audienc
   ]
 }
 
-export function checkGrantWrite(error: unknown) {
-  if (/NOT NULL constraint failed: artefact_grants\.group_id\b/.test(diagnostic(error))) {
-    throw new ArtefactError(
+export class GroupGrantWriteError extends ArtefactError {
+  constructor() {
+    super(
       'invalid_input',
       'Unknown or duplicate group. You cannot grant access to an archived group or access above Reader to an external group.',
     )
+  }
+}
+
+export function checkGrantWrite(error: unknown) {
+  if (/NOT NULL constraint failed: artefact_grants\.group_id\b/.test(diagnostic(error))) {
+    throw new GroupGrantWriteError()
   }
 }
