@@ -61,7 +61,8 @@ export function providerClaims(
       (Object.hasOwn(userInfo, 'hd') && userInfo.hd !== workspaceAdmin.hd)
     )
       throw new IdentityDenied('workspace_admin')
-    return { affiliation: 'internal', groups: null, workspaceAdmin }
+    // Nomination sets the initial role, not the member's continuing affiliation.
+    return { affiliation: null, groups: null, workspaceAdmin }
   }
   const rule = provider.internal
   let affiliation: Affiliation | null = null

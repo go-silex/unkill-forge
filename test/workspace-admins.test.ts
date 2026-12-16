@@ -274,6 +274,77 @@ it('does not promote a preexisting member when nomination is enabled', async () 
   expect(await audits()).toEqual([])
 })
 
+it('refuses a fresh subject for a retained email after an ordinary identity was transferred', async () => {
+  const ordinary = runtime({
+    ADMIN_EMAILS: '',
+    AUTH_GOOGLE_CLIENT_SECRET: oidcTestSecret,
+    AUTH_PROVIDERS: JSON.stringify([{ ...google, workspaceAdmins: undefined, autoJoin: true }]),
+  })
+  const idp = mockProvider('client_secret_post', undefined, issuer)
+  const nominee = nominees[0]
+  await idp.signedIn(ordinary, 'old-subject', identity(nominee), 'google')
+  const original = await account('old-subject')
+  expect(original).toMatchObject({ role: 'publisher', status: 'active' })
+  await DB.prepare(`INSERT INTO identity_cutovers
+    (member_id, source_provider, source_subject, target_provider, target_subject, approval_ref)
+    VALUES (?, 'google', 'old-subject', 'destination', 'transferred-subject', 'synthetic-approval')`)
+    .bind(original?.id)
+    .run()
+
+  expect(await account('old-subject')).toBeNull()
+  expect(await account('transferred-subject', 'destination')).toEqual(original)
+  expect(await DB.prepare('SELECT email FROM members WHERE id = ?').bind(original?.id).first('email')).toBe(
+    nominee.email,
+  )
+  expect(
+    await DB.prepare(
+      "SELECT email FROM identities WHERE provider = 'destination' AND subject = 'transferred-subject'",
+    ).first('email'),
+  ).toBeNull()
+  const before = await DB.prepare('SELECT count(*) AS n FROM members').first('n')
+  const browser = new Browser(configured())
+  expect([401, 403]).toContain(
+    (await idp.login(browser, 'new-google-subject', identity(nominee), 'google')).status,
+  )
+  expect(browser.cookie(sessionCookie)).toBeUndefined()
+  expect(await account('new-google-subject')).toBeNull()
+  expect(await account('transferred-subject', 'destination')).toEqual(original)
+  expect(await DB.prepare('SELECT count(*) AS n FROM members').first('n')).toBe(before)
+  expect(await pins()).toEqual([])
+  expect(await audits()).toEqual([])
+})
+
+it('preserves a demoted external member on fresh sign-in and prior-session revalidation', async () => {
+  const start = Date.now()
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(start)
+  const send = configured()
+  const idp = mockProvider('client_secret_post', undefined, issuer)
+  const owner = await idp.signedIn(send, nominees[0].subject, identity(nominees[0]), 'google')
+  await idp.signedIn(send, nominees[1].subject, identity(nominees[1]), 'google')
+  const id = await listedId(owner, membersPath, nominees[1].email)
+  expect((await owner.post(membersPath, { action: 'role', id, role: 'member' })).status).toBe(303)
+  expect((await owner.post(membersPath, { action: 'affiliation', id, affiliation: 'external' })).status).toBe(
+    303,
+  )
+  const external = { id, role: 'viewer', affiliation: 'external', status: 'active' }
+  expect(await account(nominees[1].subject)).toMatchObject(external)
+
+  // Affiliation changes revoke earlier credentials; establish this session after the change.
+  const prior = await idp.signedIn(send, nominees[1].subject, identity(nominees[1]), 'google')
+  expect(await account(nominees[1].subject)).toMatchObject(external)
+  const fresh = await idp.signedIn(send, nominees[1].subject, identity(nominees[1]), 'google')
+  expect((await fresh.request(membersPath)).status).toBe(403)
+  expect(await account(nominees[1].subject)).toMatchObject(external)
+
+  vi.setSystemTime(start + (provider.revalidateAfterMinutes + 1) * 60_000)
+  expect((await idp.revalidate(prior, nominees[1].subject, identity(nominees[1]), 'google')).status).toBe(302)
+  expect((await prior.request(membersPath)).status).toBe(403)
+  expect(await account(nominees[1].subject)).toMatchObject(external)
+  expect(await pins()).toHaveLength(2)
+  expect(await audits()).toHaveLength(2)
+})
+
 it('does not re-promote a demoted admin or recreate a removed one', async () => {
   const send = configured()
   const idp = mockProvider('client_secret_post', undefined, issuer)

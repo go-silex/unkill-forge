@@ -82,7 +82,8 @@ export async function startIdentitySession(db: D1Database, input: Admission): Pr
         ${
           workspaceAdmin
             ? `AND NOT EXISTS (SELECT 1 FROM workspace_admin_pins WHERE email = ? OR subject = ?)
-        AND NOT EXISTS (SELECT 1 FROM identities WHERE email_verified = 1 AND email = ? COLLATE NOCASE)`
+        AND NOT EXISTS (SELECT 1 FROM identities WHERE email_verified = 1 AND email = ? COLLATE NOCASE)
+        AND NOT EXISTS (SELECT 1 FROM members WHERE email = ? COLLATE NOCASE)`
             : ''
         }`)
       .bind(
@@ -102,7 +103,9 @@ export async function startIdentitySession(db: D1Database, input: Admission): Pr
         subject,
         sid,
         subject,
-        ...(workspaceAdmin ? [workspaceAdmin.email, subject, workspaceAdmin.email] : []),
+        ...(workspaceAdmin
+          ? [workspaceAdmin.email, subject, workspaceAdmin.email, workspaceAdmin.email]
+          : []),
       ),
     db
       .prepare(`INSERT INTO identities (provider, subject, member_id, email, email_verified, last_login_at)
