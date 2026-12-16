@@ -47,7 +47,7 @@ export async function upsertDirectoryMember(
       .bind(provider, subject, id, input.email ?? null),
     db
       .prepare(`INSERT INTO audit_log (id, at, member_id, action, detail_json)
-      SELECT ?1, ?2, NULL, 'member.directory.create', json_object('id', ?3, 'provider', ?4, 'subject', ?5)
+      SELECT ?1, ?2, NULL, 'member.directory.create', json_object('id', ?3, 'source', ?4, 'subject', ?5)
       WHERE changes() = 1`)
       .bind(createdProof, now, id, provider, subject),
     // A pending browser session must not gain access when the directory activates its member.
@@ -73,7 +73,8 @@ export async function upsertDirectoryMember(
     db
       .prepare(`INSERT INTO audit_log (id, at, member_id, action, detail_json)
       SELECT ?1, ?2, NULL, CASE ?3 WHEN 'removed' THEN 'member.remove' ELSE 'member.directory' END,
-        json_object('id', (SELECT member_id FROM identities WHERE provider = ?4 AND subject = ?5), 'provider', ?4)
+        json_object('id', (SELECT member_id FROM identities WHERE provider = ?4 AND subject = ?5),
+          'source', ?4, 'subject', ?5)
       WHERE changes() = 1`)
       .bind(changedProof, now, input.status, provider, subject),
     db

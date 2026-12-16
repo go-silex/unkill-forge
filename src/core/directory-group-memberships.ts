@@ -1,4 +1,5 @@
 import { type DirectoryGroupKey, validDirectoryKey } from './directory-groups'
+import { validDirectorySubject } from './directory-keys'
 
 type DirectoryMembershipError =
   | 'invalid_input'
@@ -20,7 +21,6 @@ type State = {
   archived: string
   mismatch: string
 }
-const validSubject = (value: string) => value.length > 0 && value.length <= 255 && !value.includes('\0')
 
 // Resolution and every gated mutation run together in one D1 batch transaction.
 const groupCte = `WITH target AS (
@@ -121,7 +121,11 @@ export async function replaceDirectoryGroupMembers(
   subjects: string[],
   now: number,
 ): Promise<DirectoryMembershipResult> {
-  if (!validDirectoryKey(key) || subjects.length > 5000 || subjects.some((subject) => !validSubject(subject)))
+  if (
+    !validDirectoryKey(key) ||
+    subjects.length > 5000 ||
+    subjects.some((subject) => !validDirectorySubject(subject))
+  )
     return { ok: false, error: 'invalid_input' }
   const unique = [...new Set(subjects)]
   return replace(
@@ -143,7 +147,7 @@ export async function replaceDirectoryMemberGroups(
   if (
     !source ||
     source.length > 64 ||
-    !validSubject(subject) ||
+    !validDirectorySubject(subject) ||
     groups.length > 5000 ||
     groups.some((group) => !validDirectoryKey({ source, ...group }))
   )

@@ -83,6 +83,33 @@ describe('directory settings', () => {
     }
   })
 
+  it('rejects a previous token shared with another provider without logging the secret', () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const duplicated = 'shared-secret-fixture'.repeat(2)
+    try {
+      expect(
+        instanceConfiguration(
+          runtime({
+            AUTH_PROVIDERS: JSON.stringify([
+              { ...oidc, directorySync: true },
+              { ...oidc, id: 'team-two', directorySync: true },
+            ]),
+            AUTH_TEAM_TWO_CLIENT_SECRET: 'test',
+            DIRECTORY_TEAM_ONE_TOKEN: 'a'.repeat(32),
+            DIRECTORY_TEAM_ONE_TOKEN_PREVIOUS: duplicated,
+            DIRECTORY_TEAM_TWO_TOKEN: duplicated,
+          }),
+        ),
+      ).toBeNull()
+      expect(log).toHaveBeenCalledWith('Invalid Forge configuration', [
+        'DIRECTORY_TEAM_TWO_TOKEN: directory secrets must not be shared across providers',
+      ])
+      expect(JSON.stringify(log.mock.calls)).not.toContain(duplicated)
+    } finally {
+      log.mockRestore()
+    }
+  })
+
   it('defaults group kinds and manual creation and exposes configured values in both locales', () => {
     const defaults = instanceConfiguration(runtime({ AUTH_PROVIDERS: JSON.stringify([oidc]) }))
     expect(defaults?.default.groupKinds).toEqual([])

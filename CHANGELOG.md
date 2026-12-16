@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Identity providers can use the [Directory Sync API](docs/adr/0001-directory-sync-and-group-bindings.md#3-directory-sync-http-api) to provision and offboard members, sync group memberships, and compare their directory with Forge. Use separate bearer secrets for each enabled provider.
 - **Upgrade:** apply D1 migration 0027 before deploying the Worker, and remove `groupsClaim` from `AUTH_PROVIDERS`. Existing memberships and grants are preserved, but OIDC sign-in no longer updates group memberships. Review those memberships before relying on them for access.
 
 ## v2.26.0 — 2026-12-16

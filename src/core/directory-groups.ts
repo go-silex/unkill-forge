@@ -1,4 +1,5 @@
 import { artefactSlug } from './artefact-head'
+import { validDirectoryString } from './directory-keys'
 import type { Affiliation } from './index'
 
 export type DirectoryGroupKey = { source: string; externalType: string; externalId: string }
@@ -30,9 +31,7 @@ export function validDirectoryKey(key: DirectoryGroupKey): boolean {
     key.source.length > 0 &&
     key.source.length <= 64 &&
     /^[a-z0-9][a-z0-9_-]{0,31}$/.test(key.externalType) &&
-    key.externalId.length > 0 &&
-    key.externalId.length <= 256 &&
-    !key.externalId.includes('\0')
+    validDirectoryString(key.externalId, 256)
   )
 }
 
@@ -70,9 +69,7 @@ export async function upsertDirectoryGroup(
   const status = input.status ?? 'active'
   if (
     !validDirectoryKey(key) ||
-    !name ||
-    name.length > 100 ||
-    name.includes('\0') ||
+    !validDirectoryString(name, 100) ||
     (kind !== null && !kindPattern.test(kind)) ||
     !['internal', 'external'].includes(input.affiliation) ||
     !['active', 'archived'].includes(status)
@@ -124,6 +121,12 @@ export async function upsertDirectoryGroup(
       AND EXISTS (SELECT 1 FROM groups WHERE id = group_id AND affiliation = ?5)`)
       .bind(now, ...args, input.affiliation),
     db
+      .prepare(`INSERT INTO audit_log (id, at, member_id, action, detail_json)
+      SELECT ?1, ?2, NULL, 'group.directory', json_object('source', source_id, 'id', group_id,
+        'externalType', external_type, 'externalId', external_id, 'status', ?3)
+      FROM group_bindings WHERE source_id = ?4 AND external_type = ?5 AND external_id = ?6 AND changes() = 1`)
+      .bind(crypto.randomUUID(), now, status, ...args),
+    db
       .prepare(`SELECT g.id AS groupId, g.slug, g.name, g.kind, g.affiliation, g.status, b.last_synced_at AS lastSyncedAt
       FROM group_bindings b JOIN groups g ON g.id = b.group_id
       WHERE b.source_id = ? AND b.external_type = ? AND b.external_id = ?`)
@@ -132,7 +135,7 @@ export async function upsertDirectoryGroup(
   const previous = results[0].results[0] as { affiliation: Affiliation } | undefined
   if (previous && previous.affiliation !== input.affiliation)
     return { ok: false, error: 'affiliation_immutable' }
-  const row = results[5].results[0] as GroupRow | undefined
+  const row = results[results.length - 1].results[0] as GroupRow | undefined
   if (!row) {
     if (status === 'archived') return { ok: true, archived: true, created: false }
     throw new Error('Unable to allocate a unique group slug')
