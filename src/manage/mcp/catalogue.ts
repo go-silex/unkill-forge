@@ -3,6 +3,7 @@ import type { Runtime } from '../../config'
 import type { Member } from '../../core'
 import { listArtefacts } from '../../core/artefacts'
 import { catalogueQueryLimit } from '../../core/catalogue-search'
+import { externalGroupTypePattern, groupKindPattern, groupStatusValues } from '../../core/group-metadata'
 import { listGroups } from '../../core/groups'
 import { tool } from './tool'
 
@@ -31,8 +32,21 @@ export function catalogueTools(
     ),
     tool(
       'list_groups',
-      'List group slugs, names, affiliations and sources in slug order. Internal members only. Use nextCursor with the same query for more. Manage group membership in the browser.',
-      z.strictObject({ query: z.string().max(100).optional(), cursor }),
+      'List groups and their external bindings in slug order. Internal members only. Defaults to active groups. Use nextCursor with the same filters for more. Manage group membership in the browser.',
+      z.strictObject({
+        query: z.string().max(100).optional(),
+        kind: z.string().regex(groupKindPattern).optional(),
+        status: z.enum([...groupStatusValues, 'all']).optional(),
+        source: z.string().min(1).max(64).optional(),
+        externalType: z.string().regex(externalGroupTypePattern).optional(),
+        externalId: z
+          .string()
+          .min(1)
+          .max(256)
+          .refine((value) => !value.includes('\0'))
+          .optional(),
+        cursor,
+      }),
       (input) => listGroups(runtime.env.DB, member.id, input),
       true,
     ),

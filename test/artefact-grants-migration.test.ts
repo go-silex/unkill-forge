@@ -60,9 +60,19 @@ it('keeps existing audiences and accepts the previous Worker’s named-column pu
     owner: { id: ownerId },
   })
   const groups = [{ group: 'legacy-group', access: 'reader' }]
+  const grants = [
+    {
+      ...groups[0],
+      name: 'Legacy group',
+      affiliation: 'internal',
+      kind: null,
+      status: 'active',
+      binding: null,
+    },
+  ]
   expect(await own('set_audience', { slug: 'before-upgrade', groups })).toEqual({
     internalAccess: 'reader',
-    groups,
+    groups: grants,
   })
   await db.batch([
     revision.bind('before-upgrade', 2, ownerId),
@@ -71,6 +81,6 @@ it('keeps existing audiences and accepts the previous Worker’s named-column pu
   ])
   expect(await own('get_artefact', { slug: 'before-upgrade' })).toMatchObject({
     revision: 2,
-    audience: { internalAccess: 'editor', groups },
+    audience: { internalAccess: 'editor', groups: grants },
   })
 })
