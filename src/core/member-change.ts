@@ -1,5 +1,9 @@
 import type { Affiliation, BrowserSession, Member, Role } from './index'
-import { effectiveHumanAdminSession, resetMemberCredentials } from './member-credentials'
+import {
+  activeInternalHumanAdmin,
+  effectiveHumanAdminSession,
+  resetMemberCredentials,
+} from './member-credentials'
 
 export type MemberChange = 'admit' | 'role' | 'affiliation' | 'remove' | 'reinstate'
 
@@ -39,9 +43,8 @@ export async function applyMemberChange(
         OR ?1 = 'remove' AND status <> 'removed' OR ?1 = 'reinstate' AND status = 'removed')
       AND NOT (COALESCE(?2, role) = 'admin' AND COALESCE(?7, affiliation) = 'external')
       AND (?6 IS NULL OR status = ?6)
-      AND NOT (kind = 'human' AND status = 'active' AND role = 'admin' AND (?1 = 'remove' OR ?2 IS 'member')
-        AND NOT EXISTS (SELECT 1 FROM members other WHERE other.id <> ?4 AND other.kind = 'human'
-          AND other.status = 'active' AND other.role = 'admin' AND other.affiliation = 'internal'))
+      AND NOT (${activeInternalHumanAdmin('members')} AND (?1 = 'remove' OR ?2 IS 'member')
+        AND NOT EXISTS (SELECT 1 FROM members other WHERE other.id <> ?4 AND ${activeInternalHumanAdmin('other')}))
       RETURNING id`)
       .bind(
         action,

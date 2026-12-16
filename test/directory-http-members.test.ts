@@ -235,6 +235,28 @@ it('rejects admin role requests, preserves admins and protects the last admin at
   ).toMatchObject({ role: 'admin', affiliation: 'internal', status: 'active' })
 })
 
+it('does not count an active Admin robot as a replacement for the last human Admin', async () => {
+  const { member } = directory()
+  const created = await member('last-human-admin')
+  expect(created.status).toBe(201)
+  const { memberId } = await created.json<{ memberId: string }>()
+  await db.batch([
+    db.prepare("UPDATE members SET role = 'admin' WHERE id = ?").bind(memberId),
+    db.prepare(
+      `INSERT INTO members (id, kind, name, role, status, affiliation, created_at)
+      VALUES ('robot-admin', 'bot', 'Robot', 'admin', 'active', 'internal', 1)`,
+    ),
+  ])
+
+  const denied = await member('last-human-admin', { status: 'removed' })
+  expect(denied.status).toBe(409)
+  expect(await denied.json()).toMatchObject({ error: { code: 'last_admin_protected' } })
+  expect(await db.prepare('SELECT role, status FROM members WHERE id = ?').bind(memberId).first()).toEqual({
+    role: 'admin',
+    status: 'active',
+  })
+})
+
 it('removes a non-last admin and reinstates them only as a member', async () => {
   const { member } = directory()
   const created = await member('former-admin')

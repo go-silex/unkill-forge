@@ -1,3 +1,8 @@
+export function activeInternalHumanAdmin(alias: string): string {
+  return `${alias}.kind = 'human' AND ${alias}.status = 'active'
+    AND ${alias}.role = 'admin' AND ${alias}.affiliation = 'internal'`
+}
+
 // The actor alias and parameter positions are supplied by the guarded mutation.
 export function effectiveHumanAdminSession(generation: string, hash: string): string {
   return `actor.kind = 'human' AND actor.status = 'active' AND actor.role = 'admin'
