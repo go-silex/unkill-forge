@@ -151,6 +151,12 @@ const en = {
       'The robot and all its credentials will stop working. Reactivating the robot does not restore revoked credentials.',
     reactivate: 'Reactivate robot',
     settings: 'Robot settings',
+    changeRole: (role: string) => `Change role to ${role}`,
+    changeRoleTitle: (name: string, role: string) => `Change “${name}” to ${role}?`,
+    changeRoleBody:
+      'An Admin can read all private artefacts and manage access. Changing the role revokes every existing token. Issue a new dedicated token afterwards.',
+    roleDone: 'Robot role changed. All existing tokens were revoked; issue a new dedicated token.',
+    roleNotAllowed: 'The robot role could not be changed.',
     remove: 'Robot deactivated. All its credentials were revoked.',
     reinstate: 'Robot reactivated. Previous credentials remain revoked; create new credentials to use it.',
     sampled: 'Sampled history',
@@ -502,6 +508,12 @@ const fr: typeof en = {
       'Le robot et tous ses identifiants cesseront de fonctionner. Réactiver le robot ne rétablit pas les identifiants révoqués.',
     reactivate: 'Réactiver le robot',
     settings: 'Paramètres du robot',
+    changeRole: (role: string) => `Changer le rôle en ${role}`,
+    changeRoleTitle: (name: string, role: string) => `Passer « ${name} » au rôle ${role} ?`,
+    changeRoleBody:
+      'Un Admin peut lire tous les artefacts privés et gérer les accès. Tout changement de rôle révoque les jetons existants. Émettez ensuite un nouveau jeton dédié.',
+    roleDone: 'Rôle du robot modifié. Tous ses jetons ont été révoqués ; émettez un nouveau jeton dédié.',
+    roleNotAllowed: 'Le rôle du robot n’a pas pu être modifié.',
     remove: 'Robot désactivé. Tous ses identifiants ont été révoqués.',
     reinstate:
       'Robot réactivé. Ses anciens identifiants restent révoqués ; créez-en de nouveaux pour l’utiliser.',

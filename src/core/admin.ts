@@ -140,6 +140,16 @@ export type BotDetails = {
   nextCursor: string | undefined
 }
 
+export async function changeBotRole(
+  db: D1Database,
+  actor: string,
+  id: string,
+  role: Role,
+  now: number,
+): Promise<boolean> {
+  return applyMemberChange(db, actor, id, 'role', now, 'bot', 'active', role)
+}
+
 export async function changeBot(
   db: D1Database,
   actor: string,

@@ -490,13 +490,12 @@ it('selects robots and applies only the submitted lifecycle action and credentia
   expect(page).not.toContain(first)
   expect(page).not.toContain(second)
   const remove = openedSheet(page, 'Deactivate robot', selected)
-  expect(page).not.toContain('Change role')
   expect(remove.action).toBe('remove')
   expect(formValue(remove.form, 'expect')).toBe('active')
   expect(formValue(remove.form, 'id')).toBe(id)
   expect(remove.contents).toContain('Deactivate “Build robot”?')
   expect(remove.contents).toContain('all its credentials will stop working')
-  expect((await owner.post(selected, { action: 'role', id, role: 'admin' })).status).toBe(400)
+  expect((await owner.post(selected, { action: 'role', id, role: 'editor' })).status).toBe(400)
   expect(await whoami(send, first)).toMatchObject({ role: 'member', affiliation: 'internal', kind: 'bot' })
   const credentialRow = (name: string) => {
     const row = Array.from(page.matchAll(/<li>(.*?)<\/li>/gs), ([, contents]) => contents).find((contents) =>
