@@ -1,6 +1,13 @@
 import type { Runtime } from '../config'
 import { accessRankSql, activeInternalSql } from './artefact-access'
-import { auditAudience, type PreparedAudience, replaceGroupGrants } from './artefact-grants'
+import {
+  type AudienceState,
+  audienceStateSql,
+  auditAudience,
+  type PreparedAudience,
+  parseGroupGrants,
+  replaceGroupGrants,
+} from './artefact-grants'
 import { type ArtefactFile, diagnostic } from './artefact-head'
 import { replaceArtefactTags } from './artefact-tags'
 import { auditChange, type Member } from './index'
@@ -208,12 +215,23 @@ export async function commitRevision(
   const { id, slug, current } = commit
   const revision = current + 1
   const statements = revisionBatch(db, member, commit, revision, config.revisionRetention)
-  const entry = (await db.batch<RevisionEntry>(statements)).at(-1)
-  const path = entry?.results[0]?.path
-  if (!path) throw new Error('Committed revision has no entry file')
+  const returnAudience = commit.action === 'artefact.publish' && commit.audience !== undefined
+  const entryIndex = statements.length - 1
+  if (returnAudience) statements.push(db.prepare(audienceStateSql).bind(id))
+  const results = await db.batch<RevisionEntry | AudienceState>(statements)
+  const entry = results[entryIndex]?.results[0]
+  if (!entry || !('path' in entry) || !entry.path) throw new Error('Committed revision has no entry file')
+  const { path } = entry
   onRevisionCommitted?.(id, revision)
   await cacheRevisionEntries(db, [{ id, revision, path }], ctx)
-  return { url: entryUrl(config.readOrigin, slug, path), revision }
+  const result = { url: entryUrl(config.readOrigin, slug, path), revision }
+  if (!returnAudience) return result
+  const state = results[entryIndex + 1]?.results[0]
+  if (!state || !('groupsJson' in state)) throw new Error('Committed revision has no audience')
+  return {
+    ...result,
+    audience: { internalAccess: state.internalAccess, groups: parseGroupGrants(state.groupsJson) },
+  }
 }
 
 // Callers decide whether a lost compare-and-set permits a retry.

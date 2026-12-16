@@ -21,6 +21,7 @@ import {
   setVisibility,
 } from '../../core/artefacts'
 import { McpCredentialRevoked } from '../../core/mcp-authority'
+import { externalGroupTypePattern } from '../../core/group-metadata'
 import { maxRedirectPrefix } from '../../core/read-path'
 import { checkUploadCount, createUploads } from '../../core/uploads'
 import { MAX_ARTEFACT_FILES } from '../../settings'
@@ -35,14 +36,29 @@ import { prepareMcpRequest, serveMcp } from './transport'
 const slug = z.string().describe('1–64 lowercase letters, digits or internal hyphens')
 const tag = z.string().describe('1–32 lowercase letters, digits or internal hyphens')
 const tags = z.array(tag).describe('Up to 10 distinct tags; duplicates are ignored and [] clears them')
+const groupAccess = z.enum(artefactAccessValues)
+const externalGroup = z.strictObject({
+  source: z.string().min(1).max(64),
+  externalType: z.string().regex(externalGroupTypePattern),
+  externalId: z
+    .string()
+    .min(1)
+    .max(256)
+    .refine((id) => !id.includes('\0')),
+})
 const audienceFields = {
   internalAccess: z.enum(internalAccessValues).optional(),
   groups: z
-    .array(z.strictObject({ group: slug.max(64), access: z.enum(artefactAccessValues) }))
+    .array(
+      z.union([
+        z.strictObject({ group: slug.max(64), access: groupAccess }),
+        z.strictObject({ externalGroup, access: groupAccess }),
+      ]),
+    )
     .max(maxGroupGrants)
     .optional()
     .describe(
-      'Replace all group grants by group slug; omit to keep them or pass [] to clear them. External groups are Reader only.',
+      'Replace all group grants by slug or external binding from list_groups; omit to keep them or pass [] to clear them. New or changed grants require active groups. External groups are Reader only.',
     ),
 }
 const path = z.string().describe('Relative POSIX file path; no hidden or empty segments')
@@ -113,7 +129,7 @@ export async function handleMcp(
     ...comments,
     tool(
       'get_artefact',
-      'Inspect the head, owner, your access, tags, files and entry URL. Internal members also see whether the head has speaker notes. Managers see internal access, group grants and keyless share-link metadata. Keep the revision for conditional writes.',
+      'Inspect the head, owner, your access, tags, files and entry URL. Internal members also see whether the head has speaker notes. Managers see internal access, group grants (including status and bindings) and keyless share-link metadata. Keep the revision for conditional writes.',
       z.strictObject({ slug, cursor }),
       (input) => getArtefact(runtime, member, input.slug, input.cursor, ctx),
       true,

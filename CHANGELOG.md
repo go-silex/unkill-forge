@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Human administrators can change an active robot's role in **Bots and API tokens**. A role change revokes its existing tokens and requires fresh upload receipts. An Admin robot has full Forge permissions through MCP; Forge still requires at least one active human Admin.
+- MCP clients can filter groups by kind, status or directory binding, and grant artefact access by group slug or external binding.
 - **Upgrade:** apply D1 migration 0027 before deploying the Worker, and remove `groupsClaim` from `AUTH_PROVIDERS`. Existing memberships and grants are preserved, but OIDC sign-in no longer updates group memberships. Review those memberships before relying on them for access.
 
 ## v2.26.0 — 2026-12-16
