@@ -46,6 +46,7 @@ export interface Identity extends ProviderMembership {
   emailVerified: boolean
   sid: string | null
   authTime: number
+  workspaceAdmin?: { email: string; hd: string }
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -54,23 +55,6 @@ function isObject(value: unknown): value is Record<string, unknown> {
 
 function nonempty(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0
-}
-
-function exact(actual: unknown, expected: unknown): boolean {
-  if (actual === expected) return true
-  if (Array.isArray(expected)) {
-    return (
-      Array.isArray(actual) &&
-      actual.length === expected.length &&
-      expected.every((value, index) => exact(actual[index], value))
-    )
-  }
-  if (!isObject(expected) || !isObject(actual)) return false
-  const keys = Object.keys(expected)
-  return (
-    keys.length === Object.keys(actual).length &&
-    keys.every((key) => Object.hasOwn(actual, key) && exact(actual[key], expected[key]))
-  )
 }
 
 async function providerFetch(url: string, init?: RequestInit): Promise<Response> {
@@ -192,6 +176,8 @@ export async function oidcIdentity(
         algorithms: as.id_token_signing_alg_values_supported,
       }),
     })
+    if (provider.workspaceAdmins && (typeof payload.sub !== 'string' || !/\S/.test(payload.sub)))
+      throw new IdentityDenied('workspace_admin')
     if (!nonempty(payload.sub)) throw new InvalidProviderResponse()
     if (payload.azp !== undefined && payload.azp !== provider.clientId) throw new InvalidProviderResponse()
     if (expectedSubject !== undefined && payload.sub !== expectedSubject) throw new SessionDenied()
@@ -202,20 +188,14 @@ export async function oidcIdentity(
     if (signedInfo) await jwtVerify(await responseInfo.clone().text(), keys)
     const userInfo = await oauth.processUserInfoResponse(as, client, oauth.skipSubjectCheck, responseInfo)
     if (userInfo.sub !== payload.sub) throw new SessionDenied()
-    for (const [claim, expected] of Object.entries(provider.requireClaims ?? {})) {
-      if (
-        !Object.hasOwn(payload, claim) ||
-        !Object.hasOwn(userInfo, claim) ||
-        !exact(payload[claim], expected) ||
-        !exact(userInfo[claim], expected)
-      ) {
-        throw new IdentityDenied(`required_claim:${claim}`)
-      }
-    }
     const emailClaims = nonempty(userInfo.email) ? userInfo : payload
-    const email = nonempty(emailClaims.email) ? emailClaims.email : null
-    const emailVerified = email !== null && emailClaims.email_verified === true
+    let email = nonempty(emailClaims.email) ? emailClaims.email : null
+    let emailVerified = email !== null && emailClaims.email_verified === true
     const claims = providerClaims(provider, payload, userInfo, emailVerified ? email : null)
+    if (claims.workspaceAdmin) {
+      email = claims.workspaceAdmin.email
+      emailVerified = true
+    }
     const authTime = payload.auth_time ?? payload.iat
     if (
       typeof authTime !== 'number' ||

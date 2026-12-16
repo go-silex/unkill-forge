@@ -1,7 +1,7 @@
 import { base64url } from 'jose'
 import { calculatePKCECodeChallenge } from 'oauth4webapi'
 import type { Provider, Runtime } from '../../config'
-import { startIdentitySession } from '../../core/admission'
+import { matchesWorkspaceAdminPin, startIdentitySession } from '../../core/admission'
 import {
   type BrowserSession,
   consumeFlow,
@@ -136,7 +136,9 @@ async function start(
     createdAt: session?.startedAt ?? now,
     expiresAt: now + flowSeconds * 1_000,
     inviteHash:
-      inviteContext === null || inviteBrowser === null
+      inviteContext === null ||
+      inviteBrowser === null ||
+      (provider.type === 'oidc' && provider.workspaceAdmins)
         ? null
         : await consumeInviteContext(runtime.env.DB, inviteContext, inviteBrowser),
   })
@@ -188,6 +190,12 @@ async function callback(
       provider.type === 'oidc'
         ? await oidcIdentity(provider, exchange, await flowNonce(state), previous?.subject)
         : await githubIdentity(provider, exchange)
+    if (
+      previous &&
+      identity.workspaceAdmin &&
+      !(await matchesWorkspaceAdminPin(db, previous, identity.workspaceAdmin))
+    )
+      throw new IdentityDenied('workspace_admin_pin')
   } catch (error) {
     if (error instanceof InteractionRequired && previous && flow.retryLoginHint !== null) {
       return start(req, runtime, provider, flow.returnPath, {

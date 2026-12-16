@@ -94,6 +94,8 @@ Google web clients use `client_secret_post`; the OIDC default is `client_secret_
 
 In the Google example, people in `example.com` are automatically admitted as internal members; other people need an invitation. Adding `hostedDomains` would instead refuse sign-in outside the listed Workspace domains. In the Team SSO example, automatic admission is off, but the provider declaration still applies to an invited or already admitted member. In **Groups**, an admin declares each synced group with its slug, name, affiliation and source provider. That provider only supplies membership: it cannot create groups or assign their affiliation. Synced groups have read-only member lists and no manual members, managers or invitations.
 
+For a single Google button backed by exact address and Workspace domain pairs, see [Google Workspace administrators](#google-workspace-administrators).
+
 ### Named OIDC administrators
 
 For explicitly nominated admins, set `ADMIN_EMAILS` to `""` and add a separate closed OIDC entry for each person. The following entries share one issuer and client registration but have distinct provider IDs and synthetic claim values; encode the array as the `AUTH_PROVIDERS` JSON string:
@@ -138,6 +140,33 @@ Leaving `bootstrapAdmin` off preserves the legacy `ADMIN_EMAILS` bootstrap and i
 Use only providers and claims you trust to define publishing rights. All internal members can publish HTML on the shared read origin, where scripts act with the reader's access. See [browser origins and bearer links](security.md#browser-origins-and-bearer-links) and the [sign-in spec](spec.md#10-sign-in-and-accounts).
 
 Manually admitting or promoting a member with an OIDC identity to Admin ends their sessions and revokes their API tokens and OAuth grants. They must sign in again to use the role. If an `internal` rule incorrectly declares an admin external, Forge refuses that sign-in or revalidation and revokes the admin's existing credentials without changing their role. Correct the rule, sign in again, and issue new API tokens or reconnect OAuth clients as needed.
+
+### Google Workspace administrators
+
+Use this mode for a closed instance with one Google sign-in and an explicit list of administrators. Set `ADMIN_EMAILS` to `""` and encode the following sample array as the `AUTH_PROVIDERS` JSON string:
+
+```json
+[
+  {
+    "id": "google",
+    "type": "oidc",
+    "label": "Google",
+    "issuer": "https://accounts.google.com",
+    "clientId": "your-google-web-client-id",
+    "tokenAuthMethod": "client_secret_post",
+    "autoJoin": false,
+    "accessRequests": false,
+    "workspaceAdmins": [
+      { "email": "alex@example.com", "hd": "example.com" },
+      { "email": "blair@example.org", "hd": "example.org" }
+    ]
+  }
+]
+```
+
+Register exactly `https://<manage-host>/login/google/callback` for this entry and provision `AUTH_GOOGLE_CLIENT_SECRET` as a Worker secret. Keep the provider ID stable. Do not mix this mode with other providers, `bootstrapAdmin`, affiliation rules or group sync. Enter each person's exact primary address and Workspace domain, not an alias or a domain pattern. Forge checks signed Google claims and binds UserInfo to that subject; you do not need to collect subjects. If the claims differ from the nomination, verify the discrepancy before changing the list.
+
+Forge pins each successfully admitted address and domain to one Google subject and Forge member. Changing the list does not transfer a pin, promote an existing member, or immediately revoke issued credentials. For offboarding, remove the nomination and revoke the member's credentials using the normal [member removal](spec.md#10-sign-in-and-accounts) procedure, which still protects the last active admin. When switching an existing installation, close traffic and reconcile existing members and credentials before opening: the admission setting is not a retrofit of existing grants.
 
 If the button did not already create the Worker, deploy it with no routes first:
 
@@ -624,6 +653,7 @@ Use this procedure on the **same instance** to change how an active human member
 - **Catalogue titles (`0023`):** the migration keeps the previous catalogue index and maintains the new title data even for writes from v2.20.0. Search behavior can differ until all traffic reaches the new Worker. Reopen the first Manage catalogue page after upgrading or rolling back; continuation URLs are version-specific. Leave the migration applied on rollback. No new bindings, secrets or configuration.
 - **Personal favourites (`0024`):** apply `0024_favourites.sql` before activating the Worker (`bun run deploy` applies it first). No configuration or bindings change. The previous Worker ignores favourites; leave the table in place on rollback. Once favourites exist, pause scheduled and manual purges while an older Worker can run: its hard delete would cascade through all favourites for an artefact in one step.
 - **Identity cutovers (`0025`):** apply the additive migration before activating the new Worker. It does not change existing identities or credentials. Wait until rollout is complete before running a cutover. Leave the migration and its retirement records in place on rollback.
+- **Google Workspace administrators (`0026`):** apply the additive migration and finish the Worker rollout before enabling `workspaceAdmins`. The previous Worker does not use the new table and cannot enforce the pins. Leave the migration and pins in place on rollback; keep traffic closed while the instance relies on this admission mode and an older Worker can answer.
 - **Maintenance:** `0 3 * * *` means daily at 03:00 UTC. Check Workers Logs for `Forge maintenance` or recent Cron Events; a failed run reports task names only, and later runs retry unfinished work. Expiry removes metadata, not R2 blobs. Soft-deleted artefacts become eligible for purge after 30 days; completion depends on the backlog and artefact size. Scheduled maintenance also resumes registered admin purges. Do not rely on soft-deleted items as backups. See [architecture](architecture.md#maintenance) for the per-run rate.
 - **Backup:** record a [D1 Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/) bookmark and periodically export the database (e.g. `bunx wrangler d1 export forge --remote --output "$HOME/forge-backup.sql"`; use your database name). Keep an encrypted copy of the private configuration and secrets, and independently copy the private R2 `blobs/` prefix to backup storage through the [R2 S3 API](https://developers.cloudflare.com/r2/api/s3/api/). Protect exports like production data. KV holds OAuth state; plan to start with empty KV and reauthorize clients for a restore rather than recovering inconsistent grants. Do not assume a D1 snapshot restores R2 or KV.
 - **Restore drill:** on an isolated Worker, restore D1 and the matching R2 objects, bind a fresh KV namespace, set the original seal key, register the drill callbacks and use different hostnames, both on one site. Disable cron while inspecting the restored data. Follow the access restriction and pre-sign-in steps below before testing. For the readable-database path, use an isolated reference copy that receives no writes; do not pause writes to production for a drill. Verify member sign-in and representative private, public and shared files before relying on the backup. To get a consistent recovery point when possible, pause publishing and purge while taking the database and blob copies.

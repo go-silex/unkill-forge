@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Instance operators can use [one Google sign-in for a fixed list of Workspace administrators](docs/self-hosting.md#google-workspace-administrators). Forge pins each new administrator's Google subject on their first verified sign-in.
+- **Upgrade:** apply [D1 migration 0026](docs/self-hosting.md#upgrades-maintenance-and-backups) before enabling Google Workspace administrator admission. Existing sign-in modes are unchanged.
+
 ## v2.25.0 — 2026-12-15
 
 - Instance operators can [nominate verified OIDC administrators](docs/self-hosting.md#named-oidc-administrators) who each receive admin access at first sign-in. Existing installations keep the legacy `ADMIN_EMAILS` behavior unless they opt in. No new database migration is required.

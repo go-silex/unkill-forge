@@ -6,17 +6,63 @@ type OidcSettings = Extract<ProviderSettings, { type: 'oidc' }>
 
 export class IdentityDenied extends Error {}
 
+function isObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function exact(actual: unknown, expected: unknown): boolean {
+  if (actual === expected) return true
+  if (Array.isArray(expected)) {
+    return (
+      Array.isArray(actual) &&
+      actual.length === expected.length &&
+      expected.every((value, index) => exact(actual[index], value))
+    )
+  }
+  if (!isObject(expected) || !isObject(actual)) return false
+  const keys = Object.keys(expected)
+  return (
+    keys.length === Object.keys(actual).length &&
+    keys.every((key) => Object.hasOwn(actual, key) && exact(actual[key], expected[key]))
+  )
+}
+
 export function providerClaims(
   provider: OidcSettings,
   payload: Record<string, unknown>,
   userInfo: Record<string, unknown>,
   verifiedEmail: string | null,
-): ProviderMembership {
+): ProviderMembership & { workspaceAdmin?: { email: string; hd: string } } {
+  for (const [claim, expected] of Object.entries(provider.requireClaims ?? {})) {
+    if (
+      !Object.hasOwn(payload, claim) ||
+      !Object.hasOwn(userInfo, claim) ||
+      !exact(payload[claim], expected) ||
+      !exact(userInfo[claim], expected)
+    ) {
+      throw new IdentityDenied(`required_claim:${claim}`)
+    }
+  }
   const hd = typeof payload.hd === 'string' ? payload.hd : null
   if (provider.hostedDomains && (!hd || !provider.hostedDomains.includes(hd))) {
     throw new IdentityDenied('hosted_domain')
   }
-
+  if (provider.workspaceAdmins) {
+    const workspaceAdmin = provider.workspaceAdmins.find(
+      (admin) => payload.email === admin.email && payload.hd === admin.hd,
+    )
+    if (
+      typeof payload.sub !== 'string' ||
+      !/\S/.test(payload.sub) ||
+      payload.email_verified !== true ||
+      !workspaceAdmin ||
+      (Object.hasOwn(userInfo, 'email') && userInfo.email !== workspaceAdmin.email) ||
+      (Object.hasOwn(userInfo, 'email_verified') && userInfo.email_verified !== true) ||
+      (Object.hasOwn(userInfo, 'hd') && userInfo.hd !== workspaceAdmin.hd)
+    )
+      throw new IdentityDenied('workspace_admin')
+    return { affiliation: 'internal', groups: null, workspaceAdmin }
+  }
   const rule = provider.internal
   let affiliation: Affiliation | null = null
   if (rule && 'claim' in rule && Object.hasOwn(userInfo, rule.claim)) {

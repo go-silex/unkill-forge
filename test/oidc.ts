@@ -13,6 +13,7 @@ import {
 } from './http'
 
 let signingKey: CryptoKey
+let otherSigningKey: CryptoKey
 let publicJwk: JWK
 const kid = 'forge-test-key'
 const epoch = () => Math.floor(Date.now() / 1000)
@@ -21,6 +22,7 @@ export function setupOidc() {
   beforeAll(async () => {
     const { publicKey, privateKey } = await generateKeyPair('RS256')
     signingKey = privateKey
+    otherSigningKey = (await generateKeyPair('RS256')).privateKey
     publicJwk = { ...(await exportJWK(publicKey)), kid, alg: 'RS256', use: 'sig' }
   })
   afterEach(() => {
@@ -33,6 +35,9 @@ interface IdentityOptions {
   sid?: string
   token?: Record<string, unknown>
   userinfo?: Record<string, unknown>
+  tokenIssuer?: string
+  tokenAudience?: string
+  wrongSignature?: boolean
 }
 
 export function mockProvider(
@@ -123,14 +128,14 @@ export function mockProvider(
   }
   vi.stubGlobal('fetch', fetchMock)
 
-  function jwt(claims: JWTPayload) {
+  function jwt(claims: JWTPayload, options: IdentityOptions = {}) {
     return new SignJWT(claims)
       .setProtectedHeader({ alg: 'RS256', kid })
-      .setIssuer(issuer)
-      .setAudience(clientId)
+      .setIssuer(options.tokenIssuer ?? issuer)
+      .setAudience(options.tokenAudience ?? clientId)
       .setIssuedAt(epoch())
       .setExpirationTime(epoch() + 300)
-      .sign(signingKey)
+      .sign(options.wrongSignature ? otherSigningKey : signingKey)
   }
 
   function callback(authorize: URL, params: Record<string, string>) {
@@ -156,13 +161,16 @@ export function mockProvider(
     }
     const access = `upstream-access-${++serial}`
     const code = `upstream-code-${serial}`
-    const idToken = await jwt({
-      ...profile,
-      nonce,
-      sid: options.sid ?? `${subject}-sid`,
-      auth_time: epoch(),
-      ...options.token,
-    })
+    const idToken = await jwt(
+      {
+        ...profile,
+        nonce,
+        sid: options.sid ?? `${subject}-sid`,
+        auth_time: epoch(),
+        ...options.token,
+      },
+      options,
+    )
     const redirectUri = new URL(callbackPaths.get(authorize) ?? '/login/team/callback', manage).href
     tokenReplies.set(code, { id_token: idToken, access_token: access, challenge, redirectUri })
     profiles.set(access, { ...profile, ...options.userinfo })
@@ -200,12 +208,13 @@ export function mockProvider(
     return b.request(await issue(authorize, subject, options))
   }
 
-  async function revalidate(b: Browser, subject: string, options?: IdentityOptions) {
+  async function revalidate(b: Browser, subject: string, options?: IdentityOptions, providerId = 'team') {
     const response = await b.request('/artefacts', { headers: navigation })
     expect(response.status).toBe(302)
     const authorize = location(response)
     expect(authorize.origin).toBe(issuer)
     expect(authorize.searchParams.get('prompt')).toBe('none')
+    callbackPaths.set(authorize, `/login/${providerId}/callback`)
     return b.request(await issue(authorize, subject, options))
   }
 
