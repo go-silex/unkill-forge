@@ -734,7 +734,6 @@ Use this procedure on the **same instance** to change how an active human member
   Verify the reference account and expected database ID, and require that ID to differ from the verified restored ID. If the reference name, config, environment or binding changes, repeat the check before reading again. If a target cannot be verified or the IDs match, stop and keep access closed. For each comparison below, run the restored-side `SELECT` with the restored arguments above and the reference-side `SELECT` with `bunx wrangler d1 execute "$REF_DB" --remote "${REF_D1_ARGS[@]}" --command "…"`. Never send mutations or use a reference-side count as proof of cleanup on restored D1.
 
   For statements with recovery values, substitute SQL literals for the `<…>` placeholders (double any apostrophe inside a quoted string), and save each statement to a private SQL file outside the checkout. Pass the file contents as a single argument with `--command "$(cat "$SQL_FILE")"`, where `SQL_FILE` is the path to the statement.
-
   1. On the restored database, end every session and delete every unused invite: `UPDATE sessions SET revoked_at = unixepoch('subsec') * 1000 WHERE revoked_at IS NULL` and `DELETE FROM invites WHERE used_at IS NULL`. Also clear restored consent, handoff, one-use notice and sign-in state:
 
      ```sql
