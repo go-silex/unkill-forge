@@ -20,8 +20,8 @@ import {
   setRedirects,
   setVisibility,
 } from '../../core/artefacts'
-import { McpCredentialRevoked } from '../../core/mcp-authority'
 import { externalGroupTypePattern } from '../../core/group-metadata'
+import { McpCredentialRevoked } from '../../core/mcp-authority'
 import { maxRedirectPrefix } from '../../core/read-path'
 import { checkUploadCount, createUploads } from '../../core/uploads'
 import { MAX_ARTEFACT_FILES } from '../../settings'

@@ -95,7 +95,7 @@ it('rotates robot credentials on role changes and grants only the current roleâ€
       files: [{ path: 'index.html', content }],
       audience: { internalAccess: 'none', groups: [] },
     }),
-  ).toEqual({ revision: 1, url: `${read}/a/${slug}/` })
+  ).toMatchObject({ revision: 1, url: `${read}/a/${slug}/`, audience: { internalAccess: 'none' } })
 
   expect((await owner.post(bots, { action: 'create', name: 'Role robot' })).status).toBe(303)
   const id = await createdBotId('Role robot')
