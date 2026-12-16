@@ -52,6 +52,11 @@ export async function upsertDirectoryMember(
       SELECT ?1, ?2, NULL, 'member.directory.create', json_object('id', ?3, 'source', ?4, 'subject', ?5)
       WHERE changes() = 1`)
       .bind(createdProof, now, id, provider, subject),
+    db
+      .prepare(`INSERT INTO directory_member_mutation (member_id, provider)
+      SELECT m.id, ?1 FROM identities i JOIN members m ON m.id = i.member_id
+      WHERE i.provider = ?1 AND i.subject = ?2 AND m.kind = 'human' AND m.id <> ?3`)
+      .bind(provider, subject, id),
     // A pending browser session must not gain access when the directory activates its member.
     db
       .prepare(`UPDATE members SET name = ?3, email = ?4, affiliation = ?5, status = ?6,
@@ -89,6 +94,10 @@ export async function upsertDirectoryMember(
       .prepare(`DELETE FROM invites WHERE created_by = (SELECT json_extract(detail_json, '$.id') FROM audit_log WHERE id = ?1)
       AND used_at IS NULL AND ?2 = 'removed'`)
       .bind(changedProof, input.status),
+    db
+      .prepare(`DELETE FROM directory_member_mutation WHERE member_id IN
+      (SELECT member_id FROM identities WHERE provider = ?1 AND subject = ?2)`)
+      .bind(provider, subject),
     db
       .prepare(`SELECT m.id, m.name, m.affiliation, m.status, m.role,
       EXISTS (SELECT 1 FROM audit_log WHERE id = ?3) AS created,

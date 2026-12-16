@@ -180,7 +180,6 @@ export async function oidcIdentity(
     if (provider.workspaceAdmins && (typeof payload.sub !== 'string' || !/\S/.test(payload.sub)))
       throw new IdentityDenied('workspace_admin')
     if (!nonempty(payload.sub)) throw new InvalidProviderResponse()
-    if (provider.directorySync && isDirectoryDotSegment(payload.sub)) throw new IdentityDenied('sub')
     if (payload.azp !== undefined && payload.azp !== provider.clientId) throw new InvalidProviderResponse()
     if (expectedSubject !== undefined && payload.sub !== expectedSubject) throw new SessionDenied()
 
@@ -190,6 +189,7 @@ export async function oidcIdentity(
     if (signedInfo) await jwtVerify(await responseInfo.clone().text(), keys)
     const userInfo = await oauth.processUserInfoResponse(as, client, oauth.skipSubjectCheck, responseInfo)
     if (userInfo.sub !== payload.sub) throw new SessionDenied()
+    if (provider.directorySync && isDirectoryDotSegment(payload.sub)) throw new IdentityDenied('sub')
     const emailClaims = nonempty(userInfo.email) ? userInfo : payload
     let email = nonempty(emailClaims.email) ? emailClaims.email : null
     let emailVerified = email !== null && emailClaims.email_verified === true

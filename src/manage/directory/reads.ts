@@ -89,8 +89,7 @@ export async function directoryRead(
   if (
     after &&
     (key === 'groups'
-      ? !validDirectoryKey({ source, externalType: after[0], externalId: 'x' }) ||
-        !validDirectoryString(after[1], 256)
+      ? !validDirectoryKey({ source, externalType: after[0], externalId: after[1] })
       : !validDirectoryString(after[0], 255))
   )
     return invalid()

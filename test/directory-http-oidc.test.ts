@@ -1,8 +1,18 @@
 import { env } from 'cloudflare:test'
 import { expect, it, vi } from 'vitest'
+import { oauthAccess } from './audience-fixtures'
 import { alphaToken } from './directory-http'
 import { createGroup, groupInvite } from './groups-helpers'
-import { admin, Browser, oidcTestSecret, provider, runtime, sessionCookie, setupStorage } from './http'
+import {
+  admin,
+  Browser,
+  mcpCall,
+  oidcTestSecret,
+  provider,
+  runtime,
+  sessionCookie,
+  setupStorage,
+} from './http'
 import { mockProvider, setupOidc } from './oidc'
 
 setupStorage()
@@ -138,6 +148,33 @@ it.each(['.', '..'])('refuses dot-segment subject %s when directory sync is enab
   expect(browser.cookie(sessionCookie)).toBeUndefined()
   expect(await state(subject)).toBeNull()
 })
+
+it.each(['.', '..'])(
+  'only revokes the initiating session when revalidation switches to %s',
+  async (subject) => {
+    const start = Date.now()
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(start)
+    const { send } = fixture()
+    const idp = mockProvider()
+    const initiating = await idp.signedIn(send, 'person', claims(true), 'alpha')
+    const other = await idp.signedIn(send, 'person', claims(true), 'alpha')
+    const token = await oauthAccess(send, other)
+    expect((await mcpCall(send, token)).status).toBe(200)
+
+    vi.setSystemTime(start + freshness)
+    expect((await idp.revalidate(initiating, subject, claims(true), 'alpha')).status).toBe(401)
+    expect(initiating.cookie(sessionCookie)).toBeUndefined()
+    expect(
+      await DB.prepare('SELECT COUNT(*) AS count FROM sessions WHERE subject = ? AND revoked_at IS NULL')
+        .bind('person')
+        .first('count'),
+    ).toBe(1)
+    expect((await mcpCall(send, token)).status).toBe(200)
+    expect((await idp.revalidate(other, 'person', claims(true), 'alpha')).status).toBe(302)
+    expect(other.cookie(sessionCookie)).toBeTruthy()
+  },
+)
 
 it('revokes an existing dot-segment session on directory-enabled revalidation', async () => {
   const start = Date.now()

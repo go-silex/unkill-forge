@@ -1,6 +1,6 @@
 import type { Provider, Runtime } from '../../config'
 import { validDirectoryKey } from '../../core/directory-groups'
-import { validDirectorySubject } from '../../core/directory-keys'
+import { isDirectoryDotSegment, validDirectorySubject } from '../../core/directory-keys'
 import { directoryTokenPattern } from '../../directory-token'
 import { directoryRead } from './reads'
 import { directoryError } from './responses'
@@ -76,7 +76,8 @@ export async function directoryFetch(
       ((method === 'PUT' && segments.length === 4) || (membership && (method === 'GET' || method === 'PUT')))
     ) {
       const key = { source: provider.id, externalType: decode(first) ?? '', externalId: decode(second) ?? '' }
-      if (!validDirectoryKey(key)) return directoryError(400, 'invalid_input', 'Invalid group binding')
+      if (isDirectoryDotSegment(key.externalId) || !validDirectoryKey(key))
+        return directoryError(400, 'invalid_input', 'Invalid group binding')
       if (method === 'GET') return await directoryRead(db, provider.id, url.searchParams, key)
       return await directoryWrite(
         request,

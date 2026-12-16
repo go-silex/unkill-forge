@@ -1,5 +1,5 @@
 import { type DirectoryGroupKey, validDirectoryKey } from './directory-groups'
-import { validDirectorySubject } from './directory-keys'
+import { isDirectoryDotSegment, validDirectorySubject } from './directory-keys'
 
 type DirectoryMembershipError =
   | 'invalid_input'
@@ -149,7 +149,9 @@ export async function replaceDirectoryMemberGroups(
     source.length > 64 ||
     !validDirectorySubject(subject) ||
     groups.length > 5000 ||
-    groups.some((group) => !validDirectoryKey({ source, ...group }))
+    groups.some(
+      (group) => isDirectoryDotSegment(group.externalId) || !validDirectoryKey({ source, ...group }),
+    )
   )
     return { ok: false, error: 'invalid_input' }
   const unique = [

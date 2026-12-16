@@ -88,6 +88,78 @@ it('cleans memberships on affiliation changes and does not restore them on remov
   }
 })
 
+it('attributes trigger cleanup to the directory only for its member mutation', async () => {
+  const { member, group, put } = directory()
+  const directoryMember = await member('manager', {}, 'beta')
+  const manualMember = await member('manual', {}, 'beta')
+  const { memberId } = await directoryMember.json<{ memberId: string }>()
+  const { memberId: manualId } = await manualMember.json<{ memberId: string }>()
+  expect((await group('unit', 'audit', {}, 'beta')).status).toBe(201)
+  expect((await put('/groups/unit/audit/members', { subjects: ['manager', 'manual'] }, 'beta')).status).toBe(
+    200,
+  )
+  const groupId = await db
+    .prepare("SELECT group_id FROM group_bindings WHERE source_id = 'beta' AND external_id = 'audit'")
+    .first<string>('group_id')
+  expect(groupId).toBeTruthy()
+  for (const [id, invite] of [
+    [memberId, 'directory-invite'],
+    [manualId, 'manual-invite'],
+  ]) {
+    await db.batch([
+      db
+        .prepare('INSERT INTO group_managers (group_id, member_id, added_by, added_at) VALUES (?, ?, ?, 1)')
+        .bind(groupId, id, id),
+      db
+        .prepare(
+          "INSERT INTO invites (token_hash, role, created_by, created_at, expires_at, group_manager) VALUES (?, 'viewer', ?, 1, 999, 1)",
+        )
+        .bind(invite, id),
+      db.prepare('INSERT INTO invite_groups (invite_hash, group_id) VALUES (?, ?)').bind(invite, groupId),
+    ])
+  }
+  expect((await member('manager', { status: 'removed' }, 'beta')).status).toBe(200)
+  expect(await db.prepare('SELECT count(*) AS n FROM directory_member_mutation').first('n')).toBe(0)
+  await db.prepare("UPDATE members SET status = 'removed' WHERE id = ?").bind(manualId).run()
+
+  const entries = await db
+    .prepare(`SELECT action, member_id, detail_json FROM audit_log
+    WHERE action IN ('invite.revoke', 'group.manager.remove', 'group.member.remove') ORDER BY rowid`)
+    .all<{ action: string; member_id: string | null; detail_json: string }>()
+  const cleanup = entries.results.map((entry) => ({
+    action: entry.action,
+    actor: entry.member_id,
+    detail: JSON.parse(entry.detail_json) as Record<string, unknown>,
+  }))
+  for (const [id, invite, source] of [
+    [memberId, 'directory-invite', 'beta'],
+    [manualId, 'manual-invite', undefined],
+  ]) {
+    const relevant = cleanup.filter((entry) => entry.detail.memberId === id || entry.detail.id === invite)
+    expect(relevant.map((entry) => entry.action)).toEqual([
+      'invite.revoke',
+      'group.manager.remove',
+      'group.member.remove',
+    ])
+    for (const entry of relevant) {
+      expect(entry.actor).toBeNull()
+      expect(entry.detail.source).toBe(source)
+      if (entry.action !== 'invite.revoke') expect(entry.detail.memberId).toBe(id)
+    }
+  }
+  expect(
+    await db.prepare('SELECT count(*) AS n FROM group_members WHERE group_id = ?').bind(groupId).first('n'),
+  ).toBe(0)
+  expect(
+    await db.prepare('SELECT count(*) AS n FROM group_managers WHERE group_id = ?').bind(groupId).first('n'),
+  ).toBe(0)
+  expect(
+    await db
+      .prepare("SELECT count(*) AS n FROM invites WHERE token_hash IN ('directory-invite', 'manual-invite')")
+      .first('n'),
+  ).toBe(0)
+})
+
 it('revokes an existing browser session, OAuth grant, PAT and group membership on the next request', async () => {
   const { member, group, put, send } = directory()
   expect((await member('person')).status).toBe(201)

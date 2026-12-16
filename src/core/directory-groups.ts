@@ -1,5 +1,5 @@
 import { artefactSlug } from './artefact-head'
-import { isDirectoryDotSegment, validDirectoryString } from './directory-keys'
+import { validDirectoryString } from './directory-keys'
 import type { Affiliation } from './index'
 
 export type DirectoryGroupKey = { source: string; externalType: string; externalId: string }
@@ -31,7 +31,6 @@ export function validDirectoryKey(key: DirectoryGroupKey): boolean {
     key.source.length > 0 &&
     key.source.length <= 64 &&
     /^[a-z0-9][a-z0-9_-]{0,31}$/.test(key.externalType) &&
-    !isDirectoryDotSegment(key.externalId) &&
     validDirectoryString(key.externalId, 256)
   )
 }
