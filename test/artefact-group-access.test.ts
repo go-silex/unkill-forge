@@ -38,6 +38,19 @@ it('gives an external group reader precisely its private artefact and keeps exis
   expect(await own('publish', { ...input, audience: { internalAccess: 'none', groups } })).toEqual({
     revision: 1,
     url: canonical(slug),
+    audience: {
+      internalAccess: 'none',
+      groups: [
+        {
+          ...grant,
+          name: 'Partner reviewers',
+          affiliation: 'external',
+          kind: null,
+          status: 'active',
+          binding: null,
+        },
+      ],
+    },
   })
   expect(
     await own('publish', {
@@ -163,7 +176,19 @@ it('gives an external group reader precisely its private artefact and keeps exis
   expect(await page(owner, location(invalid))).toContain('The action has invalid values.')
   expect(await own('get_artefact', { slug })).toMatchObject({
     visibility: 'private',
-    audience: { internalAccess: 'none', groups },
+    audience: {
+      internalAccess: 'none',
+      groups: [
+        {
+          ...grant,
+          name: 'Partner reviewers',
+          affiliation: 'external',
+          kind: null,
+          status: 'active',
+          binding: null,
+        },
+      ],
+    },
   })
   const { results } = await db
     .prepare(`SELECT action FROM audit_log JOIN artefacts ON artefacts.id = audit_log.artefact_id
@@ -313,7 +338,16 @@ it('uses the highest live access and reserves transfer to the owner and admins',
     const remaining = [{ group: 'reviewers', access: 'reader' }]
     expect(await call('set_audience', { slug, internalAccess: 'none', groups: remaining })).toEqual({
       internalAccess: 'none',
-      groups: remaining,
+      groups: [
+        {
+          ...remaining[0],
+          name: 'Reviewers',
+          affiliation: 'internal',
+          kind: null,
+          status: 'active',
+          binding: null,
+        },
+      ],
     })
     expect(await call('get_artefact', { slug })).toMatchObject({ access: 'reader' })
     expect(await call('set_audience', { slug, groups: [] })).toMatchObject({ error: 'forbidden' })

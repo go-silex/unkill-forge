@@ -1,20 +1,17 @@
 import type { Runtime } from '../config'
-import {
-  accessRankSql,
-  activeInternalSql,
-  type InternalAccess,
-  requireArtefactAccess,
-  requireMember,
-} from './artefact-access'
+import { accessRankSql, activeInternalSql, requireArtefactAccess, requireMember } from './artefact-access'
 import { ArtefactError } from './artefact-error'
 import {
   type Audience,
+  type AudienceState,
+  audienceStateSql,
   auditAudience,
   checkGrantWrite,
   groupGrantsSql,
   parseGroupGrants,
   prepareAudience,
   replaceGroupGrants,
+  requestedGroupGrantsSql,
 } from './artefact-grants'
 import {
   canTransferSql,
@@ -48,12 +45,9 @@ const updateAudienceSql = `UPDATE artefacts AS a
     updated_at = CASE WHEN a.internal_access <> ?1 OR a.visibility <> ?2
       OR (?7 IS NOT NULL AND `,
   groupGrantsSql('a'),
-  ` <> ?7) THEN MAX(?3, a.updated_at) ELSE a.updated_at END
-  WHERE a.id = ?4`,
-)
-const audienceStateSql = 'SELECT a.internal_access AS internalAccess, a.visibility, '.concat(
-  groupGrantsSql('a'),
-  ' AS groupsJson FROM artefacts a WHERE a.id = ?',
+  ' <> ',
+  requestedGroupGrantsSql('?7'),
+  `) THEN MAX(?3, a.updated_at) ELSE a.updated_at END WHERE a.id = ?4`,
 )
 const auditVisibilitySql = `INSERT INTO audit_log (id, at, member_id, action, artefact_id, detail_json)
   SELECT ?1, ?2, ?3, 'artefact.visibility', a.id, json_object('visibility', ?4)
@@ -85,11 +79,7 @@ export async function setAudience(
     db.prepare(audienceStateSql).bind(id),
   )
   try {
-    const updated = (
-      await db.batch<{ internalAccess: InternalAccess; visibility: Visibility; groupsJson: string }>(
-        statements,
-      )
-    ).at(-1)?.results[0]
+    const updated = (await db.batch<AudienceState>(statements)).at(-1)?.results[0]
     if (updated)
       return {
         visibility: updated.visibility,
