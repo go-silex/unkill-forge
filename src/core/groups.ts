@@ -46,7 +46,7 @@ const probeManager = [
   'LIMIT 1',
 ].join(' ')
 const inviteChoices = [
-  'SELECT id, name, affiliation FROM groups WHERE provider IS NULL AND',
+  "SELECT id, name, affiliation FROM groups WHERE provider IS NULL AND status = 'active' AND",
   admin,
   'ORDER BY slug',
 ].join(' ')

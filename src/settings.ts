@@ -71,6 +71,26 @@ const catalogueFacets = z
     }
   })
 
+const groupKinds = z
+  .array(
+    z.strictObject({
+      id: z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$(?![\s\S])/),
+      label: z.strictObject({
+        en: z.string().trim().min(1).max(40),
+        fr: z.string().trim().min(1).max(40),
+      }),
+    }),
+  )
+  .max(20)
+  .superRefine((kinds, ctx) => {
+    const ids = new Set<string>()
+    for (const [index, kind] of kinds.entries()) {
+      if (ids.has(kind.id))
+        ctx.addIssue({ code: 'custom', path: [index, 'id'], message: 'Duplicate group kind' })
+      ids.add(kind.id)
+    }
+  })
+
 const providerJson = parseJson.transform((value, ctx) => {
   if (Array.isArray(value)) {
     for (const [index, entry] of value.entries()) {
@@ -130,6 +150,11 @@ export const settings = z.object({
   AUTH_PROVIDERS: providerJson.pipe(providersSchema),
   MCP_ALLOWED_ORIGINS: csv.pipe(z.array(origin)).optional().default([]),
   ALLOW_DCR: booleanVar,
+  ALLOW_MANUAL_GROUPS: z
+    .enum(['true', 'false'])
+    .default('true')
+    .transform((value) => value === 'true'),
+  GROUP_KINDS: parseJson.pipe(groupKinds).default([]),
   PUBLIC_INDEX: booleanVar,
   ALLOW_INDEXING: booleanVar,
   CATALOGUE_FACETS: parseJson.pipe(catalogueFacets).default([]),

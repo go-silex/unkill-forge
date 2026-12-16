@@ -1,11 +1,10 @@
-import type { Provider } from '../config'
 import { artefactSlug } from './artefact-head'
 import { auditChange } from './audit'
 import { groupAdminSql, manageGroupSql, managerAffiliationSql } from './group-access'
 import type { Affiliation } from './index'
 
 type GroupKey = { id: string; slug: string }
-type NewGroup = { slug: string; name: string; affiliation: Affiliation; provider: string | null }
+type NewGroup = { slug: string; name: string; affiliation: Affiliation }
 type GroupChange =
   | { action: 'rename'; name: string }
   | { action: 'delete' }
@@ -21,16 +20,16 @@ const managerAffiliation = managerAffiliationSql('g', 'm')
 
 const createSql = [
   'INSERT INTO groups (id, slug, name, affiliation, provider, created_by, created_at)',
-  'SELECT ?2, ?3, ?4, ?5, ?6, ?1, ?7 WHERE',
+  'SELECT ?2, ?3, ?4, ?5, NULL, ?1, ?6 WHERE',
   admin,
   'ON CONFLICT(slug) DO NOTHING RETURNING id',
 ].join(' ')
 const renameSql = [
   'UPDATE groups AS g SET name = ?4 WHERE',
-  adminGroup,
+  manualAdmin,
   'AND g.name <> ?4 RETURNING id',
 ].join(' ')
-const deleteSql = ['DELETE FROM groups AS g WHERE', adminGroup, 'RETURNING id'].join(' ')
+const deleteSql = ['DELETE FROM groups AS g WHERE', manualAdmin, 'RETURNING id'].join(' ')
 
 // Table and predicate fragments below are fixed by the operation, never supplied by a caller.
 function addAssignmentSql(table: 'group_members' | 'group_managers', affiliation: string) {
@@ -40,7 +39,7 @@ function addAssignmentSql(table: 'group_members' | 'group_managers', affiliation
     `(group_id, member_id, added_by, added_at) SELECT g.id, m.id, ?1, ?5
       FROM groups g JOIN members m ON m.id = ?4 WHERE m.status = 'active' AND`,
     manualAdmin,
-    'AND',
+    "AND g.status = 'active' AND",
     affiliation,
     'ON CONFLICT(group_id, member_id) DO NOTHING RETURNING group_id',
   ].join(' ')
@@ -71,7 +70,7 @@ function linkedInvites(droppingManager: boolean) {
     droppingManager ? 'AND group_manager = 1 AND created_by = ?4' : '',
     `AND token_hash IN (SELECT target.invite_hash FROM groups g
       JOIN invite_groups target ON target.group_id = g.id WHERE`,
-    droppingManager ? managerRemovalScope : adminGroup,
+    droppingManager ? managerRemovalScope : manualAdmin,
     ')',
   ].join(' ')
 }
@@ -87,29 +86,23 @@ function validName(name: string) {
   return name.length >= 1 && name.length <= 100 && !name.includes('\0')
 }
 
-export function supportsGroupSync(provider: Provider) {
-  return provider.type === 'oidc' && !!provider.groupsClaim
-}
-
 export async function createGroup(
   db: D1Database,
   actorId: string,
-  { slug, name, affiliation, provider }: NewGroup,
-  providers: readonly Provider[],
+  { slug, name, affiliation }: NewGroup,
   now: number,
 ): Promise<'created' | 'conflict' | 'invalid'> {
   name = name.trim()
   if (
     !artefactSlug.test(slug) ||
     !validName(name) ||
-    (affiliation !== 'internal' && affiliation !== 'external') ||
-    (provider !== null && !providers.some((entry) => entry.id === provider && supportsGroupSync(entry)))
+    (affiliation !== 'internal' && affiliation !== 'external')
   )
     return 'invalid'
   const id = crypto.randomUUID()
   const [result] = await db.batch([
-    db.prepare(createSql).bind(actorId, id, slug, name, affiliation, provider, now),
-    auditChange(db, now, actorId, 'group.create', { id, slug, name, affiliation, provider }),
+    db.prepare(createSql).bind(actorId, id, slug, name, affiliation, now),
+    auditChange(db, now, actorId, 'group.create', { id, slug, name, affiliation, provider: null }),
   ])
   return result.results.length === 1 ? 'created' : 'conflict'
 }

@@ -1,9 +1,9 @@
 import { denyExternalAdmin } from './external-admin'
 import type { BrowserSession, Member } from './index'
 import { claimInvite } from './invite-admission'
-import { applyProviderMembership, type ProviderMembership } from './provider-membership'
+import { applyProviderAffiliation, type ProviderAffiliation } from './provider-affiliation'
 
-type Admission = ProviderMembership & {
+type Admission = ProviderAffiliation & {
   provider: string
   subject: string
   name: string
@@ -11,6 +11,7 @@ type Admission = ProviderMembership & {
   emailVerified: boolean
   adminEmails: readonly string[]
   bootstrapAdmin?: boolean
+  oidc?: boolean
   workspaceAdmin?: { email: string; hd: string }
   autoJoin: boolean
   accessRequests: boolean
@@ -187,7 +188,26 @@ export async function startIdentitySession(db: D1Database, input: Admission): Pr
       .prepare(`INSERT INTO audit_log (id, at, member_id, action, detail_json)
       SELECT ?, ?, member_id, 'session.start', json_object('provider', provider) FROM sessions WHERE id_hash = ?`)
       .bind(proof, now, sessionHash),
-    ...applyProviderMembership(db, proof, provider, input, now),
+    ...(input.oidc && bootstrap === 'member.bootstrap'
+      ? [
+          db
+            .prepare(`UPDATE members SET role = 'admin'
+              WHERE id = (SELECT member_id FROM audit_log WHERE id = ?)
+                AND status = 'active' AND affiliation = 'internal' AND role <> 'admin'
+                AND EXISTS (SELECT 1 FROM identities i WHERE i.member_id = members.id
+                  AND i.provider = ? AND i.subject = ? AND i.last_login_at = 0)
+                AND NOT EXISTS (SELECT 1 FROM identity_cutovers c WHERE c.member_id = members.id)
+                AND NOT EXISTS (SELECT 1 FROM members WHERE role = 'admin' AND status = 'active')
+                AND NOT EXISTS (SELECT 1 FROM audit_log WHERE action = 'member.bootstrap')`)
+            .bind(proof, provider, subject),
+          db
+            .prepare(`INSERT INTO audit_log (id, at, member_id, action, detail_json)
+              SELECT ?, ?, m.id, 'member.bootstrap', json_object('provider', ?, 'affiliation', m.affiliation)
+              FROM members m WHERE m.id = (SELECT member_id FROM audit_log WHERE id = ?) AND changes() = 1`)
+            .bind(crypto.randomUUID(), now, provider, proof),
+        ]
+      : []),
+    ...applyProviderAffiliation(db, proof, provider, input, now),
     db
       .prepare(`UPDATE identities SET email = ?, email_verified = ?, last_login_at = ?
       WHERE member_id = (SELECT member_id FROM audit_log WHERE id = ?)`)

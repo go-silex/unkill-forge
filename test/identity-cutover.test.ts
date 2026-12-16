@@ -26,7 +26,6 @@ const destinationIssuer = 'https://destination.example'
 const source = {
   ...provider,
   issuer: googleIssuer,
-  groupsClaim: 'teams',
   tokenAuthMethod: 'client_secret_post',
 }
 const destination = {
@@ -104,6 +103,9 @@ it('moves a signed-in Google member without losing ownership or manual rights, a
     DB.prepare(
       "INSERT INTO group_members (group_id, member_id, added_by, added_at) VALUES ('manual', ?, ?, 1)",
     ).bind(id, id),
+    DB.prepare(
+      "INSERT INTO group_members (group_id, member_id, added_by, added_at) VALUES ('synced', ?, NULL, 1)",
+    ).bind(id),
   ])
   await google.signedIn(oldSend, 'original', claims)
   expect(

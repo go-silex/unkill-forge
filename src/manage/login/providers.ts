@@ -1,7 +1,7 @@
 import { createRemoteJWKSet, customFetch, errors, jwtVerify } from 'jose'
 import * as oauth from 'oauth4webapi'
 import type { Provider } from '../../config'
-import type { ProviderMembership } from '../../core/provider-membership'
+import type { ProviderAffiliation } from '../../core/provider-affiliation'
 import { IdentityDenied, providerClaims } from './provider-claims'
 
 type OidcProvider = Extract<Provider, { type: 'oidc' }>
@@ -39,7 +39,7 @@ const knownOauthErrors: Record<string, true> = {
   registration_not_supported: true,
 }
 
-export interface Identity extends ProviderMembership {
+export interface Identity extends ProviderAffiliation {
   subject: string
   name: string
   email: string | null
@@ -312,7 +312,6 @@ export async function githubIdentity(
     email,
     emailVerified: email !== null,
     affiliation: null,
-    groups: null,
     sid: null,
     authTime: Date.now(),
   }

@@ -95,7 +95,6 @@ it('upgrades existing rows and keeps earlier named-column writes working during 
     flowCreatedAt: now,
     now,
     affiliation: null,
-    groups: null,
     autoJoin: false,
     accessRequests: true,
     sessionHash: crypto.randomUUID(),
