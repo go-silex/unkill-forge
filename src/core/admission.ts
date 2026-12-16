@@ -81,7 +81,8 @@ export async function startIdentitySession(db: D1Database, input: Admission): Pr
           AND ((r.sid IS NULL AND r.subject = ?) OR (r.sid = ? AND (r.subject IS NULL OR r.subject = ?))))
         ${
           workspaceAdmin
-            ? `AND NOT EXISTS (SELECT 1 FROM workspace_admin_pins WHERE email = ? OR subject = ?)
+            ? `AND NOT EXISTS (SELECT 1 FROM identity_cutovers)
+        AND NOT EXISTS (SELECT 1 FROM workspace_admin_pins WHERE email = ? OR subject = ?)
         AND NOT EXISTS (SELECT 1 FROM identities WHERE email_verified = 1 AND email = ? COLLATE NOCASE)
         AND NOT EXISTS (SELECT 1 FROM members WHERE email = ? COLLATE NOCASE)`
             : ''

@@ -168,6 +168,8 @@ Register exactly `https://<manage-host>/login/google/callback` for this entry an
 
 Forge pins each successfully admitted address and domain to one Google subject and Forge member. Changing the list does not transfer a pin, promote an existing member, or immediately revoke issued credentials. For offboarding, remove the nomination and revoke the member's credentials using the normal [member removal](spec.md#10-sign-in-and-accounts) procedure, which still protects the last active admin. When switching an existing installation, close traffic and reconcile existing members and credentials before opening: the admission setting is not a retrofit of existing grants.
 
+Complete new Workspace admissions before any identity cutover on the instance. Cutover forgets previously verified email claims, so Forge refuses to create any new Workspace pin once a cutover has been recorded. Existing pins remain usable only for members whose pinned identity is still current and whose access has not been removed.
+
 If the button did not already create the Worker, deploy it with no routes first:
 
 ```sh

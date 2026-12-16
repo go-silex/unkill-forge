@@ -274,7 +274,7 @@ it('does not promote a preexisting member when nomination is enabled', async () 
   expect(await audits()).toEqual([])
 })
 
-it('refuses a fresh subject for a retained email after an ordinary identity was transferred', async () => {
+it('refuses a new pin after cutover has erased a verified address, but honors an existing pin', async () => {
   const ordinary = runtime({
     ADMIN_EMAILS: '',
     AUTH_GOOGLE_CLIENT_SECRET: oidcTestSecret,
@@ -282,9 +282,19 @@ it('refuses a fresh subject for a retained email after an ordinary identity was 
   })
   const idp = mockProvider('client_secret_post', undefined, issuer)
   const nominee = nominees[0]
+  const earlier = { ...nominee, email: 'earlier@example.test' }
+  const workspace = configured()
+  const pinned = nominees[1]
+  await idp.signedIn(workspace, pinned.subject, identity(pinned), 'google')
+  await idp.signedIn(ordinary, 'old-subject', identity(earlier), 'google')
   await idp.signedIn(ordinary, 'old-subject', identity(nominee), 'google')
   const original = await account('old-subject')
   expect(original).toMatchObject({ role: 'publisher', status: 'active' })
+  expect(
+    await DB.prepare(
+      "SELECT email FROM identities WHERE provider = 'google' AND subject = 'old-subject'",
+    ).first('email'),
+  ).toBe(nominee.email)
   await DB.prepare(`INSERT INTO identity_cutovers
     (member_id, source_provider, source_subject, target_provider, target_subject, approval_ref)
     VALUES (?, 'google', 'old-subject', 'destination', 'transferred-subject', 'synthetic-approval')`)
@@ -294,7 +304,7 @@ it('refuses a fresh subject for a retained email after an ordinary identity was 
   expect(await account('old-subject')).toBeNull()
   expect(await account('transferred-subject', 'destination')).toEqual(original)
   expect(await DB.prepare('SELECT email FROM members WHERE id = ?').bind(original?.id).first('email')).toBe(
-    nominee.email,
+    earlier.email,
   )
   expect(
     await DB.prepare(
@@ -302,16 +312,16 @@ it('refuses a fresh subject for a retained email after an ordinary identity was 
     ).first('email'),
   ).toBeNull()
   const before = await DB.prepare('SELECT count(*) AS n FROM members').first('n')
-  const browser = new Browser(configured())
-  expect([401, 403]).toContain(
-    (await idp.login(browser, 'new-google-subject', identity(nominee), 'google')).status,
-  )
+  const browser = new Browser(workspace)
+  expect((await idp.login(browser, 'new-google-subject', identity(nominee), 'google')).status).toBe(403)
   expect(browser.cookie(sessionCookie)).toBeUndefined()
   expect(await account('new-google-subject')).toBeNull()
   expect(await account('transferred-subject', 'destination')).toEqual(original)
   expect(await DB.prepare('SELECT count(*) AS n FROM members').first('n')).toBe(before)
-  expect(await pins()).toEqual([])
-  expect(await audits()).toEqual([])
+  const stillPinned = await idp.signedIn(workspace, pinned.subject, identity(pinned), 'google')
+  expect((await stillPinned.request(membersPath)).status).toBe(200)
+  expect(await pins()).toHaveLength(1)
+  expect(await audits()).toHaveLength(1)
 })
 
 it('preserves a demoted external member on fresh sign-in and prior-session revalidation', async () => {
