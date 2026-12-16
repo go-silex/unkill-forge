@@ -17,7 +17,7 @@ it('filters by kind, affiliation and status, with localized and fallback labels'
   const seed = db.prepare(insertGroup)
   await db.batch([
     seed.bind(crypto.randomUUID(), 'current', 'Current roster', 'internal', 'team', 'team', 'active'),
-    seed.bind(crypto.randomUUID(), 'older', 'Older roster', 'internal', 'team', 'team', 'archived'),
+    seed.bind(crypto.randomUUID(), 'older', 'Older roster', 'internal', 'team', 'historic', 'archived'),
     seed.bind(crypto.randomUUID(), 'guests', 'Guest roster', 'external', 'team', 'team', 'active'),
     seed.bind(crypto.randomUUID(), 'workshop', 'Workshop roster', 'internal', null, 'workshop', 'active'),
     seed.bind(crypto.randomUUID(), 'manual', 'Manual roster', 'internal', null, null, 'active'),
@@ -27,6 +27,7 @@ it('filters by kind, affiliation and status, with localized and fallback labels'
   expect(english).toContain('Working team')
   expect(english).toContain('Uncategorized')
   expect(english).toContain('<option value="workshop">workshop</option>')
+  expect(english).toContain('<option value="historic">historic</option>')
   expect(english).toContain('Test team')
   expect(english).not.toContain('Older roster')
 
@@ -37,7 +38,7 @@ it('filters by kind, affiliation and status, with localized and fallback labels'
   expect(unclassified).toContain('Manual roster')
   expect(unclassified).not.toMatch(/Current roster|Workshop roster/)
 
-  const response = await owner.request('/groups?status=archived&kind=team', {
+  const response = await owner.request('/groups?status=archived&kind=historic&affiliation=internal', {
     headers: { 'Accept-Language': 'fr' },
   })
   expect(response.status).toBe(200)

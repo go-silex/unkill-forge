@@ -111,10 +111,10 @@ test('a retained tag can be cleared without conflicting with a family', async ({
   expect(params(page).getAll('facet')).toEqual(['client-beta'])
 })
 
-test('an administrator creates a manual group without selecting a sign-in provider', async ({
+test('an administrator creates a manual group and combines filters across statuses', async ({
   page,
   forge,
-}) => {
+}, testInfo) => {
   forge.mode('default')
   await page.goto(`${manage}/groups`)
   const create = page.locator('.forge-action:has(button[value="create"])')
@@ -127,14 +127,20 @@ test('an administrator creates a manual group without selecting a sign-in provid
   await create.locator('button[value="create"]').click()
   const group = page.getByRole('link', { name: 'Document review' })
   await expect(group).toBeVisible()
-  const filters = page.getByRole('form', { name: 'Group filters' })
-  await filters.locator('select[name="status"]').selectOption('archived')
-  await filters.getByRole('button', { name: 'Apply filters' }).click()
+  const filters = page.getByRole('form', { name: 'Filtres des groupes' })
+  const status = filters.getByRole('combobox', { name: 'État' })
+  const apply = filters.getByRole('button', { name: 'Appliquer les filtres' })
+  await status.selectOption('archived')
+  await apply.click()
   await expect(group).toHaveCount(0)
-  await filters.locator('select[name="status"]').selectOption('active')
-  await filters.locator('select[name="kind"]').selectOption({ label: 'Uncategorized' })
-  await filters.getByRole('button', { name: 'Apply filters' }).click()
+  await status.selectOption('active')
+  await filters.getByRole('combobox', { name: 'Catégorie' }).selectOption({ label: 'Sans catégorie' })
+  await apply.click()
   await expect(group).toBeVisible()
+  expect(params(page).get('kind')).toBe('-')
+  await noOverflow(page)
+  await readyForCapture(page)
+  await page.screenshot({ path: testInfo.outputPath('group-filters.png') })
 })
 
 test('filters restart at the first page after membership changes', async ({ page, forge }) => {

@@ -57,7 +57,7 @@ const groupGrants = z
     }),
   )
   .pipe(z.array(z.tuple([z.string().regex(groupSlug), z.enum(artefactAccessValues)])).max(maxGroupGrants))
-  .transform((grants) => grants.map(([group, access]) => ({ group, access })))
+  .transform((grants) => grants.map(([group, access]) => ({ group, access, existingOnly: true as const })))
 const revision = z
   .string()
   .regex(/^[1-9][0-9]*$/)

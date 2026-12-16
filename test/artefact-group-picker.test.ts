@@ -93,6 +93,7 @@ it('does not retarget a selected group after archiving or slug reuse', async () 
   await db.prepare("UPDATE groups SET slug = 'older-studio' WHERE id = ?").bind(original.groupId).run()
   const replacement = await createGroup(owner, 'studio', 'New studio', 'internal')
   expect((await owner.post(path, input)).status).toBe(400)
+  expect((await owner.post(path, { ...input, groupChoice: '', groups: 'studio reader' })).status).toBe(400)
   expect((await owner.post(path, await form(replacement.groupId))).status).toBe(303)
   expect(await own('get_artefact', { slug: 'studio-report' })).toMatchObject({
     audience: { groups: [{ group: 'studio', name: 'New studio', access: 'reader' }] },

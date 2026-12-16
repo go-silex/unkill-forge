@@ -16,7 +16,7 @@ const en = {
   groupGrants: 'Group grants',
   noGroupGrants: 'No group grants.',
   groupGrantsHelp: (max: number) =>
-    `Enter one group slug and level per line, up to ${max} groups. Use reader, editor or manager. For external groups, use reader only. Saving replaces the entire list.`,
+    `Edit existing grants or remove their lines. Use reader, editor or manager; for external groups, use reader only. Use the picker to add a group, up to ${max} grants.`,
   groupGrantsExample: 'Example:',
   browseGroups: 'Find group slugs and affiliations',
   addGroup: 'Add a group',
@@ -65,7 +65,7 @@ const fr: typeof en = {
   groupGrants: 'Accès par groupe',
   noGroupGrants: 'Aucun accès par groupe.',
   groupGrantsHelp: (max) =>
-    `Saisissez un identifiant de groupe et un niveau par ligne, dans la limite de ${max} groupes. Utilisez reader (Lecteur), editor (Éditeur) ou manager (Gestionnaire). Pour les groupes externes, utilisez uniquement reader. Enregistrer remplace la liste entière.`,
+    `Modifiez les accès existants ou supprimez leurs lignes. Utilisez reader (Lecteur), editor (Éditeur) ou manager (Gestionnaire) ; pour les groupes externes, utilisez uniquement reader. Utilisez le sélecteur pour ajouter un groupe, dans la limite de ${max} accès.`,
   groupGrantsExample: 'Exemple :',
   browseGroups: 'Consulter les identifiants et affiliations des groupes',
   addGroup: 'Ajouter un groupe',

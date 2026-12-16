@@ -13,7 +13,7 @@ import type { Affiliation } from './index'
 export const maxGroupGrants = 50
 type SlugGrant = { group: string; access: ArtefactAccess }
 type GrantInput =
-  | (SlugGrant & { expectedGroupId?: string })
+  | (SlugGrant & { expectedGroupId?: string; existingOnly?: true })
   | { externalGroup: DirectoryGroupKey; access: ArtefactAccess }
 export type GroupGrant = SlugGrant & {
   name: string
@@ -51,7 +51,12 @@ export function prepareAudience({
           throw new ArtefactError('invalid_input', 'Invalid group access')
         if ('group' in grant) {
           checkSlug(grant.group)
-          return { group: grant.group, access, expectedGroupId: grant.expectedGroupId }
+          return {
+            group: grant.group,
+            access,
+            expectedGroupId: grant.expectedGroupId,
+            existingOnly: grant.existingOnly,
+          }
         }
         const { source, externalType, externalId } = grant.externalGroup
         const externalGroup = { source, externalType, externalId }
@@ -164,18 +169,18 @@ export function auditAudience(
   return db.prepare(auditAudienceSql).bind(crypto.randomUUID(), now, actorId, id, internalAccess, groupsJson)
 }
 
-// Both the duplicate count and the historical-grant check run before the upsert.
+// Text edits are limited to existing grants; archived grants can only keep their current role.
 // An unknown, duplicate or ineligible target gets a NULL ID and rolls back the batch.
 const upsertGroupGrantsSql = `WITH targets AS MATERIALIZED (
   SELECT CASE WHEN count(*) OVER (PARTITION BY g.id) = 1
     AND (g.affiliation = 'internal' OR `.concat(
   requestedAccess,
   ` = 'reader')
-    AND (g.status = 'active' OR EXISTS (
+    AND ((g.status = 'active' AND json_extract(entry.value, '$.existingOnly') IS NOT 1) OR EXISTS (
       SELECT 1 FROM artefact_grants previous WHERE previous.artefact_id = ?1
-        AND previous.group_id = g.id AND previous.access = `,
+        AND previous.group_id = g.id AND (g.status = 'active' OR previous.access = `,
   requestedAccess,
-  ')) THEN g.id END AS group_id, ',
+  '))) THEN g.id END AS group_id, ',
   requestedAccess,
   ' AS access ',
   resolveGroupGrantsSql('?2'),

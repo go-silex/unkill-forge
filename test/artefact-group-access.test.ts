@@ -203,7 +203,14 @@ it('gives an external group reader precisely its private artefact and keeps exis
   expect(listed(await page(owner, catalogue('visibility=shared')))).toEqual([hidden, slug])
   expectEntryBody(await (await send(share.url)).text(), content)
   const partnerGrant = 'partner-review reader'
-  expect((await setAccess({ groups: partnerGrant, grantSnapshot: await grantSnapshot() })).status).toBe(303)
+  const grantPartner = async (groupId: string) =>
+    setAccess({
+      groups: '',
+      groupChoice: `partner-review ${groupId}`,
+      groupAccess: 'reader',
+      grantSnapshot: await grantSnapshot(),
+    })
+  expect((await grantPartner(partners.groupId)).status).toBe(303)
   await checkGuest(true)
 
   const staleSnapshot = await grantSnapshot()
@@ -224,7 +231,7 @@ it('gives an external group reader precisely its private artefact and keeps exis
   await checkGuest(false)
   expect(listed(await page(guest.browser, catalogue('visibility=groups')))).toEqual([])
   expectEntryBody(await (await send(share.url)).text(), content)
-  expect((await setAccess({ groups: partnerGrant, grantSnapshot: await grantSnapshot() })).status).toBe(303)
+  expect((await grantPartner(replacement.groupId)).status).toBe(303)
   await checkGuest(true)
 })
 

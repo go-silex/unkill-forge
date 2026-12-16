@@ -78,7 +78,7 @@ const listVisible = [
   'ORDER BY g.slug LIMIT ?7',
 ].join(' ')
 const visibleKinds = [
-  'SELECT DISTINCT g.kind FROM groups g WHERE (?2 IS NULL OR g.affiliation = ?2) AND g.status = ?3 AND',
+  'SELECT DISTINCT g.kind FROM groups g WHERE',
   visibleGroupSql('g', '?1'),
   'ORDER BY g.kind',
 ].join(' ')
@@ -170,7 +170,7 @@ export async function listManagedGroups(
     db
       .prepare(listVisible)
       .bind(actorId, after?.[0] ?? '', Number(filters[0]), ...filters.slice(1), adminPageSize + 1),
-    db.prepare(visibleKinds).bind(actorId, affiliation ?? null, status),
+    db.prepare(visibleKinds).bind(actorId),
   ])
   const last = trimLookahead(results, adminPageSize)
   return {
