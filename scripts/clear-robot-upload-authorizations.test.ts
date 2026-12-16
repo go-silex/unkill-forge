@@ -67,8 +67,39 @@ test.each(['D1 restore', 'Worker rollback'] as const)('%s clears only unfinished
     'SELECT * FROM files ORDER BY revision, path',
   ].map((sql) => [db.query(sql), db.query(sql).all()] as const)
 
+  const sources = ['worker-http', 'worker-background']
+  const closure = `${path}-after-operator-exception`
+  const report = (inFlight: number) => ({
+    closure,
+    writers: sources.map((source) => ({
+      source,
+      admission: 'closed',
+      inFlight: source === 'worker-http' ? inFlight : 0,
+    })),
+  })
+  function tryCleanup(evidence: unknown) {
+    const { exitCode } = Bun.spawnSync(
+      [
+        process.execPath,
+        'run',
+        new URL('./recovery-drain.ts', import.meta.url).pathname,
+        closure,
+        ...sources,
+      ],
+      { stdin: new TextEncoder().encode(JSON.stringify(evidence)) },
+    )
+    if (exitCode === 0) db.run(cleanup)
+    return exitCode
+  }
+
+  expect(tryCleanup({ ...report(0), closure: 'before-operator-exception' })).toBe(1)
+  expect(tryCleanup({ ...report(0), writers: report(0).writers.slice(0, 1) })).toBe(1)
+  expect(tryCleanup(report(1))).toBe(1)
   expect(db.query(count).get()).toEqual({ remaining: 24 })
-  db.run(cleanup)
+
+  // The admitted upload can still write after admission closes.
+  db.run("UPDATE uploads SET state = 'stored' WHERE upload_id = 'member-receiving'")
+  expect(tryCleanup(report(0))).toBe(0)
   expect(db.query(count).get()).toEqual({ remaining: 0 })
   expect(db.query('SELECT upload_id FROM uploads ORDER BY upload_id').values()).toEqual([
     ['admin-published'],
