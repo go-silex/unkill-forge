@@ -35,12 +35,31 @@ const choices = `WITH readable AS MATERIALIZED (
     GROUP BY g.slug
   ORDER BY family, value`
 
+// Without tag families, visit only grants of active, visible groups. Starting with
+// the catalogue's readable set here would scan unrelated artefacts on every page.
+const groupChoices = [
+  `SELECT g.slug, g.name, g.kind, count(*) AS count
+    FROM groups g CROSS JOIN artefact_grants ag ON ag.group_id = g.id
+    CROSS JOIN artefacts a ON a.id = ag.artefact_id WHERE g.status = 'active' AND a.deleted_at IS NULL AND`,
+  visibleGroupSql('g', '?1'),
+  'AND',
+  accessRankSql('a', '?1'),
+  '>= 1 GROUP BY g.slug ORDER BY g.slug',
+].join(' ')
+
 export async function catalogueFacets(
   { config, env: { DB: db } }: Runtime,
   member: Member,
 ): Promise<CatalogueFacets> {
   requireMember(member)
   const { catalogueFacets: definitions, locale } = config
+  if (!definitions.length) {
+    const { results: groups } = await db
+      .prepare(groupChoices)
+      .bind(member.id)
+      .all<CatalogueFacets['groups'][number]>()
+    return { families: [], groups }
+  }
   const families: CatalogueFacets['families'] = definitions.map(({ prefix, label }) => ({
     prefix,
     label: label[locale],

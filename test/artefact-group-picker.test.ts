@@ -97,6 +97,8 @@ it('does not retarget a selected group after archiving or slug reuse', async () 
   expect(await own('get_artefact', { slug: 'studio-report' })).toMatchObject({
     audience: { groups: [{ group: 'studio', name: 'New studio', access: 'reader' }] },
   })
+  const filter = (await page(owner, '/artefacts')).match(/<select name="group">[\s\S]*?<\/select>/)?.[0]
+  expect(filter).toMatch(/<optgroup label="Uncategorized"><option value="studio"[^>]*>New studio/)
 })
 
 it('retains and removes historical grants, rejects new or changed archived grants, and protects stale forms', async () => {
