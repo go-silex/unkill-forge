@@ -31,13 +31,21 @@ it('bounds opt-in grants and rejects malformed, repeated, unknown or overpowered
     access: 'reader',
   }))
   const fifty = valid.slice(0, 50)
+  const canonical = fifty.map((grant, index) => ({
+    ...grant,
+    name: index === 0 ? 'First external group' : `Group ${String(index + 1).padStart(2, '0')}`,
+    affiliation: 'external',
+    kind: null,
+    status: 'active',
+    binding: null,
+  }))
   expect(await own('set_audience', { slug, groups: [...fifty].reverse() })).toEqual({
     internalAccess: 'editor',
-    groups: fifty,
+    groups: canonical,
   })
   expect(await own('set_audience', { slug, groups: fifty })).toEqual({
     internalAccess: 'editor',
-    groups: fifty,
+    groups: canonical,
   })
   for (const groups of [
     valid,
@@ -56,14 +64,14 @@ it('bounds opt-in grants and rejects malformed, repeated, unknown or overpowered
   })
   expect(await own('get_artefact', { slug })).toMatchObject({
     revision: 1,
-    audience: { internalAccess: 'editor', groups: fifty },
+    audience: { internalAccess: 'editor', groups: canonical },
   })
   expect(await own('publish', { ...input, expectedRevision: 1, audience: { groups: fifty } })).toMatchObject({
     revision: 2,
   })
   expect(await own('set_audience', { slug, internalAccess: 'reader' })).toEqual({
     internalAccess: 'reader',
-    groups: fifty,
+    groups: canonical,
   })
   expect(await own('set_audience', { slug, groups: [] })).toEqual({ internalAccess: 'reader', groups: [] })
   const { results } = await db
@@ -73,14 +81,14 @@ it('bounds opt-in grants and rejects malformed, repeated, unknown or overpowered
     expect.arrayContaining([
       {
         before: { internalAccess: 'editor', groups: [] },
-        after: { internalAccess: 'editor', groups: fifty },
+        after: { internalAccess: 'editor', groups: canonical },
       },
       {
-        before: { internalAccess: 'editor', groups: fifty },
-        after: { internalAccess: 'reader', groups: fifty },
+        before: { internalAccess: 'editor', groups: canonical },
+        after: { internalAccess: 'reader', groups: canonical },
       },
       {
-        before: { internalAccess: 'reader', groups: fifty },
+        before: { internalAccess: 'reader', groups: canonical },
         after: { internalAccess: 'reader', groups: [] },
       },
     ]),
@@ -99,6 +107,19 @@ it('preserves historical archived grants but refuses new or changed access in ev
   const newSlug = 'other-review-document'
   const groups = [{ group: 'review-team', access: 'reader' }]
   const audience = { internalAccess: 'none', groups }
+  const archivedAudience = {
+    internalAccess: 'none',
+    groups: [
+      {
+        ...groups[0],
+        name: 'Review team',
+        affiliation: 'internal',
+        kind: null,
+        status: 'archived',
+        binding: null,
+      },
+    ],
+  }
   const input = {
     slug,
     mode: 'replace',
@@ -112,7 +133,7 @@ it('preserves historical archived grants but refuses new or changed access in ev
   await db.prepare("UPDATE groups SET status = 'archived' WHERE id = ?").bind(group.groupId).run()
   expect(await viewer('read_file', { slug, path: 'index.html' })).toMatchObject({ error: 'not_found' })
 
-  expect(await own('set_audience', { slug, groups })).toEqual(audience)
+  expect(await own('set_audience', { slug, groups })).toEqual(archivedAudience)
   expect(
     await own('set_audience', { slug, groups: [{ group: 'review-team', access: 'editor' }] }),
   ).toMatchObject({ error: 'invalid_input' })
@@ -124,7 +145,7 @@ it('preserves historical archived grants but refuses new or changed access in ev
     revision: 1,
     audience: { internalAccess: 'editor', groups: [] },
   })
-  expect(await own('get_artefact', { slug })).toMatchObject({ revision: 1, audience })
+  expect(await own('get_artefact', { slug })).toMatchObject({ revision: 1, audience: archivedAudience })
   expect(await own('set_audience', { slug, groups: [] })).toEqual({ internalAccess: 'none', groups: [] })
 })
 
@@ -137,6 +158,17 @@ it('keeps the previous audience until a revision commits and audits only success
   const base = { slug, mode: 'replace' }
   const first = { internalAccess: 'none', groups: [{ group: 'first-review', access: 'reader' }] }
   const next = { internalAccess: 'reader', groups: [{ group: 'next-review', access: 'reader' }] }
+  const canonical = (audience: typeof first) => ({
+    ...audience,
+    groups: audience.groups.map((grant) => ({
+      ...grant,
+      name: grant.group === 'first-review' ? 'First review' : 'Next review',
+      affiliation: 'external',
+      kind: null,
+      status: 'active',
+      binding: null,
+    })),
+  })
   const initial = { ...base, files: [{ path: 'index.html', content: 'First body' }], expectedRevision: 0 }
   expect(
     await own('publish', {
@@ -217,10 +249,10 @@ it('keeps the previous audience until a revision commits and audits only success
     .all<{ detail_json: string }>()
   expect(results.map(({ detail_json }) => JSON.parse(detail_json))).toEqual(
     expect.arrayContaining([
-      { before: { internalAccess: 'editor', groups: [] }, after: first },
-      { before: first, after: next },
-      { before: next, after: preserved },
-      { before: preserved, after: cleared },
+      { before: { internalAccess: 'editor', groups: [] }, after: canonical(first) },
+      { before: canonical(first), after: canonical(next) },
+      { before: canonical(next), after: canonical(preserved) },
+      { before: canonical(preserved), after: cleared },
     ]),
   )
   expect(results).toHaveLength(4)
