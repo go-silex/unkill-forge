@@ -1,6 +1,7 @@
 import { createRemoteJWKSet, customFetch, errors, jwtVerify } from 'jose'
 import * as oauth from 'oauth4webapi'
 import type { Provider } from '../../config'
+import { isDirectoryDotSegment } from '../../core/directory-keys'
 import type { ProviderAffiliation } from '../../core/provider-affiliation'
 import { IdentityDenied, providerClaims } from './provider-claims'
 
@@ -188,6 +189,7 @@ export async function oidcIdentity(
     if (signedInfo) await jwtVerify(await responseInfo.clone().text(), keys)
     const userInfo = await oauth.processUserInfoResponse(as, client, oauth.skipSubjectCheck, responseInfo)
     if (userInfo.sub !== payload.sub) throw new SessionDenied()
+    if (provider.directorySync && isDirectoryDotSegment(payload.sub)) throw new IdentityDenied('sub')
     const emailClaims = nonempty(userInfo.email) ? userInfo : payload
     let email = nonempty(emailClaims.email) ? emailClaims.email : null
     let emailVerified = email !== null && emailClaims.email_verified === true

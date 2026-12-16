@@ -1,7 +1,7 @@
 import type { Provider } from '../config'
 import { artefactSlug } from './artefact-head'
 import { auditChange } from './audit'
-import { type DirectoryGroupKey, validDirectoryKey } from './directory-groups'
+import { type DirectoryGroupKey, validDirectoryPathKey } from './directory-groups'
 import { groupAdminSql } from './group-access'
 
 type GroupKey = { id: string; slug: string }
@@ -73,7 +73,7 @@ export async function linkGroup(
   snapshot?: BindingSnapshot,
 ): Promise<boolean> {
   if (
-    !validDirectoryKey(binding) ||
+    !validDirectoryPathKey(binding) ||
     !providers.some((p) => p.id === binding.source && p.type === 'oidc' && p.directorySync)
   )
     return false

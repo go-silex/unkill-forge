@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import type { BrowserSession } from '../../core'
-import { validDirectoryKey } from '../../core/directory-groups'
+import { validDirectoryPathKey } from '../../core/directory-groups'
 import { type BindingSnapshot, linkGroup, rekeyGroup, unlinkGroup } from '../../core/group-bindings'
 import { type GroupDetails, groupSlug } from '../../core/groups'
 import { messages } from '../../i18n'
@@ -12,16 +12,42 @@ const identity = {
   groupId: z.uuid(),
   bindingVersion: z.string().max(64),
 }
-const snapshot = {
-  ...identity,
-  source: z.string().max(64),
-  externalType: z.string().max(32),
-  externalId: z.string().max(256),
-}
+const bindingSnapshot = z.preprocess(
+  (value) => {
+    if (typeof value !== 'string') return undefined
+    try {
+      return JSON.parse(value)
+    } catch {
+      return undefined
+    }
+  },
+  z.strictObject({
+    version: z.string().max(64),
+    provider: z.string().nullable(),
+    binding: z
+      .strictObject({
+        source: z.string(),
+        externalType: z.string(),
+        externalId: z.string(),
+      })
+      .nullable(),
+  }),
+)
 export const groupBindingAction = z.discriminatedUnion('action', [
-  z.strictObject({ action: z.literal('link-directory'), ...snapshot }),
-  z.strictObject({ action: z.literal('unlink-directory'), ...snapshot }),
-  z.strictObject({ action: z.literal('rekey-directory'), ...snapshot, slug: z.string().regex(groupSlug) }),
+  z.strictObject({
+    action: z.literal('link-directory'),
+    ...identity,
+    source: z.string().max(64),
+    externalType: z.string().max(32),
+    externalId: z.string(),
+  }),
+  z.strictObject({ action: z.literal('unlink-directory'), groupId: z.uuid(), bindingSnapshot }),
+  z.strictObject({
+    action: z.literal('rekey-directory'),
+    groupId: z.uuid(),
+    bindingSnapshot,
+    slug: z.string().regex(groupSlug),
+  }),
 ])
 type GroupBindingInput = z.output<typeof groupBindingAction>
 
@@ -53,30 +79,36 @@ export async function runGroupBindingAction(
     )
   if (input.groupId !== group.id) return error(404)
   if (!group.canAdminister) return error(403)
-  const key = { source: input.source, externalType: input.externalType, externalId: input.externalId }
   const isLink = input.action === 'link-directory'
+  const key = isLink
+    ? { source: input.source, externalType: input.externalType, externalId: input.externalId }
+    : null
   if (
-    isLink &&
-    (!validDirectoryKey(key) ||
+    key &&
+    (/[\r\n]/.test(key.externalId) ||
+      !validDirectoryPathKey(key) ||
       !config.providers.some((p) => p.type === 'oidc' && p.directorySync && p.id === key.source))
   )
     return error(400)
-  if (
-    !isLink &&
-    (!input.source ||
-      !!input.externalType !== !!input.externalId ||
-      (input.externalType && !validDirectoryKey(key)))
-  )
-    return error(400)
-  const expected: BindingSnapshot = isLink
-    ? { provider: null, binding: null, version: input.bindingVersion }
-    : { provider: input.source, binding: input.externalType ? key : null, version: input.bindingVersion }
+  const expected: BindingSnapshot =
+    input.action === 'link-directory'
+      ? { provider: null, binding: null, version: input.bindingVersion }
+      : input.bindingSnapshot
   const now = Date.now()
-  const changed = isLink
-    ? await linkGroup(db, session.member.id, group, key, config.providers, now, expected)
-    : input.action === 'unlink-directory'
-      ? await unlinkGroup(db, session.member.id, group, now, expected)
-      : await rekeyGroup(db, session.member.id, group, input.slug, now, expected)
+  const changed =
+    input.action === 'link-directory'
+      ? await linkGroup(
+          db,
+          session.member.id,
+          group,
+          { source: input.source, externalType: input.externalType, externalId: input.externalId },
+          config.providers,
+          now,
+          expected,
+        )
+      : input.action === 'unlink-directory'
+        ? await unlinkGroup(db, session.member.id, group, now, expected)
+        : await rekeyGroup(db, session.member.id, group, input.slug, now, expected)
   if (!changed) return error(409)
   const path = `/groups/${input.action === 'rekey-directory' ? input.slug : group.slug}`
   const notice =

@@ -29,12 +29,19 @@ const providers =
     }),
   )?.default.providers ?? []
 
+function snapshotValue(html: string) {
+  const entities: Record<string, string> = { quot: '"', '#39': "'", '#x27': "'", lt: '<', gt: '>', amp: '&' }
+  return formValue(html, 'bindingSnapshot').replace(
+    /&(quot|#39|#x27|lt|gt|amp);/gi,
+    (_, key: string) => entities[key.toLowerCase()],
+  )
+}
+
 async function adminId() {
   const row = await db.prepare("SELECT id FROM members WHERE role = 'admin'").first<{ id: string }>()
   if (!row) throw new Error('Missing admin')
   return row.id
 }
-
 it('links and unlinks atomically, removing manual authority and protecting stale forms', async () => {
   const fixture = await groupFixture()
   const actor = await adminId()
@@ -137,7 +144,9 @@ it('keeps legacy provider groups read-only and disallows obsolete source creatio
       })
     ).status,
   ).toBe(400)
-  expect(await unlinkGroup(db, await adminId(), { id: group.groupId, slug: 'legacy-team' }, 100)).toBe(true)
+  const snapshot = { groupId: group.groupId, bindingSnapshot: snapshotValue(html) }
+  expect(JSON.parse(snapshot.bindingSnapshot).binding).toBeNull()
+  expect((await fixture.owner.post(group.path, { ...snapshot, action: 'unlink-directory' })).status).toBe(303)
 })
 
 it('rejects membership and invitations for an archived manual group', async () => {
@@ -165,22 +174,51 @@ it('manages directory bindings through confirmed forms and rejects stale identit
   const other = await createGroup(fixture.owner, 'ui-other', 'UI other')
   const html = await page(fixture.owner, group.path)
   expect(html).toContain('Linking immediately removes members')
-  const link = { action: 'link-directory', groupId: group.groupId, bindingVersion: '', ...source }
+  const binding = { ...source, externalId: '😀'.repeat(256) }
+  const link = { action: 'link-directory', groupId: group.groupId, bindingVersion: '', ...binding }
   expect(
     (await fixture.owner.post(group.path, link, 'https://manage.forge.example.evil.example')).status,
   ).toBe(403)
   expect((await fixture.owner.post(group.path, { ...link, externalType: 'INVALID' })).status).toBe(400)
+  for (const externalId of ['line\nbreak', 'line\rbreak']) {
+    expect((await fixture.owner.post(group.path, { ...link, externalId })).status).toBe(400)
+  }
+  const member = await addMember(fixture, 'linked-member')
+  await groupChange(fixture.owner, group, 'add-member', { memberId: member.id })
+  for (const externalId of ['.', '..']) {
+    expect((await fixture.owner.post(group.path, { ...link, externalId })).status).toBe(400)
+    expect(
+      await db
+        .prepare('SELECT member_id FROM group_members WHERE group_id = ?')
+        .bind(group.groupId)
+        .first('member_id'),
+    ).toBe(member.id)
+  }
   expect((await fixture.owner.post(group.path, link)).status).toBe(303)
   expect((await fixture.owner.post(other.path, { ...link, groupId: other.groupId })).status).toBe(409)
+  const storedBinding = { ...binding, externalId: `${'😀'.repeat(251)}\n<&"'` }
+  await db
+    .prepare('UPDATE group_bindings SET external_id = ? WHERE group_id = ?')
+    .bind(storedBinding.externalId, group.groupId)
+    .run()
   const synced = await page(fixture.owner, group.path)
-  expect(synced).toContain('unit-1')
+  expect(JSON.parse(snapshotValue(synced)).binding).toEqual(storedBinding)
   expect(synced).toContain('Last synced')
   expect(synced).not.toContain('value="add-member"')
   const french = await fixture.owner.request(group.path, { headers: { 'Accept-Language': 'fr' } })
   expect(french.status).toBe(200)
   expect(await french.text()).toContain('Dernière synchronisation')
-  const version = formValue(synced, 'bindingVersion')
-  const snapshot = { groupId: group.groupId, bindingVersion: version, ...source }
+  const snapshot = { groupId: group.groupId, bindingSnapshot: snapshotValue(synced) }
+  for (const bindingSnapshot of [
+    '{',
+    '{}',
+    JSON.stringify({ ...JSON.parse(snapshot.bindingSnapshot), extra: true }),
+  ]) {
+    expect(
+      (await fixture.owner.post(group.path, { ...snapshot, bindingSnapshot, action: 'unlink-directory' }))
+        .status,
+    ).toBe(400)
+  }
   expect(
     (await fixture.owner.post(group.path, { ...snapshot, action: 'unlink-directory' }, read)).status,
   ).toBe(403)
@@ -213,10 +251,7 @@ it('manages directory bindings through confirmed forms and rejects stale identit
   expect(location(renamed).pathname).toBe('/groups/ui-renamed')
   const path = '/groups/ui-renamed'
   expect((await fixture.owner.post(path, { ...snapshot, action: 'unlink-directory' })).status).toBe(409)
-  const renamedSnapshot = {
-    ...snapshot,
-    bindingVersion: formValue(await page(fixture.owner, path), 'bindingVersion'),
-  }
+  const renamedSnapshot = { ...snapshot, bindingSnapshot: snapshotValue(await page(fixture.owner, path)) }
   expect((await fixture.owner.post(path, { ...renamedSnapshot, action: 'unlink-directory' })).status).toBe(
     303,
   )
@@ -233,10 +268,15 @@ it('manages directory bindings through confirmed forms and rejects stale identit
   expect(
     await db.prepare('SELECT provider FROM groups WHERE id = ?').bind(group.groupId).first('provider'),
   ).toBe('team')
-  const current = formValue(await page(fixture.owner, path), 'bindingVersion')
+  // Existing bindings with reserved identifiers can still be detached.
+  await db
+    .prepare("UPDATE group_bindings SET external_id = '..' WHERE group_id = ?")
+    .bind(group.groupId)
+    .run()
+  const current = snapshotValue(await page(fixture.owner, path))
   const removed = await fixture.owner.post(path, {
-    ...snapshot,
-    bindingVersion: current,
+    groupId: group.groupId,
+    bindingSnapshot: current,
     action: 'unlink-directory',
   })
   expect(removed.status).toBe(303)

@@ -34,7 +34,9 @@ export async function upsertDirectoryMember(
   const createdProof = crypto.randomUUID()
   const changedProof = crypto.randomUUID()
   const results = await db.batch([
-    ...(input.affiliation === 'external' ? denyExternalAdmin(db, provider, subject, now) : []),
+    ...(input.affiliation === 'external'
+      ? denyExternalAdmin(db, provider, subject, now, { source: provider })
+      : []),
     db
       .prepare(`INSERT INTO members (id, kind, name, email, role, status, created_at, created_by, affiliation)
       SELECT ?3, 'human', ?4, ?5, CASE ?6 WHEN 'internal' THEN 'publisher' ELSE 'viewer' END, 'active', ?7, NULL, ?6
@@ -47,9 +49,14 @@ export async function upsertDirectoryMember(
       .bind(provider, subject, id, input.email ?? null),
     db
       .prepare(`INSERT INTO audit_log (id, at, member_id, action, detail_json)
-      SELECT ?1, ?2, NULL, 'member.directory.create', json_object('id', ?3, 'provider', ?4, 'subject', ?5)
+      SELECT ?1, ?2, NULL, 'member.directory.create', json_object('id', ?3, 'source', ?4, 'subject', ?5)
       WHERE changes() = 1`)
       .bind(createdProof, now, id, provider, subject),
+    db
+      .prepare(`INSERT INTO directory_member_mutation (member_id, provider)
+      SELECT m.id, ?1 FROM identities i JOIN members m ON m.id = i.member_id
+      WHERE i.provider = ?1 AND i.subject = ?2 AND m.kind = 'human' AND m.id <> ?3`)
+      .bind(provider, subject, id),
     // A pending browser session must not gain access when the directory activates its member.
     db
       .prepare(`UPDATE members SET name = ?3, email = ?4, affiliation = ?5, status = ?6,
@@ -73,19 +80,24 @@ export async function upsertDirectoryMember(
     db
       .prepare(`INSERT INTO audit_log (id, at, member_id, action, detail_json)
       SELECT ?1, ?2, NULL, CASE ?3 WHEN 'removed' THEN 'member.remove' ELSE 'member.directory' END,
-        json_object('id', (SELECT member_id FROM identities WHERE provider = ?4 AND subject = ?5), 'provider', ?4)
+        json_object('id', (SELECT member_id FROM identities WHERE provider = ?4 AND subject = ?5),
+          'source', ?4, 'subject', ?5)
       WHERE changes() = 1`)
       .bind(changedProof, now, input.status, provider, subject),
     db
       .prepare(`INSERT INTO audit_log (id, at, member_id, action, detail_json)
-      SELECT lower(hex(randomblob(16))), ?1, NULL, 'invite.revoke', json_object('id', token_hash)
+      SELECT lower(hex(randomblob(16))), ?1, NULL, 'invite.revoke', json_object('id', token_hash, 'source', ?4)
       FROM invites WHERE created_by = (SELECT json_extract(detail_json, '$.id') FROM audit_log WHERE id = ?2)
         AND used_at IS NULL AND ?3 = 'removed'`)
-      .bind(now, changedProof, input.status),
+      .bind(now, changedProof, input.status, provider),
     db
       .prepare(`DELETE FROM invites WHERE created_by = (SELECT json_extract(detail_json, '$.id') FROM audit_log WHERE id = ?1)
       AND used_at IS NULL AND ?2 = 'removed'`)
       .bind(changedProof, input.status),
+    db
+      .prepare(`DELETE FROM directory_member_mutation WHERE member_id IN
+      (SELECT member_id FROM identities WHERE provider = ?1 AND subject = ?2)`)
+      .bind(provider, subject),
     db
       .prepare(`SELECT m.id, m.name, m.affiliation, m.status, m.role,
       EXISTS (SELECT 1 FROM audit_log WHERE id = ?3) AS created,

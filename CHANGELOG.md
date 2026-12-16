@@ -4,7 +4,9 @@
 
 - Manage can filter groups by kind, affiliation and status, and mark archived grants as inactive. Administrators can inspect directory bindings, edit synced group slugs and link or unlink groups. Operators can disable manual group creation.
 - MCP clients can filter groups by kind, status or directory binding, and grant artefact access by group slug or external binding.
-- **Upgrade:** apply D1 migration 0027 before deploying the Worker, and remove `groupsClaim` from `AUTH_PROVIDERS`. Existing memberships and grants are preserved, but OIDC sign-in no longer updates group memberships. Review those memberships before relying on them for access.
+- Identity providers can use the [Directory Sync API](docs/adr/0001-directory-sync-and-group-bindings.md#3-directory-sync-http-api) to provision and offboard members, sync group memberships, and compare their directory with Forge. Use a separate [Bearer-compatible](https://www.rfc-editor.org/rfc/rfc6750#section-2.1) secret of at least 32 characters per enabled provider. On these providers, Directory Sync owns existing members’ affiliation; OIDC still authenticates them and denies external admins.
+- Directory Sync reserves `.` and `..` in subject and external-ID paths. Change those identifiers at the source before enabling sync. Remove existing members with those subjects in Manage.
+- **Upgrade:** apply D1 migrations 0027 and 0028 before deploying the Worker, and remove `groupsClaim` from `AUTH_PROVIDERS`. Existing memberships and grants are preserved, but OIDC sign-in no longer updates group memberships. Review those memberships before relying on them for access.
 
 ## v2.26.0 — 2026-12-16
 

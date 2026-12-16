@@ -5,7 +5,7 @@ import press from '../../examples/themes/press/theme.css?raw'
 import relay from '../../examples/themes/relay/theme.css?raw'
 import { apiAccess, forgeTools } from '../audience-fixtures'
 import { createGroup } from '../groups-helpers'
-import { admin, Browser, type Handle, listedId, manage, read, runtime } from '../http'
+import { admin, Browser, type Handle, listedId, manage, provider, read, runtime } from '../http'
 import { mockProvider } from '../oidc'
 import { internal, publications } from './demo-content'
 import horizonsHtml from './horizons.html?raw'
@@ -28,7 +28,13 @@ const image = (content: string) => ({
 
 export async function scenario() {
   const common = { FORGE_NAME: 'Forge', MAX_INLINE_BYTES: '500000' }
+  const directoryToken = 'a'.repeat(32)
   const transports = {
+    bindings: runtime({
+      ...common,
+      AUTH_PROVIDERS: JSON.stringify([{ ...provider, directorySync: true }]),
+      DIRECTORY_TEAM_TOKEN: directoryToken,
+    }),
     default: runtime({ ...common, PUBLIC_INDEX: 'true' }),
     facets: runtime({
       ...common,
@@ -76,6 +82,18 @@ export async function scenario() {
   let member = owner
 
   async function seed(sample: Extract<Command, { op: 'seed' }>['sample']) {
+    if (sample === 'bindings') {
+      mode = 'bindings'
+      await createGroup(owner, 'manual-team', 'Manual team', 'internal')
+      const externalId = encodeURIComponent('directory\nteam')
+      const response = await send(`/api/directory/team/groups/unit/${externalId}`, {
+        method: 'PUT',
+        headers: { Authorization: `Bearer ${directoryToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'Directory team', affiliation: 'internal' }),
+      })
+      expect(response.status).toBe(201)
+      return
+    }
     const title = sample === 'long-title' ? longTitle : 'Horizons 2027'
     const call = forgeTools(send, await apiAccess(owner))
     let tick = 0
