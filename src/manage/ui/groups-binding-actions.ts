@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import type { BrowserSession } from '../../core'
-import { validDirectoryKey } from '../../core/directory-groups'
+import { validDirectoryKey, validDirectoryPathKey } from '../../core/directory-groups'
 import { type BindingSnapshot, linkGroup, rekeyGroup, unlinkGroup } from '../../core/group-bindings'
 import { type GroupDetails, groupSlug } from '../../core/groups'
 import { messages } from '../../i18n'
@@ -16,7 +16,7 @@ const snapshot = {
   ...identity,
   source: z.string().max(64),
   externalType: z.string().max(32),
-  externalId: z.string().max(256),
+  externalId: z.string(),
 }
 export const groupBindingAction = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('link-directory'), ...snapshot }),
@@ -57,7 +57,7 @@ export async function runGroupBindingAction(
   const isLink = input.action === 'link-directory'
   if (
     isLink &&
-    (!validDirectoryKey(key) ||
+    (!validDirectoryPathKey(key) ||
       !config.providers.some((p) => p.type === 'oidc' && p.directorySync && p.id === key.source))
   )
     return error(400)

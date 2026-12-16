@@ -1,5 +1,5 @@
 import { artefactSlug } from './artefact-head'
-import { validDirectoryString } from './directory-keys'
+import { isDirectoryDotSegment, validDirectoryString } from './directory-keys'
 import type { Affiliation } from './index'
 
 export type DirectoryGroupKey = { source: string; externalType: string; externalId: string }
@@ -35,6 +35,11 @@ export function validDirectoryKey(key: DirectoryGroupKey): boolean {
   )
 }
 
+// Legacy keys remain usable as stored references even when they cannot appear in a URL.
+export function validDirectoryPathKey(key: DirectoryGroupKey): boolean {
+  return !isDirectoryDotSegment(key.externalId) && validDirectoryKey(key)
+}
+
 function slugBase(name: string, kind: string | null, hint?: string): string {
   if (hint && artefactSlug.test(hint)) return hint
   return (
@@ -68,7 +73,7 @@ export async function upsertDirectoryGroup(
   const kind = input.kind ?? null
   const status = input.status ?? 'active'
   if (
-    !validDirectoryKey(key) ||
+    !validDirectoryPathKey(key) ||
     !validDirectoryString(name, 100) ||
     (kind !== null && !kindPattern.test(kind)) ||
     !['internal', 'external'].includes(input.affiliation) ||

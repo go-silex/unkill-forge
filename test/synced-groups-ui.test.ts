@@ -165,22 +165,34 @@ it('manages directory bindings through confirmed forms and rejects stale identit
   const other = await createGroup(fixture.owner, 'ui-other', 'UI other')
   const html = await page(fixture.owner, group.path)
   expect(html).toContain('Linking immediately removes members')
-  const link = { action: 'link-directory', groupId: group.groupId, bindingVersion: '', ...source }
+  const binding = { ...source, externalId: '😀'.repeat(256) }
+  const link = { action: 'link-directory', groupId: group.groupId, bindingVersion: '', ...binding }
   expect(
     (await fixture.owner.post(group.path, link, 'https://manage.forge.example.evil.example')).status,
   ).toBe(403)
   expect((await fixture.owner.post(group.path, { ...link, externalType: 'INVALID' })).status).toBe(400)
+  const member = await addMember(fixture, 'linked-member')
+  await groupChange(fixture.owner, group, 'add-member', { memberId: member.id })
+  for (const externalId of ['.', '..']) {
+    expect((await fixture.owner.post(group.path, { ...link, externalId })).status).toBe(400)
+    expect(
+      await db
+        .prepare('SELECT member_id FROM group_members WHERE group_id = ?')
+        .bind(group.groupId)
+        .first('member_id'),
+    ).toBe(member.id)
+  }
   expect((await fixture.owner.post(group.path, link)).status).toBe(303)
   expect((await fixture.owner.post(other.path, { ...link, groupId: other.groupId })).status).toBe(409)
   const synced = await page(fixture.owner, group.path)
-  expect(synced).toContain('unit-1')
+  expect(formValue(synced, 'externalId')).toBe(binding.externalId)
   expect(synced).toContain('Last synced')
   expect(synced).not.toContain('value="add-member"')
   const french = await fixture.owner.request(group.path, { headers: { 'Accept-Language': 'fr' } })
   expect(french.status).toBe(200)
   expect(await french.text()).toContain('Dernière synchronisation')
   const version = formValue(synced, 'bindingVersion')
-  const snapshot = { groupId: group.groupId, bindingVersion: version, ...source }
+  const snapshot = { groupId: group.groupId, bindingVersion: version, ...binding }
   expect(
     (await fixture.owner.post(group.path, { ...snapshot, action: 'unlink-directory' }, read)).status,
   ).toBe(403)
@@ -233,9 +245,15 @@ it('manages directory bindings through confirmed forms and rejects stale identit
   expect(
     await db.prepare('SELECT provider FROM groups WHERE id = ?').bind(group.groupId).first('provider'),
   ).toBe('team')
+  // Existing bindings with reserved identifiers can still be detached.
+  await db
+    .prepare("UPDATE group_bindings SET external_id = '..' WHERE group_id = ?")
+    .bind(group.groupId)
+    .run()
   const current = formValue(await page(fixture.owner, path), 'bindingVersion')
   const removed = await fixture.owner.post(path, {
     ...snapshot,
+    externalId: '..',
     bindingVersion: current,
     action: 'unlink-directory',
   })
