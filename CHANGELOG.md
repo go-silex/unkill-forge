@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v2.26.0 — 2026-12-16
+
 - Instance operators can use [one Google sign-in for a fixed list of Workspace administrators](docs/self-hosting.md#google-workspace-administrators). Forge pins each new administrator's Google subject on their first verified sign-in.
 - **Upgrade:** apply [D1 migration 0026](docs/self-hosting.md#upgrades-maintenance-and-backups) before enabling Google Workspace administrator admission. Existing sign-in modes are unchanged.
 
