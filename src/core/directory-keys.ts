@@ -5,6 +5,10 @@ export function validDirectoryString(value: string, limit: number): boolean {
   return true
 }
 
+export function isDirectoryDotSegment(value: string): boolean {
+  return value === '.' || value === '..'
+}
+
 export function validDirectorySubject(value: string): boolean {
-  return validDirectoryString(value, 255)
+  return !isDirectoryDotSegment(value) && validDirectoryString(value, 255)
 }

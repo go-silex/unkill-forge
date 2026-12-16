@@ -38,10 +38,21 @@ it('deduplicates slugs globally, preserves binding and slug through rename, arch
   const mismatch = await d.group('unit', 'one', { affiliation: 'external' })
   expect(mismatch.status).toBe(409)
   expect(await json(mismatch)).toMatchObject({ error: { code: 'affiliation_immutable' } })
-  await d.member('alice')
+  const alice = await json(await d.member('alice'))
   expect((await d.put('/groups/unit/one/members', { subjects: ['alice'] })).status).toBe(200)
   const archived = await d.group('unit', 'one', { status: 'archived' })
   expect(await json(archived)).toMatchObject({ groupId: original.groupId, status: 'archived' })
+  const removal = await db
+    .prepare("SELECT member_id, detail_json FROM audit_log WHERE action = 'group.member.remove'")
+    .first<{ member_id: string | null; detail_json: string }>()
+  if (!removal) throw new Error('Missing archived membership audit event')
+  expect(removal.member_id).toBeNull()
+  expect(JSON.parse(removal.detail_json)).toEqual({
+    id: original.groupId,
+    slug: original.slug,
+    memberId: alice.memberId,
+    source: 'alpha',
+  })
   expect(await json(await d.request('/groups/unit/one/members'))).toMatchObject({
     subjects: [],
     nextCursor: null,

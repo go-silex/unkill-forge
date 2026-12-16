@@ -1,6 +1,7 @@
 import { createRemoteJWKSet, customFetch, errors, jwtVerify } from 'jose'
 import * as oauth from 'oauth4webapi'
 import type { Provider } from '../../config'
+import { isDirectoryDotSegment } from '../../core/directory-keys'
 import type { ProviderAffiliation } from '../../core/provider-affiliation'
 import { IdentityDenied, providerClaims } from './provider-claims'
 
@@ -179,6 +180,7 @@ export async function oidcIdentity(
     if (provider.workspaceAdmins && (typeof payload.sub !== 'string' || !/\S/.test(payload.sub)))
       throw new IdentityDenied('workspace_admin')
     if (!nonempty(payload.sub)) throw new InvalidProviderResponse()
+    if (provider.directorySync && isDirectoryDotSegment(payload.sub)) throw new IdentityDenied('sub')
     if (payload.azp !== undefined && payload.azp !== provider.clientId) throw new InvalidProviderResponse()
     if (expectedSubject !== undefined && payload.sub !== expectedSubject) throw new SessionDenied()
 

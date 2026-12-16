@@ -147,6 +147,17 @@ it('rejects admin role requests, preserves admins and protects the last admin at
   expect(await external.json()).toEqual({
     error: { code: 'admin_cannot_be_external', message: expect.any(String) },
   })
+  const revoke = await db
+    .prepare("SELECT member_id, detail_json FROM audit_log WHERE action = 'identity.revoke'")
+    .first<{ member_id: string | null; detail_json: string }>()
+  if (!revoke) throw new Error('Missing credential revocation audit event')
+  expect(revoke.member_id).toBeNull()
+  expect(JSON.parse(revoke.detail_json)).toEqual({
+    id: memberId,
+    provider: 'alpha',
+    by: 'external-admin',
+    source: 'alpha',
+  })
   expect(
     await db.prepare('SELECT role, affiliation, status FROM members WHERE id = ?').bind(memberId).first(),
   ).toMatchObject({ role: 'admin', affiliation: 'internal', status: 'active' })

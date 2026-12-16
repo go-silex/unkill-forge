@@ -1,6 +1,7 @@
 import type { Provider, Runtime } from '../../config'
 import { validDirectoryKey } from '../../core/directory-groups'
 import { validDirectorySubject } from '../../core/directory-keys'
+import { directoryTokenPattern } from '../../directory-token'
 import { directoryRead } from './reads'
 import { directoryError } from './responses'
 import { directoryWrite } from './writes'
@@ -17,8 +18,8 @@ export function directoryNotFound(): Response {
 }
 
 async function authorized(request: Request, provider: Provider): Promise<boolean> {
-  const token = /^Bearer +([^\s,]+)$/i.exec(request.headers.get('Authorization') ?? '')?.[1]
-  if (!token || !provider.directoryToken) return false
+  const token = /^Bearer +(.+)$/i.exec(request.headers.get('Authorization') ?? '')?.[1]
+  if (!token || !directoryTokenPattern.test(token) || !provider.directoryToken) return false
   const digest = (value: string) => crypto.subtle.digest('SHA-256', encoder.encode(value))
   const [presented, current, previous] = await Promise.all([
     digest(token),

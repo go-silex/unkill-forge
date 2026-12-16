@@ -1,6 +1,6 @@
 import { base64url } from 'jose'
 import { type DirectoryGroupKey, validDirectoryKey } from '../../core/directory-groups'
-import { validDirectorySubject } from '../../core/directory-keys'
+import { validDirectoryString } from '../../core/directory-keys'
 import {
   readDirectoryGroupMembers,
   readDirectoryGroups,
@@ -89,8 +89,9 @@ export async function directoryRead(
   if (
     after &&
     (key === 'groups'
-      ? !validDirectoryKey({ source, externalType: after[0], externalId: after[1] })
-      : !validDirectorySubject(after[0]))
+      ? !validDirectoryKey({ source, externalType: after[0], externalId: 'x' }) ||
+        !validDirectoryString(after[1], 256)
+      : !validDirectoryString(after[0], 255))
   )
     return invalid()
 

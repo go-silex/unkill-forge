@@ -161,6 +161,19 @@ it('decodes path segments once and rejects malformed encoding', async () => {
   await error(await request('/members/%E0%A4%A', { method: 'PUT' }), 400, 'invalid_input')
 })
 
+it('rejects reserved path segments in directory membership documents without adding aliases', async () => {
+  const { put, request } = directory()
+  for (const segment of ['.', '..']) {
+    await error(await put('/groups/unit/team/members', { subjects: [segment] }), 400, 'invalid_input')
+    await error(
+      await put('/members/person/groups', { groups: [{ externalType: 'unit', externalId: segment }] }),
+      400,
+      'invalid_input',
+    )
+    await error(await request(`/members/${segment}%00`, { method: 'PUT' }), 400, 'invalid_input')
+  }
+})
+
 it('rejects membership sets exceeding 5000 entries before deduplication', async () => {
   const { put } = directory()
   await error(

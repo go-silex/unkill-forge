@@ -34,7 +34,9 @@ export async function upsertDirectoryMember(
   const createdProof = crypto.randomUUID()
   const changedProof = crypto.randomUUID()
   const results = await db.batch([
-    ...(input.affiliation === 'external' ? denyExternalAdmin(db, provider, subject, now) : []),
+    ...(input.affiliation === 'external'
+      ? denyExternalAdmin(db, provider, subject, now, { source: provider })
+      : []),
     db
       .prepare(`INSERT INTO members (id, kind, name, email, role, status, created_at, created_by, affiliation)
       SELECT ?3, 'human', ?4, ?5, CASE ?6 WHEN 'internal' THEN 'publisher' ELSE 'viewer' END, 'active', ?7, NULL, ?6
@@ -79,10 +81,10 @@ export async function upsertDirectoryMember(
       .bind(changedProof, now, input.status, provider, subject),
     db
       .prepare(`INSERT INTO audit_log (id, at, member_id, action, detail_json)
-      SELECT lower(hex(randomblob(16))), ?1, NULL, 'invite.revoke', json_object('id', token_hash)
+      SELECT lower(hex(randomblob(16))), ?1, NULL, 'invite.revoke', json_object('id', token_hash, 'source', ?4)
       FROM invites WHERE created_by = (SELECT json_extract(detail_json, '$.id') FROM audit_log WHERE id = ?2)
         AND used_at IS NULL AND ?3 = 'removed'`)
-      .bind(now, changedProof, input.status),
+      .bind(now, changedProof, input.status, provider),
     db
       .prepare(`DELETE FROM invites WHERE created_by = (SELECT json_extract(detail_json, '$.id') FROM audit_log WHERE id = ?1)
       AND used_at IS NULL AND ?2 = 'removed'`)

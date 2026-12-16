@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { directoryTokenPattern } from './directory-token'
 import type { Locale } from './i18n'
 import { directoryTokenSecretName } from './provider-settings'
 import type { ForcedScheme } from './scheme'
@@ -110,15 +111,14 @@ export function instanceConfiguration(env: Env): InstanceConfiguration | null {
       if (provider.type === 'oidc' && provider.directorySync) {
         const prefix = directoryTokenSecretName(provider.id)
         const valid = (value: unknown): value is string =>
-          typeof value === 'string' &&
-          value.isWellFormed() &&
-          new TextEncoder().encode(value).byteLength >= 32
+          typeof value === 'string' && value.length >= 32 && directoryTokenPattern.test(value)
+        const tokenRequirement = 'expected a bearer token of at least 32 ASCII characters'
         if (valid(env[prefix])) directoryToken = env[prefix]
-        else errors.push(`${prefix}: required secret of at least 32 UTF-8 bytes`)
+        else errors.push(`${prefix}: ${tokenRequirement}`)
         const previous = `${prefix}_PREVIOUS`
         if (env[previous] !== undefined) {
           if (valid(env[previous])) directoryTokenPrevious = env[previous]
-          else errors.push(`${previous}: expected secret of at least 32 UTF-8 bytes`)
+          else errors.push(`${previous}: ${tokenRequirement}`)
         }
         // A bearer value shared by two providers cannot prove which provider sent it.
         for (const [name, token] of [
