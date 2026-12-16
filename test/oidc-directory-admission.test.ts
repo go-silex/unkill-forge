@@ -2,7 +2,7 @@ import { env } from 'cloudflare:test'
 import { expect, it } from 'vitest'
 import { upsertDirectoryMember } from '../src/core/directory-members'
 import { createGroup, groupInvite } from './groups-helpers'
-import { admin, Browser, provider, runtime, sessionCookie, setupStorage } from './http'
+import { admin, Browser, location, provider, runtime, sessionCookie, setupStorage } from './http'
 import { mockProvider, setupOidc } from './oidc'
 
 setupStorage()
@@ -78,6 +78,29 @@ it.each(['unverified', 'external', 'prior-login', 'prior-bootstrap', 'removed'] 
     expect((await state(id))?.role).not.toBe('admin')
   },
 )
+
+it('requires a new sign-in after the directory activates a pending member', async () => {
+  const handle = runtime({ AUTH_PROVIDERS: JSON.stringify([{ ...provider, autoJoin: false }]) })
+  const idp = mockProvider()
+  const browser = await idp.signedIn(handle, 'pending-user')
+  expect(await browser.request('/').then((response) => response.text())).toContain('forge-panel--pending')
+  expect(browser.cookie(sessionCookie)).toBeDefined()
+
+  const result = await upsertDirectoryMember(
+    DB,
+    'team',
+    'pending-user',
+    { name: 'Pending user', affiliation: 'internal', status: 'active' },
+    Date.now(),
+  )
+  expect(result).toMatchObject({ status: 'active', created: false })
+  const stale = await browser.request('/')
+  expect(stale.status).toBe(302)
+  expect(location(stale).pathname).toBe('/login')
+
+  expect((await idp.login(browser, 'pending-user')).status).toBe(302)
+  expect((await browser.request('/artefacts')).status).toBe(200)
+})
 
 it('fences promotion and session creation when a login flow predates a generation change', async () => {
   const id = await provision(admin)

@@ -50,8 +50,11 @@ export async function upsertDirectoryMember(
       SELECT ?1, ?2, NULL, 'member.directory.create', json_object('id', ?3, 'provider', ?4, 'subject', ?5)
       WHERE changes() = 1`)
       .bind(createdProof, now, id, provider, subject),
+    // A pending browser session must not gain access when the directory activates its member.
     db
       .prepare(`UPDATE members SET name = ?3, email = ?4, affiliation = ?5, status = ?6,
+      generation = CASE WHEN status = 'pending' AND ?6 = 'active'
+        THEN (SELECT MAX(generation) + 1 FROM members) ELSE generation END,
       role = CASE WHEN role = 'admin' AND (status = 'active' OR ?6 = 'removed') THEN 'admin'
         WHEN ?5 = 'internal' THEN 'publisher' ELSE 'viewer' END,
       removed_at = CASE WHEN ?6 = 'removed' THEN COALESCE(removed_at, ?7) ELSE NULL END
