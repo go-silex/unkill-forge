@@ -141,6 +141,64 @@ describe('nominative OIDC bootstrap settings', () => {
   })
 })
 
+describe('Google Workspace administrator settings', () => {
+  const admin = { email: 'admin@example.test', hd: 'example.test' }
+  const route = {
+    ...oidc,
+    issuer: 'https://accounts.google.com',
+    workspaceAdmins: [admin],
+    accessRequests: false,
+  }
+  const parse = (providers: unknown[], adminEmails = '') =>
+    settings.superRefine(checkSettings).safeParse({
+      FORGE_NAME: 'Test Forge',
+      READ_ORIGIN: 'https://forge.example.com',
+      MANAGE_ORIGIN: 'https://manage.forge.example.com',
+      ADMIN_EMAILS: adminEmails,
+      AUTH_PROVIDERS: JSON.stringify(providers),
+    })
+
+  it('accepts exact administrator pairs and preserves their configured spelling', () => {
+    const admins = [admin, { email: 'Other@example.test', hd: 'Example.test' }]
+    expect(parse([{ ...route, workspaceAdmins: admins }]).data?.AUTH_PROVIDERS[0]).toMatchObject({
+      workspaceAdmins: admins,
+      autoJoin: false,
+      accessRequests: false,
+    })
+  })
+
+  it.each([
+    { workspaceAdmins: [] },
+    { workspaceAdmins: [{ email: 'invalid', hd: 'example.test' }] },
+    { workspaceAdmins: [{ email: 'admin@example.test', hd: 'https://example.test' }] },
+    { workspaceAdmins: [{ ...admin, extra: true }] },
+    { workspaceAdmins: [admin, { ...admin, email: 'ADMIN@example.test' }] },
+  ])('rejects invalid or duplicate administrator pairs %j', (options) => {
+    expect(parse([{ ...route, ...options }]).success).toBe(false)
+  })
+
+  it.each([
+    { issuer: 'https://accounts.google.com/' },
+    { issuer: 'https://id.example.com' },
+    { autoJoin: true },
+    { accessRequests: true },
+    { accessRequests: undefined },
+    { bootstrapAdmin: true },
+    { internal: { domains: ['example.test'] } },
+    { groupsClaim: 'groups' },
+  ])('rejects incompatible route options %j', (options) => {
+    expect(parse([{ ...route, ...options }]).success).toBe(false)
+  })
+
+  it('requires a sole provider and no legacy administrators', () => {
+    expect(parse([route, { ...oidc, id: 'other' }]).success).toBe(false)
+    const result = parse([route], 'legacy@example.test')
+    expect(result.error && settingsIssues(result.error)).toEqual([
+      'ADMIN_EMAILS: ADMIN_EMAILS must be empty when an OIDC provider sets workspaceAdmins',
+    ])
+  })
+})
+
 describe('catalogue facets', () => {
   const base = {
     FORGE_NAME: 'Test Forge',

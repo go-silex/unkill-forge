@@ -1,5 +1,5 @@
 import { denyExternalAdmin } from './external-admin'
-import type { Member } from './index'
+import type { BrowserSession, Member } from './index'
 import { claimInvite } from './invite-admission'
 import { applyProviderMembership, type ProviderMembership } from './provider-membership'
 
@@ -11,6 +11,7 @@ type Admission = ProviderMembership & {
   emailVerified: boolean
   adminEmails: readonly string[]
   bootstrapAdmin?: boolean
+  workspaceAdmin?: { email: string; hd: string }
   autoJoin: boolean
   accessRequests: boolean
   inviteHash: string | null
@@ -25,17 +26,39 @@ type Admission = ProviderMembership & {
 
 type Result = Member | 'refused' | 'claim-denied' | 'invalid-session'
 
-function bootstrapAction({ affiliation, email, emailVerified, bootstrapAdmin, adminEmails }: Admission) {
+export async function matchesWorkspaceAdminPin(
+  db: D1Database,
+  { provider, subject, member }: BrowserSession,
+  { email, hd }: NonNullable<Admission['workspaceAdmin']>,
+) {
+  return (
+    (await db
+      .prepare(`SELECT 1 FROM workspace_admin_pins WHERE email = ? COLLATE BINARY
+        AND hd = ? AND provider = ? AND subject = ? AND member_id = ?`)
+      .bind(email, hd, provider, subject, member.id)
+      .first()) !== null
+  )
+}
+
+function bootstrapAction({
+  affiliation,
+  email,
+  emailVerified,
+  bootstrapAdmin,
+  workspaceAdmin,
+  adminEmails,
+}: Admission) {
   if (affiliation === 'external' || !emailVerified || !email) return null
+  if (workspaceAdmin) return 'member.bootstrap.google_workspace'
   if (bootstrapAdmin) return 'member.bootstrap.oidc'
   return adminEmails.includes(email.toLowerCase()) ? 'member.bootstrap' : null
 }
 
 export async function startIdentitySession(db: D1Database, input: Admission): Promise<Result> {
   const { provider, subject, name, email, emailVerified, now, affiliation, accessRequests } = input
-  const { flowGeneration, flowCreatedAt, sid, sessionHash } = input
+  const { flowGeneration, flowCreatedAt, sid, sessionHash, workspaceAdmin } = input
   // Nominative routes are not an invitation admission path.
-  const inviteHash = input.bootstrapAdmin ? null : input.inviteHash
+  const inviteHash = input.bootstrapAdmin || workspaceAdmin ? null : input.inviteHash
   const id = crypto.randomUUID()
   const proof = crypto.randomUUID()
   const bootstrap = bootstrapAction(input)
@@ -44,7 +67,7 @@ export async function startIdentitySession(db: D1Database, input: Admission): Pr
     ...(affiliation === 'external' ? denyExternalAdmin(db, provider, subject, now) : []),
     db
       .prepare(`WITH candidate AS (
-        SELECT ?1 = 'member.bootstrap.oidc'
+        SELECT ?1 IN ('member.bootstrap.oidc', 'member.bootstrap.google_workspace')
           OR (?1 = 'member.bootstrap'
             AND NOT EXISTS (SELECT 1 FROM audit_log WHERE action = 'member.bootstrap')
             AND NOT EXISTS (SELECT 1 FROM members WHERE role = 'admin' AND status = 'active')) AS bootstrap
@@ -55,7 +78,15 @@ export async function startIdentitySession(db: D1Database, input: Admission): Pr
       WHERE (bootstrap OR ?) AND NOT EXISTS (SELECT 1 FROM identities WHERE provider = ? AND subject = ?)
         AND NOT EXISTS (SELECT 1 FROM identity_cutovers WHERE source_provider = ? AND source_subject = ?)
         AND NOT EXISTS (SELECT 1 FROM identity_revocations r WHERE r.provider = ? AND r.received_at >= ?
-          AND ((r.sid IS NULL AND r.subject = ?) OR (r.sid = ? AND (r.subject IS NULL OR r.subject = ?))))`)
+          AND ((r.sid IS NULL AND r.subject = ?) OR (r.sid = ? AND (r.subject IS NULL OR r.subject = ?))))
+        ${
+          workspaceAdmin
+            ? `AND NOT EXISTS (SELECT 1 FROM identity_cutovers)
+        AND NOT EXISTS (SELECT 1 FROM workspace_admin_pins WHERE email = ? OR subject = ?)
+        AND NOT EXISTS (SELECT 1 FROM identities WHERE email_verified = 1 AND email = ? COLLATE NOCASE)
+        AND NOT EXISTS (SELECT 1 FROM members WHERE email = ? COLLATE NOCASE)`
+            : ''
+        }`)
       .bind(
         bootstrap ?? '',
         id,
@@ -73,11 +104,22 @@ export async function startIdentitySession(db: D1Database, input: Admission): Pr
         subject,
         sid,
         subject,
+        ...(workspaceAdmin
+          ? [workspaceAdmin.email, subject, workspaceAdmin.email, workspaceAdmin.email]
+          : []),
       ),
     db
       .prepare(`INSERT INTO identities (provider, subject, member_id, email, email_verified, last_login_at)
       SELECT ?, ?, id, ?, ?, ? FROM members WHERE id = ?`)
       .bind(provider, subject, email, +emailVerified, now, id),
+    ...(workspaceAdmin
+      ? [
+          db
+            .prepare(`INSERT INTO workspace_admin_pins (email, hd, provider, subject, member_id)
+              SELECT ?, ?, ?, ?, id FROM members WHERE id = ? AND role = 'admin'`)
+            .bind(workspaceAdmin.email, workspaceAdmin.hd, provider, subject, id),
+        ]
+      : []),
     ...(bootstrap
       ? [
           db
@@ -117,7 +159,13 @@ export async function startIdentitySession(db: D1Database, input: Admission): Pr
         AND (m.status = 'active' OR (? AND m.status = 'pending')) AND (m.role <> 'admin' OR ? IS NOT 'external')
         AND NOT EXISTS (SELECT 1 FROM identity_revocations r WHERE r.provider = i.provider AND r.received_at >= ?
           AND ((r.sid IS NULL AND r.subject = i.subject)
-            OR (r.sid = ? AND (r.subject IS NULL OR r.subject = i.subject))))`)
+            OR (r.sid = ? AND (r.subject IS NULL OR r.subject = i.subject))))
+        ${
+          workspaceAdmin
+            ? `AND EXISTS (SELECT 1 FROM workspace_admin_pins p WHERE p.email = ? COLLATE BINARY
+          AND p.hd = ? AND p.provider = i.provider AND p.subject = i.subject AND p.member_id = m.id)`
+            : ''
+        }`)
       .bind(
         sessionHash,
         sid,
@@ -133,6 +181,7 @@ export async function startIdentitySession(db: D1Database, input: Admission): Pr
         affiliation,
         flowCreatedAt,
         sid,
+        ...(workspaceAdmin ? [workspaceAdmin.email, workspaceAdmin.hd] : []),
       ),
     db
       .prepare(`INSERT INTO audit_log (id, at, member_id, action, detail_json)
@@ -173,7 +222,7 @@ export async function startIdentitySession(db: D1Database, input: Admission): Pr
   if (!admitted || admitted.status === 'removed' || (!accessRequests && admitted.status === 'pending'))
     return 'refused'
   if (admitted.role === 'admin' && affiliation === 'external') return 'claim-denied'
-  if (!admitted.started) return 'invalid-session'
+  if (!admitted.started) return workspaceAdmin ? 'refused' : 'invalid-session'
   const { started: _, ...member } = admitted
   return member
 }
