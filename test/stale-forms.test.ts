@@ -72,7 +72,7 @@ function edition(title: string) {
 
 it('refuses cached audience, revision restore, share management, rename and delete on a replacement', async () => {
   const { owner, member, core } = await fixture()
-  await createGroup(owner, 'stale-grant', 'Stale grant')
+  const group = await createGroup(owner, 'stale-grant', 'Stale grant')
   await publish(core, member, edition('Original first edition'))
   await publish(core, member, edition('Original second edition'))
   await createShareLink(core, member, { slug })
@@ -91,7 +91,9 @@ it('refuses cached audience, revision restore, share management, rename and dele
       {
         visibility: 'public',
         internalAccess: 'none',
-        groups: 'stale-grant reader',
+        groups: '',
+        groupChoice: `stale-grant ${group.groupId}`,
+        groupAccess: 'reader',
         grantSnapshot: formValue(actionForm(original, 'access'), 'grantSnapshot'),
       },
     ],

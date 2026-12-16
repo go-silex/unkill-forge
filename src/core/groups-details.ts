@@ -1,5 +1,6 @@
 import { artefactSlug } from './artefact-head'
 import { groupAdminSql, manageGroupSql, managerAffiliationSql } from './group-access'
+import type { GroupStatus } from './group-metadata'
 import type { Affiliation } from './index'
 import { adminPageSize, trimLookahead } from './pagination'
 
@@ -9,11 +10,15 @@ type GroupMetadata = {
   name: string
   affiliation: Affiliation
   provider: string | null
-  status: 'active' | 'archived'
+  kind: string | null
+  status: GroupStatus
+  binding: { source: string; externalType: string; externalId: string; lastSyncedAt: number } | null
+  bindingVersion: string
   canAdminister: boolean
 }
-type GroupRow = Omit<GroupMetadata, 'canAdminister'> & {
+type GroupRow = Omit<GroupMetadata, 'canAdminister' | 'binding'> & {
   canAdminister: number
+  binding: string | null
 }
 type Person = { id: string; name: string; email: string | null }
 type Candidate = Person & { canJoin: boolean; canManage: boolean }
@@ -35,9 +40,13 @@ const personPage = "AND m.status = 'active' AND m.id > ?3 ORDER BY m.id LIMIT ?4
 const managerAffiliation = managerAffiliationSql('g', 'm')
 
 const header = [
-  'SELECT g.id, g.slug, g.name, g.affiliation, g.provider, g.status,',
+  `SELECT g.id, g.slug, g.name, g.affiliation, g.provider, g.kind, g.status,
+  CASE WHEN b.group_id IS NOT NULL THEN json_object('source', b.source_id, 'externalType', b.external_type,
+    'externalId', b.external_id, 'lastSyncedAt', b.last_synced_at) END AS binding,
+  COALESCE((SELECT id FROM audit_log WHERE action IN ('group.link', 'group.unlink', 'group.rekey')
+    AND json_extract(detail_json, '$.id') = g.id ORDER BY rowid DESC LIMIT 1), '') AS bindingVersion,`,
   admin,
-  'AS canAdminister FROM groups g WHERE',
+  'AS canAdminister FROM groups g LEFT JOIN group_bindings b ON b.group_id = g.id WHERE',
   detailGroup,
 ].join(' ')
 const membersSql = [
@@ -67,8 +76,12 @@ const candidatesSql = [
   personPage,
 ].join(' ')
 
-function groupMetadata({ canAdminister, ...metadata }: GroupRow): GroupMetadata {
-  return { ...metadata, canAdminister: !!canAdminister }
+function groupMetadata({ canAdminister, binding, ...metadata }: GroupRow): GroupMetadata {
+  return {
+    ...metadata,
+    binding: binding === null ? null : (JSON.parse(binding) as NonNullable<GroupMetadata['binding']>),
+    canAdminister: !!canAdminister,
+  }
 }
 
 export async function getManageableGroup(db: D1Database, actorId: string, slug: string) {

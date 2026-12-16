@@ -1,5 +1,6 @@
 import type { Child } from 'hono/jsx'
 import type { Config } from '../../config'
+import type { ArtefactGroupOption } from '../../core/artefact-group-options'
 import type { RevisionSummary } from '../../core/artefact-queries'
 import type { ArtefactDetails, EligibleOwner } from '../../core/artefacts'
 import { previewPrefix } from '../../core/gallery-previews'
@@ -12,6 +13,7 @@ import { artefactLabels } from './artefact-labels'
 import { OwnerTransfer } from './artefact-owners'
 import { AccessSettings, ManagerSettings, ShareLinks, TagSettings } from './artefact-settings'
 import { CopyField } from './copy'
+import { groupKindLabel } from './group-labels'
 import { Action, AudienceBadges, Badge, Table } from './page'
 
 type DetailProps = {
@@ -19,6 +21,7 @@ type DetailProps = {
   artefact: ArtefactDetails
   path: string
   t: AdminTranslate
+  groupOptions: ArtefactGroupOption[]
 }
 
 function EffectiveAudience(props: DetailProps) {
@@ -27,9 +30,10 @@ function EffectiveAudience(props: DetailProps) {
   const copy = artefactLabels(config)
   const grants = (
     <ul class="forge-group-grants">
-      {artefact.groups.map(({ group, access }) => (
+      {artefact.groups.map(({ group, access, kind, status }) => (
         <li key={group}>
-          <code>{group}</code> · {copy.levels[access]}
+          <code>{group}</code> · {groupKindLabel(config, kind)} · {copy.levels[access]}{' '}
+          {status === 'archived' && <Badge variant="warn">{copy.archivedGrant}</Badge>}
         </li>
       ))}
     </ul>
@@ -162,6 +166,7 @@ export function ArtefactDetail({
   params,
   query,
   customKeys,
+  groupOptions,
 }: DetailProps & {
   preview: boolean
   revisions: RevisionSummary[]
@@ -175,7 +180,7 @@ export function ArtefactDetail({
   const copy = messages(config)
   const { detail: labels } = copy
   const audience = artefactLabels(config)
-  const settings = { config, artefact, path, t }
+  const settings = { config, artefact, path, t, groupOptions }
   const readBase = `${config.readOrigin}/a/${artefact.slug}/`
   const { revisionMeta } = artefact
   const fileCount =
