@@ -4,6 +4,7 @@ import type { Env } from '../src/config'
 import { classifyVisit } from '../src/core/visits'
 import {
   admin,
+  botTokenContext,
   createdBotId,
   flashNavigation,
   type Handle,
@@ -51,7 +52,12 @@ async function bot(send: Handle, name = 'Short publisher') {
   const owner = await mockProvider().signedIn(send, admin)
   expect((await owner.post('/admin/bots', { action: 'create', name })).status).toBe(303)
   const id = await createdBotId(name)
-  const created = await owner.post('/admin/bots', { action: 'token', id, name: 'Short token' })
+  const created = await owner.post('/admin/bots', {
+    action: 'token',
+    id,
+    name: 'Short token',
+    ...(await botTokenContext(id)),
+  })
   const page = await owner.request(location(created), { headers: flashNavigation })
   const token = /<code>(fgt_[A-Za-z0-9_-]+)<\/code>/.exec(await page.text())?.[1]
   if (!token) throw new Error('Expected a bot token')

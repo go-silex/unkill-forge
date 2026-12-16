@@ -37,6 +37,8 @@ Forge is one Cloudflare Worker per team. `src/index.ts` validates configuration 
 
 Core resolves per-artefact access from the highest level that applies: admin, active internal owner, internal access, or a grant to one of the member's current groups. External groups can be granted only Reader access. Manage, MCP and canonical file delivery read that policy from D1 rather than from session claims. A group grant does not change public visibility or grant access through a share URL, which depends only on its active key.
 
+MCP database operations use the authenticated credential's D1 authority in the same transaction as the live access decision or write. Rechecking an active member ID alone would let an in-flight call use a role it did not authenticate with. OAuth still requires a provider grant at request authentication; the transaction checks its D1 identity, generation and revocation records.
+
 ## Manage UI
 
 Manage keeps personal favourites in D1 by member and artefact ID. A star changes only that pair. The catalogue intersects the member's saved IDs with current read access and the other filters before pagination. Purge removes favourites in batches before deleting the artefact.

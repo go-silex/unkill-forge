@@ -1,11 +1,15 @@
-import type { Affiliation, Member, Role } from './index'
-import { resetMemberCredentials } from './member-credentials'
+import type { Affiliation, BrowserSession, Member, Role } from './index'
+import {
+  activeInternalHumanAdmin,
+  effectiveHumanAdminSession,
+  resetMemberCredentials,
+} from './member-credentials'
 
 export type MemberChange = 'admit' | 'role' | 'affiliation' | 'remove' | 'reinstate'
 
 export async function applyMemberChange(
   db: D1Database,
-  actor: string,
+  source: { kind: 'human'; actor: string } | { kind: 'bot'; session: BrowserSession },
   id: string,
   action: MemberChange,
   now: number,
@@ -15,28 +19,45 @@ export async function applyMemberChange(
   affiliation?: Affiliation,
   githubProviders: readonly string[] = [],
 ): Promise<boolean> {
+  const actor = source.kind === 'human' ? source.actor : source.session.member.id
+  const session = source.kind === 'bot' ? source.session : undefined
   const auditId = crypto.randomUUID()
   const [result] = await db.batch([
-    // Bootstrap runs once per instance, so this also refuses to remove or demote the last active admin.
+    // Bots cannot access Manage, so they cannot replace the last active human administrator.
     db
       .prepare(`UPDATE members SET
       status = CASE ?1 WHEN 'remove' THEN 'removed' WHEN 'admit' THEN 'active' WHEN 'reinstate' THEN 'active' ELSE status END,
-      role = CASE WHEN ?1 = 'remove' THEN role WHEN ?2 = 'admin' OR (?2 IS NULL AND role = 'admin') THEN 'admin'
+      role = CASE WHEN ?1 = 'remove' AND kind = 'bot' THEN 'publisher' WHEN ?1 = 'remove' THEN role
+        WHEN ?2 = 'admin' OR (?2 IS NULL AND role = 'admin') THEN 'admin'
         WHEN COALESCE(?7, affiliation) = 'external' THEN 'viewer' ELSE 'publisher' END,
       affiliation = COALESCE(?7, affiliation), removed_at = CASE WHEN ?1 = 'remove' THEN ?3 ELSE removed_at END
       WHERE id = ?4 AND kind = ?8 AND EXISTS (SELECT 1 FROM members actor WHERE actor.id = ?5
-        AND actor.status = 'active' AND actor.role = 'admin' AND actor.affiliation = 'internal')
-      AND (?1 = 'role' AND status = 'active' AND ?2 IS NOT NULL AND (?2 <> 'admin' OR role <> 'admin')
+        AND actor.status = 'active' AND actor.role = 'admin' AND actor.affiliation = 'internal'
+        AND (?8 <> 'bot' OR ?1 NOT IN ('role', 'remove') OR (${effectiveHumanAdminSession('?9', '?10')})))
+      AND (?8 <> 'bot' OR ?1 <> 'role' OR affiliation = 'internal')
+      AND (?1 = 'role' AND status = 'active' AND ?2 IS NOT NULL
+        AND (?8 <> 'bot' AND (?2 <> 'admin' OR role <> 'admin')
+          OR ?8 = 'bot' AND ((?2 = 'admin' AND role <> 'admin') OR (?2 = 'member' AND role = 'admin')))
         OR ?1 = 'affiliation' AND status = 'active' AND ?7 <> affiliation
         OR ?1 = 'admit' AND status = 'pending' AND ?2 IS NOT NULL AND ?7 IS NOT NULL
         OR ?1 = 'remove' AND status <> 'removed' OR ?1 = 'reinstate' AND status = 'removed')
       AND NOT (COALESCE(?2, role) = 'admin' AND COALESCE(?7, affiliation) = 'external')
       AND (?6 IS NULL OR status = ?6)
-      AND NOT (status = 'active' AND role = 'admin' AND (?1 = 'remove' OR ?2 IS 'member')
-        AND NOT EXISTS (SELECT 1 FROM members other WHERE other.id <> ?4 AND other.status = 'active'
-          AND other.role = 'admin'))
+      AND NOT (${activeInternalHumanAdmin('members')} AND (?1 = 'remove' OR ?2 IS 'member')
+        AND NOT EXISTS (SELECT 1 FROM members other WHERE other.id <> ?4 AND ${activeInternalHumanAdmin('other')}))
       RETURNING id`)
-      .bind(action, role ?? null, now, id, actor, expected ?? null, affiliation ?? null, kind),
+      .bind(
+        action,
+        role ?? null,
+        now,
+        id,
+        actor,
+        expected ?? null,
+        affiliation ?? null,
+        kind,
+        session?.generation ?? null,
+        session?.idHash ?? null,
+      ),
     db
       .prepare(`INSERT INTO audit_log (id, at, member_id, action, detail_json)
       SELECT ?, ?, ?, ?, ? WHERE changes() = 1`)
@@ -57,8 +78,9 @@ export async function applyMemberChange(
       AND NOT EXISTS (SELECT 1 FROM members creator
         WHERE creator.id = invites.created_by AND creator.status = 'active' AND creator.role = 'admin')`)
       .bind(id),
-    ...(role === 'admin' && (action === 'admit' || action === 'role')
-      ? resetMemberCredentials(db, auditId, now, githubProviders)
+    ...((kind === 'bot' && action === 'role') ||
+    (role === 'admin' && (action === 'admit' || action === 'role'))
+      ? resetMemberCredentials(db, auditId, now, kind === 'bot' ? undefined : githubProviders)
       : []),
   ])
   // D1's change count also includes credential revocations from member triggers.

@@ -66,7 +66,7 @@ function appendPublicationFiles(
   }
   for (let start = 0; start < uploaded.length; start += 256) {
     const chunk = JSON.stringify(uploaded.slice(start, start + 256))
-    // Missing, expired or consumed IDs abort the entire revision, including earlier chunks.
+    // Invalid receipts abort the entire revision, including earlier chunks.
     statements.push(
       db
         .prepare(`INSERT INTO files (artefact_id, revision, path, sha256, size, content_type)
@@ -75,6 +75,7 @@ function appendPublicationFiles(
           ON u.upload_id = json_extract(entry.value, '$.uploadId')
           AND u.path = json_extract(entry.value, '$.path')
           AND u.slug = ? AND u.member_id = ? AND u.state = 'stored'
+          AND u.member_generation = (SELECT generation FROM members WHERE id = u.member_id)
           AND u.expires_at > unixepoch('subsec') * 1000`)
         .bind(id, revision, chunk, slug, member.id),
       db

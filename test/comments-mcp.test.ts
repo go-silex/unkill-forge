@@ -2,7 +2,7 @@ import { env } from 'cloudflare:test'
 import { expect, it } from 'vitest'
 import { apiAccess, forgeTools, oauthAccess } from './audience-fixtures'
 import { addMember, createGroup, groupChange, groupFixture } from './groups-helpers'
-import { createdBotId, flashNavigation, location, setupStorage } from './http'
+import { botTokenContext, createdBotId, flashNavigation, location, setupStorage } from './http'
 import { setupOidc } from './oidc'
 
 setupStorage()
@@ -15,7 +15,12 @@ it('lets a robot with a token comment as a reader, but not moderate another auth
   const name = 'Comment robot'
   expect((await browser.post('/admin/bots', { action: 'create', name })).status).toBe(303)
   const id = await createdBotId(name)
-  const issued = await browser.post('/admin/bots', { action: 'token', id, name: 'Comment token' })
+  const issued = await browser.post('/admin/bots', {
+    action: 'token',
+    id,
+    name: 'Comment token',
+    ...(await botTokenContext(id)),
+  })
   expect(issued.status).toBe(303)
   const page = await browser.request(location(issued), { headers: flashNavigation })
   const token = /<code>(fgt_[A-Za-z0-9_-]+)<\/code>/.exec(await page.text())?.[1]

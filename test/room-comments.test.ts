@@ -6,6 +6,7 @@ import { apiAccess, forgeTools } from './audience-fixtures'
 import { addMember, createGroup, groupChange, groupFixture, identity } from './groups-helpers'
 import {
   type Browser,
+  botTokenContext,
   createdBotId,
   flashNavigation,
   location,
@@ -42,7 +43,12 @@ function room(browser: Browser, slug: string) {
 async function botTools(owner: Browser, send: Parameters<typeof forgeTools>[0], name: string) {
   expect((await owner.post('/admin/bots', { action: 'create', name })).status).toBe(303)
   const id = await createdBotId(name)
-  const issued = await owner.post('/admin/bots', { action: 'token', id, name: 'Room token' })
+  const issued = await owner.post('/admin/bots', {
+    action: 'token',
+    id,
+    name: 'Room token',
+    ...(await botTokenContext(id)),
+  })
   const notice = await owner.request(location(issued), { headers: flashNavigation })
   const token = /<code>(fgt_[A-Za-z0-9_-]+)<\/code>/.exec(await notice.text())?.[1]
   if (!token) throw new Error('Expected robot token')

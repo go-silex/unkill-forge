@@ -12,6 +12,7 @@ import { purgeArtefact } from '../src/core/purge'
 import { sealShareKey, unsealShareKey } from '../src/core/share-keys'
 import {
   admin,
+  botTokenContext,
   configuredEnv,
   createdBotId,
   expectEntryBody,
@@ -53,7 +54,12 @@ async function bot(send: Handle, name = 'Artefact robot') {
   const owner = await mockProvider().signedIn(send, admin)
   expect((await owner.post('/admin/bots', { action: 'create', name })).status).toBe(303)
   const id = await createdBotId(name)
-  const response = await owner.post('/admin/bots', { action: 'token', id, name: 'Artefact token' })
+  const response = await owner.post('/admin/bots', {
+    action: 'token',
+    id,
+    name: 'Artefact token',
+    ...(await botTokenContext(id)),
+  })
   expect(response.status).toBe(303)
   const tokenPage = await owner.request(location(response), { headers: flashNavigation })
   const token = /<code>(fgt_[A-Za-z0-9_-]+)<\/code>/.exec(await tokenPage.text())?.[1]
@@ -83,27 +89,15 @@ it('gets tags from the same snapshot as the head when a publish races the detail
   const input = { slug, mode: 'replace', files: [file('index.html')] }
   expect(await call('publish', { ...input, tags: ['before'] })).toMatchObject({ revision: 1 })
   let interleaved = false
-  const racingDb = new Proxy(db, {
-    get(target, property) {
-      if (property !== 'prepare') return Reflect.get(target, property)
-      return (sql: string) => {
-        const statement = target.prepare(sql)
-        if (!sql.includes('current_revision AS revision') || !/\bWHERE (?:a\.)?slug = \?/.test(sql))
-          return statement
-        return {
-          bind: (...args: unknown[]) => ({
-            async first() {
-              const row = await statement.bind(...args).first()
-              expect(await call('publish', { ...input, tags: ['after'], expectedRevision: 1 })).toMatchObject(
-                { revision: 2 },
-              )
-              interleaved = true
-              return row
-            },
-          }),
-        }
-      }
-    },
+  const racingDb = watchBatches(undefined, async (_results, queries) => {
+    if (
+      !queries.some((sql) => sql.includes('current_revision AS revision') && /\bWHERE a\.slug = \?/.test(sql))
+    )
+      return
+    expect(await call('publish', { ...input, tags: ['after'], expectedRevision: 1 })).toMatchObject({
+      revision: 2,
+    })
+    interleaved = true
   })
   expect(await call('get_artefact', { slug }, runtime({ DB: racingDb }))).toMatchObject({
     revision: 1,
@@ -2569,7 +2563,7 @@ it('refuses to mark a verifying upload stored when its incumbent blob is concurr
 
 function watchBatches(
   before?: (sql: string[]) => Promise<void>,
-  after?: (results: D1Result[]) => void,
+  after?: (results: D1Result[], sql: string[]) => void | Promise<void>,
 ): D1Database {
   const statementsByProxy = new WeakMap<
     D1PreparedStatement,
@@ -2582,7 +2576,7 @@ function watchBatches(
         if (key === 'run' || key === 'all') {
           return async () => {
             const result = await target[key]()
-            after?.([result])
+            await after?.([result], [sql])
             return result
           }
         }
@@ -2597,9 +2591,10 @@ function watchBatches(
     prepare: (sql: string) => trace(db.prepare(sql), sql),
     async batch(statements: D1PreparedStatement[]) {
       const originals = statements.map((statement) => statementsByProxy.get(statement))
-      await before?.(originals.map((item) => item?.sql ?? ''))
+      const sql = originals.map((item) => item?.sql ?? '')
+      await before?.(sql)
       const results = await db.batch(statements.map((statement, i) => originals[i]?.statement ?? statement))
-      after?.(results)
+      await after?.(results, sql)
       return results
     },
   } as D1Database

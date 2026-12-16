@@ -9,6 +9,7 @@ import {
   type BotDetails as BotDetailsData,
   botCredentialSummaryLimit,
   changeBot,
+  changeBotRole,
   changeMember,
   countHumanMembers,
   createApiToken,
@@ -77,7 +78,18 @@ const memberAction = z.discriminatedUnion('action', [
 ])
 const botAction = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('create'), name: labelSchema }),
-  z.strictObject({ action: z.literal('token'), id: idSchema, name: labelSchema }),
+  z.strictObject({
+    action: z.literal('token'),
+    id: idSchema,
+    name: labelSchema,
+    role: roleSchema,
+    generation: z
+      .string()
+      .regex(/^(0|[1-9]\d*)$/)
+      .transform(Number)
+      .pipe(z.int().nonnegative()),
+  }),
+  z.strictObject({ action: z.literal('role'), id: idSchema, role: roleSchema }),
   z.strictObject({ action: z.literal('revoke'), id: idSchema }),
   z.strictObject({ action: z.literal('remove'), id: idSchema, expect: z.literal('active').optional() }),
   z.strictObject({ action: z.literal('reinstate'), id: idSchema }),
@@ -465,6 +477,7 @@ function BotDetails({
 }) {
   const { admin, affiliations, confirmation, legacy, robots, roles } = messages(config)
   const path = withQuery(botsPath, { after, bot: bot.id, tokenAfter })
+  const nextRole = bot.role === 'admin' ? 'member' : 'admin'
   return (
     <aside class="forge-admin-panel" id="bot-tokens" aria-labelledby="robot-name">
       <div class="forge-member-identity">
@@ -472,7 +485,7 @@ function BotDetails({
         <h2 id="robot-name">{bot.name}</h2>
       </div>
       <p>
-        {roles.member} · {affiliations.internal} · <BotStatus config={config} status={bot.status} /> ·{' '}
+        {roles[bot.role]} · {affiliations.internal} · <BotStatus config={config} status={bot.status} /> ·{' '}
         {admin.created} {time(config, bot.createdAt)}
       </p>
       <h3>{robots.credentials}</h3>
@@ -521,7 +534,12 @@ function BotDetails({
       {bot.status === 'active' && (
         <>
           <h3>{robots.newCredential}</h3>
-          <Action path={path} action="token" label={robots.createCredential} fields={{ id: bot.id }}>
+          <Action
+            path={path}
+            action="token"
+            label={robots.createCredential}
+            fields={{ id: bot.id, role: bot.role, generation: String(bot.generation) }}
+          >
             <label>
               {robots.credentialName} <input name="name" required maxlength={120} />
             </label>
@@ -532,6 +550,20 @@ function BotDetails({
         <section class="forge-bot-controls">
           <h3>{robots.settings}</h3>
           <div class="forge-row-actions">
+            {bot.status === 'active' && (
+              <Action
+                path={path}
+                action="role"
+                label={robots.changeRole(roles[nextRole])}
+                fields={{ id: bot.id, role: nextRole }}
+                confirm={{
+                  title: robots.changeRoleTitle(bot.name, roles[nextRole]),
+                  body: robots.changeRoleBody,
+                  label: robots.changeRole(roles[nextRole]),
+                  cancel: confirmation.cancel,
+                }}
+              />
+            )}
             {bot.status === 'active' ? (
               <Action
                 path={path}
@@ -612,12 +644,12 @@ app.get(botsPath, async (c) => {
                   >
                     {bot.name}
                   </a>
-                  <Fold label={text.role}>{common.roles.member}</Fold>
+                  <Fold label={text.role}>{common.roles[bot.role]}</Fold>
                   <Fold label={common.membership.affiliation}>{common.affiliations.internal}</Fold>
                   <Fold>{status}</Fold>
                   <Fold label={common.admin.lastUsed}>{lastUse}</Fold>
                 </td>
-                <td class="forge-col--folded">{common.roles.member}</td>
+                <td class="forge-col--folded">{common.roles[bot.role]}</td>
                 <td class="forge-col--folded">{common.affiliations.internal}</td>
                 <td class="forge-col--folded">{status}</td>
                 <td>{capped ? `${Math.min(active, adminCountLimit)}+` : active}</td>
@@ -681,13 +713,10 @@ app.post(botsPath, async (c) => {
   const after = idSchema.safeParse(c.req.query('after')).data
   const now = Date.now()
   if (data.action === 'token') {
-    const issued = await createApiToken(
-      db,
-      { id: actor, generation: session.generation },
-      data.id,
-      data.name,
-      now,
-    )
+    const issued = await createApiToken(db, session, data.id, data.name, now, {
+      role: data.role,
+      generation: data.generation,
+    })
     const path = withQuery(botsPath, { after, bot: data.id })
     return issued
       ? flash(
@@ -703,10 +732,15 @@ app.post(botsPath, async (c) => {
     const created = await createBot(db, actor, data.name, now)
     return flash(c, session, botsPath, created ? text.botCreated : text.botNotAllowed, { recorded: created })
   }
+  if (data.action === 'role') {
+    const changed = await changeBotRole(db, session, data.id, data.role, now)
+    const path = withQuery(botsPath, { after, bot: data.id })
+    return flash(c, session, path, changed ? robots.roleDone : robots.roleNotAllowed, { recorded: changed })
+  }
   if (data.action !== 'revoke') {
     const changed = await changeBot(
       db,
-      actor,
+      session,
       data.id,
       data.action,
       now,

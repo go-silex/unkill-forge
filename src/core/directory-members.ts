@@ -1,5 +1,6 @@
 import { denyExternalAdmin } from './external-admin'
 import type { Affiliation } from './index'
+import { activeInternalHumanAdmin } from './member-credentials'
 
 export type DirectoryMemberInput = {
   name: string
@@ -69,9 +70,9 @@ export async function upsertDirectoryMember(
       AND NOT EXISTS (SELECT 1 FROM identity_cutovers c WHERE c.source_provider = ?1 AND c.source_subject = ?2)
       AND kind = 'human' AND id <> ?8
       AND NOT (role = 'admin' AND ?5 = 'external')
-      AND NOT (status = 'active' AND role = 'admin' AND ?6 = 'removed'
+      AND NOT (${activeInternalHumanAdmin('members')} AND ?6 = 'removed'
         AND NOT EXISTS (SELECT 1 FROM members other WHERE other.id <> members.id
-          AND other.status = 'active' AND other.role = 'admin'))
+          AND ${activeInternalHumanAdmin('other')}))
       AND (name IS NOT ?3 OR email IS NOT ?4 OR affiliation IS NOT ?5 OR status IS NOT ?6
         OR (?6 = 'active' AND role <> 'admin'
           AND role <> CASE ?5 WHEN 'internal' THEN 'publisher' ELSE 'viewer' END))

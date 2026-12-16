@@ -1,25 +1,31 @@
 import type { Grant, Member } from './index'
 
-export function grantMember(db: D1Database, grant: Grant, grantId: string): Promise<Member | null> {
-  return db
-    .prepare(`SELECT m.id, m.kind, m.name, m.email, CASE WHEN m.role = 'admin' THEN 'admin' ELSE 'member' END AS role,
-    m.affiliation, m.status FROM members m
+export const liveGrantSource = `FROM members m
     JOIN identities i ON m.id = i.member_id WHERE m.id = ? AND i.provider = ? AND i.subject = ? AND m.status = 'active'
     AND m.generation = ?
     AND NOT EXISTS (SELECT 1 FROM identity_revocations r WHERE r.provider = i.provider AND r.received_at >= ?
       AND ((r.sid IS NULL AND r.subject = i.subject) OR (r.sid = ? AND (r.subject IS NULL OR r.subject = i.subject))))
     AND NOT EXISTS (SELECT 1 FROM oauth_code_replays WHERE grant_id = ?)
-    AND NOT EXISTS (SELECT 1 FROM oauth_grant_revocations WHERE grant_id = ?)`)
-    .bind(
-      grant.memberId,
-      grant.provider,
-      grant.subject,
-      grant.generation,
-      grant.grantedAt,
-      grant.sid,
-      grantId,
-      grantId,
-    )
+    AND NOT EXISTS (SELECT 1 FROM oauth_grant_revocations WHERE grant_id = ?)`
+
+export function grantBindings(grant: Grant, grantId: string) {
+  return [
+    grant.memberId,
+    grant.provider,
+    grant.subject,
+    grant.generation,
+    grant.grantedAt,
+    grant.sid,
+    grantId,
+    grantId,
+  ]
+}
+
+export function grantMember(db: D1Database, grant: Grant, grantId: string): Promise<Member | null> {
+  return db
+    .prepare(`SELECT m.id, m.kind, m.name, m.email, CASE WHEN m.role = 'admin' THEN 'admin' ELSE 'member' END AS role,
+    m.affiliation, m.status ${liveGrantSource}`)
+    .bind(...grantBindings(grant, grantId))
     .first<Member>()
 }
 

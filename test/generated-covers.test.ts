@@ -3,6 +3,7 @@ import { configuration } from '../src/config'
 import { generateCovers } from '../src/core/generated-covers'
 import {
   admin,
+  botTokenContext,
   configuredEnv,
   createdBotId,
   expectEntryBody,
@@ -39,7 +40,12 @@ async function fixture() {
   const name = 'Cover publisher'
   expect((await owner.post('/admin/bots', { action: 'create', name })).status).toBe(303)
   const id = await createdBotId(name)
-  const tokenResponse = await owner.post('/admin/bots', { action: 'token', id, name: 'Cover tests' })
+  const tokenResponse = await owner.post('/admin/bots', {
+    action: 'token',
+    id,
+    name: 'Cover tests',
+    ...(await botTokenContext(id)),
+  })
   expect(tokenResponse.status).toBe(303)
   const tokenPage = await owner.request(location(tokenResponse), { headers: flashNavigation })
   const token = /<code>(fgt_[A-Za-z0-9_-]+)<\/code>/.exec(await tokenPage.text())?.[1]

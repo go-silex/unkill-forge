@@ -3,6 +3,7 @@ import { z } from 'zod'
 import type { Config, Env, Runtime } from '../../config'
 import { activeMember, type Member } from '../../core'
 import { useApiToken } from '../../core/admin'
+import { McpCredentialRevoked, mcpDatabase } from '../../core/mcp-authority'
 import {
   grantMember,
   recordAuthorizationCodeReplay,
@@ -29,6 +30,7 @@ const grant = z.object({
 const apiToken = z.object({
   memberId: z.uuid(),
   generation: z.int().nonnegative(),
+  tokenId: z.string(),
   viaToken: z.literal(true),
 })
 type Redemption = { grantId?: string; retryableGrantWriteFailed: boolean }
@@ -98,13 +100,22 @@ export async function oauthFetch(
         async fetch(req, bindings, auth) {
           const external = apiToken.safeParse(auth.props)
           const oauth = grant.safeParse(auth.props)
-          const credential = external.success ? external.data : oauth.data
-          const member = external.success
-            ? await activeMember(bindings.DB, external.data.memberId)
-            : oauth.success && oauth.data.grantId
-              ? await oauthMember(bindings, oauth.data, oauth.data.grantId)
+          const credential = external.success
+            ? external.data
+            : oauth.data?.grantId
+              ? { ...oauth.data, grantId: oauth.data.grantId }
               : null
-          if (!member || !credential || (external.success && member.affiliation !== 'internal')) {
+          const db = credential && mcpDatabase(bindings.DB, credential)
+          const member =
+            db && credential
+              ? 'tokenId' in credential
+                ? await activeMember(db, credential.memberId).catch((error: unknown) => {
+                    if (error instanceof McpCredentialRevoked) return null
+                    throw error
+                  })
+                : await oauthMember(bindings, credential, credential.grantId)
+              : null
+          if (!db || !member || !credential) {
             const metadata = `${config.manageOrigin}/.well-known/oauth-protected-resource/mcp`
             return new Response(null, {
               status: 401,
@@ -117,7 +128,7 @@ export async function oauthFetch(
             return new Response(null, { status: 405, headers: { Allow: 'POST, DELETE' } })
           return handleMcp(
             req,
-            { config, env: bindings, onRevisionCommitted: bindings.onRevisionCommitted },
+            { config, env: { ...bindings, DB: db }, onRevisionCommitted: bindings.onRevisionCommitted },
             { ...member, generation: credential.generation },
             auth,
           )

@@ -337,6 +337,42 @@ To test the upgraded instance before reopening it, append `and not ip.src in {20
 
 The barrier does not stop [Cron Triggers](https://developers.cloudflare.com/workers/configuration/cron-triggers/#remove-a-cron-trigger), which run without a request. If maintenance or cover generation must not run during the upgrade, delete the triggers on the Worker first; `bun run deploy` registers those of your private config again. The barrier does not reach `*.workers.dev` or preview URLs, which are outside the zone, nor requests that other Workers in the zone send to these hostnames, which skip custom rules. While it is on, readers, MCP clients and your identity provider's back-channel logouts get the block page: keep the window short.
 
+### Resume writes after a restore or rollback
+
+Use this checkpoint for a D1 restore or a rollback to an older Worker.
+
+1. **Close normal write admission before restoring or switching versions.** Enable and verify the [maintenance barrier](#maintenance-barrier). Disable `workers_dev` and preview URLs, stop robot clients and admission by other Workers and direct database or bucket writers, and remove cron triggers. Keep recovery cron configuration empty. Admission controls and credential revocation do not cancel work already admitted: a streamed upload, scheduled task or background write can still modify data during recovery.
+2. **Revoke all robot API tokens on the D1 database that will reopen.** While normal writes are closed, set up the D1 arguments once in your Bash shell and verify the account, config, environment and database ID with `info`. Use this same name, config and optional environment for all checkpoint commands, including the zero counts. On restore, this is the restored D1, not the stopped read-only reference, which has its own verified arguments below.
+
+   ```sh
+   FORGE_DB=<database>                  # verified D1 database name
+   FORGE_CONFIG=<config>                # private config path
+   FORGE_ENV=                           # set only if you deploy an environment
+   FORGE_D1_ARGS=(--config "$FORGE_CONFIG")
+   if [ -n "$FORGE_ENV" ]; then FORGE_D1_ARGS+=(--env "$FORGE_ENV"); fi
+   bunx wrangler d1 info "$FORGE_DB" "${FORGE_D1_ARGS[@]}"
+   ```
+
+   Check the database ID in the output. Whenever the database, config, environment or binding changes (including after any further restore), run this block again with the new values and recheck the ID before the next command. Run both statements with `bunx wrangler d1 execute "$FORGE_DB" --remote "${FORGE_D1_ARGS[@]}" --command "…"`.
+
+   ```sql
+   UPDATE api_tokens SET revoked_at = unixepoch('subsec') * 1000
+   WHERE revoked_at IS NULL AND member_id IN (SELECT id FROM members WHERE kind = 'bot');
+   SELECT COUNT(*) AS remaining FROM api_tokens
+   WHERE revoked_at IS NULL AND member_id IN (SELECT id FROM members WHERE kind = 'bot');
+   ```
+
+   Require both statements to succeed and `remaining: 0`. Keep normal writes closed on an error, a missing result or a nonzero count. This covers all robot roles and statuses, including tokens still active in a reference database.
+3. **Clear and verify unfinished robot upload authorizations on the same D1 database.** These authorizations are stored separately from tokens. Run the [cleanup and count](clear-robot-upload-authorizations.sql) from the Forge checkout while normal writes are still closed.
+
+   ```sh
+   bunx wrangler d1 execute "$FORGE_DB" --remote "${FORGE_D1_ARGS[@]}" \
+     --command "$(cat docs/clear-robot-upload-authorizations.sql)" --json
+   ```
+
+   Require both statements to succeed and the count to return `remaining: 0`. Keep writes closed on an error, a missing result or a nonzero count. This discards all unconsumed robot upload authorizations, regardless of role, status, generation or expiry, including robots backed up as Members or already demoted. It keeps human uploads, consumed receipts, blobs, revisions and access assignments.
+4. **Reopen only after verification and the path-specific checks below.** Keep robot clients and background writers stopped. Do not issue robot tokens or issue or use robot upload authorizations during operator-only reconciliation. Close any operator-only exception and repeat steps 2 and 3 on the final database before reopening; repeat them also after any further restore or binding change. After reopening, issue new tokens only for robots that still need access, with their confirmed roles. Robots request fresh upload authorizations for interrupted publications.
+
 ## Branding and locale
 
 Set `LOCALE` to `en` (default) or `fr` as the fallback for Forge-authored UI. Forge first uses the visitor's explicit preference on that host, then the best supported language in the browser's `Accept-Language` header. Visitors can switch between English and French on the read landing, access cards and in Manage. The read and manage hosts each save their own preference for one year; the short host has no language switch. This does not translate published artefacts, operator branding, provider labels or member names.
@@ -672,16 +708,32 @@ Use this procedure on the **same instance** to change how an active human member
 - **Personal favourites (`0024`):** apply `0024_favourites.sql` before activating the Worker (`bun run deploy` applies it first). No configuration or bindings change. The previous Worker ignores favourites; leave the table in place on rollback. Once favourites exist, pause scheduled and manual purges while an older Worker can run: its hard delete would cascade through all favourites for an artefact in one step.
 - **Identity cutovers (`0025`):** apply the additive migration before activating the new Worker. It does not change existing identities or credentials. Wait until rollout is complete before running a cutover. Leave the migration and its retirement records in place on rollback.
 - **Google Workspace administrators (`0026`):** apply the additive migration and finish the Worker rollout before enabling `workspaceAdmins`. The previous Worker does not use the new table and cannot enforce the pins. Leave the migration and pins in place on rollback; keep traffic closed while the instance relies on this admission mode and an older Worker can answer.
+- **Admin robots:** wait for the rollout to finish before changing robot roles. For a rollback to an older Worker, start the [write-resumption checkpoint](#resume-writes-after-a-restore-or-rollback) before switching versions. If the target lacks robot role management, let only designated human operators into Manage and demote all Admin robots while the current Worker can still change their roles. Close that exception before switching. Verify the target version and database binding, then complete the shared checkpoint on that database before reopening.
 - **Maintenance:** `0 3 * * *` means daily at 03:00 UTC. Check Workers Logs for `Forge maintenance` or recent Cron Events; a failed run reports task names only, and later runs retry unfinished work. Expiry removes metadata, not R2 blobs. Soft-deleted artefacts become eligible for purge after 30 days; completion depends on the backlog and artefact size. Scheduled maintenance also resumes registered admin purges. Do not rely on soft-deleted items as backups. See [architecture](architecture.md#maintenance) for the per-run rate.
 - **Backup:** record a [D1 Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/) bookmark and periodically export the database (e.g. `bunx wrangler d1 export forge --remote --output "$HOME/forge-backup.sql"`; use your database name). Keep an encrypted copy of the private configuration and secrets, and independently copy the private R2 `blobs/` prefix to backup storage through the [R2 S3 API](https://developers.cloudflare.com/r2/api/s3/api/). Protect exports like production data. KV holds OAuth state; plan to start with empty KV and reauthorize clients for a restore rather than recovering inconsistent grants. Do not assume a D1 snapshot restores R2 or KV.
-- **Restore drill:** on an isolated Worker, restore D1 and the matching R2 objects, bind a fresh KV namespace, set the original seal key, register the drill callbacks and use different hostnames, both on one site. Disable cron while inspecting the restored data. Follow the access restriction and pre-sign-in steps below before testing. For the readable-database path, use an isolated reference copy that receives no writes; do not pause writes to production for a drill. Verify member sign-in and representative private, public and shared files before relying on the backup. To get a consistent recovery point when possible, pause publishing and purge while taking the database and blob copies.
-- **Return to service:** a restored database holds the access state of its recovery point, so later revocations, removals, role, visibility, grant and group membership changes are missing from it. Keep cron disabled and production hostnames off the restored instance until the cutover step below. Set `triggers.crons` to `[]` in the configuration used for every recovery deployment until the cutover checks are complete.
+- **Restore drill:** on an isolated Worker, follow the return-to-service procedure below, restore D1 and the matching R2 objects, bind a fresh KV namespace, set the original seal key, register the drill callbacks and use different hostnames, both on one site. Verify member sign-in and representative private, public and shared files before relying on the backup. To get a consistent recovery point when possible, pause publishing and purge while taking the database and blob copies.
+- **Return to service:** a restored database holds the access state of its recovery point, so later revocations, removals, role, visibility, grant and group membership changes are missing from it. Start the [write-resumption checkpoint](#resume-writes-after-a-restore-or-rollback) before restoring. In a drill, restrict only the isolated drill instance and use only the stopped reference copy, never the production instance. Keep production hostnames off the restored instance until the cutover step below.
 
   **Before any sign-in**, leave the restored Worker unrouted, with `workers_dev` and preview URLs disabled, through steps 1 and 2. After those steps, put the drill hostnames behind Cloudflare Access before attaching them. Allow only designated recovery operators on the entire Manage hostname, including sign-in and callbacks, with no bypass. Keep the read and optional short hostnames unrouted or operator-only. Keep these restrictions through reconciliation and the production-hostname checks below.
 
   An identity provider can still authenticate someone you have removed from Forge. Forge uses the member's status and role in restored D1 until you reconcile them.
 
-  Run each query with `bunx wrangler d1 execute <database> --remote --config <config> --command "…"`. Wrangler does not pause before running it, so first run `bunx wrangler d1 info <database> --config <config>` with the same account, config and environment and check the database ID. For statements with recovery values, substitute SQL literals for the `<…>` placeholders (double any apostrophe inside a quoted string), and save each statement to a private SQL file outside the checkout. Use the verified database name and config, and pass the file contents as a single argument with `--command "$(cat "$SQL_FILE")"`, where `SQL_FILE` is the path to the statement.
+  **Restored D1 (the database that will reopen):** use the `FORGE_DB`, `FORGE_CONFIG`, `FORGE_ENV` and `FORGE_D1_ARGS` setup and `info` check from the [write-resumption checkpoint](#resume-writes-after-a-restore-or-rollback). Run restored-side reads, all mutations (including revocations and receipt cleanup), and their zero counts with `bunx wrangler d1 execute "$FORGE_DB" --remote "${FORGE_D1_ARGS[@]}" --command "…"`. Recheck the target after any change as specified in the checkpoint.
+
+  **Stopped reference D1 (read only, when available):** use the stopped original or, in a drill, its isolated reference copy. Set its database name, config path and optional environment separately:
+
+  ```sh
+  REF_DB='<reference-database>'
+  REF_CONFIG='<reference-config>'
+  REF_ENV=                           # set only if the reference uses a named environment
+  REF_D1_ARGS=(--config "$REF_CONFIG")
+  if [ -n "$REF_ENV" ]; then REF_D1_ARGS+=(--env "$REF_ENV"); fi
+  bunx wrangler d1 info "$REF_DB" "${REF_D1_ARGS[@]}"
+  ```
+
+  Verify the reference account and expected database ID, and require that ID to differ from the verified restored ID. If the reference name, config, environment or binding changes, repeat the check before reading again. If a target cannot be verified or the IDs match, stop and keep access closed. For each comparison below, run the restored-side `SELECT` with the restored arguments above and the reference-side `SELECT` with `bunx wrangler d1 execute "$REF_DB" --remote "${REF_D1_ARGS[@]}" --command "…"`. Never send mutations or use a reference-side count as proof of cleanup on restored D1.
+
+  For statements with recovery values, substitute SQL literals for the `<…>` placeholders (double any apostrophe inside a quoted string), and save each statement to a private SQL file outside the checkout. Pass the file contents as a single argument with `--command "$(cat "$SQL_FILE")"`, where `SQL_FILE` is the path to the statement.
   1. On the restored database, end every session and delete every unused invite: `UPDATE sessions SET revoked_at = unixepoch('subsec') * 1000 WHERE revoked_at IS NULL` and `DELETE FROM invites WHERE used_at IS NULL`. Also clear restored consent, handoff, one-use notice and sign-in state:
 
      ```sql
@@ -708,12 +760,32 @@ Use this procedure on the **same instance** to change how an active human member
      FROM members m LEFT JOIN identities i ON i.member_id = m.id;
      ```
 
-     - **Replaced database readable:** stop writes to it before the comparison (use the isolated reference copy for a drill). Match people by provider and subject and robots by ID. Reconcile roles, affiliations and statuses, writing by the restored member ID. Mark members absent from the reference as `removed`.
-     - **Replaced database lost or only an export survives:** remove every member and robot whose membership or affiliation nobody confirms, and demote unconfirmed administrators to Member if their membership and affiliation are confirmed. Keep the restored instance closed until access is confirmed. An internal member still has publishing rights, regardless of which non-admin role the older database stored.
+     - **Replaced database readable:** compare with the stopped database (use the isolated reference copy for a drill). Match people by provider and subject and robots by ID. Determine current roles, affiliations and statuses; after the robot fence below, reconcile them by restored member ID and mark members absent from the reference as `removed`.
+     - **Replaced database lost or only an export survives:** after the robot fence below, remove every member and robot whose membership or affiliation nobody confirms, and demote unconfirmed administrators to Member if their membership and affiliation are confirmed. Keep the restored instance closed until access is confirmed. An internal member still has publishing rights, regardless of which non-admin role the older database stored.
 
      Before removing or demoting any active admin or setting one to `pending`, establish at least one confirmed active human admin who is a designated recovery operator. Verify the operator's provider and subject before activating or promoting an existing row. If there is an active admin but no confirmed operator with a restored row who can take over, stop and keep access closed.
 
-     For each existing member use their restored ID and intended status and affiliation. Use `admin` for an internal human admin, `publisher` for other internal members and `viewer` for external members. A robot is always an internal member. Verify the returned row before continuing; the last active human admin cannot lose that status through this statement.
+     **Complete steps 2 and 3 of the [write-resumption checkpoint](#resume-writes-after-a-restore-or-rollback) on the restored database before attaching any route.** Never revoke robot tokens or run the receipt cleanup on the stopped reference database.
+
+     **Fence the restored Admin robots before demoting them or attaching any route.** Run the following only on the restored database, never on the stopped reference. First record the complete result of `SELECT id, generation FROM members WHERE kind = 'bot' AND role = 'admin'` in the private recovery record. For each listed ID, substitute its SQL-quoted value and run each of these statements on the restored database:
+
+     ```sql
+     UPDATE members SET generation = (SELECT MAX(generation) + 1 FROM members)
+     WHERE id = '<robot ID>' AND kind = 'bot'
+     RETURNING id, generation;
+     UPDATE sessions SET revoked_at = unixepoch('subsec') * 1000
+     WHERE member_id = '<robot ID>' AND revoked_at IS NULL;
+     UPDATE api_tokens SET revoked_at = unixepoch('subsec') * 1000
+     WHERE member_id = '<robot ID>' AND revoked_at IS NULL;
+     SELECT m.id, m.generation,
+       (SELECT COUNT(*) FROM sessions s WHERE s.member_id = m.id AND s.revoked_at IS NULL) AS active_sessions,
+       (SELECT COUNT(*) FROM api_tokens t WHERE t.member_id = m.id AND t.revoked_at IS NULL) AS active_tokens
+     FROM members m WHERE m.id = '<robot ID>' AND m.kind = 'bot';
+     ```
+
+     For every recorded ID, require exactly one returned robot, a generation strictly greater than its recorded generation, and zero active sessions and tokens. Re-list Admin robot IDs before the role updates and ensure none were missed. Any failed statement, missing row, mismatch or incomplete record means stop and keep all routes closed; repeat the fence from the recorded IDs and verify before continuing. This revokes even tokens active on both databases. The statements are separate, so an interruption is not completion. To rehearse, use only synthetic rows in an isolated, unrouted database.
+
+     For each existing member use their restored ID and intended status and affiliation. Use `admin` for a confirmed internal human admin, `publisher` for other internal members (including every restored robot), and `viewer` for external members. Verify the returned row before continuing; the last active human admin cannot lose that status through this statement. After completing credential reconciliation and revocation, use **Bots and API tokens** to regrant Admin only to robots whose current authorization is confirmed. Do not issue robot credentials until reopening.
 
      ```sql
      UPDATE members
@@ -733,12 +805,12 @@ Use this procedure on the **same instance** to change how an active human member
 
      Someone who joined after the recovery point has no row until they sign in once. If that person is a designated recovery operator, they can sign in once under the restriction after the existing rows are reconciled. A restored admin then approves or promotes them in Manage. If there is no active admin after that sign-in, verify the operator's provider and subject, find the new row with `SELECT member_id FROM identities WHERE provider = '<provider>' AND subject = '<subject>'`, and run `UPDATE members SET status = 'active', role = 'admin', affiliation = 'internal' WHERE id = '<member ID>'` only for that confirmed operator.
 
-  3. If the database you replace is still readable and no longer receives writes, its state is final: reconcile against it by ID, not by audit timestamps, which do not follow commit order exactly. Revoke in the restored database every share link and API token that is not active in the replaced one: compare `SELECT id FROM share_links WHERE revoked_at IS NULL` in both databases, likewise for `api_tokens`, then run `UPDATE share_links SET revoked_at = unixepoch('subsec') * 1000 WHERE id IN (…)` with the IDs active only in the restored one, likewise for `api_tokens`. Compare artefacts' `id`, `slug`, `visibility`, `owner_id`, `internal_access` and `deleted_at`. Reconcile access and ownership before opening the instance; visibility and audience changes do not revoke or create share links. Delete, or delete and purge, artefacts deleted or missing from the reference. Compare `SELECT code, target_url, share_link_id FROM short_links` and retarget or delete those that differ. Do not recreate share links to match; issue new ones only where they are still needed. The replaced database's `audit_log` explains each difference.
+  3. If the database you replace is still readable and no longer receives writes, its state is final: reconcile against it by ID, not by audit timestamps, which do not follow commit order exactly. Revoke in the restored database every share link and API token that is not active in the replaced one: compare `SELECT id FROM share_links WHERE revoked_at IS NULL` in both databases, likewise for `api_tokens`, then run `UPDATE share_links SET revoked_at = unixepoch('subsec') * 1000 WHERE id IN (…)` with the IDs active only in the restored one, likewise for `api_tokens`. This comparison never restores or exempts robot credentials revoked in step 2, even if their IDs are active on the reference. Compare artefacts' `id`, `slug`, `visibility`, `owner_id`, `internal_access` and `deleted_at`. Reconcile access and ownership before opening the instance; visibility and audience changes do not revoke or create share links. Delete, or delete and purge, artefacts deleted or missing from the reference. Compare `SELECT code, target_url, share_link_id FROM short_links` and retarget or delete those that differ. Do not recreate share links to match; issue new ones only where they are still needed. The replaced database's `audit_log` explains each difference.
 
      Compare `groups` by stable ID, `group_members` and `group_managers` by group and member ID, and `artefact_grants` by artefact ID, group ID and access. Remove groups, memberships, management rights and grants that no longer exist or no longer apply, and restore confirmed current assignments. If a group must be recreated, verify its affiliation and membership before attaching grants; do not match by slug alone. For a drill, use the same isolated reference copy as in step 2. Call `set_visibility` or `set_audience` from an operator client authenticated to both Cloudflare Access and Forge. Do not exempt MCP from the restriction.
 
   4. Otherwise, when the replaced database is lost or only an export survives (an export misses later changes), keep access closed until someone confirms the current state. Revoke every share link and API token (`UPDATE share_links SET revoked_at = unixepoch('subsec') * 1000 WHERE revoked_at IS NULL`, likewise for `api_tokens`), and restrict every artefact to its owner and admins (`UPDATE artefacts SET visibility = 'private', internal_access = 'none'` and `DELETE FROM artefact_grants`). Remove every unconfirmed group membership and group management assignment before restoring any grants. Delete every short link nobody confirms. Verify each owner, and widen access or issue links and tokens only where confirmed.
 
-  5. For a production cutover, apply the operator restriction to the production hostnames before switching them to the restored Worker. Follow [Provision and configure](#2-provision-and-configure), [Register sign-in and set secrets](#3-register-sign-in-and-set-secrets) and [Open the instance and bootstrap](#4-open-the-instance-and-bootstrap) to restore the production origins, callbacks and routes; do not bootstrap again. While the production hostnames are still restricted, verify sign-in and the intended file access on them, including allowed and denied group-only access. Only then lift the restriction and restore the cron configuration. In a drill, leave the production hostnames unchanged.
+  5. For a production cutover, apply the operator restriction to the production hostnames before switching them to the restored Worker. Follow [Provision and configure](#2-provision-and-configure), [Register sign-in and set secrets](#3-register-sign-in-and-set-secrets) and [Open the instance and bootstrap](#4-open-the-instance-and-bootstrap) to restore the production origins, callbacks and routes; do not bootstrap again. While the production hostnames are still restricted, verify sign-in and the intended file access on them, including allowed and denied group-only access. Only then reopen as specified by the [write-resumption checkpoint](#resume-writes-after-a-restore-or-rollback) and restore the cron configuration. In a drill, leave the production hostnames unchanged.
 
   A new seal key or an empty KV namespace does not revoke share links or API tokens: Forge checks both against D1.

@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   admin,
   Browser,
+  botTokenContext,
   createdBotId,
   expectEntryBody,
   flashNavigation,
@@ -410,7 +411,12 @@ describe('MCP discovery and bot credentials', () => {
     const memberId = await createdBotId(name)
 
     async function mint(label: string) {
-      const response = await owner.post(path, { action: 'token', id: memberId, name: label })
+      const response = await owner.post(path, {
+        action: 'token',
+        id: memberId,
+        name: label,
+        ...(await botTokenContext(memberId)),
+      })
       expect(response.status).toBe(303)
       const destination = location(response)
       expect(destination.pathname).toBe(path)
