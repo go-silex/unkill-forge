@@ -21,6 +21,8 @@ The short host sets no cookies. Visit records contain no IP address or raw user 
 
 Private handoff codes are short-lived and sent in a manage-origin form POST, not in a URL. Codes are consumed once, even if browser binding fails. Binding failures (including racing initial tabs) can require restarting navigation from the read host. Browsers with strict cross-origin cookie policies may block the handoff state. Downloaded copies cannot be revoked.
 
+**Global publication is an instance-wide grant.** A robot with it can read and republish every live artefact, including private ones. Grant it only to a trusted robot with a dedicated credential. It does not expose share URLs or authorize changes to an artefact's audience. Revoke the grant in **Bots and API tokens** without rotating the credential; deactivate the robot to revoke its credentials as well.
+
 ## Reading room
 
 The reading room (`/view/<slug>` on the manage host) shows an artefact through a Forge guest page on the read host. Artefact scripts share the read origin with that guest page, so they can control it and send its messages. Forge treats every guest message as an untrusted hint: the room checks the sender's origin and frame, never authenticates or writes because of a message, and sends the guest only slide positions, navigation commands, comment anchors and opaque handles. An artefact can learn which passages are highlighted and where the presenter navigates, not notes, comment text, authors or scopes. Notes and comments are stored and rendered on the manage host only; comment writes require the exact manage `Origin`, and the presenter's `BroadcastChannel` exists only on the manage origin, under a random name per console session.

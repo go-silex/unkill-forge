@@ -110,7 +110,7 @@ export async function handleMcp(
     ...comments,
     tool(
       'get_artefact',
-      'Inspect the head, owner, your access, tags, files and entry URL. Internal members also see whether the head has speaker notes. Managers see internal access, group grants and keyless share-link metadata. Keep the revision for conditional writes.',
+      'Inspect the head, owner, your access, tags, files and entry URL. Internal members also see whether the head has speaker notes. Managers see the audience and keyless share-link metadata; Global publication robots get a keyless publicationAudience snapshot. Keep the revision for conditional writes.',
       z.strictObject({ slug, cursor }),
       (input) => getArtefact(runtime, member, input.slug, input.cursor, ctx),
       true,

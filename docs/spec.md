@@ -242,6 +242,8 @@ Every member has a role, `member` or `admin`, and an affiliation, `internal` or 
 
 External members never exceed `reader`: internal access does not apply to them, an external group is granted `reader` only, and an external member is never owner or admin.
 
+An administrator can grant **Global publication** to a specific active internal robot in **Bots and API tokens**. This gives it Reader access to all live artefacts, including private ones, and permits `publish`, `edit_file` and `create_uploads` without a per-artefact grant. It does not grant Manager access or broaden other Editor-only actions. The grant is off by default and is checked live. Republishing cannot change an existing artefact's audience under this grant.
+
 | Action on an artefact                                                  | reader | editor | manager | owner | admin |
 | ---------------------------------------------------------------------- | :----: | :----: | :-----: | :---: | :---: |
 | Read its canonical URL, files, history, cover and tags                 |   ✓    |   ✓    |    ✓    |   ✓   |   ✓   |

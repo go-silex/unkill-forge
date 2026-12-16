@@ -135,7 +135,10 @@ async function tokenPage(db: D1Database, memberId: string, after: string, limit:
 }
 
 export type BotDetails = {
-  bot: Pick<Member, 'id' | 'name' | 'role' | 'affiliation' | 'status'> & { createdAt: number }
+  bot: Pick<Member, 'id' | 'name' | 'role' | 'affiliation' | 'status'> & {
+    createdAt: number
+    globalPublication: number
+  }
   tokens: TokenSummary[]
   nextCursor: string | undefined
 }
@@ -151,6 +154,27 @@ export async function changeBot(
   return applyMemberChange(db, actor, id, action, now, 'bot', expected)
 }
 
+export async function changeBotGlobalPublication(
+  db: D1Database,
+  actor: string,
+  id: string,
+  enabled: boolean,
+  now: number,
+): Promise<boolean> {
+  const [result] = await db.batch([
+    db
+      .prepare(`UPDATE members SET global_publication = ?
+      WHERE id = ? AND kind = 'bot' AND status = 'active' AND global_publication = ?
+      AND EXISTS (SELECT 1 FROM members actor WHERE actor.id = ? AND actor.status = 'active'
+        AND actor.role = 'admin' AND actor.affiliation = 'internal')`)
+      .bind(enabled ? 1 : 0, id, enabled ? 0 : 1, actor),
+    auditChange(db, now, actor, enabled ? 'bot.global_publication.grant' : 'bot.global_publication.revoke', {
+      id,
+    }),
+  ])
+  return result.meta.changes === 1
+}
+
 export async function getBotDetails(
   db: D1Database,
   actor: string,
@@ -160,7 +184,8 @@ export async function getBotDetails(
   await uiActor(db, actor, 'admin')
   const bot = await db
     .prepare(`SELECT id, name, CASE WHEN role = 'admin' THEN 'admin' ELSE 'member' END AS role,
-      affiliation, status, created_at AS createdAt FROM members WHERE id = ? AND kind = 'bot'`)
+      affiliation, status, created_at AS createdAt, global_publication AS globalPublication
+      FROM members WHERE id = ? AND kind = 'bot'`)
     .bind(memberId)
     .first<BotDetails['bot']>()
   if (!bot) return null

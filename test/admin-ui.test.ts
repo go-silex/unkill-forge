@@ -545,6 +545,59 @@ it('selects robots and applies only the submitted lifecycle action and credentia
   expect((await mcpCall(send, second)).status).toBe(401)
 })
 
+it('confirms and audits global publication for active robots without granting administration', async () => {
+  const send = runtime()
+  const idp = mockProvider()
+  const owner = await idp.signedIn(send, admin)
+  const viewer = await idp.signedIn(send, 'viewer')
+  await post(owner, bots, { action: 'create', name: 'Publication robot' })
+  const id = await createdBotId('Publication robot')
+  const human = await db.prepare("SELECT id FROM members WHERE kind = 'human' LIMIT 1").first<string>('id')
+  if (!human) throw new Error('Expected a human member')
+  const selected = `${bots}?bot=${id}`
+  const state = () =>
+    db
+      .prepare('SELECT global_publication FROM members WHERE id = ?')
+      .bind(id)
+      .first<number>('global_publication')
+  const audits = async () =>
+    (
+      await db
+        .prepare(
+          "SELECT action, detail_json FROM audit_log WHERE action LIKE 'bot.global_publication.%' ORDER BY rowid",
+        )
+        .all<{ action: string; detail_json: string }>()
+    ).results
+  const initial = await html(owner, selected)
+  expect(initial).toContain('Global publication')
+  expect(initial).not.toContain('Change role')
+  const grant = openedSheet(initial, 'Grant global publication', selected)
+  expect(grant.contents).toContain('all live artefacts, including private ones')
+  expect(grant.contents).toContain('does not allow managing access or deleting artefacts')
+  expect(formValue(grant.form, 'id')).toBe(id)
+  expect((await viewer.post(selected, { action: grant.action, id })).status).toBe(403)
+  expect(await state()).toBe(0)
+  expect(await audits()).toEqual([])
+  expect(await post(owner, selected, { action: grant.action, id: human })).toContain('Bot action not allowed')
+  expect(await post(owner, selected, { action: grant.action, id })).toContain('Global publication granted.')
+  expect(await state()).toBe(1)
+  expect(await post(owner, selected, { action: grant.action, id })).toContain('Bot action not allowed')
+  const revoke = openedSheet(await html(owner, selected), 'Revoke global publication', selected)
+  expect(revoke.contents).toContain('all live artefacts, including private ones')
+  expect(await post(owner, selected, { action: revoke.action, id })).toContain('Global publication revoked.')
+  expect(await post(owner, selected, { action: revoke.action, id })).toContain('Bot action not allowed')
+  expect(await audits()).toEqual([
+    { action: 'bot.global_publication.grant', detail_json: JSON.stringify({ id }) },
+    { action: 'bot.global_publication.revoke', detail_json: JSON.stringify({ id }) },
+  ])
+  await post(owner, selected, { action: grant.action, id })
+  await post(owner, selected, { action: 'remove', id, expect: 'active' })
+  expect(await state()).toBe(0)
+  expect(await post(owner, selected, { action: grant.action, id })).toContain('Bot action not allowed')
+  await post(owner, selected, { action: 'reinstate', id })
+  expect(await state()).toBe(0)
+})
+
 it('rejects malformed or human-targeted robot mutations without changing access, credentials or audit', async () => {
   const owner = await mockProvider().signedIn(runtime(), admin)
   await post(owner, bots, { action: 'create', name: 'Build robot' })

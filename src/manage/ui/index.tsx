@@ -9,6 +9,7 @@ import {
   type BotDetails as BotDetailsData,
   botCredentialSummaryLimit,
   changeBot,
+  changeBotGlobalPublication,
   changeMember,
   countHumanMembers,
   createApiToken,
@@ -81,6 +82,8 @@ const botAction = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('revoke'), id: idSchema }),
   z.strictObject({ action: z.literal('remove'), id: idSchema, expect: z.literal('active').optional() }),
   z.strictObject({ action: z.literal('reinstate'), id: idSchema }),
+  z.strictObject({ action: z.literal('grant-global-publication'), id: idSchema }),
+  z.strictObject({ action: z.literal('revoke-global-publication'), id: idSchema }),
 ])
 
 app.get('/login', (c) => {
@@ -531,6 +534,25 @@ function BotDetails({
       {bot.status !== 'pending' && (
         <section class="forge-bot-controls">
           <h3>{robots.settings}</h3>
+          <p>
+            {robots.globalPublication}: {bot.globalPublication ? legacy.active : legacy.revoked}
+          </p>
+          {bot.status === 'active' && (
+            <Action
+              path={path}
+              action={bot.globalPublication ? 'revoke-global-publication' : 'grant-global-publication'}
+              label={bot.globalPublication ? robots.revokeGlobalPublication : robots.grantGlobalPublication}
+              fields={{ id: bot.id }}
+              confirm={{
+                title: bot.globalPublication
+                  ? robots.revokeGlobalTitle(bot.name)
+                  : robots.grantGlobalTitle(bot.name),
+                body: robots.globalPublicationScope,
+                label: bot.globalPublication ? robots.revokeGlobalPublication : robots.grantGlobalPublication,
+                cancel: confirmation.cancel,
+              }}
+            />
+          )}
           <div class="forge-row-actions">
             {bot.status === 'active' ? (
               <Action
@@ -702,6 +724,18 @@ app.post(botsPath, async (c) => {
   if (data.action === 'create') {
     const created = await createBot(db, actor, data.name, now)
     return flash(c, session, botsPath, created ? text.botCreated : text.botNotAllowed, { recorded: created })
+  }
+  if (data.action === 'grant-global-publication' || data.action === 'revoke-global-publication') {
+    const enabled = data.action === 'grant-global-publication'
+    const changed = await changeBotGlobalPublication(db, actor, data.id, enabled, now)
+    const path = withQuery(botsPath, { after, bot: data.id })
+    return flash(
+      c,
+      session,
+      path,
+      changed ? (enabled ? robots.globalGranted : robots.globalRevoked) : text.botNotAllowed,
+      { recorded: changed },
+    )
   }
   if (data.action !== 'revoke') {
     const changed = await changeBot(

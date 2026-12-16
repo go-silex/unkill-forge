@@ -4,9 +4,9 @@ import { accessRankSql, activeInternalSql, requireArtefactAccess, requireMember 
 import { ArtefactError } from './artefact-error'
 import { type Audience, checkGrantWrite, prepareAudience } from './artefact-grants'
 import {
-  type ArtefactHead,
   checkArtefactId,
   checkPath,
+  checkPublishAccess,
   checkRevision,
   checkSlug,
   conflict,
@@ -163,8 +163,8 @@ export async function publish(
   } = runtime
   checkSlug(input.slug)
   const audience = input.audience === undefined ? undefined : prepareAudience(input.audience)
-  let artefact = await head(db, input.slug, member.id)
   const minimum = audience === undefined ? 'editor' : 'manager'
+  let artefact = await head(db, input.slug, member.id)
   checkPublishAccess(member, artefact, minimum, expectedArtefactId)
   if (
     !artefact &&
@@ -307,29 +307,6 @@ export async function publish(
   }
 }
 
-function checkPublishAccess(
-  member: Member,
-  artefact: ArtefactHead | null,
-  minimum: 'editor' | 'manager',
-  expectedId?: string,
-) {
-  if (expectedId !== undefined && (!artefact || artefact.deletedAt !== null))
-    throw new ArtefactError('not_found', 'Artefact not found')
-  if (!artefact) {
-    requireMember(member, 'internal')
-    return
-  }
-  if (artefact.deletedAt !== null) {
-    if (artefact.canTransfer)
-      throw new ArtefactError('conflict', 'This slug belongs to a deleted artefact', {
-        currentRevision: artefact.revision,
-      })
-    throw new ArtefactError('conflict', 'The slug is unavailable')
-  }
-  requireArtefactAccess(artefact.rank, minimum, expectedId === undefined)
-  checkArtefactId(artefact, expectedId)
-}
-
 export async function editNotes(
   runtime: Runtime,
   member: Member,
@@ -381,7 +358,8 @@ export async function editFile(
 ) {
   checkPath(input.path)
   const { DB: db, BLOBS: blobs } = runtime.env
-  const artefact = await liveHead(db, member, input.slug, 'editor')
+  const artefact = await liveHead(db, member, input.slug, 'reader')
+  requireArtefactAccess(artefact.publicationRank, 'editor')
   checkRevision(input.expectedRevision, artefact.revision)
   if (!input.oldText.isWellFormed() || !input.newText.isWellFormed()) {
     throw new ArtefactError('invalid_input', 'oldText and newText must not contain lone surrogates')

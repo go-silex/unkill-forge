@@ -35,7 +35,7 @@ export function accessRankSql(artefact: string, memberId: string): string {
       AND (access_member.role = 'admin' OR ${artefact}.owner_id = access_member.id
         OR ${artefact}.internal_access = 'manager') THEN 3
     ELSE max(
-      CASE WHEN ${artefact}.visibility = 'public' THEN 1 ELSE 0 END,
+      CASE WHEN ${artefact}.visibility = 'public' OR ${globalPublicationSql('access_member.id')} THEN 1 ELSE 0 END,
       CASE WHEN access_member.affiliation = 'internal' THEN ${rankSql(`${artefact}.internal_access`)} ELSE 0 END,
       COALESCE((SELECT MAX(CASE WHEN access_member.affiliation = 'external' THEN 1 ELSE ${rankSql('ag.access')} END)
         FROM artefact_grants ag
@@ -43,6 +43,16 @@ export function accessRankSql(artefact: string, memberId: string): string {
         JOIN groups g ON g.id = ag.group_id AND g.affiliation = access_member.affiliation
         WHERE ag.artefact_id = ${artefact}.id), 0)
     ) END FROM members access_member WHERE access_member.id = ${memberId} AND access_member.status = 'active'), 0)`
+}
+
+export function globalPublicationSql(memberId: string): string {
+  return `EXISTS (SELECT 1 FROM members publication_member WHERE publication_member.id = ${memberId}
+    AND publication_member.status = 'active' AND publication_member.affiliation = 'internal'
+    AND publication_member.kind = 'bot' AND publication_member.global_publication = 1)`
+}
+
+export function publicationRankSql(artefact: string, memberId: string): string {
+  return `max(${accessRankSql(artefact, memberId)}, CASE WHEN ${globalPublicationSql(memberId)} THEN 2 ELSE 0 END)`
 }
 
 export function activeInternalSql(memberId: string): string {
