@@ -342,7 +342,7 @@ The barrier does not stop [Cron Triggers](https://developers.cloudflare.com/work
 Use this checkpoint for a D1 restore or a rollback to an older Worker.
 
 1. **Close normal write admission before restoring or switching versions.** Enable and verify the [maintenance barrier](#maintenance-barrier). Disable `workers_dev` and preview URLs, stop robot clients and admission by other Workers and direct database or bucket writers, and remove cron triggers. Keep recovery cron configuration empty. Admission controls and credential revocation do not cancel work already admitted: a streamed upload, scheduled task or background write can still modify data during recovery.
-2. **Revoke all robot API tokens on the D1 database that will reopen.** While normal writes are closed, set up the D1 arguments once in your Bash shell and verify the account, config, environment and database ID with `info`. Use the same name, config and optional environment in every `info` and `execute` command of this checkpoint and of the restore reconciliation below. Never run these on a stopped reference database.
+2. **Revoke all robot API tokens on the D1 database that will reopen.** While normal writes are closed, set up the D1 arguments once in your Bash shell and verify the account, config, environment and database ID with `info`. Use this same name, config and optional environment for all checkpoint commands, including the zero counts. On restore, this is the restored D1, not the stopped read-only reference, which has its own verified arguments below.
 
    ```sh
    FORGE_DB=<database>                  # verified D1 database name
@@ -718,7 +718,23 @@ Use this procedure on the **same instance** to change how an active human member
 
   An identity provider can still authenticate someone you have removed from Forge. Forge uses the member's status and role in restored D1 until you reconcile them.
 
-  Run each query with `bunx wrangler d1 execute "$FORGE_DB" --remote "${FORGE_D1_ARGS[@]}" --command "…"`. Wrangler does not pause before running it, so first run `bunx wrangler d1 info "$FORGE_DB" "${FORGE_D1_ARGS[@]}"` and check the database ID, using the `FORGE_DB`, `FORGE_CONFIG`, `FORGE_ENV` and `FORGE_D1_ARGS` setup from the [write-resumption checkpoint](#resume-writes-after-a-restore-or-rollback). If the restored binding differs, set them again and recheck the ID. For statements with recovery values, substitute SQL literals for the `<…>` placeholders (double any apostrophe inside a quoted string), and save each statement to a private SQL file outside the checkout. Pass the file contents as a single argument with `--command "$(cat "$SQL_FILE")"`, where `SQL_FILE` is the path to the statement.
+  **Restored D1 (the database that will reopen):** use the `FORGE_DB`, `FORGE_CONFIG`, `FORGE_ENV` and `FORGE_D1_ARGS` setup and `info` check from the [write-resumption checkpoint](#resume-writes-after-a-restore-or-rollback). Run restored-side reads, all mutations (including revocations and receipt cleanup), and their zero counts with `bunx wrangler d1 execute "$FORGE_DB" --remote "${FORGE_D1_ARGS[@]}" --command "…"`. Recheck the target after any change as specified in the checkpoint.
+
+  **Stopped reference D1 (read only, when available):** use the stopped original or, in a drill, its isolated reference copy. Set its database name, config path and optional environment separately:
+
+  ```sh
+  REF_DB='<reference-database>'
+  REF_CONFIG='<reference-config>'
+  REF_ENV=                           # set only if the reference uses a named environment
+  REF_D1_ARGS=(--config "$REF_CONFIG")
+  if [ -n "$REF_ENV" ]; then REF_D1_ARGS+=(--env "$REF_ENV"); fi
+  bunx wrangler d1 info "$REF_DB" "${REF_D1_ARGS[@]}"
+  ```
+
+  Verify the reference account and expected database ID, and require that ID to differ from the verified restored ID. If the reference name, config, environment or binding changes, repeat the check before reading again. If a target cannot be verified or the IDs match, stop and keep access closed. For each comparison below, run the restored-side `SELECT` with the restored arguments above and the reference-side `SELECT` with `bunx wrangler d1 execute "$REF_DB" --remote "${REF_D1_ARGS[@]}" --command "…"`. Never send mutations or use a reference-side count as proof of cleanup on restored D1.
+
+  For statements with recovery values, substitute SQL literals for the `<…>` placeholders (double any apostrophe inside a quoted string), and save each statement to a private SQL file outside the checkout. Pass the file contents as a single argument with `--command "$(cat "$SQL_FILE")"`, where `SQL_FILE` is the path to the statement.
+
   1. On the restored database, end every session and delete every unused invite: `UPDATE sessions SET revoked_at = unixepoch('subsec') * 1000 WHERE revoked_at IS NULL` and `DELETE FROM invites WHERE used_at IS NULL`. Also clear restored consent, handoff, one-use notice and sign-in state:
 
      ```sql
