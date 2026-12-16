@@ -111,6 +111,23 @@ test('a retained tag can be cleared without conflicting with a family', async ({
   expect(params(page).getAll('facet')).toEqual(['client-beta'])
 })
 
+test('an administrator creates a manual group without selecting a sign-in provider', async ({
+  page,
+  forge,
+}) => {
+  forge.mode('default')
+  await page.goto(`${manage}/groups`)
+  const create = page.locator('.forge-action:has(button[value="create"])')
+  await create.locator(':scope > button').click()
+  await expect(create.locator('input[name="slug"]')).toBeVisible()
+  await expect(create.locator('[name="provider"]')).toHaveCount(0)
+  await create.locator('input[name="name"]').fill('Document review')
+  await create.locator('input[name="slug"]').fill('document-review')
+  await create.locator('select[name="affiliation"]').selectOption('internal')
+  await create.locator('button[value="create"]').click()
+  await expect(page.getByRole('link', { name: 'Document review' })).toBeVisible()
+})
+
 test('filters restart at the first page after membership changes', async ({ page, forge }) => {
   forge.mode('facets')
   await forge.demo('paginated')

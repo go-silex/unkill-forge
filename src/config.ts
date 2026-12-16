@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type { Locale } from './i18n'
+import { directoryTokenSecretName } from './provider-settings'
 import type { ForcedScheme } from './scheme'
 import {
   type Brand,
@@ -34,7 +35,11 @@ const vars = settings
   })
   .superRefine(checkSettings)
 
-export type Provider = ProviderSettings & { clientSecret: string }
+export type Provider = ProviderSettings & {
+  clientSecret: string
+  directoryToken?: string
+  directoryTokenPrevious?: string
+}
 export type Env = Record<string, unknown> & {
   DB: D1Database
   BLOBS: R2Bucket
@@ -62,6 +67,8 @@ export type Config = {
   publicIndex: boolean
   allowIndexing: boolean
   catalogueFacets: { prefix: string; label: Record<Locale, string> }[]
+  groupKinds: z.output<typeof settings>['GROUP_KINDS']
+  allowManualGroups: boolean
   maxFilesPerArtefact: number
   maxBlobWritesPerCall: number
   maxInlineBytes: number
@@ -93,8 +100,25 @@ export function instanceConfiguration(env: Env): InstanceConfiguration | null {
     for (const provider of value.AUTH_PROVIDERS) {
       const key = providerSecretName(provider.id)
       const result = secret.safeParse(env[key])
-      if (result.success) providers.push({ ...provider, clientSecret: result.data })
-      else errors.push(`${key}: required non-empty provider secret`)
+      if (!result.success) {
+        errors.push(`${key}: required non-empty provider secret`)
+        continue
+      }
+      let directoryToken: string | undefined
+      let directoryTokenPrevious: string | undefined
+      if (provider.type === 'oidc' && provider.directorySync) {
+        const prefix = directoryTokenSecretName(provider.id)
+        const valid = (value: unknown): value is string =>
+          typeof value === 'string' && new TextEncoder().encode(value).byteLength >= 32
+        if (valid(env[prefix])) directoryToken = env[prefix]
+        else errors.push(`${prefix}: required secret of at least 32 UTF-8 bytes`)
+        const previous = `${prefix}_PREVIOUS`
+        if (env[previous] !== undefined) {
+          if (valid(env[previous])) directoryTokenPrevious = env[previous]
+          else errors.push(`${previous}: expected secret of at least 32 UTF-8 bytes`)
+        }
+      }
+      providers.push({ ...provider, clientSecret: result.data, directoryToken, directoryTokenPrevious })
     }
     if (errors.length) console.error('Invalid Forge configuration', errors)
     else
@@ -118,6 +142,8 @@ export function instanceConfiguration(env: Env): InstanceConfiguration | null {
         publicIndex: value.PUBLIC_INDEX,
         allowIndexing: value.ALLOW_INDEXING,
         catalogueFacets: value.CATALOGUE_FACETS,
+        groupKinds: value.GROUP_KINDS,
+        allowManualGroups: value.ALLOW_MANUAL_GROUPS,
         maxFilesPerArtefact: value.MAX_FILES_PER_ARTEFACT,
         maxBlobWritesPerCall: value.MAX_BLOB_WRITES_PER_CALL,
         maxInlineBytes: value.MAX_INLINE_BYTES,

@@ -40,6 +40,8 @@ export function claimInvite(db: D1Database, attempt: InviteAttempt) {
             AND (invites.role <> 'admin' OR ?7 IS NOT 'external')
             AND (invites.group_manager = 0 OR COALESCE(?7, invites.affiliation) = invites.affiliation)
             OR (m.status = 'active' AND COALESCE(?7, m.affiliation) = invites.affiliation
+              AND NOT (i.last_login_at = 0 AND NOT EXISTS (
+                SELECT 1 FROM identity_cutovers c WHERE c.member_id = m.id))
               AND ${inviteHasGroupsSql('invites')}))`)
       .bind(
         inviteHash,
@@ -74,6 +76,7 @@ export function claimInvite(db: D1Database, attempt: InviteAttempt) {
         FROM invite_groups target JOIN invites i ON i.token_hash = target.invite_hash
         JOIN groups g ON g.id = target.group_id
         WHERE i.token_hash = ?1 AND ${claimed} AND g.affiliation = COALESCE(?3, i.affiliation)
+          AND g.provider IS NULL AND g.status = 'active'
         ON CONFLICT (group_id, member_id) DO NOTHING`)
       .bind(inviteHash, claimId, affiliation),
   ]

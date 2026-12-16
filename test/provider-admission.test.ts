@@ -33,7 +33,6 @@ const claimRule = { claim: 'workforce' }
 
 function configuredProvider(options: {
   internal: typeof domainRule | typeof claimRule
-  groupsClaim?: string
   autoJoin?: boolean
   accessRequests?: boolean
   issuer?: string
@@ -122,8 +121,8 @@ it('uses a verified email domain for non-Google providers and never uses their h
   expect(await account('unverified')).toMatchObject({ status: 'pending' })
 })
 
-it('preserves a closed pending request and reapplies declared affiliation and groups after manual approval', async () => {
-  const options = { internal: claimRule, groupsClaim: 'teams', autoJoin: false }
+it('preserves a closed pending request and reapplies declared affiliation after manual approval', async () => {
+  const options = { internal: claimRule, autoJoin: false }
   const open = configuredProvider(options)
   const closed = configuredProvider({ ...options, accessRequests: false })
   const idp = mockProvider()
@@ -170,7 +169,7 @@ it('preserves a closed pending request and reapplies declared affiliation and gr
 
   expect((await idp.login(retry, subject, claims)).status).toBe(302)
   expect(await account(subject)).toMatchObject({ status: 'active', affiliation: 'external' })
-  expect(await joinedGroup.first()).toEqual({ member_id: id })
+  expect(await joinedGroup.first()).toBeNull()
 })
 
 it('lets the UserInfo affiliation win over an admin invite and drops its incompatible groups', async () => {

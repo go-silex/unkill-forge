@@ -150,7 +150,7 @@ export function GroupDetailsView({
           </>
         )}
       </dl>
-      {group.canAdminister && (
+      {group.canAdminister && !synced && (
         <div class="forge-toolbar">
           <Action
             action="rename"
@@ -191,7 +191,9 @@ export function GroupDetailsView({
       )}
       {group.canAdminister && !synced && (group.candidates.length > 0 || group.nextCandidateAfter) && (
         <div id="candidates" class="forge-toolbar">
-          <CandidateForm config={config} path={path} group={group} kind="member" />
+          {group.status === 'active' && (
+            <CandidateForm config={config} path={path} group={group} kind="member" />
+          )}
           <CandidateForm config={config} path={path} group={group} kind="manager" />
           {next('candidateAfter', group.nextCandidateAfter, 'candidates', t.groups.nextCandidates)}
         </div>
@@ -199,13 +201,15 @@ export function GroupDetailsView({
       {invitePage && (
         <section id="invites" class="forge-member-section" aria-labelledby="group-invites-title">
           <h2 id="group-invites-title">{t.legacy.inviteLinks}</h2>
-          <Action
-            action="create-invite"
-            path={path}
-            fields={fields}
-            label={t.legacy.createInvite}
-            variant="primary"
-          />
+          {group.status === 'active' && (
+            <Action
+              action="create-invite"
+              path={path}
+              fields={fields}
+              label={t.legacy.createInvite}
+              variant="primary"
+            />
+          )}
           <GroupInvites config={config} path={path} groupId={group.id} invites={invitePage.invites} />
           {next('inviteAfter', invitePage.nextCursor, 'invites', t.legacy.nextInvites)}
         </section>

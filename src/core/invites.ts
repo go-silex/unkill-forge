@@ -91,7 +91,7 @@ export async function createInvite(
         SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE ${groupAdminSql('?4')}
         AND NOT EXISTS (SELECT 1 FROM json_each(?7) target
           WHERE NOT EXISTS (SELECT 1 FROM groups g
-            WHERE g.id = target.value AND g.affiliation = ?3 AND g.provider IS NULL))`)
+            WHERE g.id = target.value AND g.affiliation = ?3 AND g.provider IS NULL AND g.status = 'active'))`)
       .bind(id, storedRole, affiliation, actor, now, expiresAt, targets),
     db
       .prepare(`INSERT INTO invite_groups (invite_hash, group_id)
@@ -117,7 +117,8 @@ export async function createGroupInvite(db: D1Database, actor: string, group: Gr
       .prepare(`INSERT INTO invites (token_hash, role, affiliation, created_by, created_at, expires_at, group_manager)
         SELECT ?1, CASE g.affiliation WHEN 'internal' THEN 'publisher' ELSE 'viewer' END, g.affiliation,
           ?2, ?3, ?4, CASE WHEN ${groupAdminSql('?2')} THEN 0 ELSE 1 END
-        FROM groups g WHERE g.id = ?5 AND g.slug = ?6 AND g.provider IS NULL AND ${manageGroupSql('g', '?2')}`)
+        FROM groups g WHERE g.id = ?5 AND g.slug = ?6 AND g.provider IS NULL AND g.status = 'active'
+          AND ${manageGroupSql('g', '?2')}`)
       .bind(id, actor, now, expiresAt, group.id, group.slug),
     db
       .prepare('INSERT INTO invite_groups (invite_hash, group_id) SELECT ?, ? WHERE changes() = 1')

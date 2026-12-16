@@ -23,7 +23,11 @@ function parseProvider(options: Record<string, unknown> = {}) {
 describe('OIDC provider settings', () => {
   it('defaults to access requests without an affiliation or auto-join rule', () => {
     const parsed = parseProvider()
-    expect(parsed.data?.AUTH_PROVIDERS[0]).toMatchObject({ autoJoin: false, accessRequests: true })
+    expect(parsed.data?.AUTH_PROVIDERS[0]).toMatchObject({
+      autoJoin: false,
+      accessRequests: true,
+      directorySync: false,
+    })
     expect(parsed.data?.AUTH_PROVIDERS[0]).not.toHaveProperty('internal')
     expect(parsed.data?.AUTH_PROVIDERS[0]).not.toHaveProperty('groupsClaim')
   })
@@ -34,10 +38,10 @@ describe('OIDC provider settings', () => {
       internal: { domains: ['example.com'] },
       autoJoin: true,
     })
-    const claim = parseProvider({ internal: { claim: 'staff' }, groupsClaim: 'teams', accessRequests: false })
+    const claim = parseProvider({ internal: { claim: 'staff' }, directorySync: true, accessRequests: false })
     expect(claim.data?.AUTH_PROVIDERS[0]).toMatchObject({
       internal: { claim: 'staff' },
-      groupsClaim: 'teams',
+      directorySync: true,
       accessRequests: false,
     })
   })
@@ -50,7 +54,7 @@ describe('OIDC provider settings', () => {
     ])
   })
 
-  it.each([{ autoJoin: 'true' }, { accessRequests: 1 }, { groupsClaim: '' }, { groupsClaim: ['teams'] }])(
+  it.each([{ autoJoin: 'true' }, { accessRequests: 1 }, { groupsClaim: 'teams' }, { directorySync: 'true' }])(
     'rejects malformed option %j',
     (options) => expect(parseProvider(options).success).toBe(false),
   )
@@ -185,7 +189,7 @@ describe('Google Workspace administrator settings', () => {
     { accessRequests: undefined },
     { bootstrapAdmin: true },
     { internal: { domains: ['example.test'] } },
-    { groupsClaim: 'groups' },
+    { directorySync: true },
   ])('rejects incompatible route options %j', (options) => {
     expect(parse([{ ...route, ...options }]).success).toBe(false)
   })

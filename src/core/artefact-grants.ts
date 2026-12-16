@@ -105,13 +105,18 @@ export function replaceGroupGrants(db: D1Database, { id, actorId, now }: Audienc
       .prepare(`DELETE FROM artefact_grants WHERE artefact_id = ?1 AND group_id NOT IN (
       SELECT g.id FROM json_each(?2) entry JOIN groups g ON g.slug = json_extract(entry.value, '$.group'))`)
       .bind(id, groupsJson),
-    // A missing group or an invalid external grant yields a NULL group ID, aborting the whole batch.
+    // Replacing an audience may keep an unchanged historical grant, but cannot add or change one
+    // for an archived group. An unresolved target yields a NULL ID and rolls back the batch.
     db
       .prepare(`INSERT INTO artefact_grants (artefact_id, group_id, access, granted_by, granted_at)
       SELECT a.id, g.id, json_extract(entry.value, '$.access'), ?3, ?4
       FROM artefacts a CROSS JOIN json_each(?2) entry LEFT JOIN groups g
         ON g.slug = json_extract(entry.value, '$.group')
         AND (g.affiliation = 'internal' OR json_extract(entry.value, '$.access') = 'reader')
+        AND (g.status = 'active' OR EXISTS (
+          SELECT 1 FROM artefact_grants previous WHERE previous.artefact_id = a.id
+            AND previous.group_id = g.id AND previous.access = json_extract(entry.value, '$.access')
+        ))
       WHERE a.id = ?1 ON CONFLICT (artefact_id, group_id) DO UPDATE SET
         access = excluded.access, granted_by = excluded.granted_by, granted_at = excluded.granted_at
       WHERE artefact_grants.access <> excluded.access`)
@@ -121,6 +126,9 @@ export function replaceGroupGrants(db: D1Database, { id, actorId, now }: Audienc
 
 export function checkGrantWrite(error: unknown) {
   if (/NOT NULL constraint failed: artefact_grants\.group_id\b/.test(diagnostic(error))) {
-    throw new ArtefactError('invalid_input', 'Unknown group or access above Reader for an external group')
+    throw new ArtefactError(
+      'invalid_input',
+      'Unknown group, new access for an archived group, or access above Reader for an external group',
+    )
   }
 }

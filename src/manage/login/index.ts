@@ -244,7 +244,6 @@ async function callback(
       flowCreatedAt: flow.createdAt,
       accessRequests,
       affiliation: identity.affiliation,
-      groups: identity.groups,
     })
     if (outcome === 'claim-denied')
       return loginError(runtime, 401, text.loginRequired, writeCookie(sessionCookie, '', 0))
@@ -270,6 +269,7 @@ async function callback(
     provider: provider.id,
     adminEmails: runtime.config.adminEmails,
     bootstrapAdmin: provider.type === 'oidc' && provider.bootstrapAdmin,
+    oidc: provider.type === 'oidc',
     inviteHash: flow.inviteHash,
     flowGeneration: flow.generation,
     flowCreatedAt: flow.createdAt,

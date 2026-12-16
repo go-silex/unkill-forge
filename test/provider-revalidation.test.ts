@@ -25,7 +25,6 @@ const { DB } = env as typeof env & { DB: D1Database }
 const groupsConfig = {
   ...provider,
   internal: { claim: 'workforce' },
-  groupsClaim: 'teams',
 }
 const freshness = (provider.revalidateAfterMinutes + 1) * 60_000
 
@@ -52,7 +51,7 @@ async function memberships(memberId: string) {
   return results.map(({ slug }) => slug)
 }
 
-it('replaces only this provider’s synced groups and ends their artefact access on revalidation', async () => {
+it('preserves directory memberships and access despite changed OIDC group claims', async () => {
   const start = freezeTime()
   const send = runtime({
     AUTH_PROVIDERS: JSON.stringify([groupsConfig, { ...groupsConfig, id: 'another' }]),
@@ -78,7 +77,12 @@ it('replaces only this provider’s synced groups and ends their artefact access
     userinfo: { workforce: true, teams: ['initial', 'outside', 'other', 'unknown'] },
   })
   const memberId = await membershipId(subject)
-  expect(await memberships(memberId)).toEqual(['initial'])
+  expect(await memberships(memberId)).toEqual([])
+  await DB.prepare(
+    'INSERT INTO group_members (group_id, member_id, added_by, added_at) VALUES (?, ?, NULL, ?)',
+  )
+    .bind('initial', memberId, start)
+    .run()
   const slug = 'synced-team-brief'
   const canonical = `${read}/a/${slug}/`
   const path = 'index.html'
@@ -116,15 +120,15 @@ it('replaces only this provider’s synced groups and ends their artefact access
     }),
   )
   expect(refreshed.status).toBe(302)
-  expect(await memberships(memberId)).toEqual(['manual', 'replacement', 'unlisted'])
-  expect(await reader('read_file', { slug, path })).toMatchObject({ error: 'not_found' })
-  expect((await browser.request(canonical, { headers: navigation })).status).toBe(404)
-  expect((await browser.request(`/artefacts/${slug}`)).status).toBe(404)
+  expect(await memberships(memberId)).toEqual(['initial', 'manual', 'unlisted'])
+  expect(await reader('read_file', { slug, path })).toMatchObject({ text: content })
+  expect((await browser.request(canonical, { headers: navigation })).status).toBe(200)
+  expect((await browser.request(`/artefacts/${slug}`)).status).toBe(200)
 
   vi.setSystemTime(start + 2 * freshness)
   const absent = await idp.revalidate(browser, subject, { token: { teams: ['replacement'] } })
   expect(absent.status).toBe(302)
-  expect(await memberships(memberId)).toEqual(['manual', 'unlisted'])
+  expect(await memberships(memberId)).toEqual(['initial', 'manual', 'unlisted'])
   expect((await browser.request('/artefacts')).status).toBe(200)
 })
 
@@ -161,7 +165,7 @@ it('applies an external affiliation on revalidation and cleans up internal group
   expect(response.status).toBe(302)
   expect(await whoami(send, grant)).toMatchObject({ id: memberId, affiliation: 'external' })
   expect((await mcpCall(send, apiToken)).status).toBe(401)
-  expect(await memberships(memberId)).toEqual(['partners'])
+  expect(await memberships(memberId)).toEqual([])
   const management = await DB.prepare('SELECT group_id FROM group_managers WHERE member_id = ?')
     .bind(memberId)
     .first()
@@ -241,30 +245,15 @@ it('retires old OIDC credentials on manual promotion and accepts a fresh non-ext
   expect(await whoami(send, await apiAccess(fresh))).toMatchObject({ id, role: 'admin' })
 })
 
-it('revokes the subject across sessions and prior OAuth grants for an oversized verified groups claim (C6)', async () => {
+it('ignores oversized unrelated group claims without revoking sessions', async () => {
   const start = freezeTime()
   const send = runtime({ AUTH_PROVIDERS: JSON.stringify([groupsConfig]) })
   const idp = mockProvider()
-  const subject = 'over-limit'
-  const teams = Array.from({ length: 200 }, (_, index) => `unknown-${index}`)
-  const claims = { userinfo: { workforce: true, teams } }
-  const original = await idp.signedIn(send, subject, claims)
-  const originalGrant = await oauthAccess(send, original)
-  vi.setSystemTime(start + 5 * 60_000)
-  const otherSession = await idp.signedIn(send, subject, { ...claims, sid: 'another-device' })
-  const otherGrant = await oauthAccess(send, otherSession)
-  const unrelated = await idp.signedIn(send, 'unrelated', { userinfo: { workforce: true } })
-  const unrelatedGrant = await oauthAccess(send, unrelated)
+  const subject = 'large-unrelated-claim'
+  const browser = await idp.signedIn(send, subject, { userinfo: { workforce: true } })
+  const grant = await oauthAccess(send, browser)
   vi.setSystemTime(start + freshness)
-  expect((await otherSession.request('/artefacts')).status).toBe(200)
-  expect(await whoami(send, otherGrant)).toMatchObject({ name: subject })
-
-  const oversized = { userinfo: { workforce: true, teams: [...teams, 'one-too-many'] } }
-  expect((await idp.revalidate(original, subject, oversized)).status).toBe(401)
-  expect(original.cookie(sessionCookie)).toBeUndefined()
-  expect(location(await otherSession.request('/')).pathname).toBe('/login')
-  expect((await mcpCall(send, originalGrant)).status).toBe(401)
-  expect((await mcpCall(send, otherGrant)).status).toBe(401)
-  expect(await whoami(send, unrelatedGrant)).toMatchObject({ name: 'unrelated' })
-  expect((await unrelated.request('/artefacts')).status).toBe(200)
+  const teams = Array.from({ length: 201 }, (_, index) => `team-${index}`)
+  expect((await idp.revalidate(browser, subject, { userinfo: { workforce: true, teams } })).status).toBe(302)
+  expect(await whoami(send, grant)).toMatchObject({ name: subject })
 })

@@ -1,0 +1,138 @@
+import type { Provider } from '../config'
+import { artefactSlug } from './artefact-head'
+import { auditChange } from './audit'
+import { type DirectoryGroupKey, validDirectoryKey } from './directory-groups'
+import { groupAdminSql } from './group-access'
+
+type GroupKey = { id: string; slug: string }
+const markSql = `INSERT INTO audit_log (id, at, member_id, action, detail_json)
+  SELECT ?4, ?5, ?1, ?6, ?7 FROM groups g WHERE g.id = ?2 AND g.slug = ?3
+    AND ${groupAdminSql('?1')}
+    AND ((?8 = 'unlink' AND g.provider IS NOT NULL) OR
+      (?8 = 'link' AND g.provider IS NULL AND NOT EXISTS (SELECT 1 FROM group_bindings WHERE group_id = g.id)
+        AND NOT EXISTS (SELECT 1 FROM group_bindings WHERE source_id = ?9 AND external_type = ?10 AND external_id = ?11)))`
+
+function marker(
+  db: D1Database,
+  actor: string,
+  group: GroupKey,
+  now: number,
+  action: 'link' | 'unlink',
+  binding?: DirectoryGroupKey,
+) {
+  const id = crypto.randomUUID()
+  return {
+    id,
+    statement: db
+      .prepare(markSql)
+      .bind(
+        actor,
+        group.id,
+        group.slug,
+        id,
+        now,
+        `group.${action}`,
+        JSON.stringify({ id: group.id, slug: group.slug, ...binding }),
+        action,
+        binding?.source ?? '',
+        binding?.externalType ?? '',
+        binding?.externalId ?? '',
+      ),
+  }
+}
+
+export async function linkGroup(
+  db: D1Database,
+  actor: string,
+  group: GroupKey,
+  binding: DirectoryGroupKey,
+  providers: readonly Provider[],
+  now: number,
+): Promise<boolean> {
+  if (
+    !validDirectoryKey(binding) ||
+    !providers.some((p) => p.id === binding.source && p.type === 'oidc' && p.directorySync)
+  )
+    return false
+  const event = marker(db, actor, group, now, 'link', binding)
+  const [result] = await db.batch([
+    event.statement,
+    db
+      .prepare(`INSERT INTO audit_log (id, at, member_id, action, detail_json)
+      SELECT lower(hex(randomblob(16))), ?3, ?4, 'invite.revoke', json_object('id', token_hash)
+      FROM invites WHERE used_at IS NULL AND token_hash IN (SELECT invite_hash FROM invite_groups WHERE group_id = ?2)
+      AND EXISTS (SELECT 1 FROM audit_log WHERE id = ?1)`)
+      .bind(event.id, group.id, now, actor),
+    db
+      .prepare(`DELETE FROM invites WHERE used_at IS NULL AND token_hash IN
+      (SELECT invite_hash FROM invite_groups WHERE group_id = ?2) AND EXISTS (SELECT 1 FROM audit_log WHERE id = ?1)`)
+      .bind(event.id, group.id),
+    db
+      .prepare(
+        'DELETE FROM group_members WHERE group_id = ?2 AND EXISTS (SELECT 1 FROM audit_log WHERE id = ?1)',
+      )
+      .bind(event.id, group.id),
+    db
+      .prepare(
+        'DELETE FROM group_managers WHERE group_id = ?2 AND EXISTS (SELECT 1 FROM audit_log WHERE id = ?1)',
+      )
+      .bind(event.id, group.id),
+    db
+      .prepare(
+        'UPDATE groups SET provider = ?3 WHERE id = ?2 AND EXISTS (SELECT 1 FROM audit_log WHERE id = ?1)',
+      )
+      .bind(event.id, group.id, binding.source),
+    db
+      .prepare(`INSERT INTO group_bindings (group_id, source_id, external_type, external_id, last_synced_at)
+      SELECT ?2, ?3, ?4, ?5, ?6 WHERE EXISTS (SELECT 1 FROM audit_log WHERE id = ?1)`)
+      .bind(event.id, group.id, binding.source, binding.externalType, binding.externalId, now),
+  ])
+  return result.meta.changes === 1
+}
+
+export async function unlinkGroup(
+  db: D1Database,
+  actor: string,
+  group: GroupKey,
+  now: number,
+): Promise<boolean> {
+  const event = marker(db, actor, group, now, 'unlink')
+  const [result] = await db.batch([
+    event.statement,
+    db
+      .prepare(
+        'DELETE FROM group_bindings WHERE group_id = ?2 AND EXISTS (SELECT 1 FROM audit_log WHERE id = ?1)',
+      )
+      .bind(event.id, group.id),
+    db
+      .prepare(
+        'UPDATE groups SET provider = NULL WHERE id = ?2 AND EXISTS (SELECT 1 FROM audit_log WHERE id = ?1)',
+      )
+      .bind(event.id, group.id),
+    db
+      .prepare(
+        'DELETE FROM group_members WHERE group_id = ?2 AND EXISTS (SELECT 1 FROM audit_log WHERE id = ?1)',
+      )
+      .bind(event.id, group.id),
+  ])
+  return result.meta.changes === 1
+}
+
+export async function rekeyGroup(
+  db: D1Database,
+  actor: string,
+  group: GroupKey,
+  slug: string,
+  now: number,
+): Promise<boolean> {
+  if (!artefactSlug.test(slug)) return false
+  const [result] = await db.batch([
+    db
+      .prepare(`UPDATE groups AS g SET slug = ?4 WHERE g.id = ?2 AND g.slug = ?3 AND g.provider IS NOT NULL
+      AND ${groupAdminSql('?1')}
+      AND g.slug <> ?4 AND NOT EXISTS (SELECT 1 FROM groups WHERE slug = ?4) RETURNING id`)
+      .bind(actor, group.id, group.slug, slug),
+    auditChange(db, now, actor, 'group.rekey', { id: group.id, slug: group.slug, newSlug: slug }),
+  ])
+  return result.results.length === 1
+}

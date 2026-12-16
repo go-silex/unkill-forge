@@ -39,7 +39,6 @@ async function signIn(
     autoJoin,
     accessRequests: true,
     affiliation: null,
-    groups: null,
     inviteHash,
     flowGeneration: 0,
     flowCreatedAt: now,
