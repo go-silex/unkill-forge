@@ -1,5 +1,5 @@
 import type { Runtime } from '../config'
-import { accessRankSql, activeInternalSql } from './artefact-access'
+import { accessRankSql, activeInternalSql, publicationRankSql } from './artefact-access'
 import { auditAudience, type PreparedAudience, replaceGroupGrants } from './artefact-grants'
 import { type ArtefactFile, diagnostic } from './artefact-head'
 import { replaceArtefactTags } from './artefact-tags'
@@ -109,7 +109,9 @@ function revisionBatch(db: D1Database, member: Member, commit: Commit, revision:
         VALUES (CASE WHEN EXISTS (
           SELECT 1 FROM artefacts a WHERE a.id = ?1 AND a.slug = ?2 AND a.current_revision = ?3
             AND a.deleted_at IS NULL AND `.concat(
-          accessRankSql('a', '?6'),
+          action === 'artefact.publish' && audience === undefined
+            ? publicationRankSql('a', '?6')
+            : accessRankSql('a', '?6'),
           ` >= ?10
         ) AND (?4 IS NULL OR ?4 = (SELECT epoch FROM blob_purge_epoch WHERE singleton = 1))
         AND (?9 IS NULL OR EXISTS (SELECT 1 FROM revisions WHERE artefact_id = ?1 AND number = ?9))

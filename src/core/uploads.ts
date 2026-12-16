@@ -1,5 +1,5 @@
 import type { Runtime } from '../config'
-import { accessRankSql, requireArtefactAccess, requireMember } from './artefact-access'
+import { accessRankSql, publicationRankSql, requireArtefactAccess, requireMember } from './artefact-access'
 import { ArtefactError } from './artefact-error'
 import { checkPath, checkSlug } from './artefacts'
 import { contentType } from './blobs'
@@ -13,13 +13,15 @@ const publishLifetime = 60 * 60_000
 const issuer = "m.status = 'active' AND m.affiliation = 'internal'"
 const liveSlugRank = [
   '(SELECT',
-  accessRankSql('a', 'm.id'),
+  publicationRankSql('a', 'm.id'),
   'FROM artefacts a WHERE a.slug = ?1 AND a.deleted_at IS NULL)',
 ].join(' ')
 const validPutIssuer = [
   'EXISTS (SELECT 1 FROM members m WHERE m.id = uploads.member_id',
   'AND m.generation = uploads.member_generation AND',
   issuer,
+  `AND COALESCE((SELECT ${publicationRankSql('a', 'm.id')} FROM artefacts a
+    WHERE a.slug = uploads.slug AND a.deleted_at IS NULL), 2) >= 2`,
   ')',
 ].join(' ')
 // Keep the hash index probe ahead of the live artefact and audience checks.

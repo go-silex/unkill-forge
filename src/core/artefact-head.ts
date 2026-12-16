@@ -4,6 +4,7 @@ import {
   type ArtefactAccess,
   accessRankSql,
   activeInternalSql,
+  publicationRankSql,
   requireArtefactAccess,
   requireMember,
 } from './artefact-access'
@@ -20,6 +21,7 @@ export type ArtefactHead = {
   revision: number
   deletedAt: number | null
   rank: number
+  publicationRank: number
   canTransfer: number
 }
 
@@ -99,6 +101,7 @@ export function head(db: D1Database, slug: string, memberId: string) {
   return db
     .prepare(`SELECT id, title, current_revision AS revision, deleted_at AS deletedAt,
       CASE WHEN a.deleted_at IS NULL THEN ${accessRankSql('a', '?2')} ELSE 0 END AS rank,
+      CASE WHEN a.deleted_at IS NULL THEN ${publicationRankSql('a', '?2')} ELSE 0 END AS publicationRank,
       CASE WHEN a.deleted_at IS NOT NULL THEN ${canTransferSql('a', '?2')} ELSE 0 END AS canTransfer
       FROM artefacts a WHERE slug = ?1`)
     .bind(slug, memberId)
@@ -108,6 +111,30 @@ export function head(db: D1Database, slug: string, memberId: string) {
 export function checkArtefactId(artefact: { id: string }, expectedId?: string) {
   if (expectedId !== undefined && artefact.id !== expectedId)
     throw new ArtefactError('conflict', 'The slug now belongs to a different artefact')
+}
+
+export function checkPublishAccess(
+  member: Member,
+  artefact: ArtefactHead | null,
+  minimum: 'editor' | 'manager',
+  expectedId?: string,
+) {
+  if (expectedId !== undefined && (!artefact || artefact.deletedAt !== null))
+    throw new ArtefactError('not_found', 'Artefact not found')
+  if (!artefact) {
+    requireMember(member, 'internal')
+    return
+  }
+  if (artefact.deletedAt !== null) {
+    if (artefact.canTransfer)
+      throw new ArtefactError('conflict', 'This slug belongs to a deleted artefact', {
+        currentRevision: artefact.revision,
+      })
+    throw new ArtefactError('conflict', 'The slug is unavailable')
+  }
+  const rank = minimum === 'editor' ? artefact.publicationRank : artefact.rank
+  requireArtefactAccess(rank, minimum, expectedId === undefined)
+  checkArtefactId(artefact, expectedId)
 }
 
 export async function liveHead(

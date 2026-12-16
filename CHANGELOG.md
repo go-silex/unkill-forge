@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Administrators can grant Global publication to a robot so it can read and republish private artefacts without changing who can access them or managing their share links. Existing robots keep their current rights.
+- **Upgrade:** apply [D1 migration 0027](docs/self-hosting.md#upgrades-maintenance-and-backups) before activating the new Worker.
+
 ## v2.26.0 — 2026-12-16
 
 - Instance operators can use [one Google sign-in for a fixed list of Workspace administrators](docs/self-hosting.md#google-workspace-administrators). Forge pins each new administrator's Google subject on their first verified sign-in.

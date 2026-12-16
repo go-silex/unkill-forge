@@ -5,6 +5,7 @@ import {
   type ArtefactAccess,
   accessLevel,
   accessRankSql,
+  globalPublicationSql,
   type InternalAccess,
   requireMember,
 } from './artefact-access'
@@ -92,6 +93,11 @@ export type ArtefactDetails = Pick<
   files: Pick<ArtefactFile, 'path' | 'size' | 'type'>[]
   url: string
   audience?: { internalAccess: InternalAccess; groups: GroupGrant[] }
+  publicationAudience?: {
+    internalAccess: InternalAccess
+    groups: GroupGrant[]
+    activeShareLinks: { id: string; label: string | null }[]
+  }
   shareLinks?: (ShareLinkMetadata & { creator?: string })[]
   hasNotes?: boolean
   nextCursor?: string
@@ -127,14 +133,19 @@ export async function getArtefactDetails(
   // Publish commits tags, the head and the audience together; project them in one snapshot.
   const row = await db
     .prepare(`SELECT a.*,
-      CASE WHEN ?3 OR rank = 3 THEN ${groupGrantsSql('a')} END AS grantsJson,
+      CASE WHEN ?3 OR rank = 3 OR globalPublication THEN ${groupGrantsSql('a')} END AS grantsJson,
+      CASE WHEN globalPublication AND NOT ?3 THEN
+        (SELECT json_group_array(json_object('id', id, 'label', label) ORDER BY id)
+         FROM share_links WHERE artefact_id = a.id AND revoked_at IS NULL)
+      END AS publicationLinksJson,
       CASE WHEN ?3 AND rank = 3 THEN ${groupGrantsSql('a', 'snapshot')} END AS grantSnapshot,
       CASE WHEN ?3 THEN (SELECT COUNT(*) FROM share_links INDEXED BY share_links_active_artefact
         WHERE artefact_id = a.id AND revoked_at IS NULL) ELSE 0 END AS activeShareLinks
       FROM (SELECT a.id, a.slug, a.title, a.visibility, a.current_revision AS revision,
         a.created_by AS createdBy, a.created_at AS createdAt, a.updated_at AS updatedAt,
         a.internal_access AS internalAccess, ${artefactOwnerColumns}, ${tagsColumn},
-        ${accessRankSql('a', '?2')} AS rank, (?3 AND ${canTransferSql('a', '?2')}) AS canTransfer,
+        ${accessRankSql('a', '?2')} AS rank, ${globalPublicationSql('?2')} AS globalPublication,
+        (?3 AND ${canTransferSql('a', '?2')}) AS canTransfer,
         ${notesPresenceSql} AS hasNotes
         FROM artefacts a JOIN members owner ON owner.id = a.owner_id
         WHERE a.slug = ?1 AND a.deleted_at IS NULL) a WHERE rank > 0`)
@@ -144,6 +155,7 @@ export async function getArtefactDetails(
         Pick<ArtefactDetails, 'createdBy' | 'createdAt' | 'internalAccess' | 'grantSnapshot'> & {
           canTransfer: number
           grantsJson: string | null
+          publicationLinksJson: string | null
           activeShareLinks: number
           hasNotes: number | null
         }
@@ -193,6 +205,15 @@ export async function getArtefactDetails(
     url: entryUrl(config.readOrigin, slug, path),
     ...(row.hasNotes === null ? {} : { hasNotes: !!row.hasNotes }),
     ...(access === 'manager' ? { audience: { internalAccess, groups }, shareLinks } : {}),
+    ...(row.publicationLinksJson === null
+      ? {}
+      : {
+          publicationAudience: {
+            internalAccess,
+            groups,
+            activeShareLinks: JSON.parse(row.publicationLinksJson) as { id: string; label: string | null }[],
+          },
+        }),
     nextCursor: last ? base64url.encode(JSON.stringify([id, revision, last.path])) : undefined,
     entryPath: path,
     revisionMeta,
