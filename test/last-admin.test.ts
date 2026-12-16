@@ -117,11 +117,7 @@ it('revokes bot credentials on both role changes and removal, but not on refused
     .prepare("SELECT id FROM members WHERE kind = 'bot' AND name = ?")
     .bind('Automation')
     .first<{ id: string }>()
-  const actor = await db
-    .prepare('SELECT id, generation FROM members WHERE id = ?')
-    .bind(ownerId)
-    .first<{ id: string; generation: number }>()
-  if (!bot || !actor) throw new Error('Expected the bot and owner')
+  if (!bot) throw new Error('Expected the bot')
   const issue = async () => {
     const target = await db
       .prepare(
@@ -130,7 +126,7 @@ it('revokes bot credentials on both role changes and removal, but not on refused
       .bind(bot.id)
       .first<{ role: Role; generation: number }>()
     if (!target) throw new Error('Expected the bot')
-    const credential = await createApiToken(db, actor, bot.id, 'Automation token', now, target)
+    const credential = await createApiToken(db, session, bot.id, 'Automation token', now, target)
     if (!credential) throw new Error('Expected a token')
     return credential.token
   }
@@ -151,9 +147,9 @@ it('revokes bot credentials on both role changes and removal, but not on refused
 
   expect(await changeBotRole(db, session, bot.id, 'admin', now)).toBe(true)
   const removedToken = await issue()
-  expect(await changeBot(db, ownerId, bot.id, 'remove', now, 'active')).toBe(true)
+  expect(await changeBot(db, session, bot.id, 'remove', now, 'active')).toBe(true)
   expect(await useApiToken(db, removedToken, now)).toBeNull()
-  expect(await changeBot(db, ownerId, bot.id, 'reinstate', now)).toBe(true)
+  expect(await changeBot(db, session, bot.id, 'reinstate', now)).toBe(true)
   const restored = await db
     .prepare('SELECT role FROM members WHERE id = ?')
     .bind(bot.id)
@@ -161,34 +157,76 @@ it('revokes bot credentials on both role changes and removal, but not on refused
   expect(restored?.role).toBe('publisher')
 })
 
-it.each(['revoked', 'expired', 'generation', 'actor generation', 'wrong hash'] as const)(
-  'refuses a bot role change from a %s admin session without writes',
-  async (invalid) => {
+it.each(['member', 'admin'] as const)(
+  'refuses changes to a %s bot from invalid admin sessions without writes',
+  async (botRole) => {
     const { send, idp, ownerId, session } = await soleAdmin()
     await idp.signedIn(send, admin)
     const now = Date.now()
     expect(await createBot(db, ownerId, 'Automation', now)).toBe(true)
     const bot = await db.prepare("SELECT id FROM members WHERE kind = 'bot'").first<{ id: string }>()
     if (!bot) throw new Error('Expected the bot')
-    if (invalid === 'revoked') {
-      await db.prepare('UPDATE sessions SET revoked_at = ? WHERE id_hash = ?').bind(now, session.idHash).run()
-    } else if (invalid === 'expired') {
-      await db.prepare('UPDATE sessions SET expires_at = ? WHERE id_hash = ?').bind(now, session.idHash).run()
-    } else if (invalid === 'generation') {
-      await db
-        .prepare('UPDATE sessions SET generation = generation + 1 WHERE id_hash = ?')
-        .bind(session.idHash)
-        .run()
+    if (botRole === 'admin') {
+      await db.prepare("UPDATE members SET role = 'admin' WHERE id = ?").bind(bot.id).run()
     }
-    const actor =
-      invalid === 'wrong hash'
-        ? { ...session, idHash: crypto.randomUUID() }
-        : invalid === 'actor generation'
-          ? { ...session, generation: session.generation + 1 }
-          : session
-    const before = await snapshot()
-    expect(await changeBotRole(db, actor, bot.id, 'admin', now)).toBe(false)
-    expect(await snapshot()).toEqual(before)
+    const target = await db
+      .prepare('SELECT generation FROM members WHERE id = ?')
+      .bind(bot.id)
+      .first<{ generation: number }>()
+    if (!target) throw new Error('Expected the bot generation')
+    for (const invalid of [
+      'revoked',
+      'expired',
+      'generation',
+      'actor generation',
+      'wrong hash',
+      'wrong member',
+      'session member',
+    ] as const) {
+      await db
+        .prepare(
+          'UPDATE sessions SET revoked_at = NULL, expires_at = ?, generation = ?, member_id = ? WHERE id_hash = ?',
+        )
+        .bind(now + 60_000, session.generation, ownerId, session.idHash)
+        .run()
+      if (invalid === 'revoked') {
+        await db
+          .prepare('UPDATE sessions SET revoked_at = ? WHERE id_hash = ?')
+          .bind(now, session.idHash)
+          .run()
+      } else if (invalid === 'expired') {
+        await db
+          .prepare('UPDATE sessions SET expires_at = ? WHERE id_hash = ?')
+          .bind(now, session.idHash)
+          .run()
+      } else if (invalid === 'generation') {
+        await db
+          .prepare('UPDATE sessions SET generation = generation + 1 WHERE id_hash = ?')
+          .bind(session.idHash)
+          .run()
+      } else if (invalid === 'session member') {
+        await db
+          .prepare('UPDATE sessions SET member_id = ? WHERE id_hash = ?')
+          .bind(bot.id, session.idHash)
+          .run()
+      }
+      const actor =
+        invalid === 'wrong hash'
+          ? { ...session, idHash: crypto.randomUUID() }
+          : invalid === 'actor generation'
+            ? { ...session, generation: session.generation + 1 }
+            : invalid === 'wrong member'
+              ? { ...session, member: { ...session.member, id: bot.id } }
+              : session
+      const before = await snapshot()
+      expect(await changeBotRole(db, actor, bot.id, botRole === 'admin' ? 'member' : 'admin', now)).toBe(
+        false,
+      )
+      expect(await changeBot(db, actor, bot.id, 'remove', now, 'active')).toBe(false)
+      const expected = { role: botRole, generation: target.generation }
+      expect(await createApiToken(db, actor, bot.id, 'Denied', now, expected)).toBeNull()
+      expect(await snapshot()).toEqual(before)
+    }
   },
 )
 

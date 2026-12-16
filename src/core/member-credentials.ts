@@ -1,3 +1,12 @@
+// The actor alias and parameter positions are supplied by the guarded mutation.
+export function effectiveHumanAdminSession(generation: string, hash: string): string {
+  return `actor.kind = 'human' AND actor.status = 'active' AND actor.role = 'admin'
+    AND actor.affiliation = 'internal' AND actor.generation = ${generation}
+    AND EXISTS (SELECT 1 FROM sessions s WHERE s.id_hash = ${hash} AND s.member_id = actor.id
+      AND s.generation = ${generation} AND s.revoked_at IS NULL
+      AND s.expires_at > unixepoch('subsec') * 1000)`
+}
+
 // The unique audit proof must be written in the same batch, only if the caller's guard matched.
 export function resetMemberCredentials(
   db: D1Database,

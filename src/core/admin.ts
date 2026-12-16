@@ -11,6 +11,7 @@ import {
   randomSecret,
 } from './index'
 import { applyMemberChange, type MemberChange } from './member-change'
+import { effectiveHumanAdminSession } from './member-credentials'
 import { adminCountLimit, adminPageSize, trimLookahead } from './pagination'
 
 export function isAdmin(member: Member): boolean {
@@ -82,7 +83,8 @@ export async function changeMember(
   affiliation?: Affiliation,
   githubProviders?: readonly string[],
 ): Promise<boolean> {
-  return applyMemberChange(db, actor, id, action, now, 'human', expected, role, affiliation, githubProviders)
+  const source = { kind: 'human' as const, actor }
+  return applyMemberChange(db, source, id, action, now, 'human', expected, role, affiliation, githubProviders)
 }
 
 export async function createBot(db: D1Database, actor: string, name: string, now: number): Promise<boolean> {
@@ -151,30 +153,18 @@ export async function changeBotRole(
   role: Role,
   now: number,
 ): Promise<boolean> {
-  return applyMemberChange(
-    db,
-    actor.member.id,
-    id,
-    'role',
-    now,
-    'bot',
-    'active',
-    role,
-    undefined,
-    undefined,
-    actor,
-  )
+  return applyMemberChange(db, { kind: 'bot', session: actor }, id, 'role', now, 'bot', 'active', role)
 }
 
 export async function changeBot(
   db: D1Database,
-  actor: string,
+  actor: BrowserSession,
   id: string,
   action: 'remove' | 'reinstate',
   now: number,
   expected?: 'active',
 ) {
-  return applyMemberChange(db, actor, id, action, now, 'bot', expected)
+  return applyMemberChange(db, { kind: 'bot', session: actor }, id, action, now, 'bot', expected)
 }
 
 export async function getBotDetails(
@@ -204,13 +194,14 @@ type CredentialIssuer = { id: string; generation: number }
 
 export async function createApiToken(
   db: D1Database,
-  actor: CredentialIssuer,
+  actor: BrowserSession,
   memberId: string,
   name: string,
   now: number,
   expected: { role: Role; generation: number },
 ): Promise<{ token: string; ownerName: string } | null> {
-  const issued = await createToken(db, actor, memberId, name, now, false, expected)
+  const issuer = { id: actor.member.id, generation: actor.generation }
+  const issued = await createToken(db, issuer, memberId, name, now, false, expected, actor.idHash)
   return issued?.ownerName != null ? { token: issued.token, ownerName: issued.ownerName } : null
 }
 
@@ -226,6 +217,7 @@ async function createToken(
   now: number,
   own: boolean,
   expected?: { role: Role; generation: number },
+  sessionHash?: string,
 ) {
   const token = `fgt_${randomSecret()}`
   const id = crypto.randomUUID()
@@ -237,7 +229,7 @@ async function createToken(
       AND target.affiliation = 'internal' AND actor.affiliation = 'internal'
       AND actor.generation = ?9
       AND (?8 = 1 AND target.id = actor.id OR ?8 = 0 AND target.kind = 'bot'
-        AND actor.kind = 'human' AND actor.role = 'admin' AND target.generation = ?10
+        AND (${effectiveHumanAdminSession('?9', '?12')}) AND target.generation = ?10
         AND CASE WHEN target.role = 'admin' THEN 'admin' ELSE 'member' END = ?11)
       RETURNING CASE WHEN ?8 = 0 THEN (SELECT name FROM members WHERE id = ?7) END AS ownerName`)
       .bind(
@@ -252,6 +244,7 @@ async function createToken(
         actor.generation,
         expected?.generation ?? null,
         expected?.role ?? null,
+        sessionHash ?? null,
       ),
     auditChange(db, now, actor.id, 'token.create', { id, memberId }),
   ])

@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Human administrators can change an active robot's role in **Bots and API tokens**. A role change revokes its existing tokens. An Admin robot has full Forge permissions through MCP; Forge still requires at least one active human Admin.
+- Human administrators can change an active robot's role in **Bots and API tokens**. A role change revokes its existing tokens and requires fresh upload receipts. An Admin robot has full Forge permissions through MCP; Forge still requires at least one active human Admin.
 
 ## v2.26.0 — 2026-12-16
 

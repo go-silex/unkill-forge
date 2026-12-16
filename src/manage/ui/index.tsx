@@ -713,14 +713,10 @@ app.post(botsPath, async (c) => {
   const after = idSchema.safeParse(c.req.query('after')).data
   const now = Date.now()
   if (data.action === 'token') {
-    const issued = await createApiToken(
-      db,
-      { id: actor, generation: session.generation },
-      data.id,
-      data.name,
-      now,
-      { role: data.role, generation: data.generation },
-    )
+    const issued = await createApiToken(db, session, data.id, data.name, now, {
+      role: data.role,
+      generation: data.generation,
+    })
     const path = withQuery(botsPath, { after, bot: data.id })
     return issued
       ? flash(
@@ -744,7 +740,7 @@ app.post(botsPath, async (c) => {
   if (data.action !== 'revoke') {
     const changed = await changeBot(
       db,
-      actor,
+      session,
       data.id,
       data.action,
       now,

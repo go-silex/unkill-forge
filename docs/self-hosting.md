@@ -698,6 +698,18 @@ Use this procedure on the **same instance** to change how an active human member
 
      Before removing or demoting any active admin or setting one to `pending`, establish at least one confirmed active human admin who is a designated recovery operator. Verify the operator's provider and subject before activating or promoting an existing row. If there is an active admin but no confirmed operator with a restored row who can take over, stop and keep access closed.
 
+     **Discard unfinished robot uploads before attaching any route.** On the restored database only, discard unconsumed upload authorizations for every robot, including robots backed up as Members. Do this even if the Admin robot list below is empty.
+
+     ```sql
+     DELETE FROM uploads WHERE state <> 'consumed'
+       AND member_id IN (SELECT id FROM members WHERE kind = 'bot');
+     SELECT COUNT(*) AS remaining
+       FROM uploads u JOIN members m ON m.id = u.member_id
+       WHERE m.kind = 'bot' AND u.state <> 'consumed';
+     ```
+
+     Require `remaining = 0` before continuing. On a failed statement or a nonzero result, keep all routes closed until both statements succeed and the count is zero. This does not change published revisions or delete blobs. Robots must request new uploads for interrupted publications.
+
      **Fence the restored Admin robots before demoting them or attaching any route.** Run the following only on the restored database, never on the stopped reference. First record the complete result of `SELECT id, generation FROM members WHERE kind = 'bot' AND role = 'admin'` in the private recovery record. For each listed ID, substitute its SQL-quoted value and run each of these statements on the restored database:
 
      ```sql

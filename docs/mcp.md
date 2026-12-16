@@ -201,4 +201,4 @@ A short link returns `code`, the short `url`, `target`, all-time `visits` and `n
 
    Forge skips the PUT only if the hash and size are referenced by a retained revision of a live artefact you can read. A hash from elsewhere needs a verified PUT, even if its bytes are already stored.
 
-3. Within one hour of storage (or an `alreadyStored` receipt), use the **same member and slug** to call `publish` with `mode: "merge"` and `files: [{path: "clip.mp4", uploadId}]`. Pass the current `expectedRevision`. A failed publish does not consume the ID; a successful one does. The published file supports single byte range requests on the read host.
+3. Within one hour of storage (or an `alreadyStored` receipt), use the **same member and slug** to call `publish` with `mode: "merge"` and `files: [{path: "clip.mp4", uploadId}]`. Pass the current `expectedRevision`. After a robot role change, request fresh uploads with the new token. A failed publish does not consume the ID; a successful one does. The published file supports single byte range requests on the read host.

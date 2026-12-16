@@ -1,11 +1,11 @@
 import type { Affiliation, BrowserSession, Member, Role } from './index'
-import { resetMemberCredentials } from './member-credentials'
+import { effectiveHumanAdminSession, resetMemberCredentials } from './member-credentials'
 
 export type MemberChange = 'admit' | 'role' | 'affiliation' | 'remove' | 'reinstate'
 
 export async function applyMemberChange(
   db: D1Database,
-  actor: string,
+  source: { kind: 'human'; actor: string } | { kind: 'bot'; session: BrowserSession },
   id: string,
   action: MemberChange,
   now: number,
@@ -14,8 +14,9 @@ export async function applyMemberChange(
   role?: Role,
   affiliation?: Affiliation,
   githubProviders: readonly string[] = [],
-  session?: BrowserSession,
 ): Promise<boolean> {
+  const actor = source.kind === 'human' ? source.actor : source.session.member.id
+  const session = source.kind === 'bot' ? source.session : undefined
   const auditId = crypto.randomUUID()
   const [result] = await db.batch([
     // Bots cannot access Manage, so they cannot replace the last active human administrator.
@@ -28,10 +29,7 @@ export async function applyMemberChange(
       affiliation = COALESCE(?7, affiliation), removed_at = CASE WHEN ?1 = 'remove' THEN ?3 ELSE removed_at END
       WHERE id = ?4 AND kind = ?8 AND EXISTS (SELECT 1 FROM members actor WHERE actor.id = ?5
         AND actor.status = 'active' AND actor.role = 'admin' AND actor.affiliation = 'internal'
-        AND (?8 <> 'bot' OR ?1 <> 'role' OR actor.kind = 'human'
-          AND actor.generation = ?9 AND EXISTS (SELECT 1 FROM sessions s
-            WHERE s.id_hash = ?10 AND s.member_id = actor.id AND s.generation = ?9
-              AND s.revoked_at IS NULL AND s.expires_at > unixepoch('subsec') * 1000)))
+        AND (?8 <> 'bot' OR ?1 NOT IN ('role', 'remove') OR (${effectiveHumanAdminSession('?9', '?10')})))
       AND (?8 <> 'bot' OR ?1 <> 'role' OR affiliation = 'internal')
       AND (?1 = 'role' AND status = 'active' AND ?2 IS NOT NULL
         AND (?8 <> 'bot' AND (?2 <> 'admin' OR role <> 'admin')
