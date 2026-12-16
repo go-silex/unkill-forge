@@ -1,10 +1,12 @@
 import type { Config } from '../../config'
 import { internalAccessValues } from '../../core/artefact-access'
 import { maxGroupGrants } from '../../core/artefact-grants'
+import type { ArtefactGroupOption } from '../../core/artefact-group-options'
 import { type ArtefactDetails, deletedRetentionMs } from '../../core/artefacts'
 import { shareKeyMax } from '../../core/share-keys'
 import { time } from '../../dates'
 import { type AdminTranslate, messages } from '../../i18n'
+import { ArtefactGroupPicker } from './artefact-group-picker'
 import { artefactLabels } from './artefact-labels'
 import { ShareLinkCopy } from './copy'
 import { Action } from './page'
@@ -138,7 +140,13 @@ export function ShareLinks(props: SettingsProps & { customKeys: boolean }) {
   )
 }
 
-export function AccessSettings({ config, artefact, path, t }: SettingsProps) {
+export function AccessSettings({
+  config,
+  artefact,
+  path,
+  t,
+  groupOptions,
+}: SettingsProps & { groupOptions: ArtefactGroupOption[] }) {
   const { detail: labels } = messages(config)
   const copy = artefactLabels(config)
   const { grantSnapshot } = artefact
@@ -175,6 +183,23 @@ export function AccessSettings({ config, artefact, path, t }: SettingsProps) {
           </select>
         </label>
         <p id="forge-visibility-help">{copy.visibilityHelp}</p>
+        <ArtefactGroupPicker
+          config={config}
+          options={groupOptions.filter(({ slug }) => !artefact.groups.some(({ group }) => group === slug))}
+        />
+        {artefact.groups.some(({ status }) => status === 'archived') && (
+          <label>
+            {copy.removeArchived}
+            <select name="removeGroup">
+              <option value="">{copy.keepArchived}</option>
+              {artefact.groups
+                .filter(({ status }) => status === 'archived')
+                .map(({ group }) => (
+                  <option value={group}>{group}</option>
+                ))}
+            </select>
+          </label>
+        )}
         <label>
           {copy.groupGrants}
           <textarea name="groups" rows={6} spellcheck={false} aria-describedby="forge-group-grants-help">

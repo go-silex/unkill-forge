@@ -1,385 +1,106 @@
 # ADR-0001: Separate Directory Sync API and External Group Bindings from OIDC Sign-In
 
-**Status:** Proposed (2026-12-16)
+**Status:** Accepted
 
 ## Context
 
-The OIDC-based design synchronizes external group memberships through a provider's `groupsClaim` during interactive browser sign-in or silent browser revalidation. It requires administrators to pre-create each synced group in Manage with a slug that matches the claim verbatim.
-
-This coupling breaks down when Forge is paired with a business application that owns organizational units, teams, and client organizations:
-
-1. **Slug overload.** Matching on `groups.slug` forces external applications to either tie authorization to mutable display names or encode opaque hashes as slugs, degrading Manage UI and MCP usability.
-2. **Manual pre-creation and drift.** External groups cannot be provisioned, renamed, or archived automatically; unknown slugs are silently ignored.
-3. **Flat claim ceiling and single namespace.** One `groupsClaim` array capped at 200 entries cannot represent distinct group categories (internal teams/units versus external client organizations) or administrators with access to more than 200 entities.
-4. **Browser-bound freshness.** Memberships only refresh on interactive browser navigation. Partial access loss is invisible to MCP OAuth grants and personal API tokens until the next browser revalidation, and pre-login members never appear in groups before their first visit.
-5. **Rigid source ownership.** `groups.provider` is fixed at creation, preventing a manual group created during onboarding or piloting from transitioning to a synced group without recreating grants.
+The former `groupsClaim` design updated memberships only at browser sign-in or revalidation. It matched claim values to pre-created group slugs and did not provision members before first login, rename or archive groups, or update access for someone using only MCP. An external identifier is a stable key, not a human-readable slug.
 
 ## Decision
 
-Split external integration into **two explicit seams** in `unkill-forge`:
+Use OIDC to prove the sign-in identity `(provider, subject)`, enforce claims, and maintain browser sessions. Use a provider-scoped Directory Sync API to push member records, groups and memberships into D1 independently of sign-in. D1 remains the live source for authorization on the read host, Manage and MCP.
 
-1. **OIDC remains authentication (`AuthN`) only.** OIDC proves `(provider, subject)`, manages browser sessions, enforces `requireClaims`, handles `backchannel-logout`, and acts as an optional first-login safety net (`autoJoin` + `internal` affiliation rule) when a brand-new user arrives before directory propagation. Remove `groupsClaim` and claim-based group synchronization completely (clean cutover, no dual source of truth).
-2. **Introduce a provider-scoped Directory Sync HTTP API (`/api/directory/:provider/*`)** on the manage host, paired with explicit **`group_bindings`** (`(source_id, external_type, external_id)` -> `group_id`) and flat group metadata (`kind`, `status`).
+A directory source is an OIDC provider with `directorySync: true`. An external binding maps exactly one tuple `(source_id, external_type, external_id)` to one Forge group. Grants use the stable group ID. Groups are flat and have one immutable affiliation (`internal` or `external`); the source projects any hierarchy into flat membership sets. It can represent internal and external groups for the same entity by using distinct external types.
 
-Core boundaries that do not change:
+## Considered options
 
-- **Strict affiliation isolation.** Every group remains strictly `internal` or `external` (immutable after creation). Mixed internal+external groups are prohibited so internal draft grants can never leak to external readers by accident.
-- **Flat groups.** Forge stores no group hierarchy or inheritance. External applications project flat membership sets (for example, rolling up sub-units before pushing).
-- **1:1 external mapping in the engine.** One external binding maps to one Forge group (`UNIQUE(group_id)` and `UNIQUE(source_id, external_type, external_id)`). Mapping rules live in the business application; Forge exposes manual `link` / `unlink` admin actions for migration.
-- **D1 remains the live authorization store.** Every read, Manage, and MCP request continues to evaluate live D1 state.
+- **Extend OIDC group claims:** even typed claims and a larger limit still tie reconciliation to browser navigation.
+- **Pull from external APIs:** would give Forge outbound credentials, per-source clients and polling schedules.
+- **Implement SCIM:** would add filter, PATCH and schema machinery beyond the required member, group and membership operations.
+- **Use OIDC assertions or admin-issued directory tokens:** assertions add a dependency on the provider's signing keys; tokens issued in Manage require an admin before provisioning can begin. A per-source Worker secret works before first sign-in.
+- **Mix affiliations within a group:** would make a grant's internal or external audience ambiguous. Keep separate groups instead.
 
-## Considered Options
+## Normative specification
 
-### Sync channel
+### 1. Data model
 
-- **Enriched OIDC claims only** (typed claims, higher cap, auto-creation at login): rejected. Still cannot pre-provision groups or members before first login, cannot propagate renames/archives, and cannot revoke partial group access for MCP/API token sessions without a browser round trip.
-- **Forge pulling from external app APIs**: rejected. Forces the Forge engine to own outbound HTTP clients, per-app credentials, and polling schedules for heterogeneous upstream APIs.
-- **SCIM 2.0 (RFC 7643/7644)**: rejected. Heavy filter/PATCH/schema surface designed for enterprise IdPs; awkward fit for Forge's `affiliation`, `kind`, `externalType`, and soft-archive invariants.
-- **Selected: provider-scoped idempotent REST Directory Sync API (`PUT` mutations + paginated `GET` for diff/reconciliation).** Small, bounded surface, no server-side sync state machine, supports both real-time event pushes and periodic full diff/dry-run reconciliation without Worker payload limits.
+[`0027`](../../migrations/0027_directory_sync.sql) adds `groups.kind` (nullable, 1–32 lowercase letters, digits or interior hyphens), `groups.status` (`active` by default, or `archived`) and makes `groups.created_by` nullable for directory-created groups. It retains `groups.provider`: null for manual groups, the source ID for groups with a binding. Legacy provider-owned groups keep their provider and memberships without receiving a binding; the Directory API does not include them.
 
-### Directory API authentication
+`group_bindings` uses `group_id` as its primary key and a cascading foreign key to `groups`. It stores `source_id` (1–64 characters), `external_type` (1–32 lowercase letters, digits, underscores or hyphens), `external_id` (1–256 characters) and `last_synced_at` (milliseconds). The source, type and ID tuple is unique. The migration indexes the tuple and group status, kind and slug. Triggers keep binding and provider in agreement, prohibit group affiliation changes, and clear and audit memberships when a group is archived. Archived grants remain stored, confer no effective access and cannot be added or changed while the group is archived; unchanged archived grants can remain, or be removed.
 
-- **OIDC JWKS asymmetric client assertions**: rejected. Adds outbound JWKS fetch/cache dependency to directory writes and couples directory availability to OIDC key rotation.
-- **Admin-issued D1 directory tokens**: rejected. Creates a bootstrapping chicken-and-egg before the first admin signs in and adds a separate secret-management UI.
-- **Selected: per-provider Worker secret `DIRECTORY_<PROVIDER_ID>_TOKEN`** (plus optional `DIRECTORY_<PROVIDER_ID>_TOKEN_PREVIOUS` for zero-downtime rotation), compared in constant time via SHA-256. Aligns with `AUTH_<PROVIDER_ID>_CLIENT_SECRET` and works before first human sign-in.
-
-### Group affiliation model
-
-- **Mixed client+staff groups** (external members capped at `reader`, internal members granted `editor`): rejected. Blurs the visual and cognitive boundary between internal working groups and external audiences, creating a high-severity accidental disclosure risk.
-- **Selected: strict `internal` vs `external` groups.** An application that wants both an external client group and a restricted internal team group for the same entity can project two distinct `external_type` bindings on the same `external_id`.
-
-## Consequences
-
-- **Breaking configuration change:** `groupsClaim` in `AUTH_PROVIDERS` is rejected by schema validation. Deployments that want synced groups enable `directorySync: true` on the provider and supply `DIRECTORY_<PROVIDER_ID>_TOKEN`.
-- **Single source of truth for synced groups:** Once bound, a group's `name`, `status`, and `group_members` are owned exclusively by its directory source. Manage UI allows editing only its human `slug` or detaching (`unlink`).
-- **Immediate revocation across all surfaces:** Removing a member or removing them from a group via the Directory API immediately updates D1, affecting browser sessions, MCP OAuth grants, and personal API tokens on the very next request.
-- **One new HTTP surface:** `docs/spec.md` §2/§17 currently states "no HTTP API; MCP is the programmatic interface". The Directory Sync API is strictly a server-to-server identity/group provisioning seam, not a document or general management API; artefacts, revisions, shares, and short links remain Manage UI + MCP only.
-
----
-
-## Normative Specification
-
-### 1. Data Model (`migrations/0027_directory_sync.sql`)
-
-#### 1.1 Schema changes
-
-1. **`groups` table** gains:
-   - `kind TEXT CHECK (kind IS NULL OR (length(kind) BETWEEN 1 AND 32 AND kind NOT GLOB '*[^a-z0-9-]*' AND kind NOT GLOB '-*' AND kind NOT GLOB '*-'))`
-   - `status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'archived'))`
-   - `created_by TEXT REFERENCES members(id)` (**nullable**: `NULL` when created by a directory source).
-   - `provider TEXT` is retained. It equals `group_bindings.source_id` for bound groups and is `NULL` for manual groups. Legacy claim-managed groups keep their original provider and memberships without inventing an external binding. Keeping `groups.provider` preserves source-scoped cleanup in `0025_identity_cutovers.sql` and compatibility with the previous Worker during rollout.
-
-2. **D1-safe rebuild of `groups`** (required only because SQLite/D1 cannot `DROP NOT NULL` on `groups.created_by` in place, and D1 enforces `PRAGMA foreign_keys = ON` where `DROP TABLE` still fires `ON DELETE CASCADE`):
-   - Enable `PRAGMA defer_foreign_keys = ON`.
-   - Copy existing rows of `group_members`, `group_managers`, `invite_groups`, and `artefact_grants` into backup tables (`_m0027_*`) created and dropped within the migration transaction.
-   - Create `groups_new` with the new columns and nullable `created_by`, copy `groups` into `groups_new` with `kind = NULL, status = 'active'`.
-   - `DROP TABLE groups` and `ALTER TABLE groups_new RENAME TO groups`.
-   - Re-insert every backed-up row into `group_members`, `group_managers`, `invite_groups`, and `artefact_grants`, then drop all `_m0027_*` tables.
-   - Verify in automated `workerd` D1 migration tests that pre-existing groups, memberships, managers, group invitations, and artefact grants survive with zero row loss and zero `PRAGMA foreign_key_check` violations.
-
-3. **`group_bindings` table** (strict 1:1):
-
-```sql
-CREATE TABLE group_bindings (
-  group_id TEXT PRIMARY KEY REFERENCES groups(id) ON DELETE CASCADE,
-  source_id TEXT NOT NULL CHECK (length(source_id) BETWEEN 1 AND 64),
-  external_type TEXT NOT NULL CHECK (
-    length(external_type) BETWEEN 1 AND 32
-    AND external_type NOT GLOB '*[^a-z0-9_-]*'
-  ),
-  external_id TEXT NOT NULL CHECK (length(external_id) BETWEEN 1 AND 256),
-  last_synced_at INTEGER NOT NULL,
-  UNIQUE (source_id, external_type, external_id)
-);
-CREATE INDEX group_bindings_source ON group_bindings(source_id, external_type, external_id);
-CREATE INDEX groups_kind_status ON groups(status, kind, slug);
-```
-
-4. **Database invariants (triggers):**
-   - **Affiliation immutability:** `BEFORE UPDATE OF affiliation ON groups` raises `ABORT` if `NEW.affiliation <> OLD.affiliation`.
-   - **Fail-closed archive cleanup:** `AFTER UPDATE OF status ON groups WHEN NEW.status = 'archived' AND OLD.status <> 'archived'` deletes all rows from `group_members` for `NEW.id` and records `group.member.remove` audit entries (system attribution, `member_id = NULL`).
-   - **Binding/provider coherence:** triggers check that a binding matches its group's provider and prevent changing that provider while the binding exists. Core unlinks by deleting the binding, clearing the provider and deleting memberships in one transaction.
-   - **No new access for archived groups:** Core rejects new or changed grants to archived groups and does not count archived groups toward effective access. Existing historical grants may be retained unchanged or removed.
-
-5. **Pre-provisioned identities (`identities`):**
-   - `identities.last_login_at` is `0` for directory-provisioned members who have not signed in yet (matching `0025_identity_cutovers.sql` convention).
-   - `members.created_by` is already nullable (`0001_init.sql`); directory-created members use `created_by = NULL`, `kind = 'human'`, `role = 'publisher'` (internal member) or `'viewer'` (external member, read as non-admin member per §17.45).
-
----
+D1 cascades on dropping the parent table even with deferred foreign keys. Migration `0027` therefore saves and restores `group_members`, `group_managers`, `invite_groups` and `artefact_grants` around the `groups` rebuild. It rebuilds the member cleanup and identity cutover triggers that reference `groups`. [`0028`](../../migrations/0028_directory_archive_audit.sql) records the source on directory-driven membership, manager and invite cleanup audit entries; it also attributes archive membership removals to the directory source for bound groups.
 
 ### 2. Configuration
 
-#### 2.1 Provider settings (`AUTH_PROVIDERS` in `src/provider-settings.ts`)
+Enable `directorySync` on a regular OIDC provider (default `false`, not allowed with `bootstrapAdmin` or `workspaceAdmins`). Remove `groupsClaim`; the strict provider schema rejects it. For each enabled provider set `DIRECTORY_<ID>_TOKEN`, with optional `DIRECTORY_<ID>_TOKEN_PREVIOUS` during rotation. The secret ID uppercases the provider ID and replaces non-alphanumeric characters with underscores. Each configured token must use bearer-token syntax and contain at least 32 ASCII characters. A token cannot be shared across directory sources, including across current and previous slots.
 
-- **Removed:** `groupsClaim` (strict schema rejects it).
-- **Added on `oidc` providers:** `directorySync: z.boolean().default(false)`.
-  - Allowed only on non-`bootstrapAdmin`, non-`workspaceAdmins` OIDC providers.
-  - When `directorySync: true`, startup validation requires Worker secret `DIRECTORY_<NORMALIZED_ID>_TOKEN` (minimum 32 UTF-8 bytes) and optionally reads `DIRECTORY_<NORMALIZED_ID>_TOKEN_PREVIOUS` (same minimum length if set), where `<NORMALIZED_ID>` uses the same normalization rule as `providerSecretName()` (`id.toUpperCase().replace(/[^A-Z0-9]/g, '_')`).
-
-#### 2.2 Instance settings (`src/settings.ts`)
-
-- **`GROUP_KINDS`** (optional JSON var, default `[]`):
-
-```ts
-z.array(
-  z.strictObject({
-    id: z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/),
-    label: z.strictObject({
-      en: z.string().trim().min(1).max(40),
-      fr: z.string().trim().min(1).max(40),
-    }),
-  }),
-).max(20) // unique `id` values
-```
-
-- Groups whose `kind` matches a configured entry display the localized label; groups with an unconfigured `kind` fall back to displaying the raw `kind` identifier; groups with `kind = null` appear under the default uncategorized / manual label.
-- **`ALLOW_MANUAL_GROUPS`** (optional boolean var `'true' | 'false'`, default `'true'`):
-  - When `'false'`, Manage UI hides manual group creation and `POST /groups` rejects creating manual groups (`403`). Existing manual groups remain inspectable, manageable, deletable, or eligible for `link`.
-
----
+`GROUP_KINDS` defines localized labels for up to 20 distinct kinds; it does not restrict which kinds the source may send. The UI uses a raw kind ID if no label is configured and a default label for a null kind. `ALLOW_MANUAL_GROUPS=false` hides manual creation and rejects `POST /groups` with `403`; it does not disable directory provisioning or management of existing groups. See [operator setup](../self-hosting.md#directory-sync).
 
 ### 3. Directory Sync HTTP API
 
-Mounted **only on the manage origin** under `/api/directory/:provider/*`. Requests on the read or short origin return `404`.
+The API is mounted on the manage origin under `/api/directory/:provider`. The read and short origins do not expose it. It accepts a source-specific `Authorization: Bearer <token>`; it does not use browser sessions, set cookies, or support cross-origin browser clients. Forge compares SHA-256 digests in constant time against the configured current token and, during rotation, the previous token. Requests never access documents, grants, bots or other sources' identities or bindings. Removing or changing the affiliation of an owned member can still revoke that member's credentials and incompatible memberships or management rights elsewhere in Forge.
 
-#### 3.1 Authentication, transport, and scoping
+Responses from the directory router are JSON with `Cache-Control: no-store`; errors have the form `{ "error": { "code": "…", "message": "…" } }`. Unknown or disabled sources get `404 not_found`. For an enabled source, the router checks the token before matching the endpoint: `401 unauthorized` includes `WWW-Authenticate: Bearer realm="forge-directory"`. After authentication, unmatched routes and missing target resources get `404 not_found`. A `PUT` requires `Content-Type: application/json` (`415 unsupported_media_type` otherwise), valid UTF-8 JSON with no unknown fields, and at most 256 KiB (`413 payload_too_large` otherwise). Invalid bodies, path keys or read query inputs get `400 invalid_input`; conflicts get `409` and unresolved references in replacement sets get `422`. Unexpected directory failures get `503 unavailable`.
 
-- Every request requires `Authorization: Bearer <token>`.
-- Token is compared in constant time (SHA-256 digest equality) against `DIRECTORY_<PROVIDER>_TOKEN` and, if configured, `DIRECTORY_<PROVIDER>_TOKEN_PREVIOUS`.
-- Unknown provider or provider with `directorySync: false` -> `404` (never leaks configuration).
-- Missing or invalid token -> `401` (`WWW-Authenticate: Bearer realm="forge-directory"`).
-- Responses are always `application/json; charset=utf-8` with `Cache-Control: no-store`.
-- `PUT` requests require `Content-Type: application/json` and are capped at **256 KiB** body size (`413` above limit).
-- No cookies are read or set; browser CORS is disabled (server-to-server only).
-- Strict source isolation: every read and write is unconditionally scoped to `:provider`. The API cannot access artefacts, artefact grants, share links, short links, manual groups (except via explicit admin `link`), bots, or entities belonging to any other provider.
+**Keys.** Send the actual case-sensitive provider ID in the path. Percent-encode each variable path segment separately; Forge decodes each segment once. A subject has 1–255 Unicode code points and an external ID has 1–256; both must be well-formed and contain no NUL. The external type starts with a lowercase ASCII letter or digit followed by up to 31 lowercase ASCII letters, digits, underscores or hyphens. `validDirectoryPathKey` adds a restriction to `validDirectoryKey`: `.` and `..` cannot be external IDs in the Directory API, including in membership replacement bodies. They are also reserved subjects in the Directory API and for OIDC on directory-enabled providers. A URL may normalize a dot segment before routing, even if it is percent-encoded; change these identifiers at the source. Existing stored dot IDs remain usable as references in MCP, but cannot be synced through this API. Manage's **Link to directory source** rejects CR and LF in an external ID. The API can create a new bound group with such an external ID, but it does not attach it to an existing manual group.
 
-#### 3.2 Error envelope
+#### Read endpoints
 
-All non-2xx responses use:
+Paths below are relative to `/api/directory/:provider`. All three reads accept optional `cursor` and `limit`. Omit unspecified query parameters rather than sending empty values. Unknown or repeated parameters and invalid cursors get `400`. Pass the opaque `nextCursor` with the same source, endpoint and filters; `null` ends the list. Pages read live data, not a snapshot.
 
-```json
-{ "error": { "code": "<machine_code>", "message": "<concise_reason>" } }
-```
+| GET path                                    | Filters and ordering                                                                                                 | Response                                                                                                                                                                                                  |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/members`                                  | `status`: `all` (default), `active`, `removed`; by subject; limit 100 (max 200)                                      | `{ members, nextCursor }`; each member has `memberId`, `subject`, `name`, `email`, `affiliation`, `status`, `role`. `all` also includes pending humans.                                                   |
+| `/groups`                                   | `status`: `all` (default), `active`, `archived`; optional exact `externalType`; by type then ID; limit 100 (max 200) | `{ groups, nextCursor }`; each group has `groupId`, `slug`, `name`, `kind`, `affiliation`, `status`, `binding`, `memberCount`. The count includes only active same-source humans of matching affiliation. |
+| `/groups/:externalType/:externalId/members` | By subject; limit 200 (max 500)                                                                                      | `{ subjects, nextCursor }` for active same-source humans of matching affiliation; an archived group returns an empty list.                                                                                |
 
-Standard error codes: `unauthorized` (`401`), `not_found` (`404`), `invalid_input` (`400`), `payload_too_large` (`413`), `unprocessable` (`422`), `conflict` (`409`).
+A directory group `binding` is `{ source, externalType, externalId, lastSyncedAt }`.
 
-#### 3.3 Endpoints
+#### Write endpoints
 
-All `PUT` endpoints are **idempotent**.
+The four `PUT` operations set the requested state, not deltas. Repeating a write does not create duplicate members, groups or memberships; it can update timestamps or append audit entries. Upserts return `201` on creation and `200` otherwise; replacements return `200` on success.
 
-| Method & Path                                                                          | Purpose                                                                                                                                                                                                                                                                     |
-| -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /api/directory/:provider/members?cursor=&limit=&status=`                          | Paginated list of human members bound to `:provider` (default `limit=100`, max `200`, ordered by `subject` ASC). `status` filter: `active`, `removed`, or `all` (default `all`). Returns `{ members: [...], nextCursor: string \| null }`.                                  |
-| `PUT /api/directory/:provider/members/:subject`                                        | Pre-provision or update a member of `:provider`.                                                                                                                                                                                                                            |
-| `GET /api/directory/:provider/groups?cursor=&limit=&externalType=&status=`             | Paginated list of groups bound to `:provider` (default `limit=100`, max `200`, ordered by `(external_type, external_id)` ASC). Returns `{ groups: [...], nextCursor: string \| null }` including current member `subjects` count (or paginated via group members endpoint). |
-| `GET /api/directory/:provider/groups/:externalType/:externalId/members?cursor=&limit=` | Paginated list of member `subjects` in the bound group (default `limit=200`, max `500`, ordered by `subject` ASC).                                                                                                                                                          |
-| `PUT /api/directory/:provider/groups/:externalType/:externalId`                        | Create, update, archive, or reactivate a bound group.                                                                                                                                                                                                                       |
-| `PUT /api/directory/:provider/groups/:externalType/:externalId/members`                | Atomically replace the complete member set of one active bound group.                                                                                                                                                                                                       |
-| `PUT /api/directory/:provider/members/:subject/groups`                                 | Atomically replace the complete set of `:provider`-bound groups for one active member.                                                                                                                                                                                      |
+**`PUT /members/:subject`** accepts `name` (trimmed, 1–100 Unicode code points, no NUL), `affiliation` (`internal` or `external`), and `status` (`active` or `removed`). `email` is an optional nullable address used as metadata, never to match accounts; omitting it clears the member email. Optional `role: "member"` does not demote an active admin. `role: "admin"` returns `409 admin_not_allowed`.
 
-#### 3.4 Endpoint contracts & invariants
+- A new active subject gets a human member with no creator, a non-admin role (internal publisher or external viewer) and an identity with `last_login_at = 0`. A never-seen removed subject creates nothing and returns `{ memberId: null, subject, status: "removed", created: false }`. A retired subject returns `409 identity_retired`.
+- A request to make an admin external returns `409 admin_cannot_be_external` and revokes an active admin's credentials without changing the role or affiliation. A request to remove the last active admin returns `409 last_admin_protected` without removing the admin. These checks are in D1, not a client preflight.
+- Removal advances the member's generation, revokes sessions, OAuth access and API tokens, clears memberships and management rights, and invalidates unused invitations they created. Activating a pending or removed member gives a non-admin role; it does not restore credentials. An affiliation change cleans up incompatible memberships and management rights, and a change to external revokes personal API tokens.
+- A regular response is `{ memberId, subject, name, affiliation, status, role, created }`, with `role` reported as `member` or `admin`.
 
-##### `PUT /api/directory/:provider/members/:subject`
+**`PUT /groups/:externalType/:externalId`** accepts `name` (same limit as member names), `affiliation`, optional nullable `kind` (defaults to null), optional `status` (defaults to `active`), and optional `slugHint`. Only creation uses a valid slug hint; otherwise Forge derives a slug from kind and name (fallback `group`). Slugs are limited to 64 characters. To resolve collisions Forge tries numbered suffixes through `-100`, then a random six-character suffix. Upserts never alter the slug of an existing group. An affiliation change is rejected as `409 affiliation_immutable`.
 
-Request body:
+- Creating an active group inserts the group and binding atomically. Archiving an unknown binding creates nothing and returns `{ archived: true, created: false }`.
+- Archiving an existing group clears its memberships without deleting grants. Reactivation keeps the group ID and slug but does not restore memberships; send a replacement set to restore intended access.
+- A regular response is `{ groupId, slug, name, kind, affiliation, status, binding, created }`.
 
-```json
-{
-  "name": "Ada Lovelace",
-  "email": "ada@example.com",
-  "affiliation": "internal",
-  "status": "active"
-}
-```
+**`PUT /groups/:externalType/:externalId/members`** replaces the entire membership set of an active group with `{"subjects":["subject-42"]}`. It returns `{ groupId, slug, added, removed, total }`. Missing target group: `404 not_found`; archived group: `409 group_archived`; unknown, inactive or different-source subject: `422 unprocessable`; affiliation mismatch: `409 affiliation_mismatch`.
 
-- `subject`: path param, 1–255 non-empty UTF-8 characters (URL-decoded once).
-- `name`: required trimmed string, 1–100 chars.
-- `email`: optional nullable email string (informational only; **never** used to match or link identities).
-- `affiliation`: `'internal' | 'external'`.
-- `status`: `'active' | 'removed'`.
-- Behavior:
-  - **Retired subject** (present in `identity_cutovers.source_provider/source_subject`) -> `409 conflict` (`identity_retired`).
-  - **New subject with `status: 'active'`** -> creates `members` (`kind='human'`, `role='publisher'` if internal else `'viewer'`, `created_by=NULL`) + `identities` (`last_login_at=0`). Returns `201`.
-  - **New subject with `status: 'removed'`** -> idempotent no-op returning `200` (does not create a phantom row).
-  - **Existing member**:
-    - Never promotes a member to `admin` and never demotes an `admin` role directly (except via `status: 'removed'` below).
-    - If the target has role `admin` and `affiliation === 'external'` -> **refuse `409 conflict` (`admin_cannot_be_external`)**. Revoke active admins' credentials, consistent with `denyExternalAdmin`; removal has already revoked a removed admin's credentials.
-    - If `status: 'removed'`:
-      - If target is the **last active admin** -> **`409 conflict` (`last_admin_protected`)**; makes no state change.
-      - Otherwise (including when target is an `admin` and at least one other active `admin` exists) -> runs atomic removal in D1: sets `status='removed'`, `removed_at=now`, `generation++`, revokes all sessions, OAuth grants, API tokens, removes all group memberships & group manager rows, and revokes unused invitations created by the member.
-    - If `status: 'active'` on a previously `removed` or `pending` member -> reinstates/activates with the supplied `name` and `affiliation` and a non-admin role (credentials remain revoked; member signs in fresh). The directory cannot restore active admin rights.
-    - If `affiliation` changes (`internal <-> external`) -> triggers existing `clean_member_groups` and `revoke_viewer_tokens` cleanup atomically.
-- Response (`200` / `201`): `{ memberId, subject, name, affiliation, status, role: 'admin' | 'member', created: boolean }`.
+**`PUT /members/:subject/groups`** replaces the entire set of this source's bound groups for an active member with `{"groups":[{"externalType":"team","externalId":"team-42"}]}`. Manual memberships and memberships outside the source's bindings are untouched. It returns `{ memberId, subject, added, removed, total }`. Missing member: `404 not_found`; inactive member or unknown binding: `422 unprocessable`; archived group or affiliation mismatch: `409 group_archived` or `409 affiliation_mismatch`.
 
-##### `PUT /api/directory/:provider/groups/:externalType/:externalId`
+Both replacement endpoints accept up to 5,000 entries before deduplication, and an empty array clears the addressed set. Validate and replace atomically: a refused set leaves membership unchanged. The limit applies to the whole set; sending successive chunks to the same endpoint replaces, rather than appends to, the previous chunk. Successful replacements record a `group.sync` event and update the sync timestamp for the addressed group or the groups in the requested member set.
 
-Request body:
+### 4. OIDC sign-in and admission
 
-```json
-{
-  "name": "Engineering",
-  "kind": "unit",
-  "affiliation": "internal",
-  "slugHint": "unit-engineering",
-  "status": "active"
-}
-```
+OIDC does not synchronize groups. A pre-provisioned active member signs in with the same provider and subject and does not need an invitation. Successful sign-in updates the identity's verified email metadata and `last_login_at`. On a directory-enabled provider, OIDC does not overwrite the affiliation of an active member, but a verified external declaration for an admin still denies sign-in or revalidation and revokes credentials. Required claims and configured back-channel logout continue to apply.
 
-- `externalType`: `^[a-z0-9][a-z0-9_-]{0,31}$`.
-- `externalId`: 1–256 non-empty chars (URL-decoded once).
-- `name`: required trimmed string, 1–100 chars.
-- `kind`: optional nullable `^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$`.
-- `affiliation`: `'internal' | 'external'`.
-- `slugHint`: optional valid slug candidate used **only on creation**; ignored on updates.
-- `status`: `'active' | 'archived'` (default `'active'`).
-- Behavior:
-  - **New binding**:
-    - If `status: 'archived'` -> idempotent no-op returning `200` (`archived: true, created: false`), no empty archived row created.
-    - Derives human `slug` from `slugHint` (if provided and valid) else slugified `${kind ? kind + '-' : ''}${name}` (fallback `group`), truncated to 64 chars, deduplicated atomically with `-2`, `-3`, … suffixes on collision (bounded retry loop; falls back to random 6-char suffix if sequential suffixes saturate).
-    - Inserts `groups` (`created_by = NULL`, `provider = :provider`) + `group_bindings` in one D1 transaction. Returns `201`.
-  - **Existing binding**:
-    - If `affiliation !== existing.affiliation` -> **`409 conflict` (`affiliation_immutable`)**.
-    - Updates `groups.name`, `groups.kind`, `groups.status`, and `group_bindings.last_synced_at`. **Never changes `groups.slug`**.
-    - Transition `active -> archived`: DB trigger atomically empties `group_members` and audits removals; `artefact_grants` remain untouched for audit history.
-    - Transition `archived -> active`: reactivates the same `group_id` and `slug` idempotently.
-- Response (`200` / `201`): `{ groupId, slug, name, kind, affiliation, status, binding: { source, externalType, externalId, lastSyncedAt }, created: boolean }`.
+`autoJoin` remains an optional fallback for a new subject that arrives before the first sync. It uses the OIDC affiliation declaration (or internal if no `internal` rule is configured) and the normal claims and admission checks. It does not reactivate a removed member. Only explicit directory activation or admin reinstatement can do that.
 
-##### `PUT /api/directory/:provider/groups/:externalType/:externalId/members`
+The legacy `ADMIN_EMAILS` rule can bootstrap an already active internal member on their first verified OIDC sign-in (`last_login_at = 0`) when their verified address is listed, the provider has not declared them external, the member has no recorded identity cutover, and D1 has neither an active admin nor a `member.bootstrap` event. Sign-in records the promotion and audit event atomically; later logins cannot reuse the rule.
 
-Request body:
+### 5. Manage UI
 
-```json
-{ "subjects": ["user_1", "user_2"] }
-```
+**Groups** filters by kind, affiliation and status, and shows the directory source and binding on the detail page. Catalogue and access pickers organize eligible groups by kind. Existing archived grants remain visible with an archived badge but cannot be added or changed to grant access. A provider-owned group is read-only except for admin **Edit slug** and **Unlink from source**; it cannot be deleted directly, including legacy provider-owned groups without a binding.
 
-- `subjects`: array of unique subject strings (deduplicated; capped at 5,000 per request; if a group exceeds 5,000 members, document batching or raise cap if needed — D1 batching executes in chunks of ≤100 parameters per statement).
-- Behavior:
-  - Missing binding -> `404 not_found`.
-  - Bound group has `status = 'archived'` -> **`409 conflict` (`group_archived`)**.
-  - Any `subject` not found in `identities(provider = :provider)` or whose member is not `status = 'active'` -> **`422 unprocessable`** listing unknown/inactive subjects (no partial write).
-  - Any resolved member whose `affiliation !== group.affiliation` -> **`409 conflict` (`affiliation_mismatch`)** listing mismatched subjects (no partial write).
-  - Otherwise computes diff (`added`, `removed`), applies inserts/deletes in `group_members` (`added_by = NULL`), updates `group_bindings.last_synced_at`, and writes one `group.sync` audit entry.
-- Response (`200`): `{ groupId, slug, added: number, removed: number, total: number }`.
+An admin can **Link to directory source** from a manual group's detail. A duplicate binding is refused (`409`). Linking clears existing members and managers and revokes unused group invitations in the same change; unlinking clears memberships and detaches the binding and provider. Both preserve the group ID, slug and existing grants. Review the intended directory membership and grants before re-populating the group. Editing the slug preserves the binding and grants. Binding changes and slug edits are audited.
 
-##### `PUT /api/directory/:provider/members/:subject/groups`
+### 6. MCP
 
-Request body:
+Internal members can call `list_groups` with `query`, `kind`, `status`, `source`, `externalType`, `externalId` and `cursor`; the default status is `active`. The response lists `slug`, `name`, `kind`, `affiliation`, `status`, `synced` and `binding`. The MCP binding contains the source, external type and external ID. Any group without a binding, including a legacy provider-owned group, returns `synced: false` and `binding: null`.
 
-```json
-{
-  "groups": [{ "externalType": "unit", "externalId": "u_42" }]
-}
-```
+`publish` (`audience.groups`) and `set_audience` (`groups`) accept either `{ group, access }` by slug or `{ externalGroup: { source, externalType, externalId }, access }` by binding. Forge resolves the selectors against current D1 state before writing and rejects unknown targets, duplicate targets (including mixed selectors for the same group), new or changed archived grants, and access above Reader for an external group. `set_audience` and a Manager's `get_artefact` report group grants with kind, status and binding metadata. `publish` reports the entry URL and revision; use `get_artefact` to inspect the resulting audience. See the [MCP guide](../mcp.md).
 
-- Replaces all `:provider`-bound group memberships for one active member in a single atomic operation (manual groups and groups from other providers are untouched).
-- Validates: member exists and is `active` (`404`/`422`), every referenced binding exists under `:provider` (`422`), every referenced group is `active` (`409 group_archived`), and matches `member.affiliation` (`409 affiliation_mismatch`).
-- Response (`200`): `{ memberId, subject, added: number, removed: number, total: number }`.
+### 7. Rollout and rollback limits
 
----
+Apply `0027` and `0028` before activating the directory-aware Worker. Remove `groupsClaim` from the new Worker configuration. Existing groups, grants and memberships survive migration but no longer reconcile at login. Wait for rollout to complete and review inherited memberships before relying on them or enabling directory writes. Follow the [security rollback limits](../security.md#audiences-and-rollback) before returning traffic to a previous Worker or restoring the database.
 
-### 4. OIDC Sign-In & Admission Interaction
-
-- Remove `groupsClaim` parsing and group synchronization during sign-in and revalidation. Keep affiliation application when an OIDC provider declares `internal: { domains }` or `internal: { claim }`.
-- **Pre-provisioned member sign-in:** when `(provider, subject)` already exists in `identities` (with `last_login_at = 0` from Directory API), OIDC sign-in updates `email`, `email_verified`, `last_login_at`, and creates a session directly without consuming an invite.
-- **First-admin bootstrap guard (`ADMIN_EMAILS`):** if an operator runs Directory Sync before the first human administrator signs in, `ADMIN_EMAILS` may promote an existing pre-provisioned active internal member on their very first verified-email OIDC sign-in (`last_login_at = 0`, `affiliation = 'internal'`, `email_verified = 1`, `status = 'active'`) **only** while the instance has zero active admins and zero `member.bootstrap` events in `audit_log`. Once bootstrapped (or once `last_login_at > 0`), `ADMIN_EMAILS` never promotes again.
-- **First-login race safety net:** if a brand-new `(provider, subject)` signs in before the Directory push lands and the provider sets `autoJoin: true`, OIDC admits them as `active` with the affiliation declared by `internal` (or `internal` if no rule is set). Subsequent Directory API calls take authority over `name`, `affiliation`, `status`, and groups.
-- **Removed member protection:** a member set to `status = 'removed'` (by admin or Directory API) is **never** re-admitted by OIDC `autoJoin` or bootstrap; only an admin reinstatement or a Directory API `PUT /members/:subject` with `status: 'active'` restores access.
-- **Affiliation precedence:** on providers with `directorySync: true`, OIDC revalidation still checks `requireClaims` and `backchannel-logout` still ends sessions/grants, while `internal: { claim }` continues to guard against `external` admins (`denyExternalAdmin`). Once Directory API is active, the external app keeps the OIDC `internal` claim consistent with the Directory API `affiliation`.
-
----
-
-### 5. Manage UI Contract
-
-- **Catalogue & Groups filtering by `kind`:**
-  - `/groups`: displays `kind` badge (localized via `GROUP_KINDS`), `affiliation`, source badge (`Manual` or provider label), `status` (`Archived` tab/filter collapsed or toggled separately from active groups), and member count. Filterable by `kind`, `affiliation`, and `status`.
-  - Artefact access editor (`/artefacts/:slug`) and catalogue group filter (`/artefacts`): group pickers group or tag options by `kind` and exclude `archived` groups from adding new grants.
-  - On an artefact that retains a historical grant to an `archived` group: render it with an explicit "Archived · no active access" badge and a remove action; submitting an updated grant list without it drops the row, and submitting a new grant targeting an `archived` group is rejected (`400`).
-- **Synced group detail (`/groups/:slug`):**
-  - Displays binding metadata (`source`, `externalType`, `externalId`, `lastSyncedAt`), `kind`, `status`, and read-only member list.
-  - No manual add/remove member controls, no group invitations, no `group_managers`, and **no direct `delete`** (refused in Core for any group with `provider IS NOT NULL`; a bound group must be archived by its directory source or unlinked first so `artefact_grants` cannot be accidentally cascade-deleted).
-  - Admin controls on synced group:
-    - **Edit slug** (validates slug uniqueness & format, preserves `id`, `group_bindings`, `artefact_grants`, audits `group.rekey`).
-    - **Unlink** (requires explicit confirmation): detaches `group_bindings`, sets `groups.provider = NULL`, **empties `group_members` fail-closed**, preserves `artefact_grants` and `slug`, audits `group.unlink`.
-- **Manual group detail (`/groups/:slug`):**
-  - Unchanged member/manager/invite workflows.
-  - When at least one OIDC provider has `directorySync: true`, admin sees a **Link to directory source** action (`source`, `externalType`, `externalId`):
-    - Rejects if `(source, externalType, externalId)` is already bound (`409`).
-    - Attaches `group_bindings`, sets `groups.provider = source`, revokes all unused group invitations targeting the group, removes all `group_managers` on the group, preserves `id`, `slug`, and `artefact_grants`, and audits `group.link`.
-    - Existing manual `group_members` are cleared on `link` (or replaced on the next directory sync — **clearing immediately on `link` is fail-closed** so unverified manual members do not linger if the first sync is delayed; document clearly in confirmation prompt).
-- **Manual group creation guard (`ALLOW_MANUAL_GROUPS=false`):**
-  - Hides the "New group" form on `/groups` and refuses manual group creation requests with `403`.
-- **Bilingual copy:** all new UI labels, badges, confirmations, and errors ship in both English and French (`src/i18n.ts` / dedicated i18n module to stay under the 300-line file cap).
-
----
-
-### 6. MCP Surface Contract
-
-- **`list_groups`** (internal members only):
-  - Inputs: `query?` (max 100), `kind?` (slug pattern), `status?` (`'active' | 'archived' | 'all'`, default `'active'`), `source?`, `externalType?`, `externalId?`, `cursor?`.
-  - Each returned group item:
-
-    ```json
-    {
-      "slug": "unit-engineering",
-      "name": "Engineering",
-      "kind": "unit",
-      "affiliation": "internal",
-      "status": "active",
-      "synced": true,
-      "binding": {
-        "source": "company-idp",
-        "externalType": "unit",
-        "externalId": "u_42"
-      }
-    }
-    ```
-
-    (`binding: null` and `synced: false` for manual groups.)
-- **`publish` (`audience.groups`) & `set_audience` (`groups`)**:
-  - Each group grant entry is a strict union:
-    - `{ group: string, access: 'reader' | 'editor' | 'manager' }`, **or**
-    - `{ externalGroup: { source: string, externalType: string, externalId: string }, access: 'reader' | 'editor' | 'manager' }`.
-  - Resolution runs inside the same Core D1 transaction.
-  - Duplicate resolution to the same `group_id` (even if specified once by `group` and once by `externalGroup`) is rejected as `invalid_input`.
-  - Unknown slug or unknown binding -> `invalid_input`.
-  - Target group with `status = 'archived'` -> `invalid_input` (`cannot grant access to an archived group`).
-  - Target group with `affiliation = 'external'` and `access !== 'reader'` -> `invalid_input` (unchanged).
-  - Returned grants include `group` (slug), `name`, `affiliation`, `kind`, `status`, `access`, and `binding` (when synced).
-- **`get_artefact` (Managers)**: returned `groups` grants include `kind`, `status`, and `binding` so agents can inspect archived grants and external bindings without extra round trips.
-
----
-
-### 7. Security Invariants & Rollout/Rollback Limits
-
-1. **No privilege escalation via Directory API:** the API cannot create, promote, or nominate `admin` members, cannot set an admin's affiliation to `external`, and cannot remove the last active admin (`409`).
-2. **Strict source isolation:** a bearer token for provider `A` can only observe or mutate members bound to `A` and groups bound to `A`.
-3. **No email-based identity matching:** all member operations address immutable `(provider, subject)`.
-4. **Fail-closed transitions:** `archived` group, `unlink`, `link`, and member `removed` immediately drop memberships in D1; member `removed` atomically revokes sessions, OAuth grants, API tokens, and advances `generation`.
-5. **Constant-time secret verification:** directory tokens are hashed with SHA-256 and compared with `crypto.subtle.timingSafeEqual`.
-6. **Rollout & rollback window:**
-   - Apply `0027_directory_sync.sql` before deploying the new Worker. Existing groups keep `provider`, `slug`, `name`, `affiliation`, and all grants/memberships; the previous Worker can still use the schema during rollout. Remove `groupsClaim` from the new Worker configuration. Review preserved memberships before serving traffic: OIDC no longer reconciles them.
-   - Do not roll back to a Worker older than `0027` once `archived` groups or directory-created groups (`created_by IS NULL`) exist: an older Worker ignores `groups.status` and would allow adding new grants to archived groups.
-
----
-
-### 8. Acceptance Criteria (extending `docs/spec.md` §16)
-
-- **C29 (Directory API members & revocation):** A provider with `directorySync: true` authenticates with `DIRECTORY_<ID>_TOKEN` (and seamlessly rotates via `_PREVIOUS`), pre-provisions internal and external members by `(provider, subject)` before first login, updates names/affiliations, and removes a member — immediately invalidating their browser session, MCP OAuth grant, personal API tokens, and group memberships on the next request. Attempting to create/promote an admin, turn an admin external, or remove the last active admin is refused (`409`).
-- **C30 (Directory API groups, bindings & fail-closed archive):** Upserting a bound group creates a stable human slug (deduplicated on collision) and stores `(source_id, external_type, external_id)` with `kind`. Renaming in the source updates `name` without changing `slug`. Changing `affiliation` is refused (`409`). Replacing memberships via either group or member endpoint rejects unknown/inactive subjects (`422`) and affiliation mismatches (`409`) without partial writes. Archiving a group immediately empties its memberships, preserves `artefact_grants` for audit, blocks new grants (`400`/`invalid_input`), and reactivates cleanly on a subsequent active upsert.
-- **C31 (OIDC clean cutover, bootstrap & first-login safety net):** Configuring `groupsClaim` fails startup validation. Pre-provisioned members sign in over OIDC without consuming invites; on a fresh instance with zero active admins and no prior `member.bootstrap`, `ADMIN_EMAILS` promotes a pre-provisioned active internal member on their first verified-email login (`last_login_at = 0`). A new user signing in via OIDC with `autoJoin: true` before the initial directory push is admitted with declared affiliation; a member marked `removed` by the Directory API is never re-admitted by OIDC.
-- **C32 (Manage UI: `kind`, `link`/`unlink`, slug edit, `ALLOW_MANUAL_GROUPS`):** Manage filters groups and pickers by `GROUP_KINDS` in EN and FR, displays archived grants with a badge while blocking new grants to archived groups, locks synced group members/name/status read-only and refuses direct `delete` on bound groups, lets admins edit a synced group's slug, `link` a manual group to a binding (revoking manual invites/managers and clearing unverified members while keeping grants), `unlink` fail-closed, and disables manual creation when `ALLOW_MANUAL_GROUPS=false`.
-- **C33 (MCP external group resolution):** `list_groups` filters by `kind`, `status`, and external binding metadata. `publish` and `set_audience` accept either `group` (slug) or `externalGroup` (`{ source, externalType, externalId }`), reject archived groups and duplicate targets, and return `kind`, `status`, and `binding` in audience responses.
-
----
-
-## Delivery Slicing Plan (`unkill-forge`)
-
-Each slice stays at or below Tier L, respects the 300-line source cap (`bun run check:file-length`), keeps migrations append-only (`bun run check:migrations`), and ships with focused `workerd` tests and coverage floors.
-
-| Slice                                                                    | Scope                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | Tier                         | Depends on | Key files & verification                                                                                                                                                                                                                           |
-| ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **F1 — Schema, Core Group Bindings, ADR & Cutover**                      | Ship `docs/adr/0001-directory-sync-and-group-bindings.md` + `migrations/0027_directory_sync.sql` (D1-safe rebuild + `group_bindings` + triggers); remove `groupsClaim` & claim-based group sync; add `directorySync`, `GROUP_KINDS`, `ALLOW_MANUAL_GROUPS` in config/settings; allow one-time `ADMIN_EMAILS` bootstrap on pre-provisioned `last_login_at = 0` internal member; refuse direct `delete` on bound groups; core modules `src/core/directory-members.ts`, `src/core/directory-groups.ts`, `src/core/group-bindings.ts`; update `artefact-grants.ts` to block grants to `archived` groups. | **L** (migration + ACL/auth) | —          | Migration round-trip test proving 0 lost rows on `artefact_grants`/`group_members`/`group_managers`/`invite_groups`; unit/workerd tests for C31 core invariants + triggers; `check:migrations`, `check:file-length`, `typecheck`, `test:coverage`. |
-| **F2 — Directory Sync HTTP API**                                         | Constant-time token auth (`DIRECTORY_<ID>_TOKEN` + `_PREVIOUS`); route module `src/manage/directory/` mounted on manage origin only; all 7 `GET`/`PUT` endpoints with Zod validation, body-size limits, pagination, error envelope, and audit logging.                                                                                                                                                                                                                                                                                                                                               | **L** (auth + ACL surface)   | F1         | Full HTTP workerd suite covering C29 & C30 (auth, rotation, cross-source isolation, pre-provisioning, immediate MCP/token/session revocation, last-admin `409`, affiliation immutability, archive/reactivate, pagination diff).                    |
-| **F3 — Manage UI (`kind`, `link`/`unlink`, slug edit, archived badges)** | `GROUP_KINDS` filtering on `/groups`, `/artefacts`, and artefact access editor; read-only synced group detail with binding metadata, slug editor, and `unlink`; `link` workflow on manual groups; `ALLOW_MANUAL_GROUPS=false` enforcement; EN/FR copy in i18n.                                                                                                                                                                                                                                                                                                                                       | **M**                        | F1         | `test/synced-groups-ui.test.ts` rewrite + new Manage UI tests for C32 (both EN & FR, CSRF/origin checks, stale form ID binding); visual regression check (`test:visual`).                                                                          |
-| **F4 — MCP External Group Resolution**                                   | Extend `list_groups` inputs/output (`kind`, `status`, `binding`, filters); extend `publish`, `set_audience`, and `get_artefact` for `externalGroup` union resolution and archived-group rejection; update `src/manage/mcp/instructions.ts` if needed.                                                                                                                                                                                                                                                                                                                                                | **M**                        | F1         | MCP workerd tests covering C33 (slug vs `externalGroup`, duplicate detection, archived rejection, external-group `editor` refusal, pagination).                                                                                                    |
-| **F5 — Docs & Public Guides Cutover**                                    | Update `docs/spec.md` (replace `groupsClaim`, document Directory API & C29–C33), `docs/architecture.md`, `docs/security.md`, `docs/mcp.md`, `docs/self-hosting.md` (Directory Sync setup, secret rotation, `GROUP_KINDS`, `ALLOW_MANUAL_GROUPS`), and `CHANGELOG.md`; mark this ADR `accepted`.                                                                                                                                                                                                                                                                                                      | **S** (docs only)            | F2, F3, F4 | `lint`, `knip`, verify public-safety (zero private names/hosts) and doc cross-links.                                                                                                                                                               |
+Acceptance criteria [C29–C33](../spec.md#16-acceptance-criteria) cover provisioning and revocation, group transitions, OIDC admission, Manage and MCP.

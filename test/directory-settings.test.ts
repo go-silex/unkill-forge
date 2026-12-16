@@ -56,28 +56,55 @@ describe('directory settings', () => {
     ).toBe(false)
   })
 
-  it('requires current and optional previous values of at least 32 UTF-8 bytes without logging them', () => {
+  it('requires transportable current and previous bearer values without logging them', () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const tooShort = 'é'.repeat(15)
+    const primary = 'a'.repeat(32)
+    const previous = 'b'.repeat(32)
     try {
       expect(instanceConfiguration(runtime())).toBeNull()
-      expect(instanceConfiguration(runtime({ DIRECTORY_TEAM_ONE_TOKEN: tooShort }))).toBeNull()
-      expect(
-        instanceConfiguration(
-          runtime({ DIRECTORY_TEAM_ONE_TOKEN: 'é'.repeat(16), DIRECTORY_TEAM_ONE_TOKEN_PREVIOUS: tooShort }),
-        ),
-      ).toBeNull()
+      for (const invalid of ['a'.repeat(31), `has space ${primary}`, `comma,${primary}`, 'é'.repeat(32)]) {
+        expect(instanceConfiguration(runtime({ DIRECTORY_TEAM_ONE_TOKEN: invalid }))).toBeNull()
+        expect(
+          instanceConfiguration(
+            runtime({ DIRECTORY_TEAM_ONE_TOKEN: primary, DIRECTORY_TEAM_ONE_TOKEN_PREVIOUS: invalid }),
+          ),
+        ).toBeNull()
+        expect(JSON.stringify(log.mock.calls)).not.toContain(invalid)
+      }
       const config = instanceConfiguration(
-        runtime({
-          DIRECTORY_TEAM_ONE_TOKEN: 'é'.repeat(16),
-          DIRECTORY_TEAM_ONE_TOKEN_PREVIOUS: 'a'.repeat(32),
-        }),
+        runtime({ DIRECTORY_TEAM_ONE_TOKEN: primary, DIRECTORY_TEAM_ONE_TOKEN_PREVIOUS: previous }),
       )
       expect(config?.default.providers[0]).toMatchObject({
-        directoryToken: 'é'.repeat(16),
-        directoryTokenPrevious: 'a'.repeat(32),
+        directoryToken: primary,
+        directoryTokenPrevious: previous,
       })
-      expect(JSON.stringify(log.mock.calls)).not.toContain(tooShort)
+    } finally {
+      log.mockRestore()
+    }
+  })
+
+  it('rejects a previous token shared with another provider without logging the secret', () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const duplicated = 'shared-secret-fixture'.repeat(2)
+    try {
+      expect(
+        instanceConfiguration(
+          runtime({
+            AUTH_PROVIDERS: JSON.stringify([
+              { ...oidc, directorySync: true },
+              { ...oidc, id: 'team-two', directorySync: true },
+            ]),
+            AUTH_TEAM_TWO_CLIENT_SECRET: 'test',
+            DIRECTORY_TEAM_ONE_TOKEN: 'a'.repeat(32),
+            DIRECTORY_TEAM_ONE_TOKEN_PREVIOUS: duplicated,
+            DIRECTORY_TEAM_TWO_TOKEN: duplicated,
+          }),
+        ),
+      ).toBeNull()
+      expect(log).toHaveBeenCalledWith('Invalid Forge configuration', [
+        'DIRECTORY_TEAM_TWO_TOKEN: directory secrets must not be shared across providers',
+      ])
+      expect(JSON.stringify(log.mock.calls)).not.toContain(duplicated)
     } finally {
       log.mockRestore()
     }

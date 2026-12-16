@@ -111,10 +111,10 @@ test('a retained tag can be cleared without conflicting with a family', async ({
   expect(params(page).getAll('facet')).toEqual(['client-beta'])
 })
 
-test('an administrator creates a manual group without selecting a sign-in provider', async ({
+test('an administrator creates a manual group and combines filters across statuses', async ({
   page,
   forge,
-}) => {
+}, testInfo) => {
   forge.mode('default')
   await page.goto(`${manage}/groups`)
   const create = page.locator('.forge-action:has(button[value="create"])')
@@ -125,7 +125,25 @@ test('an administrator creates a manual group without selecting a sign-in provid
   await create.locator('input[name="slug"]').fill('document-review')
   await create.locator('select[name="affiliation"]').selectOption('internal')
   await create.locator('button[value="create"]').click()
-  await expect(page.getByRole('link', { name: 'Document review' })).toBeVisible()
+  const group = page.getByRole('link', { name: 'Document review' })
+  await expect(group).toBeVisible()
+  const french = testInfo.project.use.locale === 'fr-FR'
+  const filters = page.getByRole('form', { name: french ? 'Filtres des groupes' : 'Group filters' })
+  const status = filters.getByRole('combobox', { name: french ? 'État' : 'Status' })
+  const apply = filters.getByRole('button', { name: french ? 'Appliquer les filtres' : 'Apply filters' })
+  await status.selectOption('archived')
+  await apply.click()
+  await expect(group).toHaveCount(0)
+  await status.selectOption('active')
+  await filters
+    .getByRole('combobox', { name: french ? 'Catégorie' : 'Kind' })
+    .selectOption({ label: french ? 'Sans catégorie' : 'Uncategorized' })
+  await apply.click()
+  await expect(group).toBeVisible()
+  expect(params(page).get('kind')).toBe('-')
+  await noOverflow(page)
+  await readyForCapture(page)
+  await page.screenshot({ path: testInfo.outputPath('group-filters.png') })
 })
 
 test('filters restart at the first page after membership changes', async ({ page, forge }) => {

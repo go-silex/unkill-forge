@@ -141,6 +141,7 @@ export async function startIdentitySession(db: D1Database, input: Admission): Pr
           flowCreatedAt,
           checkedAt: now,
           affiliation,
+          directorySync: input.directorySync,
           newMemberId: id,
         })),
     ...(input.autoJoin

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { directoryTokenPattern } from './directory-token'
 import type { Locale } from './i18n'
 import { directoryTokenSecretName } from './provider-settings'
 import type { ForcedScheme } from './scheme'
@@ -97,6 +98,7 @@ export function instanceConfiguration(env: Env): InstanceConfiguration | null {
     const value = parsed.data
     const errors: string[] = []
     const providers: Provider[] = []
+    const tokenOwners = new Map<string, string>()
     for (const provider of value.AUTH_PROVIDERS) {
       const key = providerSecretName(provider.id)
       const result = secret.safeParse(env[key])
@@ -109,13 +111,25 @@ export function instanceConfiguration(env: Env): InstanceConfiguration | null {
       if (provider.type === 'oidc' && provider.directorySync) {
         const prefix = directoryTokenSecretName(provider.id)
         const valid = (value: unknown): value is string =>
-          typeof value === 'string' && new TextEncoder().encode(value).byteLength >= 32
+          typeof value === 'string' && value.length >= 32 && directoryTokenPattern.test(value)
+        const tokenRequirement = 'expected a bearer token of at least 32 ASCII characters'
         if (valid(env[prefix])) directoryToken = env[prefix]
-        else errors.push(`${prefix}: required secret of at least 32 UTF-8 bytes`)
+        else errors.push(`${prefix}: ${tokenRequirement}`)
         const previous = `${prefix}_PREVIOUS`
         if (env[previous] !== undefined) {
           if (valid(env[previous])) directoryTokenPrevious = env[previous]
-          else errors.push(`${previous}: expected secret of at least 32 UTF-8 bytes`)
+          else errors.push(`${previous}: ${tokenRequirement}`)
+        }
+        // A bearer value shared by two providers cannot prove which provider sent it.
+        for (const [name, token] of [
+          [prefix, directoryToken],
+          [previous, directoryTokenPrevious],
+        ] as const) {
+          if (token === undefined) continue
+          const owner = tokenOwners.get(token)
+          if (owner !== undefined && owner !== provider.id)
+            errors.push(`${name}: directory secrets must not be shared across providers`)
+          else tokenOwners.set(token, provider.id)
         }
       }
       providers.push({ ...provider, clientSecret: result.data, directoryToken, directoryTokenPrevious })

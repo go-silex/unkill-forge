@@ -1000,7 +1000,7 @@ async function groupSearchContinuation(
   await groupChange(owner, baseline, 'add-member', { memberId: reader.id })
   const token = await issueToken(owner, 'Group search publisher')
   await publish(send, token, 'seed', 'Seed')
-  const grant = async (slug: string, group: string) => {
+  const grant = async (slug: string, group: { path: string; groupId: string }) => {
     const path = `/artefacts/${slug}`
     const document = await html(owner, path)
     await post(owner, path, {
@@ -1008,11 +1008,13 @@ async function groupSearchContinuation(
       artefactId: formValue(document, 'artefactId'),
       visibility: 'private',
       internalAccess: 'none',
-      groups: `${group} reader`,
+      groups: '',
+      groupChoice: `${group.path.split('/').at(-1)} ${group.groupId}`,
+      groupAccess: 'reader',
       grantSnapshot: formValue(document, 'grantSnapshot'),
     })
   }
-  await grant('seed', 'catalogue-baseline')
+  await grant('seed', baseline)
   await db.batch([
     db.prepare(`WITH RECURSIVE numbers(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM numbers WHERE n < 51)
       INSERT INTO artefacts (id, slug, title, visibility, internal_access, current_revision, created_by, created_at, updated_at)
@@ -1028,11 +1030,11 @@ async function groupSearchContinuation(
   ])
   const candidate = scenario === 'outside search' ? 'zz-051-other' : 'zz-051-score'
   await publish(send, token, candidate, scenario === 'outside search' ? 'A different item' : 'A score')
-  await grant(candidate, scenario === 'no grant' ? 'catalogue-baseline' : 'catalogue-added')
+  await grant(candidate, scenario === 'no grant' ? baseline : added)
   // The ungranted scenario must remain unreadable even though the reader has the baseline group.
   if (scenario === 'no grant') {
-    await createGroup(owner, 'catalogue-unrelated', 'Catalogue unrelated', 'internal')
-    await grant(candidate, 'catalogue-unrelated')
+    const unrelated = await createGroup(owner, 'catalogue-unrelated', 'Catalogue unrelated', 'internal')
+    await grant(candidate, unrelated)
   }
   await db
     .prepare(
@@ -2004,13 +2006,15 @@ it.each(['en', 'fr'] as const)(
     const entryPath = 'report/overview.html'
     const canonical = `${read}/a/${slug}/${entryPath}`
     await publish(send, token, slug, 'Quarterly report', 1, entry, entryPath)
-    await createGroup(owner, 'review-team', 'Review team')
+    const group = await createGroup(owner, 'review-team', 'Review team')
     const identity = { artefactId: await artefactId(owner) }
     await post(owner, detail, {
       action: 'access',
       visibility: 'private',
       internalAccess: 'reader',
-      groups: 'review-team reader',
+      groups: '',
+      groupChoice: `review-team ${group.groupId}`,
+      groupAccess: 'reader',
       grantSnapshot: formValue(await html(owner, detail), 'grantSnapshot'),
       ...identity,
     })

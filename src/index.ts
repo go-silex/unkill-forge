@@ -16,6 +16,8 @@ import { isDocumentNavigation } from './http'
 import { messages } from './i18n'
 import { languagePath, setLanguage, visitorLocale } from './language'
 import { manageError } from './manage/access'
+import { directoryFetch, directoryNotFound, isDirectoryPath } from './manage/directory'
+import { directoryError } from './manage/directory/responses'
 import { manageHandoff } from './manage/handoff'
 import { loginRoute } from './manage/login'
 import { oauthFetch } from './manage/oauth'
@@ -45,12 +47,21 @@ function manageVisitorConfig(request: Request, instance: InstanceConfiguration):
 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
-    const instance = instanceConfiguration(env)
-    if (!instance) return new Response('Forge is unavailable', { status: 503 })
-    const config = instance.default
     const url = new URL(request.url)
+    const directory = isDirectoryPath(url.pathname)
+    const instance = instanceConfiguration(env)
+    if (!instance)
+      return directory
+        ? directoryError(503, 'unavailable', 'Directory service unavailable')
+        : new Response('Forge is unavailable', { status: 503 })
+    const config = instance.default
     const host = request.headers.get('Host')
-    if (host !== null && host.toLowerCase() !== url.host) return new Response('Not found', { status: 404 })
+    if (host !== null && host.toLowerCase() !== url.host)
+      return directory ? directoryNotFound() : new Response('Not found', { status: 404 })
+    if (directory)
+      return url.origin === config.manageOrigin
+        ? directoryFetch(request, url, { config, env })
+        : directoryNotFound()
     // Theme assets and browser icon fallbacks are public on every configured origin.
     if (
       url.origin === config.readOrigin ||

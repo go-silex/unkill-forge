@@ -244,6 +244,7 @@ async function callback(
       flowCreatedAt: flow.createdAt,
       accessRequests,
       affiliation: identity.affiliation,
+      directorySync: provider.type === 'oidc' && provider.directorySync,
     })
     if (outcome === 'claim-denied')
       return loginError(runtime, 401, text.loginRequired, writeCookie(sessionCookie, '', 0))
@@ -266,6 +267,7 @@ async function callback(
   const cap = provider.sessionMaxHours * 3_600_000
   const member = await startIdentitySession(db, {
     ...identity,
+    directorySync: provider.type === 'oidc' && provider.directorySync,
     provider: provider.id,
     adminEmails: runtime.config.adminEmails,
     bootstrapAdmin: provider.type === 'oidc' && provider.bootstrapAdmin,
