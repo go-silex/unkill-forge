@@ -96,10 +96,7 @@ export function selectionTarget(room: LoadedRoom, range: Range) {
   const start = range.startContainer
   const host = start && start.nodeType === 1 ? start : start && start.parentElement
   const slide = host && room.model.slides.find((item) => item.el.contains(host))
-  const el = holder(range)
-  // A page's id ancestor, which also starts `element`, plays the slide's part for context.
-  const root = room.model.kind === 'page' && el ? idAncestor(el) : null
-  const stop = slide ? slide.el : root || room.doc.body
+  const stop = slide ? slide.el : room.doc.body
   const prefix = edgeText(range, true, stop)
   const suffix = edgeText(range, false, stop)
   if (prefix && collapse(prefix)) target.quote.prefix = prefix
@@ -108,6 +105,7 @@ export function selectionTarget(room: LoadedRoom, range: Range) {
     target.slide = { index: slide.index }
     if (slide.key) target.slide.key = slide.key
   }
+  const el = holder(range)
   if (el) target.element = { type: 'CssSelector', value: cssPath(el) }
   return target
 }
@@ -153,22 +151,10 @@ export function resolveTarget(room: LoadedRoom, target: unknown): Resolution {
     if (!exact) return { state: 'orphaned' }
     const prefix = typeof quote.prefix === 'string' ? quote.prefix : ''
     const suffix = typeof quote.suffix === 'string' ? quote.suffix : ''
-    // On a page, the id ancestor that starts `element` bounds the search and the context, as a slide does.
-    const root =
-      model.kind === 'page' && selector.charAt(0) === '#'
-        ? findElement(doc, selector.split(' > ')[0], null)
-        : undefined
-    if (root === null) return { state: 'orphaned' }
-    let range: Range | null
-    if (root) {
-      range = findExact(doc, element || root, exact, prefix, suffix, 'scope', root)
-      if (!range && element) range = findExact(doc, root, exact, prefix, suffix, 'document', root)
-    } else {
-      const designRoot = slide ? slide.el : doc.body
-      range = findExact(doc, scope, exact, prefix, suffix, 'scope', designRoot)
-      if (!range && scope !== doc.body)
-        range = findExact(doc, doc.body, exact, prefix, suffix, 'document', doc.body)
-    }
+    const designRoot = slide ? slide.el : doc.body
+    let range = findExact(doc, scope, exact, prefix, suffix, 'scope', designRoot)
+    if (!range && scope !== doc.body)
+      range = findExact(doc, doc.body, exact, prefix, suffix, 'document', doc.body)
     if (!range) return { state: 'orphaned' }
     const host =
       range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement
