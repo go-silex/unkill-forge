@@ -196,7 +196,8 @@ with an anonymous gallery visitor. Their full-page captures are evidence, not ne
 Keep the focused Worker and browser protocol tests; these journeys do not replace them.
 
 `bun run test:visual --examples` exercises the populated, gallery and first-publication demos,
-the reference themes, all four anonymous showcase appearances and the [static export](examples/showcase/README.md#static-demo).
+the reference themes, all four anonymous showcase appearances, the [static export](examples/showcase/README.md#static-demo)
+and comment anchors across revisions of the [example decks](examples/decks/README.md).
 It does not update the comparison images. To refresh the [README](README.md#inside-forge) on both widths,
 convert `test-results/story/<desktop|mobile>/{room,detail,catalogue}.png` and
 `test-results/showcase/editions/<desktop|mobile>/grid.png` (gallery) to lossless WebP in

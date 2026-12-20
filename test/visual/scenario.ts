@@ -268,6 +268,20 @@ export async function scenario() {
       internalAccess: 'none',
     })
   }
+  // The owner publishes one internal HTML entry, as an agent would through MCP.
+  let ownerToken: string | undefined
+  async function publish(slug: string, html: string, expectedRevision: number) {
+    ownerToken ??= await apiAccess(owner)
+    expect(
+      await forgeTools(send, ownerToken)('publish', {
+        slug,
+        mode: 'replace',
+        expectedRevision,
+        audience: { internalAccess: 'reader' },
+        files: [{ path: 'index.html', content: html }],
+      }),
+    ).toMatchObject({ revision: expectedRevision + 1, url: `${read}/a/${slug}/` })
+  }
 
   async function request(selected: Mode, url: URL, init: RequestInit): Promise<Response> {
     if (url.origin !== manage && url.origin !== read)
@@ -276,5 +290,5 @@ export async function scenario() {
     return (url.origin === manage ? member : visitor).request(url, init)
   }
 
-  return { seed, firstUse, confirmFirstPublish, withdraw, request }
+  return { seed, firstUse, confirmFirstPublish, withdraw, publish, request }
 }

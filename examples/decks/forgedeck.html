@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Survey debrief · ForgeDeck v1 with stable keys</title>
+<style>
+body{margin:0;font:18px/1.5 system-ui,sans-serif;background:#f6f4ef;color:#1d2a30}
+.slide{display:none;box-sizing:border-box;min-height:100vh;padding:6vh 8vw;flex-direction:column}
+.slide.active{display:flex}
+footer{margin-top:auto;color:#55646b;font-size:15px}
+</style>
+</head>
+<body>
+<main id="deck">
+<section class="slide" data-key="opening">
+<h1>Morning survey</h1>
+<p>The tide turned an hour earlier than the chart predicted.</p>
+<footer>Field notes from the coastal station · <span>Questions welcome</span></footer>
+</section>
+<section class="slide" data-key="method">
+<h2>Method</h2>
+<p>Two observers walked the same transect at low water.</p>
+<footer>Field notes from the coastal station · <span>Questions welcome</span></footer>
+</section>
+<section class="slide" data-key="results">
+<h2>Results</h2>
+<p>Every pool held more anemones than last season.</p>
+<footer>Field notes from the coastal station · <span>Questions welcome</span></footer>
+</section>
+</main>
+<script>
+// ForgeDeck v1: the deck declares its order and a stable, unique key per slide.
+;(() => {
+  const slides = [...document.querySelectorAll('#deck > .slide')]
+  const listeners = new Set()
+  let current = 0
+  const show = (index) => {
+    if (index < 0 || index >= slides.length || index === current) return
+    slides[current].classList.remove('active')
+    current = index
+    slides[current].classList.add('active')
+    for (const listener of listeners) listener(current + 1)
+  }
+  slides[0].classList.add('active')
+  window.ForgeDeck = {
+    version: 1,
+    slides: () => slides.map((el) => ({ el, key: el.dataset.key })),
+    current: () => current + 1,
+    // No transitions, so every go() is already instant.
+    go: (index) => show(index - 1),
+    onChange(listener) {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+  }
+  document.addEventListener('click', () => show(current + 1))
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'ArrowRight') show(current + 1)
+    if (event.key === 'ArrowLeft') show(current - 1)
+  })
+})()
+</script>
+</body>
+</html>
