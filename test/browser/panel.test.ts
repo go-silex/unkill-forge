@@ -468,6 +468,68 @@ test('composer posts slide and selection targets, and ignores invalid and stale 
   expect(page.target.value).toBe('artefact')
 })
 
+test('a page without slides offers its selection, never a slide, and drops stale or oversized selections', async () => {
+  const writes: unknown[] = []
+  const page = fixture(async (_url, init) => {
+    if (init.method === 'POST') {
+      writes.push(JSON.parse(init.body as string))
+      return ok({})
+    }
+    return ok({ viewer, threads: [], missingPaths: [] })
+  })
+  await settled(() => page.status.textContent === '')
+  const selectionOption = page.target.querySelector('option[value="selection"]')!
+  const slideOption = page.target.querySelector('option[value="slide"]')!
+  const pageReady = {
+    ...ready,
+    drivable: false,
+    keyed: false,
+    slides: [],
+    anchors: [{ id: 'risks', title: 'Risks' }],
+  }
+  page.message(pageReady)
+  expect(selectionOption.disabled).toBe(true)
+  const selected = {
+    quote: { exact: 'Budget is approved', prefix: 'Risks ', suffix: ' in May' },
+    path: 'index.html',
+    element: { type: 'CssSelector', value: '#risks > p:nth-of-type(2)' },
+  }
+  page.message({ forge: 1, type: 'selection', target: selected })
+  expect(selectionOption.disabled).toBe(false)
+  expect(slideOption.disabled).toBe(true)
+  expect(page.target.value).toBe('selection')
+  expect(page.quote.textContent).toBe('Budget is approved')
+  expect(page.quote.hidden).toBe(false)
+  page.target.value = 'artefact'
+  page.change(page.target)
+  expect(page.quote.hidden).toBe(true)
+  page.target.value = 'selection'
+  page.change(page.target)
+  page.body.value = 'Check this figure'
+  page.submitForm(page.composer)
+  await settled(() => !page.root.attrs['aria-busy'])
+  expect(writes[0]).toEqual({
+    action: 'add',
+    body: 'Check this figure',
+    target: {
+      type: 'quote',
+      exact: 'Budget is approved',
+      prefix: 'Risks ',
+      suffix: ' in May',
+      path: 'index.html',
+      element: '#risks > p:nth-of-type(2)',
+    },
+    scope: 'internal',
+  })
+  page.message({ ...pageReady, path: 'appendix.html' })
+  expect(page.target.value).toBe('artefact')
+  expect(selectionOption.disabled).toBe(true)
+  expect(page.quote.textContent).toBe('')
+  page.message({ forge: 1, type: 'selection', target: { quote: { exact: 'x'.repeat(1001) } } })
+  expect(selectionOption.disabled).toBe(true)
+  expect(page.target.value).toBe('artefact')
+})
+
 test('cancel restores edit and reply forms and filters threads by slide and status', async () => {
   const page = fixture(async () =>
     ok({

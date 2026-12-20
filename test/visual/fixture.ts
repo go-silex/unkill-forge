@@ -14,6 +14,7 @@ type Forge = {
   demo(sample: 'demo' | 'showcase' | 'facets' | 'paginated' | 'bindings'): Promise<void>
   firstUse(identity: 'publisher' | 'reader'): Promise<void>
   confirmFirstPublish(): Promise<void>
+  tool(name: string, args: object): Promise<unknown>
   /** Removes internal read access from a seeded artefact; the owner keeps it. */
   withdraw(slug: string): Promise<void>
   publish(slug: string, html: string, expectedRevision: number): Promise<void>
@@ -126,6 +127,11 @@ export const test = base.extend<{ forge: Forge }>({
         },
         async confirmFirstPublish() {
           await worker.send({ op: 'confirm-first-publish' })
+        },
+        async tool(name, args) {
+          const reply = await worker.send({ op: 'tool', name, args })
+          if (!reply) throw new Error(`No MCP result for ${name}`)
+          return JSON.parse(reply.body)
         },
         async withdraw(slug) {
           await worker.send({ op: 'withdraw', slug })

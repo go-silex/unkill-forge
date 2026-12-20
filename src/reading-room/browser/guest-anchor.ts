@@ -82,7 +82,10 @@ function edgeText(range: Range, before: boolean, stop: Element | null) {
     ? boundaryIndex(map, range.startContainer, range.startOffset)
     : boundaryIndex(map, range.endContainer, range.endOffset)
   if (at < 0) return ''
-  return before ? map.collapsed.slice(Math.max(0, at - 32), at) : map.collapsed.slice(at, at + 32)
+  // Never cut a surrogate pair: comment targets must be well-formed Unicode.
+  return before
+    ? map.collapsed.slice(Math.max(0, at - 32), at).replace(/^[\uDC00-\uDFFF]/, '')
+    : map.collapsed.slice(at, at + 32).replace(/[\uD800-\uDBFF]$/, '')
 }
 export function selectionTarget(room: LoadedRoom, range: Range) {
   const raw = range.toString()
@@ -104,7 +107,8 @@ export function selectionTarget(room: LoadedRoom, range: Range) {
   }
   const el = holder(range)
   if (el) target.element = { type: 'CssSelector', value: cssPath(el) }
-  return target
+  // Forge stores a target of at most 4 KiB; offering a larger one would fail on posting.
+  return new TextEncoder().encode(JSON.stringify(target)).byteLength > 4096 ? null : target
 }
 function slideAt(model: Model, index: unknown) {
   return Number.isSafeInteger(index) && (index as number) >= 1 && (index as number) <= model.slides.length

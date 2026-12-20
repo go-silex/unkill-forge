@@ -33,6 +33,12 @@ it('serves the browser journey', async () => {
       reply = null
       continue
     }
+    if (command.op === 'tool') {
+      // The owner's MCP result, as JSON text rather than an HTTP body.
+      const value: unknown = await forge.tool(command.name, command.args)
+      reply = { status: 200, headers: {}, body: JSON.stringify(value) }
+      continue
+    }
     if (command.op === 'confirm-first-publish') {
       await forge.confirmFirstPublish()
       reply = null

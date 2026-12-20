@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- In the reading room, readers can comment on selected text in a scrolling page without slides. The passage shows before posting, and choosing the thread later scrolls to and highlights it, or lists it as orphaned if a revision removed it.
 - Selecting a document in the Manage catalogue now opens it in the reading room, in list and grid views. Its files, history, access and canonical address remain one click away under **Details**.
 - HTML authors can follow a [guide with example decks](examples/decks/README.md) that keep comments on the right slide and passage when slides are inserted, reordered or removed, and see what a deck without stable keys loses.
 

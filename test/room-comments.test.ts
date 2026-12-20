@@ -5,7 +5,7 @@ import inlineScripts from '../src/reading-room/generated/inline-scripts.json'
 import { apiAccess, forgeTools } from './audience-fixtures'
 import { addMember, createGroup, groupChange, groupFixture, identity } from './groups-helpers'
 import {
-  type Browser,
+  Browser,
   botTokenContext,
   createdBotId,
   flashNavigation,
@@ -148,6 +148,85 @@ it('applies the MCP comment rules to internal, external and bot members and neve
   ]
   for (const { text } of everything) expect(text).not.toContain('@')
   expect(everything[0].body.viewer).toMatchObject({ affiliation: 'internal', access: 'manager' })
+})
+
+it('keeps page selection threads identical in the room and MCP, scoped, and off anonymous share links', async () => {
+  const fixture = await groupFixture()
+  const owner = forgeTools(fixture.send, await apiAccess(fixture.owner))
+  const guest = await addMember(fixture, 'page-guest')
+  const group = await createGroup(fixture.owner, 'page-partners', 'Partners')
+  await groupChange(fixture.owner, group, 'add-member', { memberId: guest.id })
+  const slug = 'page-quotes'
+  await owner('publish', {
+    slug,
+    mode: 'replace',
+    files: [
+      {
+        path: 'index.html',
+        content: '<section id="south"><h2>South</h2><p>The south crossing stays on schedule.</p></section>',
+      },
+    ],
+    audience: { internalAccess: 'reader', groups: [{ group: 'page-partners', access: 'reader' }] },
+  })
+  const manager = room(fixture.owner, slug)
+  const external = room(guest.browser, slug)
+  const target = {
+    type: 'quote',
+    exact: 'stays on schedule',
+    prefix: 'SouthThe south crossing ',
+    suffix: '.',
+    path: 'index.html',
+    element: '#south > p:nth-of-type(1)',
+  }
+  const internalRoot = await manager.post({
+    action: 'add',
+    body: 'Internal page note',
+    scope: 'internal',
+    target,
+  })
+  const sharedRoot = await manager.post({ action: 'add', body: 'Shared page note', scope: 'shared', target })
+  for (const root of [internalRoot, sharedRoot])
+    expect(root).toMatchObject({
+      status: 200,
+      body: {
+        target: {
+          path: 'index.html',
+          element: { type: 'CssSelector', value: '#south > p:nth-of-type(1)' },
+          quote: {
+            type: 'TextQuoteSelector',
+            exact: 'stays on schedule',
+            prefix: 'SouthThe south crossing ',
+            suffix: '.',
+          },
+        },
+      },
+    })
+  expect(sharedRoot.body.target).not.toHaveProperty('slide')
+  const listed = await owner('list_comments', { slug })
+  expect(listed.threads.map(({ body, target }: { body: string; target: unknown }) => [body, target])).toEqual(
+    [
+      ['Internal page note', internalRoot.body.target],
+      ['Shared page note', sharedRoot.body.target],
+    ],
+  )
+  expect((await external.get()).body.threads.map(({ body }: { body: string }) => body)).toEqual([
+    'Shared page note',
+  ])
+
+  const share = await owner('create_share_link', { slug })
+  if (!share?.url) throw new Error('Expected a share URL')
+  const anonymous = new Browser(fixture.send)
+  const shared = await anonymous.request(share.url, { headers: navigation })
+  expect(shared.status).toBe(200)
+  const html = await shared.text()
+  expect(html).toContain('stays on schedule')
+  expect(html).not.toContain('page note')
+  expect((await anonymous.request(`${share.url}_forge/guest/${slug}/`, { headers: navigation })).status).toBe(
+    404,
+  )
+  const roomRead = await anonymous.request(`${manage}${manager.path}`, { headers: sameOrigin })
+  expect(roomRead.status).not.toBe(200)
+  expect(await roomRead.text()).not.toContain('page note')
 })
 
 it('reports removed documents only for visible threads on the requested page', async () => {

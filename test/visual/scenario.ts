@@ -282,6 +282,10 @@ export async function scenario() {
       }),
     ).toMatchObject({ revision: expectedRevision + 1, url: `${read}/a/${slug}/` })
   }
+  async function tool(name: string, args: object): Promise<unknown> {
+    ownerToken ??= await apiAccess(owner)
+    return forgeTools(send, ownerToken)(name, args)
+  }
 
   async function request(selected: Mode, url: URL, init: RequestInit): Promise<Response> {
     if (url.origin !== manage && url.origin !== read)
@@ -290,5 +294,5 @@ export async function scenario() {
     return (url.origin === manage ? member : visitor).request(url, init)
   }
 
-  return { seed, firstUse, confirmFirstPublish, withdraw, publish, request }
+  return { seed, firstUse, confirmFirstPublish, tool, withdraw, publish, request }
 }
