@@ -391,7 +391,7 @@ Return 1–1,000 distinct slide elements in the artefact document. Positions are
 
 Handles are opaque strings the room assigns per page load, never comment IDs. A message carries at most 1,000 slides or anchors and 2,000 highlight anchors.
 
-**Targets.** For a selection, the guest computes `path`, the shown document's path; `slide`, the slide holding the start of the selection; `element`, the CSS path of the nearest element holding the whole selection, from its nearest ancestor with an `id` (else `body`) through tag names and `:nth-of-type`; and `quote`, the selected text with whitespace collapsed and up to 32 characters of context on each side, within that slide on a deck and within the body on a page, never splitting a character. A selection longer than 1,000 characters gives no target.
+**Targets.** For a selection, the guest computes `path`, the shown document's path; `slide`, the slide holding the start of the selection; `element`, the CSS path of the nearest element holding the whole selection, from its nearest ancestor with an `id` (else `body`) through tag names and `:nth-of-type`; and `quote`, the selected text with whitespace collapsed and up to 32 characters of context on each side, within that slide on a deck and within the body on a page, never splitting a character. A selection longer than 1,000 characters, or whose target would exceed 4 KiB, gives no target.
 
 **Re-anchoring.** On `highlight`, the guest resolves each target on the displayed document in layer order:
 

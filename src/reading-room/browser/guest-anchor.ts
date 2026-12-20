@@ -107,7 +107,8 @@ export function selectionTarget(room: LoadedRoom, range: Range) {
   }
   const el = holder(range)
   if (el) target.element = { type: 'CssSelector', value: cssPath(el) }
-  return target
+  // Forge stores a target of at most 4 KiB; offering a larger one would fail on posting.
+  return new TextEncoder().encode(JSON.stringify(target)).byteLength > 4096 ? null : target
 }
 function slideAt(model: Model, index: unknown) {
   return Number.isSafeInteger(index) && (index as number) >= 1 && (index as number) <= model.slides.length

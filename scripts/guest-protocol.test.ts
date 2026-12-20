@@ -2232,6 +2232,24 @@ test('on a page, a removed section whose whole text was selected does not land o
   expect(messages(gone.parent, 'anchored').at(-1)?.results).toEqual([{ handle: 'h1', state: 'orphaned' }])
 })
 
+test('gives no target when the encoded target would exceed 4 KiB', async () => {
+  const words = '漢'.repeat(1000)
+  let holder = element('p', {}, words)
+  for (let depth = 0; depth < 43; depth++) holder = element('div', {}, holder)
+  const room = await mount(
+    deckDocument([element('p', {}, '字'.repeat(32)), element('section', { id: 'plan' }, holder)]),
+  )
+  const node = findText(room.doc, words)
+  select(room.deck, node, 0, 1000)
+  room.doc.dispatch('selectionchange')
+  expect(messages(room.parent, 'selection').at(-1)?.target).toBeNull()
+  select(room.deck, node, 0, 10)
+  room.doc.dispatch('selectionchange')
+  expect(messages(room.parent, 'selection').at(-1)?.target).toMatchObject({
+    quote: { exact: '漢'.repeat(10) },
+  })
+})
+
 test('quote context never splits a surrogate pair', async () => {
   const text = `😀${'x'.repeat(30)} Review this. ${'y'.repeat(30)}😀`
   const room = await mount(deckDocument([element('p', {}, text)]))
