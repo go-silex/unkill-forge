@@ -69,7 +69,8 @@ test('first publication from an empty catalogue', async ({ page, forge }, testIn
   await noOverflow(page)
   await clear.click()
   await expect(page.locator('.forge-catalogue-title')).toHaveText(['hello'])
-  await page.locator('.forge-catalogue-table tbody tr .forge-catalogue-action a').click()
+  await page.locator('.forge-catalogue-title').focus()
+  await page.keyboard.press('Enter')
   await expect(page).toHaveURL(`${manage}/view/hello`)
   await expect(page.locator('#forge-room-status')).toHaveAttribute('data-state', 'ready')
   await expect(
@@ -147,11 +148,30 @@ test('visitor journeys across Manage and Read', async ({ page, forge }, testInfo
   forge.mode('default')
 
   await page.goto(catalogue)
-  await rows.first().locator('.forge-catalogue-action a').click()
-  await expect(page).toHaveURL(/\/view\/horizons-2027/)
+  const primary = rows.first().locator('.forge-catalogue-title')
+  const star = rows.first().locator('.forge-favourite')
+  const details = rows.first().locator('.forge-catalogue-action a')
+  await expect(primary).toHaveAccessibleName(title)
+  await expect(star).toHaveAccessibleName(new RegExp(` — ${title}$`))
+  await expect(details).toHaveAccessibleName(`${mobile ? 'Détails' : 'Details'} — ${title}`)
+  await primary.focus()
+  await page.keyboard.press('Tab')
+  await expect(star).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(details).toBeFocused()
+  await primary.focus()
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(room)
   await expect(page.locator('#forge-room-status')).toHaveAttribute('data-state', 'ready')
-  await page.goto(catalogue)
-  await rows.first().locator('.forge-catalogue-title').click()
+  await expect(
+    page
+      .frameLocator('.forge-room__frame')
+      .frameLocator('#forge-guest-artefact')
+      .getByRole('heading', { name: 'Une année sur le terrain' }),
+  ).toBeVisible()
+  await page.getByRole('link', { name: mobile ? 'Retour aux artefacts' : 'Back to artefacts' }).click()
+  await expect(page).toHaveURL(catalogue)
+  await details.click()
   await expect(page).toHaveURL(detail)
   await expect(page.locator('.forge-detail__current')).toContainText('2')
   await expect(page.locator('.forge-detail__access')).toBeVisible()
@@ -202,4 +222,60 @@ test('visitor journeys across Manage and Read', async ({ page, forge }, testInfo
   await expect(page.locator('.forge-room__panel')).toHaveCSS('border-inline-start-width', '5px')
   await expect(page.locator('.forge-room__panel')).toHaveCSS('border-inline-start-color', 'rgb(255, 0, 0)')
   await noOverflow(page)
+})
+
+test('a reader opens a grid card in the room until access is withdrawn', async ({
+  page,
+  forge,
+}, testInfo) => {
+  const mobile = testInfo.project.name === 'mobile'
+  const title = 'Rapport trimestriel'
+  const room = `${manage}/view/rapport-t3`
+  await forge.seed()
+  await forge.firstUse('publisher')
+  await page.goto(`${manage}/artefacts?view=grid`)
+  const card = page.locator('[data-catalogue-feed="grid"] [data-artefact-id]').filter({ hasText: title })
+  const open = card.locator('.forge-gallery__card')
+  const details = card.locator('.forge-catalogue-actions a')
+  await expect(open).toHaveAttribute('href', '/view/rapport-t3')
+  await expect(details).toHaveAccessibleName(`${mobile ? 'Détails' : 'Details'} — ${title}`)
+  await open.focus()
+  await page.keyboard.press('Tab')
+  await expect(card.locator('.forge-favourite')).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(details).toBeFocused()
+  await readyForCapture(page)
+  await page.screenshot({ path: testInfo.outputPath('reader-grid.png') })
+
+  await card.locator('.forge-favourite').click()
+  await expect(card.locator('.forge-favourite')).toHaveAttribute('aria-pressed', 'true')
+  expect(new URL(page.url()).pathname).toBe('/artefacts')
+
+  await open.click()
+  await expect(page).toHaveURL(room)
+  await expect(page.locator('#forge-room-status')).toHaveAttribute('data-state', 'ready')
+  await expect(
+    page
+      .frameLocator('.forge-room__frame')
+      .frameLocator('#forge-guest-artefact')
+      .getByRole('heading', { name: title }),
+  ).toBeVisible()
+  await page.goBack()
+  await expect(page.locator('[data-catalogue-feed="grid"]')).toBeVisible()
+  await details.click()
+  await expect(page).toHaveURL(`${manage}/artefacts/rapport-t3`)
+  await expect(page.locator(`a[href="${read}/a/rapport-t3/"]`).first()).toBeVisible()
+  await page.goBack()
+
+  // The grid stays on screen while the owner withdraws internal access.
+  await forge.withdraw('rapport-t3')
+  await open.click()
+  await expect(page).toHaveURL(room)
+  await expect(
+    page.getByRole('heading', { name: mobile ? 'Page introuvable' : 'Page not found' }),
+  ).toBeVisible()
+  await expect(page.locator('body')).not.toContainText(title)
+  await expect(page.locator('.forge-room__frame')).toHaveCount(0)
+  await noOverflow(page)
+  await page.screenshot({ path: testInfo.outputPath('reader-denied.png') })
 })

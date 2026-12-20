@@ -71,6 +71,18 @@ for (const mode of modes) {
           }
           await page.goto(catalogue)
           await page.locator('.forge-catalogue-title').first().click()
+          await expect(page).toHaveURL(`${manage}/view/after-dusk`)
+          await expect(page.locator('#forge-room-status')).toHaveAttribute('data-state', 'ready')
+          await expect(
+            page
+              .frameLocator('.forge-room__frame')
+              .frameLocator('#forge-guest-artefact')
+              .locator('[data-forge-slide]')
+              .first(),
+          ).toBeVisible()
+          await page.goBack()
+          await expect(page.locator('.forge-catalogue-title')).toHaveText([...titles, 'Station handover'])
+          await page.locator('.forge-catalogue-action a').first().click()
           await expect(page.locator('.forge-detail__current')).toContainText('2')
           if (mode === 'gallery') {
             const revisions = page.locator('.forge-detail__disclosure').first()

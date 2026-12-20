@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Selecting a document in the Manage catalogue now opens it in the reading room, in list and grid views. Its files, history, access and canonical address remain one click away under **Details**.
+
 ## v2.27.0 — 2026-12-16
 
 - Human administrators can change an active robot's role in **Bots and API tokens**. A role change revokes its existing tokens and requires fresh upload receipts. An Admin robot has full Forge permissions through MCP; Forge still requires at least one active human Admin.

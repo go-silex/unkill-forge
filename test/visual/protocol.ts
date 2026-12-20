@@ -22,6 +22,7 @@ export type Command =
     }
   | { op: 'first-use'; identity: 'publisher' | 'reader' }
   | { op: 'confirm-first-publish' }
+  | { op: 'withdraw'; slug: string }
   | { op: 'stop' }
   | {
       op: 'request'

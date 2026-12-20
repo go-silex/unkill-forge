@@ -262,6 +262,13 @@ export async function scenario() {
     })
   }
 
+  async function withdraw(slug: string) {
+    const call = forgeTools(send, await apiAccess(owner))
+    expect(await call('set_audience', { slug, internalAccess: 'none' })).toMatchObject({
+      internalAccess: 'none',
+    })
+  }
+
   async function request(selected: Mode, url: URL, init: RequestInit): Promise<Response> {
     if (url.origin !== manage && url.origin !== read)
       throw new Error(`Unexpected visual scenario origin: ${url.origin}`)
@@ -269,5 +276,5 @@ export async function scenario() {
     return (url.origin === manage ? member : visitor).request(url, init)
   }
 
-  return { seed, firstUse, confirmFirstPublish, request }
+  return { seed, firstUse, confirmFirstPublish, withdraw, request }
 }
