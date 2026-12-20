@@ -35,34 +35,40 @@ export function CatalogueResults({
   clear?: string
 }) {
   const labels = catalogueLabels(config)
+  const details = artefactLabels(config).roomDetails
   const entries = artefacts.map((entry) => ({
     ...entry,
-    href: `/artefacts/${entry.slug}`,
+    href: roomPath(entry.slug),
     preview: previews.has(entry.slug) ? `${previewPrefix}${entry.slug}` : undefined,
     updated: time(config, entry.updatedAt),
     badge: <AudienceBadges config={config} scope={entry.visibility} shared={entry.shared} t={t} />,
-    star: (
-      <button
-        class="forge-favourite"
-        id={`favourite-${entry.id}`}
-        form="forge-favourite-form"
-        type="submit"
-        name={entry.favourite ? 'remove' : 'save'}
-        value={entry.id}
-        title={entry.favourite ? labels.remove : labels.save}
-        aria-label={`${entry.favourite ? labels.remove : labels.save} — ${entry.title}`}
-        aria-pressed={entry.favourite ? 'true' : 'false'}
-      >
-        <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24">
-          <path
-            d="M12 2.5 15 9l7 .8-5.2 4.9 1.4 6.8L12 18l-6.2 3.5 1.4-6.8L2 9.8 9 9Z"
-            stroke="currentColor"
-            stroke-width="1.7"
-            stroke-linejoin="round"
-            fill={entry.favourite ? 'currentColor' : 'none'}
-          />
-        </svg>
-      </button>
+    actions: (
+      <div class="forge-catalogue-actions">
+        <button
+          class="forge-favourite"
+          id={`favourite-${entry.id}`}
+          form="forge-favourite-form"
+          type="submit"
+          name={entry.favourite ? 'remove' : 'save'}
+          value={entry.id}
+          title={entry.favourite ? labels.remove : labels.save}
+          aria-label={`${entry.favourite ? labels.remove : labels.save} — ${entry.title}`}
+          aria-pressed={entry.favourite ? 'true' : 'false'}
+        >
+          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24">
+            <path
+              d="M12 2.5 15 9l7 .8-5.2 4.9 1.4 6.8L12 18l-6.2 3.5 1.4-6.8L2 9.8 9 9Z"
+              stroke="currentColor"
+              stroke-width="1.7"
+              stroke-linejoin="round"
+              fill={entry.favourite ? 'currentColor' : 'none'}
+            />
+          </svg>
+        </button>
+        <a href={`/artefacts/${entry.slug}`} aria-label={`${details} — ${entry.title}`}>
+          {details}
+        </a>
+      </div>
     ),
   }))
   return (
@@ -103,7 +109,7 @@ export function CatalogueResults({
               </tr>
             </thead>
             <tbody>
-              {entries.map(({ id, href, slug, title, preview, updated, badge, revision, tags, star }) => (
+              {entries.map(({ id, href, slug, title, preview, updated, badge, revision, tags, actions }) => (
                 <tr data-artefact-id={id}>
                   <td class="forge-catalogue-name">
                     <div class="forge-catalogue-identity">
@@ -124,14 +130,7 @@ export function CatalogueResults({
                   <td class="forge-catalogue-access">{badge}</td>
                   <td class="forge-catalogue-extra">v{revision}</td>
                   <td class="forge-catalogue-extra">{updated}</td>
-                  <td class="forge-catalogue-action">
-                    <div class="forge-catalogue-actions">
-                      {star}
-                      <a href={roomPath(slug)} aria-label={`${t('catalogueRead')} — ${title}`}>
-                        {t('catalogueRead')}
-                      </a>
-                    </div>
-                  </td>
+                  <td class="forge-catalogue-action">{actions}</td>
                 </tr>
               ))}
             </tbody>
@@ -140,7 +139,7 @@ export function CatalogueResults({
           <Gallery
             label={t('artefacts')}
             items={entries.map(
-              ({ id, href, slug, title, preview, updated, badge, revision, tags, star }) => ({
+              ({ id, href, slug, title, preview, updated, badge, revision, tags, actions }) => ({
                 artefactId: id,
                 href,
                 title,
@@ -154,10 +153,7 @@ export function CatalogueResults({
                       </span>
                       {badge}
                     </span>
-                    <div class="forge-catalogue-actions">
-                      {star}
-                      <a href={roomPath(slug)}>{artefactLabels(config).readingRoom}</a>
-                    </div>
+                    {actions}
                     <TagChips tags={tags} />
                   </>
                 ),

@@ -5,7 +5,7 @@ import type { Member } from '../src/core'
 import { catalogueCounts, searchArtefacts } from '../src/core/catalogue'
 import { apiAccess, forgeTools } from './audience-fixtures'
 import { addMember, createGroup, groupChange, groupFixture, page } from './groups-helpers'
-import { type Browser, configuredEnv, location, manage, read, setupStorage } from './http'
+import { type Browser, configuredEnv, location, manage, navigation, read, setupStorage } from './http'
 import { setupOidc } from './oidc'
 
 setupStorage()
@@ -134,9 +134,10 @@ it('isolates favourites, combines filters and hides inaccessible saved artefacts
     expect(await attributes(html, '#forge-favourite-form input[name="query"]', ['value'])).toHaveLength(1)
   }
   const selected = await page(alice.browser, `/artefacts?${query}`)
-  expect(await links(selected, '[data-artefact-id] a[href^="/artefacts/"]')).toContain(
+  expect(await links(selected, '[data-artefact-id] a[href^="/artefacts/"]')).toEqual([
     '/artefacts/report-alpha',
-  )
+  ])
+  expect(await links(selected, '.forge-catalogue-title')).toEqual(['/view/report-alpha'])
   expect(selected).not.toContain('report-beta')
   expect(
     await attributes(selected, '.forge-catalogue-controls input[name="favourites"]', ['value', 'checked']),
@@ -159,6 +160,14 @@ it('isolates favourites, combines filters and hides inaccessible saved artefacts
   ])
   const bobPage = await page(bob.browser, '/artefacts?favourites=1&view=list')
   expect(bobPage).toContain('src="/_forge/preview/group-secret"')
+  const bobGrid = await page(bob.browser, '/artefacts?favourites=1&view=grid')
+  const [room] = await links(bobPage, '.forge-catalogue-title')
+  expect(room).toBe('/view/group-secret')
+  expect(await links(bobGrid, '.forge-gallery__card')).toEqual([room])
+  const openRoom = () => bob.browser.request(`${room}?_forge_room=1`, { headers: navigation })
+  const opened = await openRoom()
+  expect(opened.status).toBe(200)
+  expect(await opened.text()).toContain('href="/artefacts/group-secret">Details</a>')
   const preview = () =>
     bob.browser.request('/_forge/preview/group-secret', {
       headers: { 'Sec-Fetch-Site': 'same-origin', 'Sec-Fetch-Dest': 'image' },
@@ -213,6 +222,11 @@ it('isolates favourites, combines filters and hides inaccessible saved artefacts
   expect(hidden).toContain('No favourites yet')
   expect(hidden).not.toMatch(/group-secret|client-secret/)
   expect((await preview()).status).toBe(404)
+  // A catalogue loaded before the change still links to the room, which now refuses.
+  const denied = await openRoom()
+  expect(denied.status).toBe(404)
+  expect(await denied.text()).not.toContain('group-secret')
+  expect((await bob.browser.request('/artefacts/group-secret')).status).toBe(404)
   expect(await page(bob.browser, '/artefacts?favourites=1&q=report')).toContain('No favourites yet')
   expect((await bob.browser.post('/artefacts', { save: secret })).status).toBe(404)
   await groupChange(fixture.owner, group, 'add-member', { memberId: bob.id })
@@ -292,7 +306,9 @@ it('paginates favourites before limiting and binds continuations to the filter',
   const nextUrl = new URL(hrefs[0], manage)
   expect(nextUrl.searchParams.get('favourites')).toBe('1')
   expect(nextUrl.searchParams.get('facet')).toBe('client-acme')
-  expect(await page(alice.browser, nextUrl)).toContain('item-110')
+  const nextHtml = await page(alice.browser, nextUrl)
+  expect(await links(nextHtml, '.forge-catalogue-title')).toContain('/view/item-110')
+  expect(await links(nextHtml, '.forge-catalogue-action a')).toContain('/artefacts/item-110')
   nextUrl.searchParams.delete('favourites')
   expect((await alice.browser.request(nextUrl)).status).toBe(400)
 })

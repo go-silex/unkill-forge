@@ -225,7 +225,6 @@ const en = {
     catalogueRecent: 'Recently updated',
     catalogueApply: 'Apply',
     catalogueShown: 'Results shown:',
-    catalogueRead: 'Read',
     catalogueClear: 'Clear filters',
     catalogueEmpty: 'No artefacts in your catalogue yet.',
     catalogueNothingShared:
@@ -587,7 +586,6 @@ const fr: typeof en = {
     catalogueRecent: 'Dernière mise à jour',
     catalogueApply: 'Appliquer',
     catalogueShown: 'Résultats affichés :',
-    catalogueRead: 'Lire',
     catalogueClear: 'Effacer les filtres',
     catalogueEmpty: 'Votre catalogue est vide pour le moment.',
     catalogueNothingShared:

@@ -262,10 +262,29 @@ export async function scenario() {
     })
   }
 
-  let ownerToken: Promise<string> | undefined
+  async function withdraw(slug: string) {
+    const call = forgeTools(send, await apiAccess(owner))
+    expect(await call('set_audience', { slug, internalAccess: 'none' })).toMatchObject({
+      internalAccess: 'none',
+    })
+  }
+  // The owner publishes one internal HTML entry, as an agent would through MCP.
+  let ownerToken: string | undefined
+  async function publish(slug: string, html: string, expectedRevision: number) {
+    ownerToken ??= await apiAccess(owner)
+    expect(
+      await forgeTools(send, ownerToken)('publish', {
+        slug,
+        mode: 'replace',
+        expectedRevision,
+        audience: { internalAccess: 'reader' },
+        files: [{ path: 'index.html', content: html }],
+      }),
+    ).toMatchObject({ revision: expectedRevision + 1, url: `${read}/a/${slug}/` })
+  }
   async function tool(name: string, args: object): Promise<unknown> {
-    ownerToken ??= apiAccess(owner)
-    return forgeTools(send, await ownerToken)(name, args)
+    ownerToken ??= await apiAccess(owner)
+    return forgeTools(send, ownerToken)(name, args)
   }
 
   async function request(selected: Mode, url: URL, init: RequestInit): Promise<Response> {
@@ -275,5 +294,5 @@ export async function scenario() {
     return (url.origin === manage ? member : visitor).request(url, init)
   }
 
-  return { seed, firstUse, confirmFirstPublish, tool, request }
+  return { seed, firstUse, confirmFirstPublish, tool, withdraw, publish, request }
 }
