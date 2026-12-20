@@ -544,7 +544,7 @@ For example, add these rules to `theme.css` to distinguish the two catalogues, e
 | `[data-catalogue-feed="list"]`, `[data-catalogue-feed="grid"]`, `[data-catalogue-results]`                      | View wrapper and results inside it. The results have `aria-busy="true"` while loading more. An empty result uses `.forge-empty` instead of a table or gallery. |
 | `.forge-catalogue-table`, `.forge-catalogue-name`, `.forge-catalogue-title`, `.forge-catalogue-secondary`       | Compact list (default): table, name cell, link to the reading room, and slug with optional tags.                                                               |
 | `.forge-catalogue-cover`                                                                                        | Compact list cover slot. The decorative image is present only when the current revision has a preview. Hide the slot to get a text-only list.                  |
-| `.forge-catalogue-access`, `.forge-catalogue-action`, `.forge-catalogue-extra`                                  | Access and Read stay visible. Revision and update columns are hidden up to `60rem`. Rows stack up to `45rem`.                                                  |
+| `.forge-catalogue-access`, `.forge-catalogue-action`, `.forge-catalogue-extra`                                  | Access and Details stay visible. Revision and update columns are hidden up to `60rem`. Rows stack up to `45rem`.                                               |
 | `.forge-catalogue-slug`, `.forge-catalogue-meta`                                                                | Grid only: slug and revision, date and access information below the card link.                                                                                 |
 
 #### Public index and shared gallery cards
@@ -559,10 +559,10 @@ In the default grid, Éditions gives the first result a full row and a `.forge-g
 | `.forge-toolbar`, `.forge-public-search`, `.forge-public-count`               | Public controls row, search region and result count. Scope `.forge-toolbar` to the gallery to avoid other Manage toolbars.                   |
 | `.forge-public-search .forge-tag-filter`                                      | Exact-tag select, only when public tags are available.                                                                                       |
 | `.forge-views`                                                                | Public grid/list navigation. Target the selected link with `[aria-current="page"]`.                                                          |
-| `.forge-gallery`, `.forge-gallery__item`, `.forge-gallery__card`              | Public results and Manage grid: collection, entry and card link. The public link opens the artefact; the Manage link opens details.          |
+| `.forge-gallery`, `.forge-gallery__item`, `.forge-gallery__card`              | Public results and Manage grid: collection, entry and card link. The public link opens the artefact; the Manage link opens the reading room. |
 | `.forge-gallery--list`                                                        | Public list only. The public default is a grid.                                                                                              |
 | `.forge-gallery__preview`, `.forge-gallery__caption`, `.forge-gallery__title` | Optional cover, caption and title inside the link.                                                                                           |
-| `.forge-gallery__meta`, `.forge-gallery__detail`                              | Public date inside the link; details **outside** the link for public tags when present, or for Manage grid metadata, Read and optional tags. |
+| `.forge-gallery__meta`, `.forge-gallery__detail`                              | Public date inside the link; details **outside** the link for public tags when present, or for Manage grid metadata, Details and tags.       |
 | `.forge-tags`, `.forge-tag`                                                   | Tag group and individual chip, also used in the Manage list and on the detail page.                                                          |
 
 #### Manage details and reading room
