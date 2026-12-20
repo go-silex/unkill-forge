@@ -2179,37 +2179,70 @@ test('retains existing selection on a prevented selection start, but permits a n
   expect(messages(room.parent, 'selection').at(-1)?.target).toMatchObject({ quote: { exact: 'Text to' } })
 })
 
-test('on a page, a passage keeps its section context when the section moves, and is orphaned when gone', async () => {
+test('on a page, a passage follows its moved section and is orphaned when gone, even with a copy left', async () => {
   const phrase = 'stays on schedule'
   const north = () =>
     element(
       'section',
       { id: 'north' },
       element('h2', {}, 'North'),
-      element('p', {}, `North ${phrase} in spring.`),
+      element('p', {}, `On the north crossing, the ferry ${phrase} for the spring survey of the estuary.`),
     )
+  const southText = `On the south crossing, the ferry ${phrase} for the autumn survey of the estuary.`
   const south = (text: string) =>
     element('section', { id: 'south' }, element('h2', {}, 'South'), element('p', {}, text))
-  const first = await mount(deckDocument([north(), south(`South ${phrase} in autumn.`)]))
+  const first = await mount(deckDocument([north(), south(southText)]))
   expect(messages(first.parent, 'ready')[0]).toMatchObject({ slides: [] })
-  const node = findText(first.doc, `South ${phrase} in autumn.`)
+  const node = findText(first.doc, southText)
   const start = node.nodeValue.indexOf(phrase)
   select(first.deck, node, start, start + phrase.length)
   first.doc.dispatch('selectionchange')
   const target = messages(first.parent, 'selection').at(-1)?.target
   if (!target || typeof target !== 'object') throw new Error('missing selection target')
   expect(target).not.toHaveProperty('slide')
-  expect(target).toMatchObject({ quote: { exact: phrase, prefix: 'SouthSouth ', suffix: ' in autumn.' } })
-  const moved = await mount(
-    deckDocument([element('p', {}, 'Intro'), south(`South ${phrase} in autumn.`), north()]),
-  )
+  const moved = await mount(deckDocument([element('p', {}, 'Intro'), south(southText), north()]))
   send(moved.guest, { forge: 1, type: 'highlight', anchors: [{ handle: 'h1', target }] })
   expect(messages(moved.parent, 'anchored').at(-1)?.results).toEqual([{ handle: 'h1', state: 'anchored' }])
   const range = moved.deck.CSS.highlights.get('forge-guest')?.ranges[0]
   expect(range?.toString()).toBe(phrase)
   expect(range?.startContainer.parentElement?.parentElement?.id).toBe('south')
-  const gone = await mount(deckDocument([south('South is closed.'), north()]))
+  const gone = await mount(deckDocument([south('The south crossing is closed.'), north()]))
   send(gone.guest, { forge: 1, type: 'highlight', anchors: [{ handle: 'h1', target }] })
   expect(messages(gone.parent, 'anchored').at(-1)?.results).toEqual([{ handle: 'h1', state: 'orphaned' }])
   expect(gone.deck.CSS.highlights.get('forge-guest')).toBeUndefined()
+})
+
+test('on a page, a removed section whose whole text was selected does not land on an identical one', async () => {
+  const phrase = 'Stay on schedule'
+  const page = (sections: string[]) =>
+    deckDocument(
+      sections.flatMap((id) => [
+        element('h2', {}, `Heading ${id}`),
+        element('section', { id }, element('p', {}, phrase)),
+      ]),
+    )
+  const first = await mount(page(['first', 'second']))
+  const node = findText(first.doc, phrase)
+  select(first.deck, node, 0, phrase.length)
+  first.doc.dispatch('selectionchange')
+  const target = messages(first.parent, 'selection').at(-1)?.target
+  if (!target || typeof target !== 'object') throw new Error('missing selection target')
+  const gone = await mount(page(['second']))
+  send(gone.guest, { forge: 1, type: 'highlight', anchors: [{ handle: 'h1', target }] })
+  expect(messages(gone.parent, 'anchored').at(-1)?.results).toEqual([{ handle: 'h1', state: 'orphaned' }])
+})
+
+test('quote context never splits a surrogate pair', async () => {
+  const text = `😀${'x'.repeat(30)} Review this. ${'y'.repeat(30)}😀`
+  const room = await mount(deckDocument([element('p', {}, text)]))
+  const node = findText(room.doc, text)
+  const start = node.nodeValue.indexOf('Review this.')
+  select(room.deck, node, start, start + 'Review this.'.length)
+  room.doc.dispatch('selectionchange')
+  const target = messages(room.parent, 'selection').at(-1)?.target as {
+    quote: { prefix: string; suffix: string }
+  }
+  expect(target.quote.prefix).toBe(`${'x'.repeat(30)} `)
+  expect(target.quote.suffix).toBe(` ${'y'.repeat(30)}`)
+  expect(target.quote.prefix.isWellFormed() && target.quote.suffix.isWellFormed()).toBe(true)
 })

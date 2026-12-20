@@ -78,7 +78,13 @@ export function highlight(room: Room, message: Record<string, unknown>) {
       (focus.startContainer.nodeType === 1
         ? (focus.startContainer as Element)
         : focus.startContainer.parentElement)
-    if (node && node.scrollIntoView) node.scrollIntoView({ block: 'start', inline: 'nearest' })
+    if (node && node.scrollIntoView) {
+      node.scrollIntoView({ block: 'start', inline: 'nearest' })
+      // A passage deep in a tall block stays below its start: bring the range itself into view.
+      const box = typeof focus.getBoundingClientRect === 'function' ? focus.getBoundingClientRect() : null
+      const height = loaded.win.innerHeight
+      if (box && height && (box.top < 0 || box.bottom > height)) loaded.win.scrollBy(0, box.top - height / 4)
+    }
   }
   room.post({ forge: 1, type: 'anchored', results })
 }

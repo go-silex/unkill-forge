@@ -6,9 +6,11 @@ const slug = 'field-guide'
 const room = `${manage}/view/${slug}`
 const style = '<style>body{font:16px/1.5 sans-serif;margin:24px}section{min-height:110vh}</style>'
 const north =
-  '<section id="north"><h2>North route</h2><p>The north crossing stays on schedule for the spring survey.</p></section>'
+  '<section id="north"><h2>North route</h2><p>On the north crossing, the ferry stays on schedule for the spring survey of the estuary.</p></section>'
+// The passage ends a block several frames tall, so showing it must scroll past the block's start.
+const tides = 'Tide tables follow the moon. '.repeat(150)
 const south = (extra = '') =>
-  `<section id="south"><h2>South route</h2><p>The south crossing stays on schedule for the autumn survey.</p>${extra}</section>`
+  `<section id="south"><h2>South route</h2><p>${tides}On the south crossing, the ferry stays on schedule for the autumn survey of the estuary.</p>${extra}</section>`
 const page1 = (body: string) =>
   `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Field guide</title>${style}</head><body>${body}</body></html>`
 const indexV1 = page1(`<h1>Field guide</h1>${north}${south()}<p><a href="appendix.html">Appendix</a></p>`)

@@ -82,7 +82,10 @@ function edgeText(range: Range, before: boolean, stop: Element | null) {
     ? boundaryIndex(map, range.startContainer, range.startOffset)
     : boundaryIndex(map, range.endContainer, range.endOffset)
   if (at < 0) return ''
-  return before ? map.collapsed.slice(Math.max(0, at - 32), at) : map.collapsed.slice(at, at + 32)
+  // Never cut a surrogate pair: comment targets must be well-formed Unicode.
+  return before
+    ? map.collapsed.slice(Math.max(0, at - 32), at).replace(/^[\uDC00-\uDFFF]/, '')
+    : map.collapsed.slice(at, at + 32).replace(/[\uD800-\uDBFF]$/, '')
 }
 export function selectionTarget(room: LoadedRoom, range: Range) {
   const raw = range.toString()
@@ -93,9 +96,7 @@ export function selectionTarget(room: LoadedRoom, range: Range) {
   const start = range.startContainer
   const host = start && start.nodeType === 1 ? start : start && start.parentElement
   const slide = host && room.model.slides.find((item) => item.el.contains(host))
-  // Like a slide, a page's innermost section anchor bounds the context, so moving the section keeps it.
-  const section = !slide && host && room.model.anchors.findLast((item) => item.el.contains(host))
-  const stop = slide ? slide.el : section ? section.el : room.doc.body
+  const stop = slide ? slide.el : room.doc.body
   const prefix = edgeText(range, true, stop)
   const suffix = edgeText(range, false, stop)
   if (prefix && collapse(prefix)) target.quote.prefix = prefix
