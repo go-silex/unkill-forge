@@ -2246,3 +2246,25 @@ test('quote context never splits a surrogate pair', async () => {
   expect(target.quote.suffix).toBe(` ${'y'.repeat(30)}`)
   expect(target.quote.prefix.isWellFormed() && target.quote.suffix.isWellFormed()).toBe(true)
 })
+
+test('on a page, a passage stays in its id section when sections holding the same phrase swap', async () => {
+  const phrase = 'Stay on schedule'
+  const page = (ids: string[]) =>
+    deckDocument(ids.map((id) => element('section', { id }, element('p', {}, phrase))))
+  const first = await mount(page(['first', 'second']))
+  const node = textNodes(first.doc.body).filter((item) => item.nodeValue === phrase)[1]
+  if (!node) throw new Error('missing second copy')
+  select(first.deck, node, 0, phrase.length)
+  first.doc.dispatch('selectionchange')
+  const target = messages(first.parent, 'selection').at(-1)?.target
+  if (!target || typeof target !== 'object') throw new Error('missing selection target')
+  expect(target).toMatchObject({
+    element: { value: '#second > p:nth-of-type(1)' },
+    quote: { prefix: phrase },
+  })
+  const swapped = await mount(page(['second', 'first']))
+  send(swapped.guest, { forge: 1, type: 'highlight', anchors: [{ handle: 'h1', target }] })
+  expect(messages(swapped.parent, 'anchored').at(-1)?.results).toEqual([{ handle: 'h1', state: 'anchored' }])
+  const range = swapped.deck.CSS.highlights.get('forge-guest')?.ranges[0]
+  expect(range?.startContainer.parentElement?.parentElement?.id).toBe('second')
+})

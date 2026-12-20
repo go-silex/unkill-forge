@@ -397,7 +397,7 @@ Handles are opaque strings the room assigns per page load, never comment IDs. A 
 
 1. A `path` other than the shown document gives `elsewhere`.
 2. `slide` selects the slide with the target's key when both the deck and the target have keys, else the slide at the target's index; `element` then narrows to its CSS path when it still resolves inside. A layer that does not resolve leaves the scope at the previous layer.
-3. With a `quote`, the guest looks for `exact` in that scope, then in the whole document, preferring the match whose prefix and suffix agree. Approximate matching may find candidates, but a match counts only if its text equals `exact` after collapsing whitespace (the quote check). No match orphans the target.
+3. With a `quote`, the guest looks for `exact` in that scope, then in the whole document, preferring the match whose prefix and suffix agree. On a page, when `element` starts at an `id` ancestor, the search stays inside that ancestor: if it is gone the target is orphaned, a single exact copy inside it anchors, and several copies are told apart by prefix and suffix. Approximate matching may find candidates, but a match counts only if its text equals `exact` after collapsing whitespace (the quote check). No match orphans the target.
 4. Without a `quote`, a target anchors on its deepest layer and is orphaned when that layer does not resolve, for example a slide key the deck no longer has or an index beyond its last slide. A whole-artefact target always anchors.
 
 The guest draws the highlight of an anchored target without changing the artefact's files or served HTML, and never draws an orphaned one.

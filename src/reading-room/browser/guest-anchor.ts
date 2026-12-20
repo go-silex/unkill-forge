@@ -151,10 +151,24 @@ export function resolveTarget(room: LoadedRoom, target: unknown): Resolution {
     if (!exact) return { state: 'orphaned' }
     const prefix = typeof quote.prefix === 'string' ? quote.prefix : ''
     const suffix = typeof quote.suffix === 'string' ? quote.suffix : ''
-    const designRoot = slide ? slide.el : doc.body
-    let range = findExact(doc, scope, exact, prefix, suffix, 'scope', designRoot)
-    if (!range && scope !== doc.body)
-      range = findExact(doc, doc.body, exact, prefix, suffix, 'document', doc.body)
+    // On a page, the id ancestor recorded in `element` bounds the search: a copy outside it is another passage.
+    const root =
+      model.kind === 'page' && selector.charAt(0) === '#'
+        ? findElement(doc, selector.split(' > ')[0], null)
+        : undefined
+    if (root === null) return { state: 'orphaned' }
+    let range: Range | null
+    if (root) {
+      range =
+        findExact(doc, element || root, exact, prefix, suffix, 'scope', doc.body) ||
+        findExact(doc, root, exact, '', '', 'document', root) ||
+        findExact(doc, root, exact, prefix, suffix, 'document', doc.body)
+    } else {
+      const designRoot = slide ? slide.el : doc.body
+      range = findExact(doc, scope, exact, prefix, suffix, 'scope', designRoot)
+      if (!range && scope !== doc.body)
+        range = findExact(doc, doc.body, exact, prefix, suffix, 'document', doc.body)
+    }
     if (!range) return { state: 'orphaned' }
     const host =
       range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement
