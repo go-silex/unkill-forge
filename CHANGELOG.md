@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- HTML authors can follow a [guide with example decks](examples/decks/README.md) that keep comments on the right slide and passage when slides are inserted, reordered or removed, and see what a deck without stable keys loses.
+
 ## v2.27.0 — 2026-12-16
 
 - Human administrators can change an active robot's role in **Bots and API tokens**. A role change revokes its existing tokens and requires fresh upload receipts. An Admin robot has full Forge permissions through MCP; Forge still requires at least one active human Admin.
