@@ -141,7 +141,7 @@ export function startPanel(document: Document, window: Window, fetch: typeof glo
     const slides = Boolean(state.doc && state.doc.slides.length)
     const selection = targetControl.querySelector<HTMLOptionElement>('option[value="selection"]')!
     const slide = targetControl.querySelector<HTMLOptionElement>('option[value="slide"]')!
-    selection.disabled = selection.hidden = !slides || !state.selection
+    selection.disabled = selection.hidden = !state.selection
     slide.disabled = slide.hidden = !slides || !state.current
     slide.textContent = state.current ? fill(labels.slide, { n: state.current.index }) : ''
     if (targetControl.selectedOptions[0].disabled)

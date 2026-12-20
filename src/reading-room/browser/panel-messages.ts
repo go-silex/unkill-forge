@@ -43,7 +43,7 @@ export function listenToGuest(
         ? { index: declared.index, ...(declared.key === undefined ? {} : { key: declared.key }) }
         : null
     } else if (m.type === 'selection' && state.doc) {
-      state.selection = state.doc.slides.length ? selectionInput(m.target) : null
+      state.selection = selectionInput(m.target)
       if (state.selection && !state.busy) target.value = 'selection'
     } else if (m.type === 'anchored') {
       const results = anchoredResults(m)

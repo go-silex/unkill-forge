@@ -262,6 +262,12 @@ export async function scenario() {
     })
   }
 
+  let ownerToken: Promise<string> | undefined
+  async function tool(name: string, args: object): Promise<unknown> {
+    ownerToken ??= apiAccess(owner)
+    return forgeTools(send, await ownerToken)(name, args)
+  }
+
   async function request(selected: Mode, url: URL, init: RequestInit): Promise<Response> {
     if (url.origin !== manage && url.origin !== read)
       throw new Error(`Unexpected visual scenario origin: ${url.origin}`)
@@ -269,5 +275,5 @@ export async function scenario() {
     return (url.origin === manage ? member : visitor).request(url, init)
   }
 
-  return { seed, firstUse, confirmFirstPublish, request }
+  return { seed, firstUse, confirmFirstPublish, tool, request }
 }

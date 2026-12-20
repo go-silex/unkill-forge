@@ -93,7 +93,9 @@ export function selectionTarget(room: LoadedRoom, range: Range) {
   const start = range.startContainer
   const host = start && start.nodeType === 1 ? start : start && start.parentElement
   const slide = host && room.model.slides.find((item) => item.el.contains(host))
-  const stop = slide ? slide.el : room.doc.body
+  // Like a slide, a page's innermost section anchor bounds the context, so moving the section keeps it.
+  const section = !slide && host && room.model.anchors.findLast((item) => item.el.contains(host))
+  const stop = slide ? slide.el : section ? section.el : room.doc.body
   const prefix = edgeText(range, true, stop)
   const suffix = edgeText(range, false, stop)
   if (prefix && collapse(prefix)) target.quote.prefix = prefix

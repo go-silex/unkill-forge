@@ -2178,3 +2178,38 @@ test('retains existing selection on a prevented selection start, but permits a n
   expect(prevented).toBe(true)
   expect(messages(room.parent, 'selection').at(-1)?.target).toMatchObject({ quote: { exact: 'Text to' } })
 })
+
+test('on a page, a passage keeps its section context when the section moves, and is orphaned when gone', async () => {
+  const phrase = 'stays on schedule'
+  const north = () =>
+    element(
+      'section',
+      { id: 'north' },
+      element('h2', {}, 'North'),
+      element('p', {}, `North ${phrase} in spring.`),
+    )
+  const south = (text: string) =>
+    element('section', { id: 'south' }, element('h2', {}, 'South'), element('p', {}, text))
+  const first = await mount(deckDocument([north(), south(`South ${phrase} in autumn.`)]))
+  expect(messages(first.parent, 'ready')[0]).toMatchObject({ slides: [] })
+  const node = findText(first.doc, `South ${phrase} in autumn.`)
+  const start = node.nodeValue.indexOf(phrase)
+  select(first.deck, node, start, start + phrase.length)
+  first.doc.dispatch('selectionchange')
+  const target = messages(first.parent, 'selection').at(-1)?.target
+  if (!target || typeof target !== 'object') throw new Error('missing selection target')
+  expect(target).not.toHaveProperty('slide')
+  expect(target).toMatchObject({ quote: { exact: phrase, prefix: 'SouthSouth ', suffix: ' in autumn.' } })
+  const moved = await mount(
+    deckDocument([element('p', {}, 'Intro'), south(`South ${phrase} in autumn.`), north()]),
+  )
+  send(moved.guest, { forge: 1, type: 'highlight', anchors: [{ handle: 'h1', target }] })
+  expect(messages(moved.parent, 'anchored').at(-1)?.results).toEqual([{ handle: 'h1', state: 'anchored' }])
+  const range = moved.deck.CSS.highlights.get('forge-guest')?.ranges[0]
+  expect(range?.toString()).toBe(phrase)
+  expect(range?.startContainer.parentElement?.parentElement?.id).toBe('south')
+  const gone = await mount(deckDocument([south('South is closed.'), north()]))
+  send(gone.guest, { forge: 1, type: 'highlight', anchors: [{ handle: 'h1', target }] })
+  expect(messages(gone.parent, 'anchored').at(-1)?.results).toEqual([{ handle: 'h1', state: 'orphaned' }])
+  expect(gone.deck.CSS.highlights.get('forge-guest')).toBeUndefined()
+})

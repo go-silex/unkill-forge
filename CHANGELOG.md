@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- In the reading room, readers can comment on selected text in a scrolling page without slides. The passage shows before posting, and choosing the thread later scrolls to and highlights it, or lists it as orphaned if a revision removed it.
+
 ## v2.27.0 — 2026-12-16
 
 - Human administrators can change an active robot's role in **Bots and API tokens**. A role change revokes its existing tokens and requires fresh upload receipts. An Admin robot has full Forge permissions through MCP; Forge still requires at least one active human Admin.
