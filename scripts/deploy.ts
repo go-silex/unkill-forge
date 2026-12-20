@@ -3,6 +3,7 @@ import { readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { parse } from 'tldts'
 import { z } from 'zod'
+import { checkAuthority, startupRefusal } from '../src/authority.ts'
 import { distinctDnsHosts, reservedSameSite } from '../src/same-site.ts'
 import { checkSettings, settings, settingsIssues } from '../src/settings.ts'
 import { blockedSettings } from './wrangler-policy.ts'
@@ -47,10 +48,13 @@ let proof: string | undefined
     const parsed = settings
       .extend({ THEME: z.literal(true).optional() })
       .superRefine((value, ctx) => checkSettings(value, ctx, true))
+      .superRefine((value, ctx) => checkAuthority(value, vars, ctx))
       .safeParse({ ...vars, THEME: assets?.binding === 'THEME' || undefined })
     problems.push(...blockedSettings(rawConfig))
     if (!parsed.success) problems.push(...settingsIssues(parsed.error).map((issue) => `vars.${issue}`))
     if (parsed.success) {
+      const refusal = startupRefusal(parsed.data.AUTHORITY)
+      if (refusal) problems.push(`vars.${refusal}`)
       const { READ_ORIGIN, MANAGE_ORIGIN } = parsed.data
       const hosts = distinctDnsHosts(READ_ORIGIN, MANAGE_ORIGIN)
       if (hosts?.some((host) => host.endsWith('.'))) {

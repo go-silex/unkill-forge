@@ -282,6 +282,42 @@ const refused: [name: string, config: object, problem: string][] = [
     'vars.AUTH_PROVIDERS.1.id: Duplicate provider ID or secret name AUTH_GITHUB_CLIENT_SECRET',
   ],
   [
+    'a complete delegated authority, which cannot start yet',
+    {
+      ...privateConfig,
+      vars: {
+        ...privateConfig.vars,
+        ADMIN_EMAILS: '',
+        AUTH_PROVIDERS: JSON.stringify([
+          { id: 'app', type: 'oidc', label: 'App', issuer: 'https://id.fixture.example', clientId: 'forge' },
+        ]),
+        AUTHORITY: JSON.stringify({
+          mode: 'delegated',
+          instance: 'forge-fixture',
+          application: 'https://app.fixture.example',
+          identitySource: 'app',
+        }),
+      },
+    },
+    'vars.AUTHORITY: delegated mode is not available in this release',
+  ],
+  [
+    'a delegated authority with a local administrator',
+    {
+      ...privateConfig,
+      vars: {
+        ...privateConfig.vars,
+        AUTHORITY: JSON.stringify({
+          mode: 'delegated',
+          instance: 'forge-fixture',
+          application: 'https://app.fixture.example',
+          identitySource: 'github',
+        }),
+      },
+    },
+    'vars.ADMIN_EMAILS: Must be empty in delegated mode',
+  ],
+  [
     'a refused bundling key',
     { ...privateConfig, build: { command: 'true' } },
     'Wrangler config root declares unsupported bundling settings: build',

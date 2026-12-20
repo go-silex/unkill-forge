@@ -1,9 +1,11 @@
 import { z } from 'zod'
+import { checkAuthority, startupRefusal } from './authority'
 import { directoryTokenPattern } from './directory-token'
 import type { Locale } from './i18n'
 import { directoryTokenSecretName } from './provider-settings'
 import type { ForcedScheme } from './scheme'
 import {
+  type Authority,
   type Brand,
   checkSettings,
   type ProviderSettings,
@@ -48,6 +50,7 @@ export type Env = Record<string, unknown> & {
   COVER_BROWSER?: BrowserRun
 }
 export type Config = {
+  authority: Authority
   name: string
   locale: Locale
   timeZone: string
@@ -87,84 +90,98 @@ export type InstanceConfiguration = { default: Config; locales: Record<Locale, C
 const cache = new WeakMap<Env, InstanceConfiguration | null>()
 const secret = z.string().min(1)
 
+// Checks a configuration on its own, delegated or not. Only `instanceConfiguration` decides startup.
+export function validateConfiguration(env: Env): { config: Config } | { errors: string[] } {
+  const parsed = vars.superRefine((value, ctx) => checkAuthority(value, env, ctx)).safeParse(env)
+  if (!parsed.success) return { errors: settingsIssues(parsed.error) }
+  const value = parsed.data
+  const delegated = value.AUTHORITY.mode === 'delegated'
+  const errors: string[] = []
+  const providers: Provider[] = []
+  const tokenOwners = new Map<string, string>()
+  for (const provider of value.AUTH_PROVIDERS) {
+    const key = providerSecretName(provider.id)
+    const result = secret.safeParse(env[key])
+    if (!result.success) {
+      errors.push(`${key}: required non-empty provider secret`)
+      continue
+    }
+    let directoryToken: string | undefined
+    let directoryTokenPrevious: string | undefined
+    if (provider.type === 'oidc' && provider.directorySync) {
+      const prefix = directoryTokenSecretName(provider.id)
+      const valid = (value: unknown): value is string =>
+        typeof value === 'string' && value.length >= 32 && directoryTokenPattern.test(value)
+      const tokenRequirement = 'expected a bearer token of at least 32 ASCII characters'
+      if (valid(env[prefix])) directoryToken = env[prefix]
+      else errors.push(`${prefix}: ${tokenRequirement}`)
+      const previous = `${prefix}_PREVIOUS`
+      if (env[previous] !== undefined) {
+        if (valid(env[previous])) directoryTokenPrevious = env[previous]
+        else errors.push(`${previous}: ${tokenRequirement}`)
+      }
+      // A bearer value shared by two providers cannot prove which provider sent it.
+      for (const [name, token] of [
+        [prefix, directoryToken],
+        [previous, directoryTokenPrevious],
+      ] as const) {
+        if (token === undefined) continue
+        const owner = tokenOwners.get(token)
+        if (owner !== undefined && owner !== provider.id)
+          errors.push(`${name}: directory secrets must not be shared across providers`)
+        else tokenOwners.set(token, provider.id)
+      }
+    }
+    // In delegated mode an omitted standalone default never opens a local admission path.
+    const effective =
+      delegated && provider.type === 'oidc' ? { ...provider, accessRequests: false } : provider
+    providers.push({ ...effective, clientSecret: result.data, directoryToken, directoryTokenPrevious })
+  }
+  if (errors.length) return { errors }
+  return {
+    config: {
+      authority: value.AUTHORITY,
+      name: value.FORGE_NAME,
+      locale: value.LOCALE,
+      timeZone: value.TIMEZONE,
+      brand: value.BRAND,
+      theme: value.THEME,
+      manageNavigation: value.MANAGE_NAVIGATION,
+      publicGalleryLayout: value.PUBLIC_GALLERY_LAYOUT,
+      readOrigin: value.READ_ORIGIN,
+      manageOrigin: value.MANAGE_ORIGIN,
+      shortOrigin: value.SHORT_ORIGIN,
+      adminEmails: value.ADMIN_EMAILS,
+      providers,
+      cookieKey: value.FORGE_COOKIE_KEY,
+      sealKey: value.FORGE_SEAL_KEY,
+      mcpAllowedOrigins: value.MCP_ALLOWED_ORIGINS,
+      allowDcr: value.ALLOW_DCR,
+      publicIndex: value.PUBLIC_INDEX,
+      allowIndexing: value.ALLOW_INDEXING,
+      catalogueFacets: value.CATALOGUE_FACETS,
+      groupKinds: value.GROUP_KINDS,
+      allowManualGroups: value.ALLOW_MANUAL_GROUPS && !delegated,
+      maxFilesPerArtefact: value.MAX_FILES_PER_ARTEFACT,
+      maxBlobWritesPerCall: value.MAX_BLOB_WRITES_PER_CALL,
+      maxInlineBytes: value.MAX_INLINE_BYTES,
+      maxUploadBytes: value.MAX_UPLOAD_BYTES,
+      revisionRetention: value.REVISION_RETENTION,
+      slideCurrentClasses: value.SLIDE_CURRENT_CLASSES,
+    },
+  }
+}
+
 export function instanceConfiguration(env: Env): InstanceConfiguration | null {
   const cached = cache.get(env)
   if (cached !== undefined) return cached
-  const parsed = vars.safeParse(env)
+  const result = validateConfiguration(env)
   let config: Config | null = null
-  if (!parsed.success) {
-    console.error('Invalid Forge configuration', settingsIssues(parsed.error))
-  } else {
-    const value = parsed.data
-    const errors: string[] = []
-    const providers: Provider[] = []
-    const tokenOwners = new Map<string, string>()
-    for (const provider of value.AUTH_PROVIDERS) {
-      const key = providerSecretName(provider.id)
-      const result = secret.safeParse(env[key])
-      if (!result.success) {
-        errors.push(`${key}: required non-empty provider secret`)
-        continue
-      }
-      let directoryToken: string | undefined
-      let directoryTokenPrevious: string | undefined
-      if (provider.type === 'oidc' && provider.directorySync) {
-        const prefix = directoryTokenSecretName(provider.id)
-        const valid = (value: unknown): value is string =>
-          typeof value === 'string' && value.length >= 32 && directoryTokenPattern.test(value)
-        const tokenRequirement = 'expected a bearer token of at least 32 ASCII characters'
-        if (valid(env[prefix])) directoryToken = env[prefix]
-        else errors.push(`${prefix}: ${tokenRequirement}`)
-        const previous = `${prefix}_PREVIOUS`
-        if (env[previous] !== undefined) {
-          if (valid(env[previous])) directoryTokenPrevious = env[previous]
-          else errors.push(`${previous}: ${tokenRequirement}`)
-        }
-        // A bearer value shared by two providers cannot prove which provider sent it.
-        for (const [name, token] of [
-          [prefix, directoryToken],
-          [previous, directoryTokenPrevious],
-        ] as const) {
-          if (token === undefined) continue
-          const owner = tokenOwners.get(token)
-          if (owner !== undefined && owner !== provider.id)
-            errors.push(`${name}: directory secrets must not be shared across providers`)
-          else tokenOwners.set(token, provider.id)
-        }
-      }
-      providers.push({ ...provider, clientSecret: result.data, directoryToken, directoryTokenPrevious })
-    }
-    if (errors.length) console.error('Invalid Forge configuration', errors)
-    else
-      config = {
-        name: value.FORGE_NAME,
-        locale: value.LOCALE,
-        timeZone: value.TIMEZONE,
-        brand: value.BRAND,
-        theme: value.THEME,
-        manageNavigation: value.MANAGE_NAVIGATION,
-        publicGalleryLayout: value.PUBLIC_GALLERY_LAYOUT,
-        readOrigin: value.READ_ORIGIN,
-        manageOrigin: value.MANAGE_ORIGIN,
-        shortOrigin: value.SHORT_ORIGIN,
-        adminEmails: value.ADMIN_EMAILS,
-        providers,
-        cookieKey: value.FORGE_COOKIE_KEY,
-        sealKey: value.FORGE_SEAL_KEY,
-        mcpAllowedOrigins: value.MCP_ALLOWED_ORIGINS,
-        allowDcr: value.ALLOW_DCR,
-        publicIndex: value.PUBLIC_INDEX,
-        allowIndexing: value.ALLOW_INDEXING,
-        catalogueFacets: value.CATALOGUE_FACETS,
-        groupKinds: value.GROUP_KINDS,
-        allowManualGroups: value.ALLOW_MANUAL_GROUPS,
-        maxFilesPerArtefact: value.MAX_FILES_PER_ARTEFACT,
-        maxBlobWritesPerCall: value.MAX_BLOB_WRITES_PER_CALL,
-        maxInlineBytes: value.MAX_INLINE_BYTES,
-        maxUploadBytes: value.MAX_UPLOAD_BYTES,
-        revisionRetention: value.REVISION_RETENTION,
-        slideCurrentClasses: value.SLIDE_CURRENT_CLASSES,
-      }
+  if ('errors' in result) console.error('Invalid Forge configuration', result.errors)
+  else {
+    const refusal = startupRefusal(result.config.authority)
+    if (refusal) console.error('Forge cannot start', [refusal])
+    else config = result.config
   }
   const instance: InstanceConfiguration | null = config && {
     default: config,

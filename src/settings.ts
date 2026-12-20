@@ -106,6 +106,19 @@ const providerJson = parseJson.transform((value, ctx) => {
   return value
 })
 
+const authorityInstance = z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$(?![\s\S])/)
+// One authority mode per installation. Omitted means standalone; delegated names its three inputs.
+const authority = z.discriminatedUnion('mode', [
+  z.strictObject({ mode: z.literal('standalone') }),
+  z.strictObject({
+    mode: z.literal('delegated'),
+    instance: authorityInstance,
+    application: origin,
+    identitySource: z.string().min(1),
+  }),
+])
+export type Authority = z.output<typeof authority>
+
 const positiveInt = z
   .union([
     z.number(),
@@ -148,6 +161,7 @@ export const settings = z.object({
     .pipe(z.array(z.email()))
     .transform((emails) => emails.map((email) => email.toLowerCase())),
   AUTH_PROVIDERS: providerJson.pipe(providersSchema),
+  AUTHORITY: parseJson.pipe(authority).default({ mode: 'standalone' }),
   MCP_ALLOWED_ORIGINS: csv.pipe(z.array(origin)).optional().default([]),
   ALLOW_DCR: booleanVar,
   ALLOW_MANUAL_GROUPS: z
