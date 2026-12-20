@@ -66,6 +66,19 @@ export async function bindIdentity(
 }
 
 const asymmetric = ['RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512', 'ES256', 'ES384', 'ES512', 'EdDSA']
+// Verdicts about the token itself. Any other failure, such as a key set that cannot be fetched or
+// parsed, is temporary.
+const invalidToken = [
+  errors.JWTClaimValidationFailed,
+  errors.JWTExpired,
+  errors.JWTInvalid,
+  errors.JWSInvalid,
+  errors.JWSSignatureVerificationFailed,
+  errors.JOSEAlgNotAllowed,
+  errors.JOSENotSupported,
+  errors.JWKSNoMatchingKey,
+  errors.JWKSMultipleMatchingKeys,
+]
 
 // A service presents an RFC 9068 access token from the identity source for Forge's MCP resource.
 // Its subject is the application's service reference, unchanged by key or secret rotation. The
@@ -84,10 +97,10 @@ export async function verifyServiceToken(
       requiredClaims: ['sub', 'iat', 'exp'],
       currentDate: new Date(expected.now),
     })
-    return payload.sub?.trim() ? { type: 'service', subject: payload.sub } : null
+    const { sub } = payload
+    return typeof sub === 'string' && sub.trim() ? { type: 'service', subject: sub } : null
   } catch (error) {
-    // An unreachable key set is temporary; anything else about the token is a definitive refusal.
-    if (error instanceof errors.JOSEError && !(error instanceof errors.JWKSTimeout)) return null
+    if (invalidToken.some((type) => error instanceof type)) return null
     throw error
   }
 }

@@ -12,7 +12,7 @@ import {
   bindIdentity,
   verifyServiceToken,
 } from '../src/core/delegated-identity'
-import type { Grant } from '../src/core/index'
+import { type Grant, hashSecret } from '../src/core/index'
 import { configuredEnv, manage, mcpCall, provider, runtime, setupStorage } from './http'
 import { authorize, tokens } from './oauth-flow'
 import { mockProvider, setupOidc } from './oidc'
@@ -141,9 +141,10 @@ describe('personal API tokens', () => {
     })
   })
 
-  it('refuses a local robot and a holder without an identity at the identity source', async () => {
+  it('refuses a local robot token and a holder without an identity at the identity source', async () => {
     const robot = crypto.randomUUID()
     const stale = crypto.randomUUID()
+    const robotToken = `fgt_${'r'.repeat(43)}`
     await db.batch([
       db
         .prepare(`INSERT INTO members (id, name, kind, role, status, created_at, generation)
@@ -154,10 +155,14 @@ describe('personal API tokens', () => {
         .prepare(`INSERT INTO identities (provider, subject, member_id, email_verified, last_login_at)
           VALUES ('legacy', 'person-1', ?, 1, 1)`)
         .bind(stale),
+      db
+        .prepare(`INSERT INTO api_tokens (id, member_id, name, prefix, token_hash, created_at)
+          VALUES (?, ?, 'Synthetic robot token', ?, ?, 1)`)
+        .bind(crypto.randomUUID(), robot, robotToken.slice(0, 12), await hashSecret(robotToken)),
     ])
-    expect(await bind({ type: 'api-token', token: { tokenId: 't-1', memberId: robot } })).toEqual({
-      refused: 'local_robot',
-    })
+    const robotCredential = await useApiToken(db, robotToken, Date.now())
+    if (!robotCredential) throw new Error('Expected a live robot token')
+    expect(await bind({ type: 'api-token', token: robotCredential })).toEqual({ refused: 'local_robot' })
     expect(await bind({ type: 'api-token', token: { tokenId: 't-2', memberId: stale } })).toEqual({
       refused: 'missing_identity',
     })
@@ -253,17 +258,24 @@ describe('application services', () => {
     ['an ID token', {}, { typ: 'JWT' }],
     ['an expired token', { exp: Math.floor(Date.now() / 1000) - 60 }, {}],
     ['an empty subject', { sub: ' ' }, {}],
+    ['a non-string subject', { sub: 42 as unknown as string }, {}],
   ])('refuses %s', async (_, claims, header) => {
     const { jwks, sign } = await keySet()
     expect(await verifyServiceToken(await sign('k1', claims, header), jwks, expected())).toBeNull()
   })
 
-  it('reports an unreachable key set as temporary', async () => {
+  it.each([
+    ['times out', new errors.JWKSTimeout()],
+    [
+      'answers with an error status',
+      new errors.JOSEError('Expected 200 OK from the JSON Web Key Set HTTP response'),
+    ],
+    ['is malformed', new errors.JWKSInvalid()],
+  ])('reports a key set that %s as temporary', async (_, failure) => {
     const { sign } = await keySet()
-    const timeout = () => Promise.reject(new errors.JWKSTimeout())
-    await expect(verifyServiceToken(await sign('k1'), timeout, expected())).rejects.toBeInstanceOf(
-      errors.JWKSTimeout,
-    )
+    await expect(
+      verifyServiceToken(await sign('k1'), () => Promise.reject(failure), expected()),
+    ).rejects.toBe(failure)
   })
 })
 
