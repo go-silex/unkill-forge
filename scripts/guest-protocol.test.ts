@@ -2258,13 +2258,37 @@ test('on a page, a passage stays in its id section when sections holding the sam
   first.doc.dispatch('selectionchange')
   const target = messages(first.parent, 'selection').at(-1)?.target
   if (!target || typeof target !== 'object') throw new Error('missing selection target')
-  expect(target).toMatchObject({
-    element: { value: '#second > p:nth-of-type(1)' },
-    quote: { prefix: phrase },
-  })
+  // The context stays inside #second, which holds nothing but the phrase.
+  expect(target).toMatchObject({ element: { value: '#second > p:nth-of-type(1)' }, quote: { exact: phrase } })
+  expect(target).not.toHaveProperty('quote.prefix')
+  expect(target).not.toHaveProperty('quote.suffix')
   const swapped = await mount(page(['second', 'first']))
   send(swapped.guest, { forge: 1, type: 'highlight', anchors: [{ handle: 'h1', target }] })
   expect(messages(swapped.parent, 'anchored').at(-1)?.results).toEqual([{ handle: 'h1', state: 'anchored' }])
   const range = swapped.deck.CSS.highlights.get('forge-guest')?.ranges[0]
   expect(range?.startContainer.parentElement?.parentElement?.id).toBe('second')
+})
+
+test('on a page, deleting the commented copy orphans it although an identical copy stays in the section', async () => {
+  const phrase = 'Stay on schedule'
+  const plan = (copies: number) =>
+    deckDocument([
+      element('section', { id: 'plan' }, ...Array.from({ length: copies }, () => element('p', {}, phrase))),
+    ])
+  for (const selected of [0, 1]) {
+    const first = await mount(plan(2))
+    const node = textNodes(first.doc.body).filter((item) => item.nodeValue === phrase)[selected]
+    if (!node) throw new Error('missing copy')
+    select(first.deck, node, 0, phrase.length)
+    first.doc.dispatch('selectionchange')
+    const target = messages(first.parent, 'selection').at(-1)?.target
+    if (!target || typeof target !== 'object') throw new Error('missing selection target')
+    const kept = await mount(plan(2))
+    send(kept.guest, { forge: 1, type: 'highlight', anchors: [{ handle: 'h1', target }] })
+    expect(messages(kept.parent, 'anchored').at(-1)?.results).toEqual([{ handle: 'h1', state: 'anchored' }])
+    const left = await mount(plan(1))
+    send(left.guest, { forge: 1, type: 'highlight', anchors: [{ handle: 'h1', target }] })
+    expect(messages(left.parent, 'anchored').at(-1)?.results).toEqual([{ handle: 'h1', state: 'orphaned' }])
+    expect(left.deck.CSS.highlights.get('forge-guest')).toBeUndefined()
+  }
 })
