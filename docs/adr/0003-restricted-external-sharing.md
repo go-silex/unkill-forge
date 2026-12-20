@@ -18,7 +18,7 @@ The capability source depends on the mode. A standalone instance uses one design
 - **Check every write to an exposed artefact:** would block editors from fixing content that clients already see. Rejected: only new routes are checked.
 - **Treat an exposed artefact as already open:** would let a public artefact gain share links or external groups without the capability, although each channel reaches different people and is revoked separately. Rejected: each channel is checked on its own.
 - **Apply the allowed part of a mixed operation:** would leave an audience that nobody requested, such as group A removed without group B added. Rejected: the operation is refused as a whole.
-- **Revoke routes when a publisher loses the capability:** would cut off recipients because of a change in someone else's role. Rejected: existing routes, links and ownership stay until a Manager removes them.
+- **Revoke routes when a publisher loses the capability:** would cut off recipients because of a change in someone else's role. Rejected: existing routes, links and ownership stay until changed through the ordinary access rules.
 - **Let owners, admins or robots bypass the restriction:** would let the most widely held roles skip the control. Rejected: they need the capability like anyone else.
 - **Resolve the capability locally in delegated mode:** would create a second authority next to the application's actor facts. Rejected.
 
@@ -27,4 +27,4 @@ The capability source depends on the mode. A standalone instance uses one design
 - Editors can change what external readers see on public and share URLs without the capability.
 - Managers can retrieve and forward an existing share link without the capability.
 - Archived recipient grants return after the group is reactivated and its members are assigned again, without a new check, because the grant already existed.
-- A refused operation changes nothing; the caller must repeat it without the new route.
+- A refused operation changes nothing. The caller can repeat it without the new route, except a trash restore, which needs an admin with the capability.
