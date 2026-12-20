@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Survey debrief · data-forge-slide keys</title>
+<style>
+body{margin:0;font:18px/1.5 system-ui,sans-serif;background:#f6f4ef;color:#1d2a30}
+.slide{display:none;box-sizing:border-box;min-height:100vh;padding:6vh 8vw;flex-direction:column}
+.slide.active{display:flex}
+footer{margin-top:auto;color:#55646b;font-size:15px}
+</style>
+</head>
+<body>
+<!-- Each slide carries a stable, unique data-forge-slide key; the id only serves the URL hash. -->
+<section class="slide" id="opening" data-forge-slide="opening">
+<h1>Morning survey</h1>
+<p>The tide turned an hour earlier than the chart predicted.</p>
+<footer>Field notes from the coastal station · <span>Questions welcome</span></footer>
+</section>
+<section class="slide" id="method" data-forge-slide="method">
+<h2>Method</h2>
+<p>Two observers walked the same transect at low water.</p>
+<footer>Field notes from the coastal station · <span>Questions welcome</span></footer>
+</section>
+<section class="slide" id="results" data-forge-slide="results">
+<h2>Results</h2>
+<p>Every pool held more anemones than last season.</p>
+<footer>Field notes from the coastal station · <span>Questions welcome</span></footer>
+</section>
+<script>
+// Click or Right Arrow advances; the hash names the current slide.
+;(() => {
+  const slides = [...document.querySelectorAll('.slide')]
+  const current = () => Math.max(0, slides.findIndex((slide) => `#${slide.id}` === location.hash))
+  const follow = () => {
+    const index = current()
+    for (const [i, slide] of slides.entries()) slide.classList.toggle('active', i === index)
+  }
+  const step = (by) => {
+    const next = slides[current() + by]
+    if (next) location.hash = next.id
+  }
+  addEventListener('hashchange', follow)
+  document.addEventListener('click', () => step(1))
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'ArrowRight') step(1)
+    if (event.key === 'ArrowLeft') step(-1)
+  })
+  follow()
+})()
+</script>
+</body>
+</html>
