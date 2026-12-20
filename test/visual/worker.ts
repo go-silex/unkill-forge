@@ -38,6 +38,11 @@ it('serves the browser journey', async () => {
       reply = null
       continue
     }
+    if (command.op === 'publish') {
+      await forge.publish(command.slug, command.html, command.expectedRevision)
+      reply = null
+      continue
+    }
     const { mode, url, method, headers, body } = command
     const result = await forge.request(mode, new URL(url), { method, headers, body })
     const outgoing = Object.fromEntries(result.headers)

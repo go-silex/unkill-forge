@@ -4,7 +4,7 @@ import { httpsPort } from './protocol'
 const demo = process.env.FORGE_DEMO
 const visualSpec =
   process.env.FORGE_EXAMPLES === '1'
-    ? ['demo.spec.ts', 'showcase.spec.ts', 'pages.spec.ts', 'themes.spec.ts']
+    ? ['demo.spec.ts', 'showcase.spec.ts', 'pages.spec.ts', 'themes.spec.ts', 'decks.spec.ts']
     : process.env.FORGE_VISUAL_THEMES === '1'
       ? 'themes.spec.ts'
       : ['forge.spec.ts', 'facets.spec.ts', 'favourites.spec.ts', 'layouts.spec.ts', 'bindings.spec.ts']
