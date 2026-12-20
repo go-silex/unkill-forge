@@ -105,8 +105,8 @@ it.each([false, true])('exposes usable theme hooks on Forge pages (theme: %s)', 
   expect(list['.forge-catalogue-controls select[name="visibility"] option[selected]']).toMatchObject([
     { value: 'public' },
   ])
-  expect(list[hooks.catalogueTitle]).toMatchObject([{ href: '/artefacts/theme-report' }])
-  expect(list['.forge-catalogue-action a']).toMatchObject([{ href: '/view/theme-report' }])
+  expect(list[hooks.catalogueTitle]).toMatchObject([{ href: '/view/theme-report' }])
+  expect(list['.forge-catalogue-action a']).toMatchObject([{ href: '/artefacts/theme-report' }])
   expect(list[hooks.catalogueView]).toMatchObject([{ name: 'view', value: 'list', type: 'submit' }])
 
   const grid = await page(
@@ -121,7 +121,7 @@ it.each([false, true])('exposes usable theme hooks on Forge pages (theme: %s)', 
   )
   expect(grid[hooks.tagFilter]).toMatchObject([{ name: 'tag', value: 'release' }])
   expect(grid[hooks.catalogueView]).toMatchObject([{ name: 'view', value: 'grid', type: 'submit' }])
-  expect(grid['.forge-gallery__card']).toMatchObject([{ href: '/artefacts/theme-report' }])
+  expect(grid['.forge-gallery__card']).toMatchObject([{ href: '/view/theme-report' }])
   expect(grid['.forge-gallery__detail .forge-catalogue-meta']).toHaveLength(1)
 
   for (const view of ['grid', 'list'] as const) {

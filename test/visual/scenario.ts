@@ -262,6 +262,12 @@ export async function scenario() {
     })
   }
 
+  async function withdraw(slug: string) {
+    const call = forgeTools(send, await apiAccess(owner))
+    expect(await call('set_audience', { slug, internalAccess: 'none' })).toMatchObject({
+      internalAccess: 'none',
+    })
+  }
   // The owner publishes one internal HTML entry, as an agent would through MCP.
   let ownerToken: string | undefined
   async function publish(slug: string, html: string, expectedRevision: number) {
@@ -284,5 +290,5 @@ export async function scenario() {
     return (url.origin === manage ? member : visitor).request(url, init)
   }
 
-  return { seed, firstUse, confirmFirstPublish, publish, request }
+  return { seed, firstUse, confirmFirstPublish, withdraw, publish, request }
 }

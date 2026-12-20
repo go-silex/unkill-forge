@@ -1611,9 +1611,12 @@ it('identifies same-title and blank-title artefacts without covers in both catal
   const list = await html(owner, '/artefacts')
   for (const [slug, , label] of samples) {
     expect(grid).toContain(
-      `href="/artefacts/${slug}"><span class="forge-gallery__caption"><span class="forge-gallery__title">${label}</span></span></a><div class="forge-gallery__detail"><code class="forge-catalogue-slug">${slug}</code>`,
+      `href="/view/${slug}"><span class="forge-gallery__caption"><span class="forge-gallery__title">${label}</span></span></a><div class="forge-gallery__detail"><code class="forge-catalogue-slug">${slug}</code>`,
     )
-    expect(list).toContain(`href="/artefacts/${slug}"><span>${label}</span></a>`)
+    expect(list).toContain(`href="/view/${slug}"><span>${label}</span></a>`)
+    for (const view of [grid, list]) {
+      expect(view).toContain(`<a href="/artefacts/${slug}" aria-label="Details — ${label}">Details</a>`)
+    }
     expect(list).toContain(`<div class="forge-catalogue-secondary"><span>${slug}</span>`)
   }
 })
@@ -2738,10 +2741,13 @@ it.each(['en', 'fr'] as const)(
     expect(catalogue).toContain(french ? 'Dernière mise à jour' : 'Recently updated')
     expect(catalogue).toContain(french ? 'Résultats affichés :' : 'Results shown:')
     expect(catalogue).toContain(
-      `<a class="forge-catalogue-title" href="${detail}"><span>Quarterly report</span></a>`,
+      `<a class="forge-catalogue-title" href="/view/${slug}"><span>Quarterly report</span></a>`,
     )
     expect(catalogue).toContain(`<div class="forge-catalogue-secondary"><span>${slug}</span>`)
-    expect(catalogue).toContain(`>${french ? 'Lire' : 'Read'}</a>`)
+    const details = french ? 'Détails' : 'Details'
+    expect(catalogue).toContain(
+      `<a href="${detail}" aria-label="${details} — Quarterly report">${details}</a>`,
+    )
     const invalidInvite = await html(anonymous, '/invite/invalid', 404)
     expect(invalidInvite).toContain('forge-panel--invite')
     expect(invalidInvite).toContain('Ember &amp; Co</a>')

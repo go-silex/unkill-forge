@@ -135,7 +135,7 @@ for (const { name, topbar, featured } of modes) {
     expect(await themedDocument?.text()).toBe(originalHtml)
 
     await page.goto(catalogue)
-    await results.locator('.forge-catalogue-action a').first().click()
+    await results.locator('.forge-catalogue-title').first().click()
     await expect(page).toHaveURL(`${manage}/view/horizons-2027`)
     await expect(page.locator('#forge-room-status')).toHaveAttribute('data-state', 'ready')
     await expect(page.locator('.forge-shell')).not.toHaveClass(/forge-shell--topbar/)

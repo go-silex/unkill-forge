@@ -59,7 +59,7 @@ test('configured catalogue filters update without Apply', async ({ page, forge }
   await noOverflow(page)
   await readyForCapture(page)
   await page.screenshot({ path: testInfo.outputPath('configured-filtered.png') })
-  await first.locator('.forge-catalogue-action a').click()
+  await first.locator('.forge-catalogue-title').click()
   await expect(page).toHaveURL(`${manage}/view/acme-brief`)
   await expect(page.locator('#forge-room-status')).toHaveAttribute('data-state', 'ready')
   await page.goto(`${catalogue}?view=list&facet=client-acme&facet=type-brief&group=review-team`)

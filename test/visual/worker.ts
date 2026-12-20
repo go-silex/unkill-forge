@@ -38,6 +38,11 @@ it('serves the browser journey', async () => {
       reply = null
       continue
     }
+    if (command.op === 'withdraw') {
+      await forge.withdraw(command.slug)
+      reply = null
+      continue
+    }
     if (command.op === 'publish') {
       await forge.publish(command.slug, command.html, command.expectedRevision)
       reply = null

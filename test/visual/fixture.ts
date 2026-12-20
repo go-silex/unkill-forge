@@ -14,6 +14,8 @@ type Forge = {
   demo(sample: 'demo' | 'showcase' | 'facets' | 'paginated' | 'bindings'): Promise<void>
   firstUse(identity: 'publisher' | 'reader'): Promise<void>
   confirmFirstPublish(): Promise<void>
+  /** Removes internal read access from a seeded artefact; the owner keeps it. */
+  withdraw(slug: string): Promise<void>
   publish(slug: string, html: string, expectedRevision: number): Promise<void>
   mode(value: Mode): void
 }
@@ -124,6 +126,9 @@ export const test = base.extend<{ forge: Forge }>({
         },
         async confirmFirstPublish() {
           await worker.send({ op: 'confirm-first-publish' })
+        },
+        async withdraw(slug) {
+          await worker.send({ op: 'withdraw', slug })
         },
         async publish(slug, html, expectedRevision) {
           await worker.send({ op: 'publish', slug, html, expectedRevision })
