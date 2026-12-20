@@ -4,11 +4,11 @@ Comments in the reading room attach to a slide or to a passage you selected. Whe
 
 ## Three different things
 
-| Concept               | Where it comes from                                                                                                                  | What it does                                                                                                                                 |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Navigation anchor** | An element `id`, such as `<section id="method">`, used by a link or the URL hash (`#method`)                                         | Lets your deck, or the reading room on a page without slides, scroll or jump to a place. It does not identify a slide for comments or notes. |
-| **Slide identity**    | A ForgeDeck v1 key or a `data-forge-slide` value. Without a complete set of unique keys, the slide's position (1, 2, 3…)             | Decides which slide a slide comment and speaker notes belong to in the next revision.                                                        |
-| **Quoted passage**    | The text you select, with up to 32 characters of context on each side, the slide it starts on and the path of the element holding it | Finds the same words again. If they are gone, the comment moves to the Orphaned list instead of attaching to other text.                     |
+| Concept               | Where it comes from                                                                                                                  | What it does                                                                                                                                                                                                      |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Navigation anchor** | An element `id`, such as `<section id="method">`, used by a link or the URL hash (`#method`)                                         | Lets your deck, or the reading room on a page without slides, scroll or jump to a place. It does not identify a slide for comments or notes.                                                                      |
+| **Slide identity**    | A ForgeDeck v1 key or a `data-forge-slide` value. Without a complete set of unique keys, the slide's position (1, 2, 3…)             | Decides which slide a slide comment and speaker notes belong to in the next revision.                                                                                                                             |
+| **Quoted passage**    | The text you select, with up to 32 characters of context on each side, the slide it starts on and the path of the element holding it | Finds the same words with the same context again. When that no longer singles out one passage, the comment moves to the Orphaned list. Without slide keys, a copy at the old position can take its place (below). |
 
 An `id` that matches a slide's name looks like an identity but is not one: [`positions.html`](positions.html) has an `id` on every slide and is still keyed by position.
 
@@ -40,7 +40,7 @@ window.ForgeDeck = {
 <section class="slide" id="method" data-forge-slide="method">
 ```
 
-For comparison, [`positions.html`](positions.html) has no keys and [`duplicate-keys.html`](duplicate-keys.html) repeats `method`. A single repeated, empty or overlong key makes Forge ignore every key in that deck. [`page.html`](page.html) is a scrolling page: its `section` IDs are navigation anchors, and it has no slides. On a page, the reading room offers no slide comments.
+For comparison, [`positions.html`](positions.html) has no keys and [`duplicate-keys.html`](duplicate-keys.html) repeats `method`. With `data-forge-slide`, one empty, overlong or repeated value makes Forge key the whole deck by position. With ForgeDeck, a missing or repeated key does the same. An empty or overlong ForgeDeck key, like any other invalid declaration, makes Forge reject the declaration and detect the deck with the other rules, such as `data-forge-slide`. [`page.html`](page.html) is a scrolling page: its `section` IDs are navigation anchors, and it has no slides. On a page, the reading room offers no slide comments.
 
 ## What keys preserve
 
@@ -58,9 +58,9 @@ Revision 2 inserts an Agenda slide in front, with the same footer, and swaps Met
 | Quote on text repeated on several slides | Slide 4, on Method's footer                                       | Slide 2, on the Morning survey footer: a different copy |
 | Slide comment                            | Slide 4, Method                                                   | Slide 2, now Morning survey: a different slide          |
 
-**What positional fallback preserves.** A quote on text that occurs once in the document, or whose 32-character context tells its copies apart, is found again wherever it moves. When the passage is gone, the comment is orphaned and never drawn at a stale position.
+**What positional fallback preserves.** A quote is found again wherever its slide moves while its exact words and saved context still single out one passage in the document. The context is up to 32 characters on each side, within the slide. Keys do not change what a quote needs. Editing the quoted words or the text right next to them orphans the comment. So does removing one copy of repeated text when the remaining copies can no longer be told apart. An orphaned comment is never drawn at a stale position.
 
-**What only keys preserve.** Slide comments, speaker notes and quotes on text repeated with the same context. Without keys they stay at their old position. After an insert or reorder they silently attach to whichever slide or copy now sits there. They become orphaned only when that position no longer exists. With keys, a slide comment follows its slide and is orphaned when you remove that slide.
+**What only keys preserve.** Slide comments, speaker notes and quotes on text repeated with the same context. Without keys Forge looks for them at their old position. After an insert or reorder they silently attach to whichever slide, or matching copy, now sits there. A slide comment is orphaned only when its position no longer exists. With keys, a slide comment follows its slide and is orphaned when you remove that slide.
 
 [Speaker notes](../../docs/mcp.md#speaker-notes-and-comments) follow the same rule: in a deck without stable keys, send the reordered notes in the same `publish`.
 
