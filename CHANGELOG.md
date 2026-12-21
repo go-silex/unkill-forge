@@ -6,6 +6,7 @@
 - Selecting a document in the Manage catalogue now opens it in the reading room, in list and grid views. Its files, history, access and canonical address remain one click away under **Details**.
 - Instance operators can validate a delegated authority configuration (`AUTHORITY`) against [ADR-0002](docs/adr/0002-delegated-authorization-contract.md). Forge and `bun run deploy` refuse to start it in this release. Installations without the setting stay standalone, unchanged.
 - **Upgrade:** apply [D1 migration 0029](docs/self-hosting.md#upgrades-maintenance-and-backups) before activating the new Worker. It prepares durable creator and owner references for delegated people and services; existing members, documents and access are unchanged.
+- **Upgrade:** apply [D1 migration 0030](docs/self-hosting.md#upgrades-maintenance-and-backups) before activating the new Worker. It prepares document grants to application groups for delegated mode; existing grants, groups and access are unchanged.
 - Application developers preparing delegated mode can implement the two provider endpoints that [ADR-0002](docs/adr/0002-delegated-authorization-contract.md) now fixes: actor facts and group descriptions or search, over mutual TLS. Delegated mode still cannot start.
 - HTML authors can follow a [guide with example decks](examples/decks/README.md) that keep comments on the right slide and passage when slides are inserted, reordered or removed, and see what a deck without stable keys loses.
 

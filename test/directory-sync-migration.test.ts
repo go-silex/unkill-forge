@@ -9,7 +9,7 @@ const snapshot = () =>
     db.prepare('SELECT * FROM group_members').all(),
     db.prepare('SELECT * FROM group_managers').all(),
     db.prepare('SELECT * FROM invite_groups').all(),
-    db.prepare('SELECT * FROM artefact_grants').all(),
+    db.prepare('SELECT artefact_id, group_id, access, granted_by, granted_at FROM artefact_grants').all(),
   ])
 
 it('preserves legacy rows and dependent triggers with foreign keys enabled', async () => {
