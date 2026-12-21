@@ -119,6 +119,15 @@ const authority = z.discriminatedUnion('mode', [
 ])
 export type Authority = z.output<typeof authority>
 
+// The restriction of ADR-0003, off when omitted. Standalone, `group` designates the one internal group
+// whose active internal members hold the capability; without it, or if it is missing or archived,
+// nobody does. Delegated mode takes the capability from the application and refuses `group`.
+const externalSharing = z.discriminatedUnion('restricted', [
+  z.strictObject({ restricted: z.literal(false) }),
+  z.strictObject({ restricted: z.literal(true), group: z.string().trim().min(1).max(64).optional() }),
+])
+export type ExternalSharing = z.output<typeof externalSharing>
+
 const positiveInt = z
   .union([
     z.number(),
@@ -162,6 +171,7 @@ export const settings = z.object({
     .transform((emails) => emails.map((email) => email.toLowerCase())),
   AUTH_PROVIDERS: providerJson.pipe(providersSchema),
   AUTHORITY: parseJson.pipe(authority).default({ mode: 'standalone' }),
+  EXTERNAL_SHARING: parseJson.pipe(externalSharing).default({ restricted: false }),
   MCP_ALLOWED_ORIGINS: csv.pipe(z.array(origin)).optional().default([]),
   ALLOW_DCR: booleanVar,
   ALLOW_MANUAL_GROUPS: z
