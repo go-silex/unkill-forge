@@ -217,19 +217,19 @@ describe('a Manage catalogue page is one operation', () => {
     const session = await signedIn('alice', 'user-1')
     await artefact({ slug: 'team', internal: 'manager' })
     for (const path of ['/tokens', '/admin/redirects']) expect((await visit(session, path)).status).toBe(404)
-    // Document settings stay on the local member until their slice (#332).
+    // Document settings and favourites are operations (#353): a malformed form makes no lookup.
     const settings = await visit(session, '/artefacts/team', {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded', origin: manage },
       body: 'action=delete',
     })
-    expect(settings.status).toBe(404)
+    expect(settings.status).toBe(400)
     const favourite = await visit(session, '/artefacts', {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded', origin: manage },
       body: 'slug=team&saved=1',
     })
-    expect(favourite.status).toBe(404)
+    expect(favourite.status).toBe(400)
     // The read origin treats the visitor as anonymous: public and share-link delivery are unchanged.
     expect(await readBoundSession(runtime, 'anything', Date.now())).toBeNull()
     expect(application.calls).toEqual([])
@@ -298,6 +298,10 @@ describe('an MCP tool call is one operation', () => {
       'restore_revision',
       'get_notes',
       'edit_notes',
+      'set_visibility',
+      'set_artefact_tags',
+      'rename_artefact',
+      'delete_artefact',
     ])
     expect(await toolResult(await mcp(bearer, 'whoami'))).toMatchObject({ isError: true })
     expect(application.calls).toEqual([])

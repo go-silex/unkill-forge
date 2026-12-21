@@ -1,9 +1,6 @@
 import type { Hono } from 'hono'
-import { z } from 'zod'
 import type { Runtime } from '../../config'
-import { isDelegated } from '../../core/actor-projection'
-import { artefactAccessValues, internalAccessValues } from '../../core/artefact-access'
-import { maxGroupGrants } from '../../core/artefact-grants'
+import { type Actor, isDelegated } from '../../core/actor-projection'
 import { artefactGroupOptions } from '../../core/artefact-group-options'
 import {
   canReadArtefact,
@@ -21,88 +18,34 @@ import {
   setAudience,
   transferArtefact,
 } from '../../core/artefacts'
-import { groupSlug } from '../../core/groups'
 import type { Member } from '../../core/index'
 import { pagePreviews } from '../../core/page-previews'
-import { artefactPath } from '../../core/read-path'
 import { readForm } from '../../http'
 import { messages } from '../../i18n'
 import { manageError } from '../access'
-import { artefactBrowser, nextPage, operationBrowser, runAction } from './admin-browser'
+import {
+  type ActionResult,
+  artefactBrowser,
+  nextPage,
+  operationBrowser,
+  readAction,
+  sessionOperation,
+  settleAction,
+} from './admin-browser'
+import { artefactAction, id, settingsActions, shareCopyFields, slug } from './artefact-actions'
 import { ArtefactDetail } from './artefact-detail'
 import { artefactLabels } from './artefact-labels'
 import { ownerQuery } from './artefact-owners'
-import { maxShareLabelLength } from './artefact-settings'
 import { cataloguePath } from './catalogue-page'
 import { page } from './page'
 
 const detailPath = (slug: string) => `${cataloguePath}/${slug}`
-const id = z.uuid()
-const shareCopyFields = z.strictObject({ artefactId: id })
-const slug = z
-  .string()
-  .max(64)
-  .refine((value) => artefactPath(`/a/${value}`)?.slug === value)
-const visibility = z.enum(['private', 'public'])
-const groupChoice = z
-  .string()
-  .transform((value) => value.split(' '))
-  .pipe(z.tuple([z.string().regex(groupSlug), id]))
-  .transform(([group, expectedGroupId]) => ({ group, expectedGroupId }))
-const groupGrants = z
-  .string()
-  .transform((value) =>
-    value.split(/\r\n?|\n/).flatMap((line) => {
-      const grant = line.trim()
-      return grant ? [grant.split(/\s+/)] : []
-    }),
-  )
-  .pipe(z.array(z.tuple([z.string().regex(groupSlug), z.enum(artefactAccessValues)])).max(maxGroupGrants))
-  .transform((grants) => grants.map(([group, access]) => ({ group, access, existingOnly: true as const })))
-const revision = z
-  .string()
-  .regex(/^[1-9][0-9]*$/)
-  .transform(Number)
-  .pipe(z.int().positive())
-const confirmedCount = z
-  .string()
-  .regex(/^(0|[1-9][0-9]*)$/)
-  .transform(Number)
-  .pipe(z.int().nonnegative())
-const transferFields = { artefactId: id, expectedOwnerId: id, newOwnerId: id }
-const artefactAction = z.discriminatedUnion('action', [
-  z
-    .strictObject({
-      action: z.literal('access'),
-      visibility,
-      internalAccess: z.enum(internalAccessValues),
-      groups: groupGrants.optional(),
-      groupChoice: z.union([z.literal(''), groupChoice]).optional(),
-      removeGroup: z.union([z.literal(''), z.string().regex(groupSlug)]).optional(),
-      groupAccess: z.enum(artefactAccessValues).optional(),
-      grantSnapshot: z.string().min(1).optional(),
-      artefactId: id,
-    })
-    .refine(
-      ({ groups, grantSnapshot, groupChoice, groupAccess, removeGroup }) =>
-        (groups === undefined || grantSnapshot !== undefined) &&
-        (!removeGroup || (groups !== undefined && grantSnapshot !== undefined)) &&
-        (!groupChoice || (groups !== undefined && grantSnapshot !== undefined && groupAccess !== undefined)),
-    ),
-  z.strictObject({ action: z.literal('revoke-all'), artefactId: id, confirmedCount }),
-  z.strictObject({ action: z.literal('transfer'), ...transferFields }),
-  z.strictObject({ action: z.literal('restore-revision'), revision, artefactId: id }),
-  z.strictObject({ action: z.literal('tags'), tags: z.string(), artefactId: id }),
-  z.strictObject({
-    action: z.literal('create-share'),
-    artefactId: id,
-    label: z.string().trim().max(maxShareLabelLength).optional(),
-    key: z.string().optional(),
-  }),
-  z.strictObject({ action: z.literal('revoke-share'), id, artefactId: id }),
-  z.strictObject({ action: z.literal('rename'), slug, artefactId: id }),
-  z.strictObject({ action: z.literal('delete'), artefactId: id }),
-])
+
+// The local member for actions that delegated mode does not serve yet.
+function localMember(actor: Actor): Member {
+  if (isDelegated(actor)) throw new Error('Delegated mode does not serve this action')
+  return actor
+}
 
 async function afterAccessChange(runtime: Runtime, actor: Member, slug: string, artefactId: string) {
   try {
@@ -153,7 +96,7 @@ export function registerArtefactPages(app: Hono<{ Bindings: Runtime }>) {
           <ArtefactDetail
             {...{ config, artefact, path, t, params, query }}
             preview={previews.get(artefact.slug)}
-            readonly={delegated}
+            delegated={delegated}
             revisions={history.revisions}
             filesNext={nextPage(path, artefact.nextCursor, t('nextFiles'), pageParams, 'files')}
             revisionsNext={nextPage(path, history.nextCursor, t('nextRevisions'), pageParams, 'revisions')}
@@ -194,94 +137,100 @@ export function registerArtefactPages(app: Hono<{ Bindings: Runtime }>) {
 
   app.post(
     '/artefacts/:slug',
-    artefactBrowser(async (c, session, actor, t) => {
+    sessionOperation(async (c, session, t, run) => {
       const slugValue = slug.safeParse(c.req.param('slug'))
       if (!slugValue.success) return manageError(c.env.config, 404, t('not_found'), { home: cataloguePath })
       const currentSlug = slugValue.data
       const copy = artefactLabels(c.env.config)
-      return runAction(
+      const input = await readAction(c, t, artefactAction)
+      if (input instanceof Response) return input
+      if (c.env.config.authority.mode === 'delegated' && !Object.hasOwn(settingsActions, input.action))
+        return manageError(c.env.config, 400, t('malformed'), { home: cataloguePath })
+      return settleAction(
         c,
         session,
-        t,
         detailPath(currentSlug),
-        artefactAction,
-        async (input) => {
-          switch (input.action) {
-            case 'access': {
-              const groups = input.removeGroup
-                ? input.groups?.filter(({ group }) => group !== input.removeGroup)
-                : input.groups
-              await setAudience(
-                c.env,
-                actor,
-                currentSlug,
-                {
-                  visibility: input.visibility,
-                  internalAccess: input.internalAccess,
-                  groups:
-                    input.groupChoice && groups && input.groupAccess
-                      ? [...groups, { ...input.groupChoice, access: input.groupAccess }]
-                      : groups,
-                  grantSnapshot: input.grantSnapshot,
-                },
-                input.artefactId,
-              )
-              const path =
-                actor.role === 'admin'
-                  ? undefined
-                  : await afterAccessChange(c.env, actor, currentSlug, input.artefactId)
-              return { message: 'accessSaved', path }
+        () =>
+          run('manage.artefact_action', async ({ actor: operationActor }): Promise<ActionResult> => {
+            switch (input.action) {
+              case 'tags':
+                await setArtefactTags(
+                  c.env,
+                  operationActor,
+                  currentSlug,
+                  input.tags.trim() ? input.tags.split(',').map((tag) => tag.trim()) : [],
+                  input.artefactId,
+                )
+                return { message: 'tagsSaved' }
+              case 'rename':
+                await renameArtefact(c.env, operationActor, currentSlug, input.slug, input.artefactId)
+                return { message: 'artefactRenamed', path: detailPath(input.slug) }
+              case 'delete':
+                await deleteArtefact(c.env, operationActor, currentSlug, input.artefactId)
+                return { message: 'artefactDeleted', path: cataloguePath }
             }
-            case 'revoke-all':
-              await revokeAllShareLinks(c.env, actor, currentSlug, input.artefactId, input.confirmedCount)
-              return { notice: copy.revokedAll }
-            case 'transfer':
-              await transferArtefact(
-                c.env,
-                actor,
-                currentSlug,
-                input.newOwnerId,
-                input.expectedOwnerId,
-                input.artefactId,
-              )
-              return {
-                notice: copy.ownershipTransferred,
-                path: await afterAccessChange(c.env, actor, currentSlug, input.artefactId),
+            const actor = localMember(operationActor)
+            switch (input.action) {
+              case 'access': {
+                const groups = input.removeGroup
+                  ? input.groups?.filter(({ group }) => group !== input.removeGroup)
+                  : input.groups
+                await setAudience(
+                  c.env,
+                  actor,
+                  currentSlug,
+                  {
+                    visibility: input.visibility,
+                    internalAccess: input.internalAccess,
+                    groups:
+                      input.groupChoice && groups && input.groupAccess
+                        ? [...groups, { ...input.groupChoice, access: input.groupAccess }]
+                        : groups,
+                    grantSnapshot: input.grantSnapshot,
+                  },
+                  input.artefactId,
+                )
+                const path =
+                  actor.role === 'admin'
+                    ? undefined
+                    : await afterAccessChange(c.env, actor, currentSlug, input.artefactId)
+                return { message: 'accessSaved', path }
               }
-            case 'tags':
-              await setArtefactTags(
-                c.env,
-                actor,
-                currentSlug,
-                input.tags.trim() ? input.tags.split(',').map((tag) => tag.trim()) : [],
-                input.artefactId,
-              )
-              return { message: 'tagsSaved' }
-            case 'restore-revision':
-              await restoreRevision(c.env, actor, currentSlug, input.revision, undefined, input.artefactId)
-              return { message: 'revisionRestored' }
-            case 'create-share': {
-              const share = await createShareLink(
-                c.env,
-                actor,
-                { slug: currentSlug, label: input.label || undefined, key: input.key || undefined },
-                input.artefactId,
-              )
-              return { message: 'shareCreated', secret: share.url, artefactId: input.artefactId }
+              case 'revoke-all':
+                await revokeAllShareLinks(c.env, actor, currentSlug, input.artefactId, input.confirmedCount)
+                return { notice: copy.revokedAll }
+              case 'transfer':
+                await transferArtefact(
+                  c.env,
+                  actor,
+                  currentSlug,
+                  input.newOwnerId,
+                  input.expectedOwnerId,
+                  input.artefactId,
+                )
+                return {
+                  notice: copy.ownershipTransferred,
+                  path: await afterAccessChange(c.env, actor, currentSlug, input.artefactId),
+                }
+              case 'restore-revision':
+                await restoreRevision(c.env, actor, currentSlug, input.revision, undefined, input.artefactId)
+                return { message: 'revisionRestored' }
+              case 'create-share': {
+                const share = await createShareLink(
+                  c.env,
+                  actor,
+                  { slug: currentSlug, label: input.label || undefined, key: input.key || undefined },
+                  input.artefactId,
+                )
+                return { message: 'shareCreated', secret: share.url, artefactId: input.artefactId }
+              }
+              case 'revoke-share':
+                await revokeShareLink(c.env, actor, input.id, currentSlug, input.artefactId)
+                return { message: 'shareRevoked' }
             }
-            case 'revoke-share':
-              await revokeShareLink(c.env, actor, input.id, currentSlug, input.artefactId)
-              return { message: 'shareRevoked' }
-            case 'rename':
-              await renameArtefact(c.env, actor, currentSlug, input.slug, input.artefactId)
-              return { message: 'artefactRenamed', path: detailPath(input.slug) }
-            case 'delete':
-              await deleteArtefact(c.env, actor, currentSlug, input.artefactId)
-              return { message: 'artefactDeleted', path: cataloguePath }
-          }
-        },
+          }),
         true,
       )
-    }),
+    }, true),
   )
 }
