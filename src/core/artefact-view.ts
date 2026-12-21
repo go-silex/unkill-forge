@@ -1,0 +1,60 @@
+import type { Runtime } from '../config'
+import { isDelegated } from './actor-projection'
+import { type ArtefactDetails, getArtefactDetails } from './artefact-queries'
+import { delegatedAudience, type OfferedAudience } from './delegated-audience'
+import type { OperationContext } from './operation'
+
+type ViewOptions = { cursor?: string; ctx?: ExecutionContext; ui?: boolean; choices?: readonly string[] }
+
+// The document detail of one operation. A delegated Manager also gets the audience they may edit, with
+// the operation's one group description; its visibility and internal access replace the detail's, so
+// everything shown about the audience was read together with its presentation.
+export async function artefactView(
+  runtime: Runtime,
+  { actor, groups }: OperationContext,
+  slug: string,
+  { cursor, ctx, ui, choices }: ViewOptions = {},
+): Promise<{ artefact: ArtefactDetails; audience?: OfferedAudience }> {
+  const artefact = await getArtefactDetails(runtime, actor, slug, cursor, ctx, ui)
+  if (!isDelegated(actor) || artefact.access !== 'manager') return { artefact }
+  const audience = await delegatedAudience(runtime, actor, groups, slug, artefact.id, choices)
+  const { visibility, internalAccess, preset: scope } = audience
+  return { artefact: { ...artefact, visibility, internalAccess, scope }, audience }
+}
+
+export async function getArtefact(
+  runtime: Runtime,
+  context: OperationContext,
+  slug: string,
+  cursor?: string,
+  ctx?: ExecutionContext,
+) {
+  const { artefact: details, audience } = await artefactView(runtime, context, slug, {
+    cursor,
+    ctx,
+    ui: false,
+  })
+  const {
+    id: _id,
+    entryPath: _entryPath,
+    revisionMeta: _revisionMeta,
+    canTransfer: _canTransfer,
+    scope: _scope,
+    internalAccess: _internalAccess,
+    groups: _groups,
+    activeShareLinks: _activeShareLinks,
+    grantSnapshot: _grantSnapshot,
+    ...artefact
+  } = details
+  return audience ? { ...artefact, audience: publicAudience(audience) } : artefact
+}
+
+// The audience as MCP returns it. `presentation` is what `set_audience` needs to change grants.
+export function publicAudience({
+  internalAccess,
+  groups,
+  hidden,
+  presentation,
+}: Pick<OfferedAudience, 'internalAccess' | 'groups' | 'hidden' | 'presentation'>) {
+  return { internalAccess, groups, hiddenGroups: hidden, presentation }
+}

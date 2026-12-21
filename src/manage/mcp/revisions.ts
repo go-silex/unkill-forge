@@ -40,7 +40,7 @@ export function revisionTools(runtime: Runtime, caller: McpCaller, ctx: Executio
       'Inspect the head, owner, your access, tags, files and entry URL. Internal members also see whether the head has speaker notes. Managers see internal access, group grants (including status and bindings) and keyless share-link metadata. Keep the revision for conditional writes.',
       z.strictObject({ slug, cursor }),
       (input) =>
-        run('get_artefact', ({ actor }) => getArtefact(runtime, actor, input.slug, input.cursor, ctx)),
+        run('get_artefact', (context) => getArtefact(runtime, context, input.slug, input.cursor, ctx)),
       true,
     ),
     tool(

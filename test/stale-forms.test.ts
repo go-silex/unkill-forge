@@ -108,7 +108,7 @@ it('refuses cached audience, revision restore, share management, rename and dele
     expect(formId).toBe(artefactId)
     await expectConflict(owner, detail, { action, ...values, artefactId: formId })
   }
-  expect(await getArtefact(core, member, slug)).toMatchObject({
+  expect(await getArtefact(core, { actor: member, groups: null }, slug)).toMatchObject({
     title: 'Replacement second edition',
     revision: 2,
     visibility: 'private',

@@ -7,11 +7,11 @@ import {
   type DelegatedAudienceChange,
   delegatedAudience,
   type GroupDescriber,
-  GroupDescriptionError,
   setDelegatedAudience,
 } from '../src/core/delegated-audience'
 import type { BoundActor } from '../src/core/delegated-identity'
 import type { Affiliation } from '../src/core/index'
+import { AuthorityUnavailable } from '../src/core/operation'
 import {
   artefact,
   bound,
@@ -216,15 +216,14 @@ describe('presenting a delegated audience', () => {
   it('refuses an unavailable or mismatched description and a non-Manager', async () => {
     const { manager } = await setup()
     const answers = [
-      ['unavailable', { outcome: 'unavailable' }],
-      ['identity_mismatch', { outcome: 'refused', reason: 'identity_mismatch' }],
+      [AuthorityUnavailable, { outcome: 'unavailable' }],
+      [ArtefactError, { outcome: 'refused', reason: 'identity_mismatch' }],
     ] as const
-    for (const [outcome, answer] of answers) {
+    for (const [refused, answer] of answers) {
       const error = await refusal(
         delegatedAudience(runtime, manager, { describe: async () => answer }, 'doc'),
       )
-      expect(error).toBeInstanceOf(GroupDescriptionError)
-      expect(error).toMatchObject({ outcome })
+      expect(error).toBeInstanceOf(refused)
     }
     const reader = await delegated('user-reader', { groups: ['grp-design'] })
     await expect(present(reader)).rejects.toMatchObject({ code: 'forbidden' })
@@ -437,8 +436,7 @@ describe('changing a delegated audience', () => {
         presentation,
       }),
     )
-    expect(error).toBeInstanceOf(GroupDescriptionError)
-    expect(error).toMatchObject({ outcome: 'unavailable' })
+    expect(error).toBeInstanceOf(AuthorityUnavailable)
   })
 
   it.each([
@@ -494,7 +492,7 @@ describe('changing a delegated audience', () => {
         internalAccess: 'none',
       }),
     )
-    expect(refused).toBeInstanceOf(GroupDescriptionError)
+    expect(refused).toBeInstanceOf(AuthorityUnavailable)
   })
 
   it('changes visibility and internal access independently of grants and links', async () => {

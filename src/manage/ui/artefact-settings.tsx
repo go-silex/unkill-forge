@@ -140,6 +140,37 @@ export function ShareLinks(props: SettingsProps & { customKeys: boolean }) {
   )
 }
 
+// Visibility and internal access, shared by the local and the delegated access forms.
+export function AudienceFields({ config, artefact, t }: Omit<SettingsProps, 'path'>) {
+  const copy = artefactLabels(config)
+  return (
+    <>
+      <label>
+        {t('visibility')}{' '}
+        <select name="visibility" aria-describedby="forge-visibility-help">
+          <option value="private" selected={artefact.visibility === 'private'}>
+            {t('private')}
+          </option>
+          <option value="public" selected={artefact.visibility === 'public'}>
+            {t('public')}
+          </option>
+        </select>
+      </label>
+      <label>
+        {copy.internalAccess}{' '}
+        <select name="internalAccess">
+          {internalAccessValues.map((level) => (
+            <option value={level} selected={artefact.internalAccess === level}>
+              {copy.levels[level]}
+            </option>
+          ))}
+        </select>
+      </label>
+      <p id="forge-visibility-help">{copy.visibilityHelp}</p>
+    </>
+  )
+}
+
 export function AccessSettings({
   config,
   artefact,
@@ -161,28 +192,7 @@ export function AccessSettings({
         fields={{ artefactId: artefact.id, grantSnapshot }}
         path={path}
       >
-        <label>
-          {t('visibility')}{' '}
-          <select name="visibility" aria-describedby="forge-visibility-help">
-            <option value="private" selected={artefact.visibility === 'private'}>
-              {t('private')}
-            </option>
-            <option value="public" selected={artefact.visibility === 'public'}>
-              {t('public')}
-            </option>
-          </select>
-        </label>
-        <label>
-          {copy.internalAccess}{' '}
-          <select name="internalAccess">
-            {internalAccessValues.map((level) => (
-              <option value={level} selected={artefact.internalAccess === level}>
-                {copy.levels[level]}
-              </option>
-            ))}
-          </select>
-        </label>
-        <p id="forge-visibility-help">{copy.visibilityHelp}</p>
+        <AudienceFields config={config} artefact={artefact} t={t} />
         <ArtefactGroupPicker
           config={config}
           options={groupOptions.filter(({ slug }) => !artefact.groups.some(({ group }) => group === slug))}

@@ -22,8 +22,10 @@ Workflow:
 
 const shortLinkRule = `- Short links are public: anyone with the code follows it, and a short link to a share URL exposes that share link. create_short_link, update_short_link and delete_short_link need the user's explicit approval.`
 
-export function mcpInstructions(shortLinks: boolean) {
-  return shortLinks
-    ? MCP_INSTRUCTIONS.replace('\n\nWorkflow:', `\n${shortLinkRule}\n\nWorkflow:`)
-    : MCP_INSTRUCTIONS
+const applicationGroupRule = `- set_audience replaces the visible group grants: pass every group to keep, by reference, with audience.presentation from get_artefact. hiddenGroups counts grants to groups you cannot see: they stay unless removeHiddenGroups removes them all, which needs explicit approval of that count.`
+
+// Delegated mode serves the application's groups and no short links yet.
+export function mcpInstructions(shortLinks: boolean, delegated: boolean) {
+  const rule = delegated ? applicationGroupRule : shortLinks ? shortLinkRule : undefined
+  return rule ? MCP_INSTRUCTIONS.replace('\n\nWorkflow:', `\n${rule}\n\nWorkflow:`) : MCP_INSTRUCTIONS
 }

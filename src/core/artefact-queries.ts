@@ -95,27 +95,6 @@ function detailQuery(facts?: string) {
 const standaloneDetailsSql = detailQuery()
 const delegatedDetailsSql = detailQuery('?4')
 
-export async function getArtefact(
-  runtime: Runtime,
-  actor: Actor,
-  slug: string,
-  cursor?: string,
-  ctx?: ExecutionContext,
-) {
-  const {
-    id: _id,
-    entryPath: _entryPath,
-    revisionMeta: _revisionMeta,
-    canTransfer: _canTransfer,
-    scope: _scope,
-    internalAccess: _internalAccess,
-    groups: _groups,
-    activeShareLinks: _activeShareLinks,
-    grantSnapshot: _grantSnapshot,
-    ...artefact
-  } = await getArtefactDetails(runtime, actor, slug, cursor, ctx, false)
-  return artefact
-}
 export type ArtefactDetails = Pick<
   ListedArtefact,
   'id' | 'slug' | 'title' | 'visibility' | 'revision' | 'updatedAt'

@@ -1,0 +1,116 @@
+import { expect, type Locator, type Page } from '@playwright/test'
+import { manage, test } from './fixture'
+import { contrast, focused, noOverflow } from './theme-checks'
+
+const guide = `${manage}/artefacts/field-guide`
+
+// Moves a focused native select to an option with the keyboard alone.
+async function pick(page: Page, select: Locator, label: string | RegExp) {
+  await select.focus()
+  const steps = await select.evaluate(
+    (element, wanted) => {
+      const { options, selectedIndex } = element as HTMLSelectElement
+      const pattern = new RegExp(wanted.source, wanted.flags)
+      return Array.from(options).findIndex(({ text }) => pattern.test(text)) - selectedIndex
+    },
+    label instanceof RegExp ? { source: label.source, flags: label.flags } : { source: label, flags: '' },
+  )
+  for (let step = 0; step < Math.abs(steps); step++)
+    await page.keyboard.press(steps > 0 ? 'ArrowDown' : 'ArrowUp')
+  await expect(select.locator('option:checked')).toHaveText(label)
+}
+
+test('a delegated Manager finds a group and saves the audience with the keyboard', async ({
+  page,
+  forge,
+}, testInfo) => {
+  await forge.demo('delegated')
+  forge.mode('delegated')
+  const french = testInfo.project.name === 'mobile'
+  const shot = (name: string) => page.screenshot({ path: testInfo.outputPath(`${name}.png`), fullPage: true })
+
+  await page.goto(guide)
+  await expect(page.locator('html')).toHaveAttribute('lang', french ? 'fr' : 'en')
+  const access = page.locator('.forge-detail__access')
+  const summary = access.locator('summary')
+  await focused(summary, page)
+  await page.keyboard.press('Enter')
+  await expect(access.locator('select[name="grant"]')).toHaveCount(3)
+  await expect(page.locator('.forge-detail')).not.toContainText('grp-hidden')
+  await noOverflow(page)
+  await shot('audience')
+
+  // Finding a group is another page and grants nothing.
+  await focused(access.getByRole('link'), page)
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL((url) => url.pathname === '/groups')
+  const search = page.locator('.forge-content input[type="search"]')
+  await search.focus()
+  await page.keyboard.type('reviewers')
+  await page.keyboard.press('Enter')
+  await expect(page.locator('.forge-table tbody tr')).toHaveCount(2)
+  await noOverflow(page)
+  await shot('directory')
+  await page.getByRole('link', { name: 'Partner reviewers' }).focus()
+  await page.keyboard.press('Enter')
+
+  await expect(page).toHaveURL((url) => url.pathname === '/artefacts/field-guide')
+  await expect(access).toHaveAttribute('open')
+  const rows = access.locator('select[name="grant"]')
+  await expect(rows).toHaveCount(4)
+  const partner = access.locator('label', { hasText: 'Partner reviewers' }).locator('select')
+  const save = access.locator('button[value="access"]')
+  // Without a level, the browser keeps the form open and focuses the choice.
+  await save.focus()
+  await page.keyboard.press('Enter')
+  await expect(partner).toBeFocused()
+  await pick(page, partner, french ? 'Lecteur' : 'Reader')
+  await pick(page, access.locator('select[name="internalAccess"]'), french ? 'Éditeur' : 'Editor')
+  await noOverflow(page)
+  await shot('choice')
+  await save.focus()
+  await page.keyboard.press('Enter')
+  const notice = page.locator('.forge-notice[role="status"]')
+  await expect(notice).toHaveText(french ? 'Accès mis à jour.' : 'Access updated.')
+  await expect(page.locator('.forge-group-grants > li')).toHaveCount(4)
+
+  // Hidden grants go only with the checkbox, in one collective removal.
+  await summary.focus()
+  await page.keyboard.press('Enter')
+  const removal = access.locator('input[name="removeHidden"]')
+  await expect(removal).not.toBeChecked()
+  await contrast(access.locator('label', { has: page.locator('input[name="removeHidden"]') }))
+  await removal.focus()
+  await page.keyboard.press('Space')
+  await expect(removal).toBeChecked()
+  await save.focus()
+  await page.keyboard.press('Enter')
+  await expect(notice).toBeVisible()
+  await expect(removal).toHaveCount(0)
+
+  // A form left open elsewhere is refused and the current audience shows again.
+  const stale = await page.context().newPage()
+  await stale.goto(guide)
+  await summary.click()
+  await pick(page, access.locator('select[name="internalAccess"]'), french ? 'Aucun' : 'None')
+  await save.press('Enter')
+  await expect(notice).toBeVisible()
+  await stale.locator('.forge-detail__access summary').click()
+  await stale.locator('.forge-detail__access button[value="access"]').click()
+  await expect(stale.locator('.forge-notice[role="status"]')).toContainText(
+    french ? 'incompatible avec l’état actuel' : 'conflicts with the current state',
+  )
+  await expect(stale.locator('select[name="internalAccess"]')).toHaveValue('none')
+  await stale.close()
+
+  // Removing the actor's own last grant lands in the catalogue, which no longer lists the document.
+  await summary.click()
+  const own = access.locator('label', { hasText: 'Editorial team' }).locator('select')
+  await pick(page, own, french ? /^Retirer/ : /^Remove/)
+  await save.press('Enter')
+  await expect(page).toHaveURL((url) => url.pathname === '/artefacts')
+  await expect(notice).toHaveText(french ? 'Accès mis à jour.' : 'Access updated.')
+  await expect(page.locator('.forge-content')).not.toContainText('Field guide')
+  await noOverflow(page)
+  await shot('after-own-removal')
+})

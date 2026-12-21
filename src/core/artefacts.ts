@@ -42,12 +42,11 @@ export { listArtefacts } from './artefact-list'
 export {
   type ArtefactDetails,
   canReadArtefact,
-  getArtefact,
-  getArtefactDetails,
   listRevisions,
   readFile,
 } from './artefact-queries'
 export { deleteArtefact, renameArtefact, setArtefactTags } from './artefact-settings'
+export { artefactView, getArtefact } from './artefact-view'
 export {
   AccessConfirmationError,
   createShareLink,

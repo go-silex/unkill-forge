@@ -11,7 +11,7 @@ export const read = 'https://read.forge.example'
 
 type Forge = {
   seed(options?: { longTitle?: boolean }): Promise<void>
-  demo(sample: 'demo' | 'showcase' | 'facets' | 'paginated' | 'bindings'): Promise<void>
+  demo(sample: 'demo' | 'showcase' | 'facets' | 'paginated' | 'bindings' | 'delegated'): Promise<void>
   firstUse(identity: 'publisher' | 'reader'): Promise<void>
   confirmFirstPublish(): Promise<void>
   tool(name: string, args: object): Promise<unknown>
