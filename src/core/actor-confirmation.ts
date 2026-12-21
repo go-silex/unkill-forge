@@ -3,8 +3,8 @@ import { z } from 'zod'
 import type { BoundActor, DelegatedActor } from './delegated-identity'
 import { randomSecret } from './index'
 
-// The provider's answer about one bound identity (ADR-0002 §2, §4). The lookup itself belongs to
-// the provider client; this module only says what an answer means.
+// What a provider answer means for one operation (ADR-0002 §2–§4). The provider client sends the
+// queries; this module alone decides what an answer establishes.
 export type ActorQuery = {
   contract_version: '1'
   instance: string
@@ -13,10 +13,12 @@ export type ActorQuery = {
 }
 // A timeout, transport or mutual-authentication failure, or an answer past the deadline, is `failure`.
 export type ProviderAnswer = { status: number; body: unknown } | { failure: true }
+type Unavailable = { outcome: 'unavailable' }
+type Mismatch = { outcome: 'refused'; reason: 'identity_mismatch' }
 export type Confirmation =
   | { outcome: 'confirmed'; facts: ActorFacts }
   | { outcome: 'refused'; reason: 'identity_mismatch' | 'inactive' | 'service_administration' }
-  | { outcome: 'unavailable' }
+  | Unavailable
 
 const reference = z.string().min(1)
 const human = z.strictObject({ kind: z.literal('human'), subject: reference })
@@ -25,12 +27,11 @@ const actor = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('agent'), subject: reference, represents: human }),
   z.strictObject({ kind: z.literal('service'), subject: reference }),
 ])
-const echo = z.object({
+const echo = z.looseObject({
   contract_version: z.literal('1'),
   instance: z.string(),
   operation_id: z.string(),
   actor,
-  facts: z.unknown().optional(),
   error: z.object({ class: z.string() }).optional(),
 })
 const factsSchema = z.object({
@@ -42,15 +43,22 @@ const factsSchema = z.object({
 })
 type ActorFacts = z.output<typeof factsSchema>
 
+const unavailable: Unavailable = { outcome: 'unavailable' }
+const mismatch: Mismatch = { outcome: 'refused', reason: 'identity_mismatch' }
+
 export function actorQuery({ instance, actor }: BoundActor): ActorQuery {
   return { contract_version: '1', instance, operation_id: `op-${randomSecret()}`, actor }
 }
 
-export function confirmActor(query: ActorQuery, answer: ProviderAnswer): Confirmation {
-  const unavailable = { outcome: 'unavailable' } as const
+// Every answer, success or error, applies only when it echoes this exact operation and identity.
+// Only a correlated 403 `identity_mismatch` is definitive; anything else but a correlated 200 is
+// unavailable.
+function correlate(
+  query: ActorQuery,
+  answer: ProviderAnswer,
+): { body: z.output<typeof echo> } | Mismatch | Unavailable {
   if ('failure' in answer) return unavailable
   const body = echo.safeParse(answer.body)
-  // An answer that does not echo this exact operation and identity applies to nothing.
   if (
     !body.success ||
     body.data.instance !== query.instance ||
@@ -58,15 +66,72 @@ export function confirmActor(query: ActorQuery, answer: ProviderAnswer): Confirm
     !isDeepStrictEqual(body.data.actor, query.actor)
   )
     return unavailable
-  if (answer.status === 403)
-    return body.data.error?.class === 'identity_mismatch'
-      ? { outcome: 'refused', reason: 'identity_mismatch' }
-      : unavailable
-  const facts = factsSchema.safeParse(body.data.facts)
-  if (answer.status !== 200 || body.data.error || !facts.success) return unavailable
+  if (answer.status === 403 && body.data.error?.class === 'identity_mismatch') return mismatch
+  if (answer.status !== 200 || body.data.error) return unavailable
+  return { body: body.data }
+}
+
+export function confirmActor(query: ActorQuery, answer: ProviderAnswer): Confirmation {
+  const correlated = correlate(query, answer)
+  if ('outcome' in correlated) return correlated
+  const facts = factsSchema.safeParse(correlated.body.facts)
+  if (!facts.success) return unavailable
   const { administration, status } = facts.data
   if (query.actor.kind === 'service' && (administration.global || administration.scopes.length))
     return { outcome: 'refused', reason: 'service_administration' }
   if (status === 'inactive') return { outcome: 'refused', reason: 'inactive' }
   return { outcome: 'confirmed', facts: facts.data }
+}
+
+// A group the actor may not discover carries only its reference and whether it is active; an
+// unknown or deleted reference is hidden and inactive.
+const hiddenGroup = z.strictObject({ ref: reference, discoverable: z.literal(false), active: z.boolean() })
+const visibleGroup = z.strictObject({
+  ref: reference,
+  discoverable: z.literal(true),
+  active: z.boolean(),
+  label: z.string().min(1),
+  kind: z.string().min(1),
+  affiliation: z.enum(['internal', 'external']),
+})
+type GroupDescriptor = z.output<typeof hiddenGroup> | VisibleGroup
+type VisibleGroup = z.output<typeof visibleGroup>
+const described = z.object({
+  groups: z.array(z.discriminatedUnion('discoverable', [hiddenGroup, visibleGroup])),
+})
+const found = z.object({ groups: z.array(visibleGroup), next_cursor: reference.nullable() })
+
+export type Description = { outcome: 'described'; groups: GroupDescriptor[] } | Mismatch | Unavailable
+export type SearchPage =
+  | { outcome: 'found'; groups: VisibleGroup[]; next: string | null }
+  | Mismatch
+  | Unavailable
+
+// One descriptor for each requested reference, in request order. A missing, duplicate or extra
+// descriptor makes the whole answer unavailable, so no grant can drop out of a partial answer.
+export function describedGroups(
+  query: ActorQuery,
+  refs: readonly string[],
+  answer: ProviderAnswer,
+): Description {
+  const correlated = correlate(query, answer)
+  if ('outcome' in correlated) return correlated
+  const body = described.safeParse(correlated.body)
+  if (!body.success) return unavailable
+  const byRef = new Map(body.data.groups.map((group) => [group.ref, group]))
+  if (byRef.size !== body.data.groups.length || byRef.size !== refs.length) return unavailable
+  const groups = refs.map((ref) => byRef.get(ref))
+  return groups.every((group) => group !== undefined) ? { outcome: 'described', groups } : unavailable
+}
+
+// A search lists discoverable groups only: one hidden entry makes the page unavailable.
+export function foundGroups(query: ActorQuery, limit: number, answer: ProviderAnswer): SearchPage {
+  const correlated = correlate(query, answer)
+  if ('outcome' in correlated) return correlated
+  const body = found.safeParse(correlated.body)
+  if (!body.success) return unavailable
+  const { groups, next_cursor } = body.data
+  if (groups.length > limit || new Set(groups.map((group) => group.ref)).size !== groups.length)
+    return unavailable
+  return { outcome: 'found', groups, next: next_cursor }
 }
