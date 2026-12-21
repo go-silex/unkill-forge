@@ -38,12 +38,15 @@ export type ActorLookup =
 const failure = { failure: true } as const
 
 // One attempt: no retry, redirect, cache or fallback. A timeout, a transport or mutual-authentication
-// failure, a body that is not JSON or an answer after the deadline is a failure.
+// failure, a body that is not JSON or an answer after the deadline is a failure. The timer ends an
+// unfinished exchange; the elapsed time decides a completed one, even while the timer is still
+// queued. A Worker's clock advances only at I/O, so the check sees the time the body arrived.
 async function post(
   { application, channel }: Provider,
   path: string,
   payload: object,
 ): Promise<ProviderAnswer> {
+  const start = Date.now()
   const abort = new AbortController()
   const deadline = Promise.withResolvers<ProviderAnswer>()
   const timer = setTimeout(() => {
@@ -59,7 +62,8 @@ async function post(
       cache: 'no-store',
       signal: abort.signal,
     })
-    return { status: response.status, body: JSON.parse(await response.text()) }
+    const body = JSON.parse(await response.text())
+    return Date.now() - start > providerDeadlineMs ? failure : { status: response.status, body }
   })().catch(() => failure)
   try {
     return await Promise.race([exchange, deadline.promise])
