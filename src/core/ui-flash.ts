@@ -4,6 +4,7 @@ import { type Actor, isDelegated } from './actor-projection'
 import { accessRankSql } from './artefact-access'
 import { manageGroupSql } from './group-access'
 import type { BrowserSession } from './index'
+import { getShareLink } from './share-management'
 
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
@@ -25,22 +26,24 @@ const takeFlashSql = `DELETE FROM ui_flashes
   RETURNING message, secret_sealed AS sealed, role`
 
 // Delegated, a notice binds only the live session: no local status, role or affiliation decides it.
-// Its role 'delegated' is never taken in standalone, whose notices name a local role. One with a secret
-// is also bound to its artefact and acting identity, and only a page whose own operation finds that
-// identity a Manager of the artefact takes it: the facts that created the secret never deliver it.
-const putDelegatedSql = `INSERT INTO ui_flashes (id, session_hash, path, role, message, expires_at,
-    secret_sealed, artefact_id)
-  SELECT ?3, ?1, ?4, 'delegated', ?5, ?2 + 120000, ?6, ?7 WHERE EXISTS (SELECT 1 FROM sessions s
+// It never stores a secret, and its role is never taken in standalone, whose notices name a local role.
+// The notice of a new share link has the link's own ID and names the acting identity in its role. Only a
+// page of that identity whose own facts manage the link's document takes it, while the link is active;
+// the page then reveals the URL as any copy does.
+const linkRole = (identity: string) => `delegated-link:${identity}`
+const putDelegatedSql = `INSERT INTO ui_flashes (id, session_hash, path, role, message, expires_at)
+  SELECT ?3, ?1, ?4, ?6, ?5, ?2 + 120000 WHERE EXISTS (SELECT 1 FROM sessions s
     JOIN members m ON m.id = s.member_id WHERE s.id_hash = ?1 AND s.expires_at > ?2
     AND s.revoked_at IS NULL AND s.generation = m.generation)`
-const delegatedRank = accessRankSql('a', '?6', '?7')
+const delegatedLinkRank = accessRankSql('a', '?6', '?7')
 const takeDelegatedSql = `DELETE FROM ui_flashes WHERE session_hash = ?1 AND expires_at > ?2 AND id = ?3
-  AND path = ?4 AND role = 'delegated' AND (secret_sealed IS NULL OR (artefact_id = ?5 AND EXISTS (
-    SELECT 1 FROM artefacts a WHERE a.id = ?5 AND a.deleted_at IS NULL AND ${delegatedRank} = 3)))
+  AND path = ?4 AND secret_sealed IS NULL AND (role = 'delegated' OR (role = ?5 AND EXISTS (
+    SELECT 1 FROM share_links l JOIN artefacts a ON a.id = l.artefact_id WHERE l.id = ?3
+      AND l.revoked_at IS NULL AND a.id = ?8 AND a.deleted_at IS NULL AND ${delegatedLinkRank} = 3)))
   AND EXISTS (SELECT 1 FROM sessions s
     JOIN members m ON m.id = s.member_id WHERE s.id_hash = ?1 AND s.expires_at > ?2
     AND s.revoked_at IS NULL AND s.generation = m.generation)
-  RETURNING message, secret_sealed AS sealed`
+  RETURNING message, role`
 
 function flashKey(config: Config) {
   let key = keys.get(config)
@@ -53,19 +56,8 @@ function flashKey(config: Config) {
   return key
 }
 
-async function sealFlash(config: Config, bindings: unknown[]) {
-  return new CompactEncrypt(encoder.encode(JSON.stringify(bindings)))
-    .setProtectedHeader({ alg: 'dir', enc: 'A256GCM' })
-    .encrypt(await flashKey(config))
-}
-
-async function openFlash(config: Config, sealed: string) {
-  const { plaintext } = await compactDecrypt(sealed, await flashKey(config), {
-    keyManagementAlgorithms: ['dir'],
-    contentEncryptionAlgorithms: ['A256GCM'],
-  })
-  return JSON.parse(decoder.decode(plaintext))
-}
+// A share link that a delegated operation created, and the identity that may receive its URL.
+export type DelegatedLinkNotice = { id: string; identity: string }
 
 export async function putUiFlash(
   { config, env: { DB: db } }: Runtime,
@@ -75,22 +67,16 @@ export async function putUiFlash(
   secret?: string,
   artefactId?: string,
   groupId?: string,
-  actor?: Actor,
+  link?: DelegatedLinkNotice,
 ) {
-  const id = crypto.randomUUID()
+  const id = link?.id ?? crypto.randomUUID()
   const { affiliation } = session.member
   const now = Date.now()
   if (config.authority.mode === 'delegated') {
-    let sealed: string | null = null
-    if (secret !== undefined) {
-      if (!actor || !isDelegated(actor) || !artefactId)
-        throw new Error('A delegated secret needs its actor and artefact')
-      const { identity } = actor.delegated
-      sealed = await sealFlash(config, [id, session.idHash, path, identity, artefactId, secret])
-    }
+    if (secret !== undefined) throw new Error('A delegated notice carries no secret')
     const stored = await db
       .prepare(putDelegatedSql)
-      .bind(session.idHash, now, id, path, message, sealed, sealed && artefactId)
+      .bind(session.idHash, now, id, path, message, link ? linkRole(link.identity) : 'delegated')
       .run()
     if (stored.meta.changes !== 1) throw new Error('Flash session is no longer active')
     return id
@@ -109,7 +95,13 @@ export async function putUiFlash(
   const sealed =
     secret === undefined
       ? null
-      : await sealFlash(config, [id, session.idHash, path, role, secret, affiliation, scope, groupScope])
+      : await new CompactEncrypt(
+          encoder.encode(
+            JSON.stringify([id, session.idHash, path, role, secret, affiliation, scope, groupScope]),
+          ),
+        )
+          .setProtectedHeader({ alg: 'dir', enc: 'A256GCM' })
+          .encrypt(await flashKey(config))
   const [, stored] = await db.batch([
     db
       .prepare(`DELETE FROM ui_flashes WHERE id IN
@@ -128,7 +120,7 @@ export async function putUiFlash(
 }
 
 export async function takeUiFlash(
-  { config, env: { DB: db } }: Runtime,
+  runtime: Runtime,
   session: BrowserSession,
   id: string,
   path: string,
@@ -136,6 +128,10 @@ export async function takeUiFlash(
   groupId?: string,
   actor?: Actor,
 ) {
+  const {
+    config,
+    env: { DB: db },
+  } = runtime
   if (config.authority.mode === 'delegated') {
     const delegated = actor && isDelegated(actor) ? actor : undefined
     const notice = await db
@@ -145,22 +141,16 @@ export async function takeUiFlash(
         Date.now(),
         id,
         path,
-        artefactId ?? null,
+        delegated ? linkRole(delegated.delegated.identity) : null,
         delegated?.id ?? null,
         delegated?.delegated.facts ?? null,
+        artefactId ?? null,
       )
-      .first<{ message: string; sealed: string | null }>()
+      .first<{ message: string; role: string }>()
     if (!notice) return null
-    const { message, sealed } = notice
-    if (sealed === null || !delegated) return { message, secret: undefined }
-    const [flashId, sessionHash, destination, identity, scope, value] = await openFlash(config, sealed)
-    const bound =
-      flashId === id &&
-      sessionHash === session.idHash &&
-      destination === path &&
-      identity === delegated.delegated.identity &&
-      scope === artefactId
-    return { message, secret: bound ? (value as string) : undefined }
+    const { message, role } = notice
+    if (role === 'delegated' || !delegated) return { message, secret: undefined }
+    return { message, secret: (await getShareLink(runtime, delegated, id, undefined, artefactId)).url }
   }
   if (session.member.status !== 'active') return null
   const { role, affiliation } = session.member
@@ -173,6 +163,10 @@ export async function takeUiFlash(
   if (!notice) return null
   let secret: string | undefined
   if (notice.sealed !== null) {
+    const { plaintext } = await compactDecrypt(notice.sealed, await flashKey(config), {
+      keyManagementAlgorithms: ['dir'],
+      contentEncryptionAlgorithms: ['A256GCM'],
+    })
     const [
       flashId,
       sessionHash,
@@ -182,7 +176,7 @@ export async function takeUiFlash(
       sealedAffiliation = 'internal',
       sealedScope = null,
       sealedGroup = null,
-    ] = await openFlash(config, notice.sealed)
+    ] = JSON.parse(decoder.decode(plaintext))
     if (
       flashId === id &&
       sessionHash === session.idHash &&

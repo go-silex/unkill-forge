@@ -234,8 +234,8 @@ export async function page(
   const { config, env } = c.env
   const t = messages(config)
   // Delegated, the shell shows the operation's facts, not the local row. Approvals and local group
-  // management decide with the local member, so they are not shown there; a notice binds the
-  // session, and one with a secret this page's Manager decision (`takeUiFlash`).
+  // management decide with the local member, so they are not shown there; a notice binds only the
+  // session, and that of a new share link also this page's own decision (`takeUiFlash`).
   const delegated = actor && isDelegated(actor) ? actor.delegated : null
   const member: Member = delegated
     ? {

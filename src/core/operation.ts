@@ -107,6 +107,16 @@ export async function runOperation<T>(
     await record(db, at, entry, operation, 'confirmed', outcomeOf(error))
     throw error
   }
-  await record(db, at, entry, operation, 'confirmed', 'allowed')
+  // The operation completed, and its writes, if any, are committed: a failed entry must not report it as
+  // a failure to repeat. Its loss is logged under the operation's ID, without identity or facts.
+  try {
+    await record(db, at, entry, operation, 'confirmed', 'allowed')
+  } catch (error) {
+    console.error(
+      'Forge lookup audit unavailable',
+      operationId,
+      error instanceof Error ? error.name : 'unknown',
+    )
+  }
   return result
 }

@@ -8,6 +8,7 @@ import { AccessConfirmationError } from '../../core/artefacts'
 import type { BrowserSession, Member } from '../../core/index'
 import { sessionDatabase } from '../../core/mcp-authority'
 import { AuthorityUnavailable, type OperationContext, runOperation } from '../../core/operation'
+import type { DelegatedLinkNotice } from '../../core/ui-flash'
 import { readForm } from '../../http'
 import { type AdminMessage, type AdminTranslate, adminMessages, messages } from '../../i18n'
 import { manageError } from '../access'
@@ -27,9 +28,10 @@ type OperationHandler = (
   session: BrowserSession,
   operation: OperationContext,
   t: AdminTranslate,
+  runtime: Runtime,
 ) => Promise<Response>
 // Runs the request's one protected operation; its refusal answers the request. `runtime` is the one
-// its writes must use.
+// its reads and writes must use.
 export type OperationRunner = <T>(
   operation: string,
   decide: (context: OperationContext, runtime: Runtime) => Promise<T>,
@@ -40,6 +42,7 @@ export type OperationRunner = <T>(
 export type ActionResult = ({ message: AdminMessage } | { notice: string }) & {
   path?: string
   secret?: string
+  link?: DelegatedLinkNotice
   artefactId?: string
   recorded?: boolean
   actor?: Actor
@@ -105,10 +108,10 @@ export function sessionOperation(
     )
       return c.redirect('/', 303)
     const caller = { credential: { type: 'session' as const, session }, member: session.member }
-    // Delegated, a state-changing request's statements run behind the session's credential guard, so
-    // a session ended during the lookup commits nothing.
+    // Delegated, the operation's statements run behind the session's credential guard, so a session
+    // ended during the lookup commits and reads nothing.
     const runtime =
-      c.env.config.authority.mode === 'delegated' && c.req.method !== 'GET' && c.req.method !== 'HEAD'
+      c.env.config.authority.mode === 'delegated'
         ? { ...c.env, env: { ...c.env.env, DB: sessionDatabase(c.env.env.DB, session.idHash) } }
         : c.env
     const run: OperationRunner = (operation, decide, minimum = 'member') =>
@@ -131,7 +134,8 @@ export function operationBrowser(
   hideForbidden = false,
 ) {
   return sessionOperation(
-    (c, session, t, run) => run(operation, (context) => handler(c, session, context, t), minimum),
+    (c, session, t, run) =>
+      run(operation, (context, runtime) => handler(c, session, context, t, runtime), minimum),
     hideForbidden,
   )
 }
@@ -190,7 +194,8 @@ export async function settleAction(
   try {
     result = await action()
   } catch (error) {
-    if (error instanceof AccessConfirmationError) {
+    // Delegated, the number of links is for Managers, which the next page decides: the notice omits it.
+    if (error instanceof AccessConfirmationError && c.env.config.authority.mode !== 'delegated') {
       const notice = artefactLabels(c.env.config).revokeCountChanged(error.activeLinks)
       return flash(c, session, path, notice)
     }
@@ -203,9 +208,9 @@ export async function settleAction(
       throw error
     result = { message: error.code, recorded: false }
   }
-  const { secret, artefactId, recorded = true, actor } = result
+  const { secret, link, artefactId, recorded = true, actor } = result
   const notice = 'notice' in result ? result.notice : t(result.message)
-  return flash(c, session, result.path ?? path, notice, { secret, artefactId, recorded, actor })
+  return flash(c, session, result.path ?? path, notice, { secret, link, artefactId, recorded, actor })
 }
 
 export function nextPage(

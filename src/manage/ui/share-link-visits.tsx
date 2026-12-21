@@ -20,8 +20,8 @@ shareLinkPages.get(
     const days = visitWindow.safeParse(c.req.query('days'))
     if (!days.success) return manageError(config, 400, t('malformed'), { home: '/artefacts' })
     const { shareVisits, short } = messages(config)
-    return run('manage.share_link_stats', async ({ actor }) => {
-      const link = await shareLinkStats(c.env, actor, { slug, id, days: days.data })
+    return run('manage.share_link_stats', async ({ actor }, runtime) => {
+      const link = await shareLinkStats(runtime, actor, { slug, id, days: days.data })
       return page(
         c,
         session,

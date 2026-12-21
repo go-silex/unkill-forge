@@ -1,8 +1,9 @@
 import type { Runtime } from '../config'
 import type { Actor } from './actor-projection'
-import { requireArtefactAccess, requireMember } from './artefact-access'
+import { requireMember } from './artefact-access'
 import { ArtefactError } from './artefact-error'
 import { checkArtefactId, checkSlug, guardedActor } from './artefact-head'
+import { managedLink } from './share-management'
 import { type ShareLinkMetadata, shareLinkColumns } from './share-usage'
 import { maxStatsDays, shareLinkVisits, visitStats } from './visits'
 
@@ -18,7 +19,7 @@ export async function shareLinkStats(
     throw new ArtefactError('invalid_input', `Days must be an integer from 1 to ${maxStatsDays}`)
   const guarded = guardedActor(actor, 'a', 3)
   // The link, its artefact's liveness and the breakdowns come from one batch, so one snapshot.
-  const link = db
+  const query = db
     .prepare(
       'SELECT '.concat(
         shareLinkColumns,
@@ -36,12 +37,10 @@ export async function shareLinkStats(
     id,
     days,
     Date.now(),
-    link,
+    query,
   )
-  if (!head || head.rank === 0)
-    throw new ArtefactError('not_found', 'No active share link of this artefact has this ID')
-  const { artefactId, rank, ...metadata } = head
-  requireArtefactAccess(rank, 'manager')
+  const link = managedLink(actor, head, 'No active share link of this artefact has this ID')
+  const { artefactId, rank: _rank, ...metadata } = link
   checkArtefactId({ id: artefactId }, expectedId)
   return { ...metadata, stats }
 }

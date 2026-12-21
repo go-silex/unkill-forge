@@ -1,5 +1,5 @@
 import type { Runtime } from '../config'
-import type { Actor } from './actor-projection'
+import { type Actor, isDelegated } from './actor-projection'
 import { requireArtefactAccess, requireMember } from './artefact-access'
 import { ArtefactError } from './artefact-error'
 import { checkArtefactId, checkSlug, guardedActor, liveHead, tooLarge } from './artefact-head'
@@ -126,6 +126,19 @@ export async function listShareLinks(
   return { shareLinks: await shareLinkMetadata(db, id, actor, false) }
 }
 
+// Delegated, only a Manager learns that a link exists: anyone else gets one answer, whether it is
+// active, revoked or unknown.
+export function managedLink<T extends { rank: number }>(
+  actor: Actor,
+  link: T | null | undefined,
+  notFound: string,
+) {
+  if (!link || link.rank === 0 || (link.rank < 3 && isDelegated(actor)))
+    throw new ArtefactError('not_found', notFound)
+  requireArtefactAccess(link.rank, 'manager')
+  return link
+}
+
 // A link belongs to one artefact for life, so its ID alone names the document whatever its slug.
 async function activeLink(
   db: D1Database,
@@ -148,9 +161,7 @@ async function activeLink(
     )
     .bind(id, slug ?? null, expectedId ?? null, Number(reveal), ...guarded.values)
     .first<{ artefactId: string; sealed: string; slug: string; rank: number }>()
-  if (!link || link.rank === 0) throw new ArtefactError('not_found', 'Share link not found')
-  requireArtefactAccess(link.rank, 'manager')
-  return link
+  return managedLink(actor, link, 'Share link not found')
 }
 
 export async function getShareLink(

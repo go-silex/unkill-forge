@@ -29,7 +29,9 @@ the credential), `refused` (identity mismatch), `unavailable`, or `confirmed`, e
 then deny, such as an inactive status. The outcome is the operation's own result: `allowed`,
 `denied` (the facts or the document policy refused it, including a slug answered as unavailable
 because the caller cannot see its artefact), `unavailable`, or `failed` (it ended after the decision
-for another reason, such as invalid input or a revision conflict). The entry bypasses the MCP
+for another reason, such as invalid input or a revision conflict). If the entry of a completed
+operation cannot be stored, Forge logs its operation ID and still returns the result: a committed write
+is never reported as a failure to repeat. The entry bypasses the MCP
 credential guard: a credential revoked after the operation's writes committed neither loses the
 entry nor turns the committed write into a refusal.
 
@@ -95,8 +97,8 @@ Each of these is one operation, from the MCP tool call or from the submitted Man
   every statement of a submitted form runs behind the session's credential guard, like MCP writes:
   a session ended or revoked during the lookup commits nothing.
 - **Notices.** Delegated, the notice after an action binds only the live session, without local
-  status, role or affiliation. Only the notice of a new share link carries a secret, under the
-  decision described [below](#share-links). The page that shows it is a new
+  status, role or affiliation, and never stores a secret. That of a new share link has the further
+  conditions described [below](#share-links). The page that shows it is a new
   operation: an unavailable lookup there answers 503 for a reload, never a request to submit
   the form again.
 
@@ -145,13 +147,18 @@ share links, and [`share-link-stats.ts`](../src/core/share-link-stats.ts) reads 
 - **Writes.** The guarded write checks the document ID, slug when given, liveness, Manager rank and the
   active link or links again, with the same facts. A refusal aborts the batch: no link, revocation,
   audit entry or attribution reference is written. **Revoke all** also compares the confirmed number
-  with the current one in the write itself. Only an administrator in the facts may supply a key.
+  with the current one in the write itself; the notice of a stale number does not repeat it. Only an
+  administrator in the facts may supply a key.
 - **One delivery of a new URL.** MCP returns it once, in the result. Manage redirects after the
-  creation, so a reload never creates a second link, and seals the URL in a notice bound to the
-  session, address, document, acting identity and instance. The detail page that shows it is a new
-  operation: it takes the notice only if its own facts still give Manager access. Until then, or while
-  the application is unavailable, the notice stays sealed for at most two minutes. A missed notice loses
+  creation, so a reload never creates a second link. The notice names the link, not its URL, and is bound
+  to the session, address, document, acting identity and instance. The detail page that shows it is a
+  new operation: it takes the notice and reveals the URL only while the link is active and its own facts
+  give Manager access. Otherwise the notice waits, for at most two minutes. A missed notice loses
   nothing: a Manager can copy the link.
+- **Refusals.** Without Manager access, a call with a link ID answers `not_found`, whether the link is
+  active, revoked or unknown.
+- **Ended sessions.** The page reads of a document's detail and of the statistics run behind the
+  session's credential guard, like writes: a session revoked during the lookup reads nothing.
 - **Audit.** Lookup entries never name a link, label, key, URL or document. The `share.create`,
   `share.revoke` and `share.revoke_all` entries hold only the link ID or the count.
 - **Delivery by key** stays anonymous, public documents included: no lookup, and no effect from a

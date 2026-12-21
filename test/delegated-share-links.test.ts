@@ -104,6 +104,21 @@ async function openShared(url: string) {
   return response.status
 }
 
+// Runs `action` while the database refuses matching inserts into `table`.
+async function refusingInsert(table: string, when: string, action: () => Promise<void>) {
+  await db
+    .prepare(
+      `CREATE TRIGGER refuse_insert BEFORE INSERT ON ${table} WHEN ${when}
+        BEGIN SELECT RAISE(ABORT, 'refused'); END`,
+    )
+    .run()
+  try {
+    await action()
+  } finally {
+    await db.prepare('DROP TRIGGER refuse_insert').run()
+  }
+}
+
 function duringLookup(change: () => Promise<unknown>) {
   application.during = async () => {
     application.during = undefined
@@ -190,11 +205,18 @@ describe('delegated share links over MCP', () => {
     ]
     for (const [name, args] of calls) {
       const refused = await call(bearer, name, args)
-      expect([name, refused.isError, refused.value.error]).toEqual([name, true, error])
+      // Without Manager access, a link ID gets one answer, so it never tells whether the link is active.
+      const expected = error === 'forbidden' && 'id' in args ? 'not_found' : error
+      expect([name, refused.isError, refused.value.error]).toEqual([name, true, expected])
       expect(JSON.stringify(refused.value)).not.toContain('/s/')
     }
     expect(await state(id)).toEqual(before)
     expect(lookups()).toHaveLength(calls.length)
+    if (error === 'forbidden')
+      for (const [name, args] of calls.slice(2)) {
+        const active = await call(bearer, name, args)
+        expect(await call(bearer, name, { ...args, id: crypto.randomUUID() })).toEqual(active)
+      }
     expect(new Set((await outcomes()).map(([, outcome]) => outcome))).toEqual(
       new Set([error === 'unavailable' ? 'unavailable' : 'denied']),
     )
@@ -218,6 +240,17 @@ describe('delegated share links over MCP', () => {
       value: { error: 'conflict' },
     })
     expect(await state(id)).toEqual(before)
+  })
+
+  it('returns a committed creation when only its lookup entry cannot be stored', async () => {
+    const id = await document()
+    const bearer = await token('user-audit')
+    await refusingInsert('audit_log', "NEW.action = 'authority.lookup'", async () => {
+      const created = await call(bearer, 'create_share_link', { slug: 'doc' })
+      expect(created.isError).toBe(false)
+      expect(created.value.url).toContain('/s/doc/')
+    })
+    expect((await state(id)).links).toHaveLength(1)
   })
 
   it('refuses a slug that another document took during the lookup', async () => {
@@ -340,7 +373,7 @@ describe('changes between the decision and the commit', () => {
     expect(await getShareLink(runtime, actor, link)).toEqual({ url: url.replace('/doc/', '/renamed/') })
     // A public document gives readers no share right.
     const reader = await delegated('user-10')
-    await expect(getShareLink(runtime, reader, link)).rejects.toMatchObject({ code: 'forbidden' })
+    await expect(getShareLink(runtime, reader, link)).rejects.toMatchObject({ code: 'not_found' })
   })
 })
 
@@ -423,7 +456,7 @@ describe('delegated share links in Manage', () => {
     expect(await (await open(session, created)).text()).toMatch(secret)
     expect(await (await open(session, created)).text()).not.toMatch(secret)
 
-    // The same session under another instance of the application is another identity.
+    // The same session under another instance is another identity: it neither sees nor uses the notice.
     const second = target(await create(session, id))
     const authority = {
       ...runtime.config.authority,
@@ -432,27 +465,60 @@ describe('delegated share links in Manage', () => {
     await grantReference(id, team, 'manager', 'internal', 'forge-other')
     const elsewhere = await open(session, second, { ...runtime, config: { ...runtime.config, authority } })
     expect(elsewhere.status).toBe(200)
-    expect(await elsewhere.text()).not.toMatch(secret)
-    expect(JSON.stringify((await db.prepare('SELECT * FROM ui_flashes').all()).results)).not.toContain(
-      '/s/doc/',
-    )
+    expect(await elsewhere.text()).not.toContain('Share link created')
+    const { results } = await db.prepare('SELECT * FROM ui_flashes').all()
+    expect(JSON.stringify(results)).not.toContain('/s/doc/')
+    expect(await (await open(session, second)).text()).toMatch(secret)
   })
 
-  it('reports a committed creation whose notice cannot be stored, without its URL', async () => {
+  it('shows no URL for a link revoked before its notice', async () => {
+    const id = await document()
+    const session = await signedIn('fay', 'user-fay')
+    const created = target(await create(session, id))
+    await db.prepare('UPDATE share_links SET revoked_at = 1').run()
+    const html = await (await open(session, created)).text()
+    expect(html).not.toContain('/s/doc/')
+    expect(html).not.toContain('Share link created')
+  })
+
+  it('shows no share metadata once the session is revoked during a page lookup', async () => {
+    const id = await document()
+    const { id: link } = await seedLink(id)
+    for (const [name, path] of [
+      ['gia', detail],
+      ['hal', `${detail}/share-links/${link}`],
+    ]) {
+      const session = await signedIn(name, `user-${name}`)
+      duringLookup(() => db.prepare('UPDATE sessions SET revoked_at = 1').run())
+      const page = await open(session, path)
+      expect(page.status).toBe(404)
+      expect(await page.text()).not.toContain('Seeded')
+    }
+  })
+
+  it('keeps the number of links from a Manager who became a Reader before the notice', async () => {
+    const id = await document()
+    const session = await signedIn('ivo', 'user-ivo')
+    await seedLink(id)
+    await seedLink(id)
+    const stale = await post(session, detail, { action: 'revoke-all', artefactId: id, confirmedCount: '1' })
+    await db.prepare("UPDATE artefact_grants SET access = 'reader' WHERE artefact_id = ?").bind(id).run()
+    const html = await (await open(session, target(stale))).text()
+    expect(html).toContain('conflicts with the current state')
+    expect(html).not.toMatch(/active share links?|Active share links/)
+  })
+
+  it.each([
+    ['notice', 'ui_flashes', '1', 200],
+    ['lookup entry', 'audit_log', "NEW.action = 'authority.lookup'", 303],
+  ])('reports a committed creation whose %s cannot be stored', async (_what, table, when, status) => {
     const id = await document()
     const session = await signedIn('dov', 'user-dov')
-    await db
-      .prepare(
-        "CREATE TRIGGER refuse_notice BEFORE INSERT ON ui_flashes BEGIN SELECT RAISE(ABORT, 'refused'); END",
-      )
-      .run()
-    try {
+    await refusingInsert(table, when, async () => {
       const response = await create(session, id)
-      expect(response.status).toBe(200)
+      expect(response.status).toBe(status)
       expect(await response.text()).not.toContain('/s/doc/')
-    } finally {
-      await db.prepare('DROP TRIGGER refuse_notice').run()
-    }
+    })
     expect((await state(id)).links).toHaveLength(1)
   })
 
@@ -463,7 +529,7 @@ describe('delegated share links in Manage', () => {
     const confirmed = { action: 'revoke-all', artefactId: id, confirmedCount: '1' }
     await seedLink(id)
     const stale = await post(session, detail, confirmed)
-    expect(await (await open(session, target(stale))).text()).toMatch(/2/)
+    expect(await (await open(session, target(stale))).text()).toContain('2 active share links')
     expect((await state(id)).links.every(({ revoked }) => revoked === 0)).toBe(true)
 
     const count = lookups().length
