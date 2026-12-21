@@ -481,6 +481,38 @@ describe('delegated share links in Manage', () => {
     expect(html).not.toContain('Share link created')
   })
 
+  it('reads the URL in the statement that takes the notice, never after it', async () => {
+    const id = await document()
+    const session = await signedIn('jan', 'user-jan')
+    const created = target(await create(session, id))
+    // Ends the session and the link as soon as the notice is taken: a second read would see both.
+    await db
+      .prepare(
+        `CREATE TRIGGER notice_taken AFTER DELETE ON ui_flashes BEGIN
+          UPDATE sessions SET revoked_at = 1; UPDATE share_links SET revoked_at = 1; END`,
+      )
+      .run()
+    try {
+      const page = await open(session, created)
+      expect(page.status).toBe(200)
+      expect(await page.text()).toMatch(secret)
+    } finally {
+      await db.prepare('DROP TRIGGER notice_taken').run()
+    }
+    expect((await open(session, created)).status).not.toBe(200)
+  })
+
+  it('takes no notice for a session revoked before the page claims it', async () => {
+    const id = await document()
+    const session = await signedIn('kim', 'user-kim')
+    const created = target(await create(session, id))
+    duringLookup(() => db.prepare('UPDATE sessions SET revoked_at = 1').run())
+    const page = await open(session, created)
+    expect(page.status).toBe(404)
+    expect(await page.text()).not.toContain('/s/doc/')
+    expect(await db.prepare('SELECT COUNT(*) AS n FROM ui_flashes').first('n')).toBe(1)
+  })
+
   it('shows no share metadata once the session is revoked during a page lookup', async () => {
     const id = await document()
     const { id: link } = await seedLink(id)

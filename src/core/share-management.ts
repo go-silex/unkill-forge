@@ -1,4 +1,4 @@
-import type { Runtime } from '../config'
+import type { Config, Runtime } from '../config'
 import { type Actor, isDelegated } from './actor-projection'
 import { requireArtefactAccess, requireMember } from './artefact-access'
 import { ArtefactError } from './artefact-error'
@@ -164,6 +164,15 @@ async function activeLink(
   return managedLink(actor, link, 'Share link not found')
 }
 
+// Opens the sealed key that one statement read together with its decision.
+export async function openShareUrl(
+  config: Config,
+  link: { id: string; artefactId: string; slug: string; sealed: string },
+) {
+  const key = await unsealShareKey(config.sealKey, link.id, link.artefactId, link.sealed)
+  return shareUrl(config.readOrigin, link.slug, key)
+}
+
 export async function getShareLink(
   { env: { DB: db }, config }: Runtime,
   actor: Actor,
@@ -172,8 +181,7 @@ export async function getShareLink(
   expectedId?: string,
 ) {
   const link = await activeLink(db, actor, id, slug, expectedId, true)
-  const key = await unsealShareKey(config.sealKey, id, link.artefactId, link.sealed)
-  return { url: shareUrl(config.readOrigin, link.slug, key) }
+  return { url: await openShareUrl(config, { ...link, id }) }
 }
 
 export async function revokeShareLink(

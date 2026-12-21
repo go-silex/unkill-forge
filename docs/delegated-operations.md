@@ -152,8 +152,8 @@ share links, and [`share-link-stats.ts`](../src/core/share-link-stats.ts) reads 
 - **One delivery of a new URL.** MCP returns it once, in the result. Manage redirects after the
   creation, so a reload never creates a second link. The notice names the link, not its URL, and is bound
   to the session, address, document, acting identity and instance. The detail page that shows it is a
-  new operation: it takes the notice and reveals the URL only while the link is active and its own facts
-  give Manager access. Otherwise the notice waits, for at most two minutes. A missed notice loses
+  new operation: one statement takes the notice and reads the sealed URL, only while the session is live,
+  the link is active and its own facts give Manager access. Otherwise the notice waits, for at most two minutes. A missed notice loses
   nothing: a Manager can copy the link.
 - **Refusals.** Without Manager access, a call with a link ID answers `not_found`, whether the link is
   active, revoked or unknown.

@@ -4,7 +4,7 @@ import { type Actor, isDelegated } from './actor-projection'
 import { accessRankSql } from './artefact-access'
 import { manageGroupSql } from './group-access'
 import type { BrowserSession } from './index'
-import { getShareLink } from './share-management'
+import { openShareUrl } from './share-management'
 
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
@@ -28,8 +28,9 @@ const takeFlashSql = `DELETE FROM ui_flashes
 // Delegated, a notice binds only the live session: no local status, role or affiliation decides it.
 // It never stores a secret, and its role is never taken in standalone, whose notices name a local role.
 // The notice of a new share link has the link's own ID and names the acting identity in its role. Only a
-// page of that identity whose own facts manage the link's document takes it, while the link is active;
-// the page then reveals the URL as any copy does.
+// page of that identity whose own facts manage the link's document takes it, while the link is active.
+// The statement that checks all this, session included, also reads the sealed key: no later read could
+// miss a change.
 const linkRole = (identity: string) => `delegated-link:${identity}`
 const putDelegatedSql = `INSERT INTO ui_flashes (id, session_hash, path, role, message, expires_at)
   SELECT ?3, ?1, ?4, ?6, ?5, ?2 + 120000 WHERE EXISTS (SELECT 1 FROM sessions s
@@ -43,7 +44,9 @@ const takeDelegatedSql = `DELETE FROM ui_flashes WHERE session_hash = ?1 AND exp
   AND EXISTS (SELECT 1 FROM sessions s
     JOIN members m ON m.id = s.member_id WHERE s.id_hash = ?1 AND s.expires_at > ?2
     AND s.revoked_at IS NULL AND s.generation = m.generation)
-  RETURNING message, role`
+  RETURNING message, CASE WHEN role = ?5 THEN (SELECT json_object('id', l.id, 'artefactId', a.id,
+    'slug', a.slug, 'sealed', l.key_sealed)
+    FROM share_links l JOIN artefacts a ON a.id = l.artefact_id WHERE l.id = ?3) END AS link`
 
 function flashKey(config: Config) {
   let key = keys.get(config)
@@ -120,7 +123,7 @@ export async function putUiFlash(
 }
 
 export async function takeUiFlash(
-  runtime: Runtime,
+  { config, env: { DB: db } }: Runtime,
   session: BrowserSession,
   id: string,
   path: string,
@@ -128,10 +131,6 @@ export async function takeUiFlash(
   groupId?: string,
   actor?: Actor,
 ) {
-  const {
-    config,
-    env: { DB: db },
-  } = runtime
   if (config.authority.mode === 'delegated') {
     const delegated = actor && isDelegated(actor) ? actor : undefined
     const notice = await db
@@ -146,11 +145,10 @@ export async function takeUiFlash(
         delegated?.delegated.facts ?? null,
         artefactId ?? null,
       )
-      .first<{ message: string; role: string }>()
+      .first<{ message: string; link: string | null }>()
     if (!notice) return null
-    const { message, role } = notice
-    if (role === 'delegated' || !delegated) return { message, secret: undefined }
-    return { message, secret: (await getShareLink(runtime, delegated, id, undefined, artefactId)).url }
+    const { message, link } = notice
+    return { message, secret: link === null ? undefined : await openShareUrl(config, JSON.parse(link)) }
   }
   if (session.member.status !== 'active') return null
   const { role, affiliation } = session.member
