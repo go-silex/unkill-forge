@@ -97,6 +97,13 @@ export function sessionOperation(
     const t = adminMessages(c.env.config.locale)
     const session = await authenticateBrowser(c.req.raw, c.env)
     if (session instanceof Response) return session
+    // Pending members land on the Manage home, which explains that approval is required.
+    if (
+      c.env.config.authority.mode !== 'delegated' &&
+      session.member.status === 'pending' &&
+      c.req.method === 'GET'
+    )
+      return c.redirect('/', 303)
     const caller = { credential: { type: 'session' as const, session }, member: session.member }
     // Delegated, a state-changing request's statements run behind the session's credential guard, so
     // a session ended during the lookup commits nothing.
@@ -123,15 +130,10 @@ export function operationBrowser(
   handler: OperationHandler,
   hideForbidden = false,
 ) {
-  return sessionOperation((c, session, t, run) => {
-    if (
-      c.env.config.authority.mode !== 'delegated' &&
-      session.member.status === 'pending' &&
-      c.req.method === 'GET'
-    )
-      return Promise.resolve(c.redirect('/', 303))
-    return run(operation, (context) => handler(c, session, context, t), minimum)
-  }, hideForbidden)
+  return sessionOperation(
+    (c, session, t, run) => run(operation, (context) => handler(c, session, context, t), minimum),
+    hideForbidden,
+  )
 }
 
 export function browser(minimum: 'member' | 'internal' | 'admin', handler: BrowserHandler) {

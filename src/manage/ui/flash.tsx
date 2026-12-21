@@ -12,7 +12,8 @@ type FlashOptions = {
   recorded?: boolean
   // The list a recorded action links to when its notice fails; defaults to `location`.
   list?: string
-  // The operation's actor: delegated, the fallback page shows its facts, never the local member's.
+  // The operation's actor: delegated, a secret is bound to it and the fallback page shows its facts,
+  // never the local member's.
   actor?: Actor
 }
 
@@ -27,7 +28,7 @@ export async function flash(
   const path = pathname + search
   let id: string
   try {
-    id = await putUiFlash(c.env, session, path, message, secret, artefactId, groupId)
+    id = await putUiFlash(c.env, session, path, message, secret, artefactId, groupId, actor)
   } catch (error) {
     if (!recorded) throw error
     // Report the committed action instead of a 503 that invites repeating it; never show its secret here.

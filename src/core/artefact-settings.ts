@@ -1,22 +1,11 @@
 import type { Runtime } from '../config'
-import { type Actor, actorFacts, isDelegated } from './actor-projection'
-import { accessRankSql, requireArtefactAccess } from './artefact-access'
+import type { Actor } from './actor-projection'
+import { requireArtefactAccess } from './artefact-access'
 import { ArtefactError } from './artefact-error'
-import { checkSlug, diagnostic, liveHead, normaliseTags } from './artefact-head'
+import { checkSlug, diagnostic, guardedActor, liveHead, normaliseTags } from './artefact-head'
 import { replaceArtefactTags } from './artefact-tags'
 import { auditGuarded, refusedChange } from './audit'
 import { computeRevisionEntry, entryUrl, type RevisionEntry } from './revision-entry'
-
-// The guarded write's rank of the actor, the member at parameter `at` and, delegated, its facts at the
-// next one; and the actor's statements that must run first in the batch.
-function guardedActor(actor: Actor, artefact: string, at: number) {
-  const facts = actorFacts(actor)
-  return {
-    rank: accessRankSql(artefact, `?${at}`, facts === undefined ? undefined : `?${at + 1}`),
-    values: facts === undefined ? [actor.id] : [actor.id, facts],
-    first: isDelegated(actor) ? [actor.delegated.ensure] : [],
-  }
-}
 
 // Each settings write below re-checks in its own statement the artefact ID, slug, liveness and the
 // rank its decision required, with the same actor facts; a refused write aborts the whole batch

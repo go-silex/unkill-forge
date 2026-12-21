@@ -302,6 +302,11 @@ describe('an MCP tool call is one operation', () => {
       'set_artefact_tags',
       'rename_artefact',
       'delete_artefact',
+      'create_share_link',
+      'list_share_links',
+      'get_share_link_stats',
+      'get_share_link',
+      'revoke_share_link',
       'set_audience',
       'list_groups',
     ])

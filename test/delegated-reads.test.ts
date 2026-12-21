@@ -83,7 +83,7 @@ describe('delegated document reads', () => {
       // A Manager also sees the application groups they may edit (#354), never the local grant.
       audience: { internalAccess: 'none', groups: [{ reference: 'grp-7', access: 'manager' }] },
     })
-    expect(head.value).not.toHaveProperty('shareLinks')
+    expect(head.value.shareLinks).toEqual([])
     expect(
       await toolResult(await mcp(bearer, 'read_file', { slug: 'granted', path: 'index.html' })),
     ).toMatchObject({
@@ -122,13 +122,13 @@ describe('delegated document reads', () => {
     expect(page.status).toBe(200)
     const html = await page.text()
     expect(html).toContain(title)
-    // Only controls backed by delegated operations show (#353, #354).
+    // Only controls backed by delegated operations show (#353, #354, #355).
     expect(html).toContain('Advanced settings')
     expect(html).toContain('value="rename"')
     expect(html).toContain('value="access"')
     expect(html).not.toContain('grantSnapshot')
     expect(html).not.toContain('Restore revision')
-    expect(html).not.toContain('Create share link')
+    expect(html).toContain('Create share link')
     expect(html).not.toContain('forge-detail__preview')
     const spoken = await notes(session, 'session-doc')
     expect(spoken.status).toBe(200)

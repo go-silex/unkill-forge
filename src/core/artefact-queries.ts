@@ -61,7 +61,10 @@ const tagsColumn = `(SELECT group_concat(tag, ',' ORDER BY tag) FROM artefact_ta
 const detailHead = `a.id, a.slug, a.title, a.visibility, a.current_revision AS revision,
         a.created_by AS createdBy, a.created_at AS createdAt, a.updated_at AS updatedAt,
         a.internal_access AS internalAccess, `
-const shareCount = `CASE WHEN ?3 THEN (SELECT COUNT(*) FROM share_links INDEXED BY share_links_active_artefact
+// Delegated, only a Manager's detail counts the links.
+const shareCount = (
+  shown: string,
+) => `CASE WHEN ${shown} THEN (SELECT COUNT(*) FROM share_links INDEXED BY share_links_active_artefact
         WHERE artefact_id = a.id AND revoked_at IS NULL) ELSE 0 END AS activeShareLinks`
 
 function detailQuery(facts?: string) {
@@ -72,9 +75,9 @@ function detailQuery(facts?: string) {
           ' END AS grantsJson, CASE WHEN ?3 AND rank = 3 THEN ',
           groupGrantsSql('a', 'snapshot'),
           ' END AS grantSnapshot, ',
-          shareCount,
+          shareCount('?3'),
         )
-      : 'NULL AS grantsJson, NULL AS grantSnapshot, 0 AS activeShareLinks'
+      : 'NULL AS grantsJson, NULL AS grantSnapshot, '.concat(shareCount('?3 AND rank = 3'))
   const transfer = facts === undefined ? '(?3 AND '.concat(canTransferSql('a', '?2'), ')') : '0'
   return 'SELECT a.*, '.concat(
     grants,
@@ -167,7 +170,7 @@ export async function getArtefactDetails(
       .bind(id, revision, after?.[2] ?? '')
       .all<Pick<ArtefactFile, 'path' | 'size' | 'type'>>(),
     revisionEntry(db, id, revision, { ctx }),
-    facts === undefined && access === 'manager' ? shareLinkMetadata(db, id, actor.id, ui) : undefined,
+    access === 'manager' ? shareLinkMetadata(db, id, actor, ui) : undefined,
     ui
       ? db
           .prepare(`SELECT m.name AS author, r.created_at AS createdAt, r.message,
@@ -203,7 +206,7 @@ export async function getArtefactDetails(
     ...(access === 'manager'
       ? {
           audience: delegated ? { internalAccess } : { internalAccess, groups },
-          ...(delegated ? {} : { shareLinks }),
+          shareLinks,
         }
       : {}),
     nextCursor: last ? base64url.encode(JSON.stringify([id, revision, last.path])) : undefined,
@@ -213,7 +216,7 @@ export async function getArtefactDetails(
     internalAccess,
     groups,
     grantSnapshot: delegated ? null : row.grantSnapshot,
-    activeShareLinks: delegated ? 0 : row.activeShareLinks,
+    activeShareLinks: row.activeShareLinks,
     canTransfer: delegated ? false : !!row.canTransfer,
   }
 }

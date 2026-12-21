@@ -23,7 +23,7 @@ type DetailProps = {
   path: string
   t: AdminTranslate
   groupOptions: ArtefactGroupOption[]
-  // Delegated, only controls backed by operations on its facts show (#353, #354).
+  // Delegated, only controls backed by operations on its facts show (#353, #354, #355).
   delegated?: boolean
   // The audience a delegated Manager may edit.
   audience?: OfferedAudience
@@ -289,7 +289,9 @@ export function ArtefactDetail({
           <p>{artefact.visibility === 'public' ? labels.canonicalPublic : labels.canonicalRestricted}</p>
           <CopyField value={artefact.url} labels={{ ...copy, copy: labels.copyAddress }} />
         </section>
-        {!delegated && <ShareLinks {...settings} customKeys={customKeys} />}
+        {(!delegated || artefact.access === 'manager') && (
+          <ShareLinks {...settings} customKeys={customKeys} />
+        )}
       </div>
     </div>
   )
