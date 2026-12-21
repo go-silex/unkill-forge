@@ -3,7 +3,6 @@ import type { Config } from '../../config'
 import type { ArtefactGroupOption } from '../../core/artefact-group-options'
 import type { RevisionSummary } from '../../core/artefact-queries'
 import type { ArtefactDetails, EligibleOwner } from '../../core/artefacts'
-import { previewPrefix } from '../../core/gallery-previews'
 import { encodeFilePath } from '../../core/revision-entry'
 import { time } from '../../dates'
 import { type AdminTranslate, type DetailLabels, messages } from '../../i18n'
@@ -172,7 +171,8 @@ export function ArtefactDetail({
   groupOptions,
   readonly,
 }: DetailProps & {
-  preview: boolean
+  // The cover's address, as the page's decision issued it.
+  preview?: string
   revisions: RevisionSummary[]
   filesNext: Child
   revisionsNext: Child
@@ -225,7 +225,7 @@ export function ArtefactDetail({
           <a class="forge-detail__cover" href={roomPath(artefact.slug)} aria-label={labels.readAndComment}>
             <img
               class="forge-detail__preview"
-              src={`${previewPrefix}${artefact.slug}`}
+              src={preview}
               alt=""
               width="1600"
               height="900"

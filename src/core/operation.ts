@@ -11,8 +11,8 @@ import { type GroupQuery, lookupOperation } from './provider-client'
 // status, role and affiliation. A service has no local member.
 export type OperationCaller = { credential: AuthenticatedCredential; member?: Member }
 // What every document decision of the operation sees. `groups` is the operation's single group
-// query, available only after a delegated confirmation.
-export type OperationContext = { actor: Actor; groups: GroupQuery | null }
+// query and `operationId` the ID of its lookup, both available only after a delegated confirmation.
+export type OperationContext = { actor: Actor; groups: GroupQuery | null; operationId?: string }
 // `failed`: the operation ended after its decision for another reason, such as invalid input.
 type Outcome = 'allowed' | 'denied' | 'unavailable' | 'failed'
 // What the application said about the identity, whatever the facts then decide.
@@ -102,7 +102,7 @@ export async function runOperation<T>(
   }
   let result: T
   try {
-    result = await run({ actor, groups: lookup.groups })
+    result = await run({ actor, groups: lookup.groups, operationId })
   } catch (error) {
     await record(db, at, entry, operation, 'confirmed', outcomeOf(error))
     throw error

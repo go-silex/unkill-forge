@@ -1,5 +1,4 @@
 import type { Child } from 'hono/jsx'
-import { previewPrefix } from './core/gallery-previews'
 
 export type GalleryView = 'grid' | 'list'
 
@@ -50,6 +49,7 @@ export function Gallery({
   items: readonly {
     href: string
     title: string
+    // The cover's address, as the page's decision issued it.
     preview?: string
     detail?: Child
     meta?: Child
@@ -66,9 +66,7 @@ export function Gallery({
       {items.map(({ href, title, preview, detail, meta, artefactId }) => (
         <li class="forge-gallery__item" key={artefactId ?? href} data-artefact-id={artefactId}>
           <a class="forge-gallery__card" href={href} rel={linkRel}>
-            {preview && (
-              <img class="forge-gallery__preview" src={`${previewPrefix}${preview}`} alt="" loading="lazy" />
-            )}
+            {preview && <img class="forge-gallery__preview" src={preview} alt="" loading="lazy" />}
             <span class="forge-gallery__caption">
               <span class="forge-gallery__title">{title}</span>
               {meta != null && <span class="forge-gallery__meta">{meta}</span>}

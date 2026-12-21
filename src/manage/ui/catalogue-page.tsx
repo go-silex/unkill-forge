@@ -5,9 +5,9 @@ import { ArtefactError } from '../../core/artefact-error'
 import { catalogueCounts, searchArtefacts } from '../../core/catalogue'
 import { catalogueFacets } from '../../core/catalogue-facets'
 import { hasReadableFavourites } from '../../core/favourites'
-import { galleryPreviewSlugs } from '../../core/gallery-previews'
 import type { BrowserSession } from '../../core/index'
 import type { OperationContext } from '../../core/operation'
+import { pagePreviews } from '../../core/page-previews'
 import type { AdminTranslate } from '../../i18n'
 import { CatalogueControls } from './catalogue-controls'
 import { catalogueLabels } from './catalogue-labels'
@@ -19,7 +19,6 @@ import { Notice, page, pageLink, type UiContext } from './page'
 export const cataloguePath = '/artefacts'
 const access = z.enum(['private', 'internal', 'groups', 'shared', 'public'])
 const url = (params: URLSearchParams) => (params.size ? `${cataloguePath}?${params}` : cataloguePath)
-const noPreviews: ReadonlySet<string> = new Set()
 
 // One catalogue page is one operation: its single actor decides every row, count, facet and the
 // continuation digest.
@@ -52,16 +51,8 @@ export async function cataloguePage(
     catalogueCounts(c.env, actor),
     facetsRequest,
   ])
-  // A preview is its own request; delegated mode serves none until previews are bound to the page's
-  // operation (go-silex/unkill-forge#337), never one lookup per image.
-  const previews =
-    artefacts.length && !isDelegated(actor)
-      ? await galleryPreviewSlugs(
-          c.env,
-          artefacts.map(({ slug }) => slug),
-          actor,
-        )
-      : noPreviews
+  // Every cover of the page comes from this decision, never from one lookup per image.
+  const previews = await pagePreviews(c.env, session, operation, artefacts)
   const params = new URLSearchParams()
   if (sort === 'title' || searchParams.get('sort') === 'recent') params.set('sort', sort)
   const unfiltered = new URLSearchParams(params)

@@ -21,9 +21,9 @@ import {
   setAudience,
   transferArtefact,
 } from '../../core/artefacts'
-import { galleryPreviewSlugs } from '../../core/gallery-previews'
 import { groupSlug } from '../../core/groups'
 import type { Member } from '../../core/index'
+import { pagePreviews } from '../../core/page-previews'
 import { artefactPath } from '../../core/read-path'
 import { readForm } from '../../http'
 import { messages } from '../../i18n'
@@ -133,7 +133,7 @@ export function registerArtefactPages(app: Hono<{ Bindings: Runtime }>) {
         const query = ownerQuery(c.req.query('ownerQuery'))
         const [history, previews, eligible, groupOptions] = await Promise.all([
           listRevisions(c.env, actor, currentSlug, revisionCursor, artefact.id),
-          delegated ? new Set<string>() : galleryPreviewSlugs(c.env, [currentSlug], actor),
+          pagePreviews(c.env, session, operation, [artefact]),
           !delegated && artefact.canTransfer
             ? listEligibleOwners(c.env, actor, currentSlug, artefact.id, query)
             : undefined,
@@ -152,7 +152,7 @@ export function registerArtefactPages(app: Hono<{ Bindings: Runtime }>) {
           artefact.title,
           <ArtefactDetail
             {...{ config, artefact, path, t, params, query }}
-            preview={delegated ? false : previews.has(currentSlug)}
+            preview={previews.get(artefact.slug)}
             readonly={delegated}
             revisions={history.revisions}
             filesNext={nextPage(path, artefact.nextCursor, t('nextFiles'), pageParams, 'files')}
