@@ -1,6 +1,6 @@
 # ADR-0002: Delegate Actor Facts to the Application, Keep Document Policy in Forge
 
-**Status:** Accepted as a target design. A deployment can select and validate delegated mode, and Forge binds delegated identities from authenticated credentials (§1), but Forge refuses to start in delegated mode until [go-silex/unkill-forge#312](https://github.com/go-silex/unkill-forge/issues/312). Every running installation is standalone, and [ADR-0001](0001-directory-sync-and-group-bindings.md) remains the valid design for it.
+**Status:** Accepted as a target design. A deployment can select and validate delegated mode, Forge binds delegated identities from authenticated credentials (§1), and its provider client sends both queries (§2, §3), but no route uses the client and Forge refuses to start in delegated mode until [go-silex/unkill-forge#312](https://github.com/go-silex/unkill-forge/issues/312). Every running installation is standalone, and [ADR-0001](0001-directory-sync-and-group-bindings.md) remains the valid design for it. Contract v1 has never been enabled, so it is amended in place until then.
 
 ## Context
 
@@ -68,7 +68,16 @@ The application recognises the human and service subjects of its instance, not a
 
 ### 2. Query 1: actor facts
 
-Forge sends one `POST` to the provider's actor-facts endpoint over a mutually authenticated channel (for example mutual TLS) with `Content-Type: application/json`. It makes one attempt with a deadline no longer than 2 s (deployments may set a shorter one) and never caches the response. The provider answers from committed state only.
+**Transport.** Both queries are `POST` requests with `Content-Type: application/json` to two fixed paths on the configured `application` origin:
+
+| Query          | Path                         |
+| -------------- | ---------------------------- |
+| 1: actor facts | `/forge-authority/v1/actor`  |
+| 2: groups      | `/forge-authority/v1/groups` |
+
+The channel is mutually authenticated: Forge presents its client certificate through a Workers mTLS certificate binding and verifies the application's server certificate under standard TLS. Each call is one attempt with a deadline of 2 s that covers the whole response body. Forge follows no redirect (a `3xx` is unavailable), never caches a response, never replays a write and has no fallback. The transport carries no document, artefact or action and is the same for every application. The provider answers from committed state only.
+
+**Query 1.** Forge sends one actor-facts query per protected operation:
 
 ```json
 {
@@ -111,14 +120,14 @@ A successful response, `200` with `Cache-Control: no-store`:
 | `affiliation`           | `internal` or `external`, with the existing meaning (external is Reader at most).                                                                                                                                                                                   |
 | `administration.global` | Instance administration, with the existing admin capabilities. Always `false` for a service.                                                                                                                                                                        |
 | `administration.scopes` | Group references the actor administers in the application. A scope never implies global administration or a document rank. Group-manager membership edits move to the application, so no Forge capability is scoped in delegated mode. Always empty for a service.  |
-| `groups`                | Current group references of the actor, with any application hierarchy (team, division, organization) flattened into memberships. Order and duplicates carry no meaning.                                                                                             |
+| `groups`                | Current memberships of the actor in active groups, with any application hierarchy (team, division, organization) flattened into memberships. Only these feed the rank. Order and duplicates carry no meaning.                                                       |
 | `external_sharing`      | Whether the actor may open new external access when the deployment restricts it. Its effect is the sharing matrix recorded for [go-silex/unkill-forge#301](https://github.com/go-silex/unkill-forge/issues/301); delegated mode resolves no separate sharing group. |
 
-Facts describe the actor, not the operation: the request carries no artefact, action or document, and the provider must not vary its answer by them.
+Facts describe the actor, not the operation: the request carries no artefact, action or document, and the provider must not vary its answer by them. For an agent they are the represented human's current facts; the application applies no second policy to the agent.
 
 ### 3. Query 2: groups visible to the actor
 
-Only when an operation needs to name groups (an audience picker, rendering an audience, resolving a group selector), Forge sends a separate `POST` to the provider's group endpoint, with the same channel, deadline, identity fields and `operation_id`. It either searches or describes:
+Only when an operation needs to name groups (an audience picker, rendering an audience, resolving a group selector), and only after Query 1 confirmed the actor, Forge sends one separate `POST` to the group path (§2) with the same channel, deadline, identity fields and `operation_id`. It either describes or searches, never both and never twice in one operation. A description names each distinct reference once, at most 100 of them: every existing grant of the artefact (at most 50) and every requested one (at most 50):
 
 ```json
 {
@@ -130,7 +139,7 @@ Only when an operation needs to name groups (an audience picker, rendering an au
 }
 ```
 
-A search sends `"search": { "text": "design", "limit": 20 }` instead of `describe`. The response echoes the identity fields and lists only what the provider lets that actor see:
+The response echoes the identity fields and holds exactly one descriptor for each requested reference, in any order. Whether the actor may discover a group (`discoverable`) is separate from whether the group is active (`active`): a hidden group can be active. A hidden descriptor carries only `ref`, `discoverable` and `active`, never a label, kind or affiliation. A reference the provider does not know, including a deleted group, is hidden and inactive:
 
 ```json
 {
@@ -139,27 +148,58 @@ A search sends `"search": { "text": "design", "limit": 20 }` instead of `describ
   "operation_id": "op-0e8d7a6c5b4f3a21",
   "actor": { "kind": "human", "subject": "user-1001" },
   "groups": [
-    { "ref": "grp-7c41", "visible": true, "label": "Design team", "kind": "team", "affiliation": "internal" },
-    { "ref": "grp-55b0", "visible": false }
+    {
+      "ref": "grp-7c41",
+      "discoverable": true,
+      "active": true,
+      "label": "Design team",
+      "kind": "team",
+      "affiliation": "internal"
+    },
+    { "ref": "grp-55b0", "discoverable": false, "active": true }
   ]
 }
 ```
 
-- A reference is stable and opaque; a group's affiliation never changes under the same reference. Forge stores references for grants, never labels, and keeps no replica or label cache: labels live only in the response for that operation.
-- A grant to a group the actor cannot see stays in place and is shown as a hidden group without its label. An audience change applies to the groups the actor names and leaves hidden grants untouched; it may remove a hidden grant only by naming its reference, and cannot add one.
-- The group query never grants access. Access comes only from the `groups` fact of Query 1 matched against grants.
+A search sends `"search": { "text": "design", "limit": 20 }` instead of `describe`, plus the provider's opaque `"cursor"` for a later page. It returns at most `limit` distinct discoverable descriptors, active or not, and the next cursor or `null`. It never returns a hidden group. Each page is a new operation with its own Query 1; the cursor carries no authority, and the provider filters every page for the current actor:
+
+```json
+{
+  "contract_version": "1",
+  "instance": "forge-example",
+  "operation_id": "op-3c9a1f6e2b8d4c70",
+  "actor": { "kind": "human", "subject": "user-1001" },
+  "groups": [
+    {
+      "ref": "grp-7c41",
+      "discoverable": true,
+      "active": true,
+      "label": "Design team",
+      "kind": "team",
+      "affiliation": "internal"
+    }
+  ],
+  "next_cursor": "c2VhcmNoLXBhZ2UtMg"
+}
+```
+
+- A missing, duplicate or extra descriptor, a hidden descriptor with a label, kind or affiliation, a visible one without them, or a hidden group in a search makes the whole answer unavailable (§4). A partial answer therefore cannot make a grant disappear from what Forge shows or decides.
+- A reference is stable and opaque; a group's affiliation never changes under the same reference. Forge stores references for grants, never labels, and keeps no copy of labels, memberships or the directory: descriptors live only in the response for that operation.
+- Grants to groups the actor cannot discover stay in place. Forge shows them only as a collective summary of active and inactive hidden grants, without references, labels, kinds, roles or affiliations. An audience change can add or change grants only for discoverable active groups and removes hidden grants only through an explicit collective confirmation of exactly the hidden grants presented to that actor ([go-silex/unkill-forge#319](https://github.com/go-silex/unkill-forge/issues/319)); it never removes one individually or one that was not confirmed.
+- The group query never grants access. Access comes only from the `groups` fact of Query 1 matched against grants, and only current memberships of active groups appear there.
+- An operation that names groups makes two sequential calls, so its provider time can reach twice the deadline (4 s). When the group information it requires cannot be confirmed, the operation is refused temporarily, like an unavailable Query 1, and writes nothing.
 
 ### 4. Failure classes
 
-| Class              | Detected when                                                                                                                                    | Forge outcome                                                                                      | Audit outcome |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- | ------------- |
-| Facts deny         | Valid facts, and Forge's policy refuses (for example `status: "inactive"` or no applicable right)                                                | The existing refusal for that surface; an artefact without access answers as not found             | `denied`      |
-| Unbound credential | Before any lookup: a session or grant from another sign-in provider, a token holder without an identity at the identity source, or a local robot | Definitive refusal; no lookup is made and the credential is not revoked                            | `denied`      |
-| Identity mismatch  | Provider answers `403` with an `identity_mismatch` error that echoes the request (example below), or the response gives a service administration | Definitive refusal, never reported as temporary unavailability                                     | `denied`      |
-| Unavailable        | Timeout, transport or mutual-authentication failure, a `503` (example below), any other status, or an unsupported `contract_version`             | Temporary refusal (`503` with `Retry-After` on HTTP, a retryable error on MCP); nothing is written | `unavailable` |
-| Late or mismatched | A response after the deadline, or whose `operation_id`, `instance` or `actor` differs from the request                                           | Discarded and handled as unavailable; never applied to this or any other operation                 | `unavailable` |
+| Class              | Detected when                                                                                                                                                                                                                                            | Forge outcome                                                                                                         | Audit outcome |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | ------------- |
+| Facts deny         | Valid facts, and Forge's policy refuses (for example `status: "inactive"` or no applicable right)                                                                                                                                                        | The existing refusal for that surface; an artefact without access answers as not found                                | `denied`      |
+| Unbound credential | Before any lookup: a session or grant from another sign-in provider, a token holder without an identity at the identity source, or a local robot                                                                                                         | Definitive refusal; no lookup is made and the credential is not revoked                                               | `denied`      |
+| Identity mismatch  | Either query answers `403` with an `identity_mismatch` error that echoes the request (example below), or Query 1 gives a service administration                                                                                                          | Definitive refusal, never reported as temporary unavailability                                                        | `denied`      |
+| Unavailable        | Timeout, including while the body arrives; transport or mutual-authentication failure; a redirect, a `503` (example below) or any other status; a body that is not JSON; an unsupported `contract_version`; invalid or partial facts or descriptors (§3) | Temporary refusal (`503` with `Retry-After` on HTTP, a retryable error on MCP); nothing is written, revoked or reused | `unavailable` |
+| Late or mismatched | A response after the deadline, or whose `operation_id`, `instance` or `actor` (including the represented human) differs from the request                                                                                                                 | Discarded and handled as unavailable; never applied to this or any other operation                                    | `unavailable` |
 
-Every provider response, success or error, echoes `contract_version`, `instance`, `operation_id` and `actor` from the request. A refusal counts as an identity mismatch only when it echoes them; any other `403` is unavailable. Synthetic error bodies for the Query 1 request of §2:
+Every provider response to either query, success or error, echoes `contract_version`, `instance`, `operation_id` and `actor` from the request. A refusal counts as an identity mismatch only when it echoes them; any other `403`, such as a proxy refusing the client certificate, is unavailable. Synthetic error bodies for the Query 1 request of §2:
 
 ```json
 {
@@ -287,7 +327,8 @@ Mapping existing owners and grants to delegated references is a separate per-pro
 
 Deployment prerequisites, established before delegated mode is enabled and outside any request:
 
-- Mutual authentication material on both sides, and its rotation.
+- Mutual authentication material on both sides, and its rotation: Forge's client certificate in a Workers mTLS certificate binding, and the application's server certificate for its HTTPS origin.
+- Both paths of §2 served on the `application` origin, without redirect.
 - A unique `instance` identifier per installation, known to the provider, and the stable subject references of humans and services. Agent references are minted by Forge and need no registration.
 - An identity source that signs in humans and issues service access tokens for Forge's MCP resource (§1).
 - A `contract_version` supported by both sides and reachable endpoints for both queries within the deadline.
@@ -297,7 +338,7 @@ Deployment prerequisites, established before delegated mode is enabled and outsi
 Runtime guarantees, which hold for every operation once the mode is enabled:
 
 - Provider: answers from committed state; facts independent of the requested operation; echoed identity fields; no administration for services; hierarchy flattened into `groups`; business changes committed without Forge.
-- Forge: one lookup per protected operation and per catalogue page; one rule owner for every decision; no cache, fallback or grace period; definitive refusal for identity mismatch and temporary refusal for unavailability; an allowed operation finishes with its own facts; audit entries without group data.
+- Forge: one lookup per protected operation and per catalogue page, and at most one group query after it; one attempt per call within 2 s; one rule owner for every decision; no cache, fallback or grace period; definitive refusal for identity mismatch and temporary refusal for unavailability; an allowed operation finishes with its own facts; audit entries without group data.
 
 ### 10. Conformance
 
@@ -321,4 +362,5 @@ The scenarios of [go-silex/unkill-forge#299](https://github.com/go-silex/unkill-
 | C4  | Catalogue page              | One answer per lookup                                                                                                                                           | One lookup per page, never per row                                                                                                                                                                                                                              |
 | C5  | Audit                       | None                                                                                                                                                            | Every lookup records the §7 fields, without groups or labels                                                                                                                                                                                                    |
 | 11  | Agent binding               | Returns the represented human's facts; keeps no agent registry                                                                                                  | Two connections of one human are two agents; refresh keeps the agent; a new consent or a replacement token is a new agent; revoking one leaves the others; removing the human denies them all at the next check                                                 |
+| 12  | Group description           | One descriptor per requested reference; hidden ones carry only reference and activity, unknown ones are hidden and inactive; a search lists no hidden group     | A missing, duplicate or extra descriptor or a hidden group in a search is unavailable; a hidden active group stays distinct from an inactive one; no label is stored and the group query grants nothing                                                         |
 | C6  | Startup gate                | None                                                                                                                                                            | A complete delegated configuration validates but the Worker and the pre-deploy check refuse to start it until go-silex/unkill-forge#312; standalone needs no new input                                                                                          |
