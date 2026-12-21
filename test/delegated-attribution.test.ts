@@ -166,13 +166,33 @@ describe('delegated attribution references', () => {
         .bind(local),
     ])
     const localBefore = await db.prepare('SELECT * FROM members WHERE id = ?').bind(local).first()
-    const ids = [
+    const references = [
       await reference(human('shared-ref')),
       await reference(service('shared-ref')),
       await reference(human('shared-ref', 'forge-other')),
       await reference(service('shared-ref', 'forge-other')),
-    ].map(({ memberId }) => memberId)
-    expect(new Set([...ids, local]).size).toBe(5)
+    ]
+    for (const owner of references) {
+      const id = await publish(owner)
+      expect(await written(id)).toEqual({
+        created_by: owner.memberId,
+        owner_id: owner.memberId,
+        revision_by: owner.memberId,
+        granted_by: owner.memberId,
+      })
+    }
+    expect(await delegatedRows()).toMatchObject([
+      { id: references[0]?.memberId, instance: 'forge-example', actor_kind: 'human', subject: 'shared-ref' },
+      {
+        id: references[1]?.memberId,
+        instance: 'forge-example',
+        actor_kind: 'service',
+        subject: 'shared-ref',
+      },
+      { id: references[2]?.memberId, instance: 'forge-other', actor_kind: 'human', subject: 'shared-ref' },
+      { id: references[3]?.memberId, instance: 'forge-other', actor_kind: 'service', subject: 'shared-ref' },
+    ])
+    expect(new Set([...references.map(({ memberId }) => memberId), local]).size).toBe(5)
     expect(await db.prepare('SELECT * FROM members WHERE id = ?').bind(local).first()).toEqual(localBefore)
     expect(await count('SELECT COUNT(*) AS n FROM identities')).toBe(1)
   })
@@ -276,8 +296,20 @@ describe('delegated attribution references', () => {
       }),
     )
     expect(subjects).toEqual(['svc-reports', 'svc-reports'])
-    const [before, after] = await Promise.all(subjects.map((subject) => reference(service(String(subject)))))
-    expect(after?.memberId).toBe(before?.memberId)
+    const before = await reference(service(String(subjects[0])))
+    const first = await publish(before)
+    const after = await reference(service(String(subjects[1])))
+    const second = await publish(after)
+    const attributed = {
+      created_by: before.memberId,
+      owner_id: before.memberId,
+      revision_by: before.memberId,
+      granted_by: before.memberId,
+    }
+    expect(await written(first)).toEqual(attributed)
+    expect(await written(second)).toEqual(attributed)
+    expect(await delegatedRows()).toMatchObject([{ id: before.memberId, actor_kind: 'service' }])
+    expect(await delegatedRows()).toHaveLength(1)
   })
 
   it('keeps the reference and its ownership across affiliation and inactivity', async () => {
@@ -319,14 +351,17 @@ describe('delegated attribution references', () => {
         .run(),
     ).rejects.toThrow()
     const insert = `INSERT INTO members (id, kind, name, role, status, affiliation, delegated_instance,
-      delegated_kind, delegated_subject,
-      created_at) VALUES (?1, ?2, ?1, ?3, ?4, ?5, 'i', ?6, ?1, 1)`
+      delegated_kind, delegated_subject, created_at) VALUES (?1, ?2, ?1, ?3, ?4, ?5, ?7, ?6, ?8, 1)`
     for (const values of [
-      ['x', 'delegated', 'viewer', null, null, 'human'],
-      ['y', 'delegated', null, 'active', null, 'human'],
-      ['z', 'delegated', null, null, 'internal', 'service'],
-      ['w', 'delegated', null, null, null, 'bot'],
-      ['v', 'human', 'viewer', 'active', 'internal', 'human'],
+      ['x', 'delegated', 'viewer', null, null, 'human', 'i', 'x'],
+      ['y', 'delegated', null, 'active', null, 'human', 'i', 'y'],
+      ['z', 'delegated', null, null, 'internal', 'service', 'i', 'z'],
+      ['w', 'delegated', null, null, null, 'bot', 'i', 'w'],
+      ['u', 'delegated', null, null, null, null, 'i', 'u'],
+      ['t', 'delegated', null, null, null, 'human', null, 't'],
+      ['s', 'delegated', null, null, null, 'human', 'i', null],
+      ['r', 'delegated', null, null, null, 'human', '', 'r'],
+      ['v', 'human', 'viewer', 'active', 'internal', 'human', 'i', 'v'],
     ])
       await expect(
         db

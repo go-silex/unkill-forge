@@ -33,8 +33,8 @@ CREATE TABLE members (
   delegated_subject TEXT,
   CHECK (CASE WHEN kind = 'delegated'
     THEN role IS NULL AND status IS NULL AND affiliation IS NULL AND email IS NULL AND created_by IS NULL
-      AND removed_at IS NULL AND generation = 0 AND length(delegated_instance) > 0
-      AND delegated_kind IS NOT NULL AND length(delegated_subject) > 0
+      AND removed_at IS NULL AND generation = 0 AND coalesce(length(delegated_instance), 0) > 0
+      AND delegated_kind IS NOT NULL AND coalesce(length(delegated_subject), 0) > 0
     ELSE role IS NOT NULL AND status IS NOT NULL AND affiliation IS NOT NULL
       AND delegated_instance IS NULL AND delegated_kind IS NULL AND delegated_subject IS NULL END)
 );
