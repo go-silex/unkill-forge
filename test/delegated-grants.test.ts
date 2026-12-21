@@ -1,10 +1,13 @@
 import { env } from 'cloudflare:test'
 import { expect, it } from 'vitest'
+import { configuration } from '../src/config'
+import type { Member } from '../src/core'
 import { actorQuery, confirmActor } from '../src/core/actor-confirmation'
 import { accessRankSql } from '../src/core/artefact-access'
 import { ArtefactError } from '../src/core/artefact-error'
 import { groupGrantsSql, prepareAudience, replaceGroupGrants } from '../src/core/artefact-grants'
 import { attribution } from '../src/core/attribution'
+import { catalogueCounts } from '../src/core/catalogue'
 import {
   checkDelegatedGrantWrite,
   type DelegatedGrant,
@@ -15,7 +18,7 @@ import {
   upsertDelegatedGrants,
 } from '../src/core/delegated-grants'
 import type { BoundActor } from '../src/core/delegated-identity'
-import { setupStorage } from './http'
+import { configuredEnv, setupStorage } from './http'
 
 setupStorage()
 
@@ -226,6 +229,16 @@ it('keeps local groups and references apart, per instance, through deletion, arc
     ),
   )
   expect(await rank('member', 'doc')).toBe(0)
+  // The standalone catalogue classifies by local groups: references of any instance leave 'doc' private.
+  const environment = configuredEnv()
+  const config = configuration(environment)
+  const owner = await db
+    .prepare("SELECT id, kind, name, email, role, affiliation, status FROM members WHERE id = 'admin'")
+    .first<Member>()
+  if (!config || !owner) throw new Error('Expected configuration and owner')
+  expect(await catalogueCounts({ env: environment, config }, owner)).toEqual(
+    expect.objectContaining({ all: 2, private: 1, groups: 1 }),
+  )
   await removeDelegatedGrants(db, 'other', instance, ['grp-1']).run()
   expect(await rows()).toEqual([
     expect.objectContaining({ artefact_id: 'doc', group_id: null, delegated_instance: 'forge-example' }),
@@ -271,6 +284,11 @@ it('keeps local groups and references apart, per instance, through deletion, arc
       "UPDATE artefact_grants SET access = 'reader', granted_by = 'member' WHERE delegated_group = 'grp-1'",
     )
     .run()
+
+  // Removing a reference in one instance leaves the equal reference of another.
+  await removeDelegatedGrants(db, 'doc', 'forge-other', ['grp-1']).run()
+  expect(await read('doc', 'forge-other')).toEqual([])
+  expect(await read()).toContainEqual({ reference: 'grp-1', affiliation: 'internal', access: 'reader' })
 
   // Deleting the artefact removes every grant it has.
   await db.prepare("DELETE FROM artefacts WHERE id = 'doc'").run()

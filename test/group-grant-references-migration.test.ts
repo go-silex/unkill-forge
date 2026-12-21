@@ -120,7 +120,11 @@ const integrity = async () => {
 }
 
 // Plans are compared without statistics, with statistics refreshed after the upgrade, and with the
-// statistics left from before it (the rebuild drops those of artefact_grants only).
+// statistics left from before it (the rebuild drops those of artefact_grants only). The only change
+// allowed: the local-grant probe, a no-op while group_id was NOT NULL, bounds the same covering seek.
+const grantProbe =
+  'SEARCH artefact_grants USING COVERING INDEX sqlite_autoindex_artefact_grants_1 (artefact_id=?)'
+const localGrantProbe = grantProbe.replace('(artefact_id=?)', '(artefact_id=? AND group_id>?)')
 it.each([
   ['without statistics', false, false],
   ['with refreshed statistics', true, true],
@@ -142,7 +146,9 @@ it.each([
     expect(await otherSchema()).toEqual(objects)
     await integrity()
     if (refresh) await db.prepare('ANALYZE').run()
-    expect(await cataloguePlans()).toEqual(plans)
+    expect(await cataloguePlans()).toEqual(
+      plans.map((plan) => plan.map((step) => (step === grantProbe ? localGrantProbe : step))),
+    )
     expect(
       await db.prepare('SELECT COUNT(*) AS n FROM artefact_grants WHERE group_id IS NULL').first('n'),
     ).toBe(0)
