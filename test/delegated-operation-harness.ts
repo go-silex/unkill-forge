@@ -1,0 +1,170 @@
+import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test'
+import { beforeEach, expect } from 'vitest'
+import { type Runtime, validateConfiguration } from '../src/config'
+import { createOwnToken } from '../src/core/admin'
+import { hashSecret } from '../src/core/index'
+import { lookupAuditAction } from '../src/core/operation'
+import { oauthFetch } from '../src/manage/oauth'
+import { adminPages } from '../src/manage/ui/admin-pages'
+import { db, localMember, seedFounder } from './actor-projection-helpers'
+import { clientId, configuredEnv, manage, navigation, provider } from './http'
+
+// A delegated runtime whose application is reached only through the configured channel. Tests set
+// `application.answer` and read `application.calls`; each test starts with confirmed internal facts.
+export const instance = 'forge-example'
+const source = {
+  id: 'team',
+  type: 'oidc',
+  label: 'Test team',
+  issuer: provider.issuer,
+  clientId,
+  revalidateAfterMinutes: 10,
+}
+export type Call = {
+  path: string
+  body: Record<string, unknown> & { operation_id: string; actor: { subject: string }; describe?: string[] }
+}
+export type Answer = { status: number; body: unknown } | 'fail'
+const facts = (overrides: object = {}) => ({
+  status: 'active',
+  affiliation: 'internal',
+  administration: { global: false, scopes: [] },
+  groups: [],
+  external_sharing: false,
+  ...overrides,
+})
+
+// The application, reached only through the configured channel. Every answer echoes its query.
+export const confirm =
+  (overrides: object = {}, hidden: string[] = []) =>
+  ({ path, body }: Call): Answer => {
+    if (path.endsWith('/groups')) {
+      const groups = (body.describe ?? []).map((ref) =>
+        hidden.includes(ref)
+          ? { ref, discoverable: false, active: true }
+          : {
+              ref,
+              discoverable: true,
+              active: true,
+              label: `Label ${ref}`,
+              kind: 'team',
+              affiliation: 'internal',
+            },
+      )
+      return { status: 200, body: { ...body, groups } }
+    }
+    return { status: 200, body: { ...body, facts: facts(overrides) } }
+  }
+export const application: { calls: Call[]; answer: (call: Call) => Answer } = {
+  calls: [],
+  answer: confirm(),
+}
+const channel = {
+  async fetch(input: RequestInfo | URL, init?: RequestInit) {
+    const call = { path: new URL(String(input)).pathname, body: JSON.parse(String(init?.body)) }
+    application.calls.push(call)
+    const reply = application.answer(call)
+    if (reply === 'fail') throw new Error('Unreachable application')
+    return new Response(JSON.stringify(reply.body), { status: reply.status })
+  },
+}
+export const lookups = () => application.calls.filter(({ path }) => path === '/forge-authority/v1/actor')
+
+const environment = configuredEnv({
+  ADMIN_EMAILS: '',
+  AUTH_PROVIDERS: JSON.stringify([source]),
+  AUTHORITY: JSON.stringify({
+    mode: 'delegated',
+    instance,
+    application: 'https://app.example',
+    identitySource: 'team',
+  }),
+  AUTHORITY_CHANNEL: channel,
+})
+const validated = validateConfiguration(environment)
+if (!('config' in validated)) throw new Error(`Expected a delegated configuration: ${validated.errors}`)
+export const runtime: Runtime = { config: validated.config, env: { ...environment, DB: db } }
+
+export async function audits() {
+  const { results } = await db
+    .prepare('SELECT at, member_id, artefact_id, detail_json FROM audit_log WHERE action = ? ORDER BY rowid')
+    .bind(lookupAuditAction)
+    .all<{ at: number; member_id: null; artefact_id: null; detail_json: string }>()
+  return results.map((row) => ({ ...row, detail: JSON.parse(row.detail_json) }))
+}
+
+// A browser session whose local row says pending and external: delegated rights ignore it.
+export async function signedIn(id: string, subject: string) {
+  await localMember(id, { status: 'pending', affiliation: 'external' })
+  const cookie = `cookie-${id}`
+  const now = Date.now()
+  await db.batch([
+    db
+      .prepare(`INSERT INTO identities (provider, subject, member_id, email_verified, last_login_at)
+        VALUES ('team', ?, ?, 1, 0)`)
+      .bind(subject, id),
+    db
+      .prepare(`INSERT INTO sessions (id_hash, member_id, provider, subject, auth_time, created_at,
+          validated_at, expires_at, generation) VALUES (?, ?, 'team', ?, ?, ?, ?, ?, 1)`)
+      .bind(await hashSecret(cookie), id, subject, now, now, now, now + 3_600_000),
+  ])
+  return { cookie: `__Host-forge-session=${cookie}` }
+}
+
+export function visit(session: { cookie: string }, path: string, init: RequestInit = {}) {
+  return adminPages.request(
+    new Request(new URL(path, manage), { ...init, headers: { ...navigation, ...session, ...init.headers } }),
+    undefined,
+    runtime,
+  )
+}
+
+export async function mcp(bearer: string, name: string, args: object = {}, method = 'tools/call') {
+  const ctx = createExecutionContext()
+  const response = await oauthFetch(
+    new Request(`${manage}/mcp`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+        'mcp-protocol-version': '2025-03-26',
+        authorization: `Bearer ${bearer}`,
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params: { name, arguments: args } }),
+    }),
+    runtime,
+    ctx,
+  )
+  await waitOnExecutionContext(ctx)
+  return response
+}
+
+export async function toolResult(response: Response) {
+  expect(response.status).toBe(200)
+  const body = await response.json<{ result: { content: { text: string }[]; isError?: boolean } }>()
+  return { isError: body.result.isError === true, value: JSON.parse(body.result.content[0].text) }
+}
+
+export async function token(subject: string | null) {
+  // Token props carry a UUID member ID.
+  const id = crypto.randomUUID()
+  await localMember(id)
+  if (subject)
+    await db
+      .prepare(`INSERT INTO identities (provider, subject, member_id, email_verified, last_login_at)
+        VALUES ('team', ?, ?, 1, 0)`)
+      .bind(subject, id)
+      .run()
+  const bearer = await createOwnToken(db, { id, generation: 1 }, 'Assistant', Date.now())
+  if (!bearer) throw new Error('Expected a token')
+  return bearer
+}
+
+// Register after `setupStorage()`, whose hook creates the schema.
+export function setupDelegatedOperations() {
+  beforeEach(async () => {
+    application.calls = []
+    application.answer = confirm()
+    await seedFounder()
+  })
+}

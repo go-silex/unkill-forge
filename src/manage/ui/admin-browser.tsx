@@ -70,7 +70,12 @@ function browserRoute(minimum: MemberRequirement, handler: BrowserHandler, hideF
 
 // One request is one protected operation (ADR-0002 §5): its actor decides every row of the page.
 // Delegated, the session only authenticates; its member's status, role and affiliation decide nothing.
-export function operationBrowser(operation: string, minimum: MemberRequirement, handler: OperationHandler) {
+export function operationBrowser(
+  operation: string,
+  minimum: MemberRequirement,
+  handler: OperationHandler,
+  hideForbidden = false,
+) {
   return async (c: UiContext) => {
     const t = adminMessages(c.env.config.locale)
     const session = await authenticateBrowser(c.req.raw, c.env)
@@ -89,7 +94,7 @@ export function operationBrowser(operation: string, minimum: MemberRequirement, 
         },
       )
     } catch (error) {
-      return refusal(c, t, error, false)
+      return refusal(c, t, error, hideForbidden)
     }
   }
 }

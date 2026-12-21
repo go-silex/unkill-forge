@@ -1,4 +1,5 @@
 import type { Runtime } from '../config'
+import { type Actor, actorFacts } from './actor-projection'
 import { accessRankSql } from './artefact-access'
 import type { Member } from './index'
 
@@ -61,12 +62,15 @@ const publisherFiles = `
   CROSS JOIN files AS f ON f.artefact_id = a.id AND f.revision = a.current_revision AND f.path = p.path
   WHERE f.content_type = p.type AND f.size > 0 AND f.size <= ${maxCoverBytes}`
 
-const liveAudience = [
-  'a.deleted_at IS NULL AND a.current_revision > 0 AND CASE WHEN ?2 IS NULL',
-  "THEN a.visibility = 'public' ELSE",
-  accessRankSql('a', '?2'),
-  '>= 1 END',
-].join(' ')
+// `?3` holds a delegated actor's facts: the page's operation decides which heads it may show.
+const audience = (facts?: '?3') =>
+  [
+    'a.deleted_at IS NULL AND a.current_revision > 0 AND CASE WHEN ?2 IS NULL',
+    "THEN a.visibility = 'public' ELSE",
+    accessRankSql('a', '?2', facts),
+    '>= 1 END',
+  ].join(' ')
+const liveAudience = audience()
 const slugHead = [
   'preview_heads AS (SELECT a.id, a.current_revision FROM artefacts AS a WHERE a.slug = ?1 AND',
   liveAudience,
@@ -74,25 +78,37 @@ const slugHead = [
 ].join(' ')
 const currentGeneratedCover = `c.artefact_id = a.id AND c.revision = a.current_revision AND c.jpeg IS NOT NULL`
 
+const selection = (facts?: '?3') =>
+  'WITH '.concat(
+    previewPaths,
+    ', preview_heads AS (SELECT a.id, a.current_revision, a.slug FROM artefacts AS a',
+    ' WHERE a.slug IN (SELECT value FROM json_each(?1)) AND ',
+    audience(facts),
+    ') SELECT a.slug ',
+    publisherFiles,
+    ' UNION SELECT a.slug FROM preview_heads AS a CROSS JOIN generated_covers AS c ON ',
+    currentGeneratedCover,
+  )
+const standaloneSelection = selection()
+const delegatedSelection = selection('?3')
+
+// The heads with a cover that this audience may see: anonymous public delivery, or the actor of
+// the page's operation, whose facts decide delegated. Delegated covers are not served until each is
+// bound to its page (go-silex/unkill-forge#337).
 export async function galleryPreviewSlugs(
   { env: { DB: db } }: Runtime,
   slugs: readonly string[],
-  scope: PreviewScope,
+  scope: 'public' | Actor,
 ): Promise<Set<string>> {
   const matches = new Set<string>()
   if (slugs.length === 0) return matches
+  const facts = scope === 'public' ? undefined : actorFacts(scope)
   const { results } = await db
-    .prepare(`WITH ${previewPaths}, preview_heads AS (
-      SELECT a.id, a.current_revision, a.slug FROM artefacts AS a
-      WHERE a.slug IN (SELECT value FROM json_each(?1)) AND ${liveAudience}
-    )
-    SELECT a.slug ${publisherFiles}
-    UNION
-    SELECT a.slug FROM preview_heads AS a
-    CROSS JOIN generated_covers AS c ON ${currentGeneratedCover}`)
+    .prepare(facts === undefined ? standaloneSelection : delegatedSelection)
     .bind(
       JSON.stringify(slugs.length > maxPreviewSlugs ? slugs.slice(0, maxPreviewSlugs) : slugs),
       scope === 'public' ? null : scope.id,
+      ...(facts === undefined ? [] : [facts]),
     )
     .all<{ slug: string }>()
   for (const { slug } of results) matches.add(slug)

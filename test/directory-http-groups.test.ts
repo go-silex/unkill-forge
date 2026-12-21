@@ -1,6 +1,7 @@
 import { env } from 'cloudflare:test'
 import { expect, it } from 'vitest'
 import { head } from '../src/core/artefact-head'
+import type { Member } from '../src/core/index'
 import { directory } from './directory-http'
 import { setupStorage } from './http'
 
@@ -87,16 +88,18 @@ it('archive revokes effective group access while preserving the grant for reacti
       )
       .bind(group.groupId, member.memberId),
   ])
-  expect((await head(db, 'access-test', member.memberId))?.rank).toBe(1)
+  // Standalone ranking reads the member from D1 by ID alone.
+  const reader = { id: member.memberId } as Member
+  expect((await head(db, 'access-test', reader))?.rank).toBe(1)
   await d.group('unit', 'access', { affiliation: 'external', status: 'archived' })
-  expect((await head(db, 'access-test', member.memberId))?.rank).toBe(0)
+  expect((await head(db, 'access-test', reader))?.rank).toBe(0)
   expect(await db.prepare("SELECT access FROM artefact_grants WHERE artefact_id = 'a'").first('access')).toBe(
     'reader',
   )
   await d.group('unit', 'access', { affiliation: 'external' })
-  expect((await head(db, 'access-test', member.memberId))?.rank).toBe(0)
+  expect((await head(db, 'access-test', reader))?.rank).toBe(0)
   await d.put('/groups/unit/access/members', { subjects: ['reader'] })
-  expect((await head(db, 'access-test', member.memberId))?.rank).toBe(1)
+  expect((await head(db, 'access-test', reader))?.rank).toBe(1)
 })
 
 it('replaces group members atomically, rejects foreign, removed and mismatched subjects, and supports empty sets', async () => {

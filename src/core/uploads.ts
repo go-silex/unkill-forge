@@ -1,5 +1,6 @@
 import type { Runtime } from '../config'
-import { accessRankSql, requireArtefactAccess, requireMember } from './artefact-access'
+import { type DelegatedProjection, isDelegated } from './actor-projection'
+import { accessRankSql, activeInternalSql, requireArtefactAccess, requireMember } from './artefact-access'
 import { ArtefactError } from './artefact-error'
 import { checkPath, checkSlug } from './artefacts'
 import { contentType } from './blobs'
@@ -18,17 +19,17 @@ const liveSlugRank = [
 ].join(' ')
 const validPutIssuer = [
   'EXISTS (SELECT 1 FROM members m WHERE m.id = uploads.member_id',
-  'AND m.generation = uploads.member_generation AND',
+  'AND m.generation = uploads.member_generation AND (',
   issuer,
-  ')',
+  "OR m.kind = 'delegated'))",
 ].join(' ')
 // Keep the hash index probe ahead of the live artefact and audience checks.
-const retainedSource = (actor: '?2' | '?4', retention: '?3' | '?6') =>
+const retainedSource = (actor: string, retention: string, facts?: string) =>
   [
     'AND a.deleted_at IS NULL AND f.revision > a.current_revision -',
     retention,
     'AND',
-    accessRankSql('a', actor),
+    accessRankSql('a', actor, facts),
     '>= 1',
   ].join(' ')
 const readableSource = [
@@ -52,20 +53,55 @@ const issueUploads = [
   liveSlugRank,
   ', 2) >= 2',
 ].join(' ')
+const delegatedReadable = [
+  'SELECT j.value AS sha256, (SELECT f.size FROM files f JOIN artefacts a ON a.id = f.artefact_id',
+  'WHERE f.sha256 = j.value',
+  retainedSource('?2', '?3', '?4'),
+  'LIMIT 1) AS size FROM json_each(?1) j',
+].join(' ')
+const issueDelegated = [
+  'INSERT INTO uploads (token_hash, upload_id, member_id, slug, path, sha256, size,',
+  'content_type, state, expires_at, created_at, member_generation)',
+  'SELECT j.value ->> 0, j.value ->> 1, m.id, ?1, j.value ->> 2, j.value ->> 3, j.value ->> 4,',
+  "j.value ->> 5, CASE WHEN j.value ->> 6 = 'stored' AND NOT EXISTS (",
+  'SELECT 1 FROM files f JOIN artefacts a ON a.id = f.artefact_id',
+  'WHERE f.sha256 = (j.value ->> 3) AND f.size = (j.value ->> 4)',
+  retainedSource('?4', '?6', '?5'),
+  ') THEN NULL ELSE j.value ->> 6 END, j.value ->> 7, ?2, m.generation',
+  "FROM members m CROSS JOIN json_each(?3) j WHERE m.id = ?4 AND m.kind = 'delegated' AND",
+  activeInternalSql('?4', '?5'),
+  'AND COALESCE((SELECT',
+  accessRankSql('a', '?4', '?5'),
+  'FROM artefacts a WHERE a.slug = ?1 AND a.deleted_at IS NULL), 2) >= 2',
+].join(' ')
 
-async function checkIssuer(db: D1Database, member: Member & { generation: number }, slug: string) {
-  const rank = await db
-    .prepare(
-      [
-        'SELECT COALESCE(',
-        liveSlugRank,
-        ', 2) AS rank FROM members m WHERE m.id = ?2',
-        'AND m.generation = ?3 AND',
-        issuer,
-      ].join(' '),
-    )
-    .bind(slug, member.id, member.generation)
-    .first<number>('rank')
+type UploadIssuer = DelegatedProjection | (Member & { generation: number })
+
+async function checkIssuer(db: D1Database, actor: UploadIssuer, slug: string) {
+  const rank = isDelegated(actor)
+    ? await db
+        .prepare(
+          [
+            'SELECT COALESCE((SELECT',
+            accessRankSql('a', '?2', '?3'),
+            'FROM artefacts a WHERE a.slug = ?1 AND a.deleted_at IS NULL), 2) AS rank WHERE',
+            activeInternalSql('?2', '?3'),
+          ].join(' '),
+        )
+        .bind(slug, actor.id, actor.delegated.facts)
+        .first<number>('rank')
+    : await db
+        .prepare(
+          [
+            'SELECT COALESCE(',
+            liveSlugRank,
+            ', 2) AS rank FROM members m WHERE m.id = ?2',
+            'AND m.generation = ?3 AND',
+            issuer,
+          ].join(' '),
+        )
+        .bind(slug, actor.id, actor.generation)
+        .first<number>('rank')
   if (rank === null) throw new ArtefactError('forbidden', 'An active internal member is required')
   requireArtefactAccess(rank, 'editor', true)
 }
@@ -81,10 +117,10 @@ export function checkUploadCount(args: { files?: unknown }, limit: number) {
 
 export async function createUploads(
   { env: { DB: db }, config }: Runtime,
-  member: Member & { generation: number },
+  issuer: UploadIssuer,
   { slug, files }: { slug: string; files: UploadRequest[] },
 ) {
-  requireMember(member, 'internal')
+  requireMember(issuer, 'internal')
   checkSlug(slug)
   checkUploadCount({ files }, config.maxBlobWritesPerCall)
   const paths = new Set<string>()
@@ -101,13 +137,19 @@ export async function createUploads(
     paths.add(file.path)
     hashes.add(file.sha256)
   }
-  await checkIssuer(db, member, slug)
+  await checkIssuer(db, issuer, slug)
   const referenced = new Map<string, number>()
   const digests = [...hashes]
+  const facts = isDelegated(issuer) ? issuer.delegated.facts : undefined
   for (let start = 0; start < digests.length; start += 256) {
     const { results } = await db
-      .prepare(readableSource)
-      .bind(JSON.stringify(digests.slice(start, start + 256)), member.id, config.revisionRetention)
+      .prepare(facts === undefined ? readableSource : delegatedReadable)
+      .bind(
+        JSON.stringify(digests.slice(start, start + 256)),
+        issuer.id,
+        config.revisionRetention,
+        ...(facts === undefined ? [] : [facts]),
+      )
       .all<{ sha256: string; size: number | null }>()
     for (const { sha256, size } of results) if (size !== null) referenced.set(sha256, size)
   }
@@ -143,23 +185,31 @@ export async function createUploads(
     }),
   )
   const statements = []
+  if (isDelegated(issuer) && rows.length > 0) statements.push(issuer.delegated.ensure)
   for (let start = 0; start < rows.length; start += 24) {
     const chunk = JSON.stringify(rows.slice(start, start + 24))
     statements.push(
-      db.prepare(issueUploads).bind(slug, now, chunk, member.id, member.generation, config.revisionRetention),
+      isDelegated(issuer)
+        ? db
+            .prepare(issueDelegated)
+            .bind(slug, now, chunk, issuer.id, issuer.delegated.facts, config.revisionRetention)
+        : db
+            .prepare(issueUploads)
+            .bind(slug, now, chunk, issuer.id, issuer.generation, config.revisionRetention),
       db
         .prepare(`INSERT INTO audit_log (id, at, member_id, action, detail_json)
         SELECT value ->> 8, ?1, ?2, 'upload.issue',
           json_object('slug', ?3, 'path', value ->> 2, 'sha256', value ->> 3, 'size', value ->> 4)
         FROM json_each(?4) WHERE changes() > 0`)
-        .bind(now, member.id, slug, chunk),
+        .bind(now, issuer.id, slug, chunk),
     )
   }
   if (statements.length === 0) return { files: receipts }
   try {
-    const [issued] = await db.batch(statements)
-    if (!issued.meta.changes) {
-      await checkIssuer(db, member, slug)
+    const issued = await db.batch(statements)
+    const uploaded = issued[isDelegated(issuer) ? 1 : 0]
+    if (!uploaded.meta.changes) {
+      await checkIssuer(db, issuer, slug)
       throw new ArtefactError('conflict', 'The slug is unavailable')
     }
     return { files: receipts }

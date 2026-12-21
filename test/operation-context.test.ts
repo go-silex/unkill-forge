@@ -1,184 +1,32 @@
-import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test'
 import { exportJWK, generateKeyPair, SignJWT } from 'jose'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { type Runtime, validateConfiguration } from '../src/config'
-import { createOwnToken } from '../src/core/admin'
 import { readBoundSession } from '../src/core/handoffs'
-import { hashSecret } from '../src/core/index'
-import { lookupAuditAction, runOperation } from '../src/core/operation'
+import { runOperation } from '../src/core/operation'
 import { publicHome } from '../src/core/read-path'
 import { loginRoute } from '../src/manage/login'
-import { oauthFetch } from '../src/manage/oauth'
-import { adminPages } from '../src/manage/ui/admin-pages'
 import { manageUi } from '../src/manage/ui/index'
-import { artefact, db, grantReference, localMember, seedFounder } from './actor-projection-helpers'
+import { artefact, db, grantReference, localMember } from './actor-projection-helpers'
 import {
-  Browser,
-  clientId,
-  configuredEnv,
-  type Handle,
-  manage,
-  navigation,
-  provider,
-  setupStorage,
-} from './http'
+  application,
+  audits,
+  confirm,
+  instance,
+  lookups,
+  mcp,
+  runtime,
+  setupDelegatedOperations,
+  signedIn,
+  token,
+  toolResult,
+  visit,
+} from './delegated-operation-harness'
+import { Browser, configuredEnv, type Handle, manage, navigation, provider, setupStorage } from './http'
 import { mockProvider, setupOidc } from './oidc'
 
 setupStorage()
-
-const instance = 'forge-example'
-const source = {
-  id: 'team',
-  type: 'oidc',
-  label: 'Test team',
-  issuer: provider.issuer,
-  clientId,
-  revalidateAfterMinutes: 10,
-}
-type Call = {
-  path: string
-  body: Record<string, unknown> & { operation_id: string; actor: { subject: string }; describe?: string[] }
-}
-type Answer = { status: number; body: unknown } | 'fail'
-const facts = (overrides: object = {}) => ({
-  status: 'active',
-  affiliation: 'internal',
-  administration: { global: false, scopes: [] },
-  groups: [],
-  external_sharing: false,
-  ...overrides,
-})
-
-// The application, reached only through the configured channel. Every answer echoes its query.
-let calls: Call[] = []
-let answer: (call: Call) => Answer
-const confirm =
-  (overrides: object = {}, hidden: string[] = []) =>
-  ({ path, body }: Call): Answer => {
-    if (path.endsWith('/groups')) {
-      const groups = (body.describe ?? []).map((ref) =>
-        hidden.includes(ref)
-          ? { ref, discoverable: false, active: true }
-          : {
-              ref,
-              discoverable: true,
-              active: true,
-              label: `Label ${ref}`,
-              kind: 'team',
-              affiliation: 'internal',
-            },
-      )
-      return { status: 200, body: { ...body, groups } }
-    }
-    return { status: 200, body: { ...body, facts: facts(overrides) } }
-  }
-const channel = {
-  async fetch(input: RequestInfo | URL, init?: RequestInit) {
-    const call = { path: new URL(String(input)).pathname, body: JSON.parse(String(init?.body)) }
-    calls.push(call)
-    const reply = answer(call)
-    if (reply === 'fail') throw new Error('Unreachable application')
-    return new Response(JSON.stringify(reply.body), { status: reply.status })
-  },
-}
-const lookups = () => calls.filter(({ path }) => path === '/forge-authority/v1/actor')
-
-const environment = configuredEnv({
-  ADMIN_EMAILS: '',
-  AUTH_PROVIDERS: JSON.stringify([source]),
-  AUTHORITY: JSON.stringify({
-    mode: 'delegated',
-    instance,
-    application: 'https://app.example',
-    identitySource: 'team',
-  }),
-  AUTHORITY_CHANNEL: channel,
-})
-const validated = validateConfiguration(environment)
-if (!('config' in validated)) throw new Error(`Expected a delegated configuration: ${validated.errors}`)
-const runtime: Runtime = { config: validated.config, env: { ...environment, DB: db } }
-
-async function audits() {
-  const { results } = await db
-    .prepare('SELECT at, member_id, artefact_id, detail_json FROM audit_log WHERE action = ? ORDER BY rowid')
-    .bind(lookupAuditAction)
-    .all<{ at: number; member_id: null; artefact_id: null; detail_json: string }>()
-  return results.map((row) => ({ ...row, detail: JSON.parse(row.detail_json) }))
-}
-
-// A browser session whose local row says pending and external: delegated rights ignore it.
-async function signedIn(id: string, subject: string) {
-  await localMember(id, { status: 'pending', affiliation: 'external' })
-  const cookie = `cookie-${id}`
-  const now = Date.now()
-  await db.batch([
-    db
-      .prepare(`INSERT INTO identities (provider, subject, member_id, email_verified, last_login_at)
-        VALUES ('team', ?, ?, 1, 0)`)
-      .bind(subject, id),
-    db
-      .prepare(`INSERT INTO sessions (id_hash, member_id, provider, subject, auth_time, created_at,
-          validated_at, expires_at, generation) VALUES (?, ?, 'team', ?, ?, ?, ?, ?, 1)`)
-      .bind(await hashSecret(cookie), id, subject, now, now, now, now + 3_600_000),
-  ])
-  return { cookie: `__Host-forge-session=${cookie}` }
-}
-
-function visit(session: { cookie: string }, path: string, init: RequestInit = {}) {
-  return adminPages.request(
-    new Request(new URL(path, manage), { ...init, headers: { ...navigation, ...session, ...init.headers } }),
-    undefined,
-    runtime,
-  )
-}
-
-async function mcp(bearer: string, name: string, args: object = {}, method = 'tools/call') {
-  const ctx = createExecutionContext()
-  const response = await oauthFetch(
-    new Request(`${manage}/mcp`, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        accept: 'application/json, text/event-stream',
-        'mcp-protocol-version': '2025-03-26',
-        authorization: `Bearer ${bearer}`,
-      },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params: { name, arguments: args } }),
-    }),
-    runtime,
-    ctx,
-  )
-  await waitOnExecutionContext(ctx)
-  return response
-}
-
-async function toolResult(response: Response) {
-  expect(response.status).toBe(200)
-  const body = await response.json<{ result: { content: { text: string }[]; isError?: boolean } }>()
-  return { isError: body.result.isError === true, value: JSON.parse(body.result.content[0].text) }
-}
-
-beforeEach(async () => {
-  calls = []
-  answer = confirm()
-  await seedFounder()
-})
+setupDelegatedOperations()
 afterEach(() => vi.unstubAllGlobals())
-
-async function token(subject: string | null) {
-  // Token props carry a UUID member ID.
-  const id = crypto.randomUUID()
-  await localMember(id)
-  if (subject)
-    await db
-      .prepare(`INSERT INTO identities (provider, subject, member_id, email_verified, last_login_at)
-        VALUES ('team', ?, ?, 1, 0)`)
-      .bind(subject, id)
-      .run()
-  const bearer = await createOwnToken(db, { id, generation: 1 }, 'Assistant', Date.now())
-  if (!bearer) throw new Error('Expected a token')
-  return bearer
-}
 
 describe('a Manage catalogue page is one operation', () => {
   it('decides every row, count and facet with one lookup and records it without facts', async () => {
@@ -187,7 +35,7 @@ describe('a Manage catalogue page is one operation', () => {
     await artefact({ slug: 'private-elsewhere', at: 4 })
     const granted = await artefact({ slug: 'granted', at: 5 })
     await grantReference(granted, 'grp-7', 'reader')
-    answer = confirm({ groups: ['grp-7'] })
+    application.answer = confirm({ groups: ['grp-7'] })
 
     const response = await visit(session, '/artefacts')
     const html = await response.text()
@@ -195,8 +43,11 @@ describe('a Manage catalogue page is one operation', () => {
     for (const slug of ['team-1', 'team-2', 'team-3', 'granted']) expect(html).toContain(slug)
     expect(html).not.toContain('private-elsewhere')
     // One fact lookup for the page, then one description because the page offers a group.
-    expect(calls.map(({ path }) => path)).toEqual(['/forge-authority/v1/actor', '/forge-authority/v1/groups'])
-    expect(calls[1].body.describe).toEqual(['grp-7'])
+    expect(application.calls.map(({ path }) => path)).toEqual([
+      '/forge-authority/v1/actor',
+      '/forge-authority/v1/groups',
+    ])
+    expect(application.calls[1].body.describe).toEqual(['grp-7'])
     expect(html).toContain('Label grp-7')
 
     const [entry] = await audits()
@@ -218,25 +69,25 @@ describe('a Manage catalogue page is one operation', () => {
     const session = await signedIn('alice', 'user-1')
     await artefact({ slug: 'plain', internal: 'reader' })
     expect((await visit(session, '/artefacts')).status).toBe(200)
-    expect(calls.map(({ path }) => path)).toEqual(['/forge-authority/v1/actor'])
+    expect(application.calls.map(({ path }) => path)).toEqual(['/forge-authority/v1/actor'])
   })
 
   it('refuses inactive facts and an unavailable application without a local fallback', async () => {
     const session = await signedIn('alice', 'user-1')
     await artefact({ slug: 'team', internal: 'reader' })
-    answer = confirm({ status: 'inactive' })
+    application.answer = confirm({ status: 'inactive' })
     const denied = await visit(session, '/artefacts')
     expect(denied.status).toBe(403)
     expect(await denied.text()).not.toContain('team')
 
-    answer = () => 'fail'
+    application.answer = () => 'fail'
     const unavailable = await visit(session, '/artefacts')
     expect(unavailable.status).toBe(503)
     expect(unavailable.headers.get('Retry-After')).toBe('5')
     expect(await unavailable.text()).not.toContain('>team<')
 
     // External facts read nothing private even though the local row is unchanged.
-    answer = confirm({ affiliation: 'external' })
+    application.answer = confirm({ affiliation: 'external' })
     expect(await (await visit(session, '/artefacts')).text()).not.toContain('team')
     // Inactive facts confirm the identity and deny the operation.
     expect((await audits()).map(({ detail }) => [detail.confirmation, detail.outcome])).toEqual([
@@ -265,7 +116,7 @@ describe('a Manage catalogue page is one operation', () => {
     expect(same).toContain('page-0')
     expect(same).not.toContain('Your role or group memberships changed')
 
-    answer = confirm({ groups: ['grp-new'] })
+    application.answer = confirm({ groups: ['grp-new'] })
     const changed = await (await visit(session, next)).text()
     expect(changed).toContain('Your role or group memberships changed')
     expect(changed).not.toContain('page-0')
@@ -278,7 +129,7 @@ describe('a Manage catalogue page is one operation', () => {
     for (let index = 0; index < 51; index++)
       await grantReference(await artefact({ slug: `div-${index}`, at: index + 1 }), reference, 'reader')
     await artefact({ slug: 'elsewhere', internal: 'reader', at: 100 })
-    answer = confirm({ groups: [reference] })
+    application.answer = confirm({ groups: [reference] })
 
     const filtered = `/artefacts?group=${encodeURIComponent(reference)}`
     const first = await visit(session, filtered)
@@ -293,11 +144,11 @@ describe('a Manage catalogue page is one operation', () => {
     expect(second).toContain('div-0')
     expect(second).not.toContain('Your role or group memberships changed')
     // One description per page answers both the offered choices and the selection.
-    const described = calls.filter(({ path }) => path.endsWith('/groups'))
+    const described = application.calls.filter(({ path }) => path.endsWith('/groups'))
     expect(described.map(({ body }) => body.describe)).toEqual([[reference], [reference]])
 
     // A group the application hides selects nothing, so no document reveals its grant.
-    answer = confirm({ groups: [reference] }, [reference])
+    application.answer = confirm({ groups: [reference] }, [reference])
     const hidden = await visit(session, filtered)
     expect(hidden.status).toBe(200)
     const hiddenHtml = await hidden.text()
@@ -315,12 +166,12 @@ describe('a Manage catalogue page is one operation', () => {
       const id = await artefact({ slug, internal: 'reader', at: index + 1 })
       for (const ref of refs.slice(index * 50, index * 50 + 50)) await grantReference(id, ref, 'reader')
     }
-    answer = confirm({}, ['ref-005', 'unknown'])
+    application.answer = confirm({}, ['ref-005', 'unknown'])
     const choices = (html: string) => [...html.matchAll(/Label (ref-\d+)/g)].map(([, ref]) => ref)
     const page = async (group: string) => {
-      calls = []
+      application.calls = []
       const html = await (await visit(session, `/artefacts?group=${group}`)).text()
-      const described = calls.filter(({ path }) => path.endsWith('/groups'))
+      const described = application.calls.filter(({ path }) => path.endsWith('/groups'))
       expect(described).toHaveLength(1)
       return { html, described: described[0].body.describe ?? [] }
     }
@@ -359,14 +210,20 @@ describe('a Manage catalogue page is one operation', () => {
     )
     expect(home.status).toBe(303)
     expect(home.headers.get('location')).toBe('/artefacts')
-    expect(calls).toEqual([])
+    expect(application.calls).toEqual([])
   })
 
   it('serves no route that would decide with the local member', async () => {
     const session = await signedIn('alice', 'user-1')
     await artefact({ slug: 'team', internal: 'manager' })
-    for (const path of ['/artefacts/team', '/tokens', '/admin/redirects'])
-      expect((await visit(session, path)).status).toBe(404)
+    for (const path of ['/tokens', '/admin/redirects']) expect((await visit(session, path)).status).toBe(404)
+    // Document settings stay on the local member until their slice (#332).
+    const settings = await visit(session, '/artefacts/team', {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', origin: manage },
+      body: 'action=delete',
+    })
+    expect(settings.status).toBe(404)
     const favourite = await visit(session, '/artefacts', {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded', origin: manage },
@@ -375,7 +232,7 @@ describe('a Manage catalogue page is one operation', () => {
     expect(favourite.status).toBe(404)
     // The read origin treats the visitor as anonymous: public and share-link delivery are unchanged.
     expect(await readBoundSession(runtime, 'anything', Date.now())).toBeNull()
-    expect(calls).toEqual([])
+    expect(application.calls).toEqual([])
     expect(await audits()).toEqual([])
   })
 })
@@ -394,11 +251,11 @@ describe('an MCP tool call is one operation', () => {
     ])
 
     // The local row stays active and internal: only the application's answer withdraws access.
-    answer = confirm({ status: 'inactive' })
+    application.answer = confirm({ status: 'inactive' })
     const withdrawn = await toolResult(await mcp(bearer, 'list_artefacts'))
     expect(withdrawn).toMatchObject({ isError: true, value: { error: 'forbidden' } })
 
-    answer = () => 'fail'
+    application.answer = () => 'fail'
     const unavailable = await toolResult(await mcp(bearer, 'list_artefacts'))
     expect(unavailable).toMatchObject({ isError: true, value: { error: 'unavailable', retryable: true } })
 
@@ -424,16 +281,33 @@ describe('an MCP tool call is one operation', () => {
     const bearer = await token('user-2')
     const listed = await mcp(bearer, '', {}, 'tools/list')
     const { result } = await listed.json<{ result: { tools: { name: string }[] } }>()
-    expect(result.tools.map(({ name }) => name)).toEqual(['list_artefacts'])
+    expect(result.tools.map(({ name }) => name)).toEqual([
+      'list_artefacts',
+      'list_comments',
+      'add_comment',
+      'reply_comment',
+      'edit_comment',
+      'set_comment_status',
+      'delete_comment',
+      'get_artefact',
+      'read_file',
+      'publish',
+      'create_uploads',
+      'edit_file',
+      'list_revisions',
+      'restore_revision',
+      'get_notes',
+      'edit_notes',
+    ])
     expect(await toolResult(await mcp(bearer, 'whoami'))).toMatchObject({ isError: true })
-    expect(calls).toEqual([])
+    expect(application.calls).toEqual([])
 
     const unbound = await token(null)
     expect(await toolResult(await mcp(unbound, 'list_artefacts'))).toMatchObject({
       isError: true,
       value: { error: 'forbidden' },
     })
-    expect(calls).toEqual([])
+    expect(application.calls).toEqual([])
     const [entry] = await audits()
     expect(entry.detail).toEqual({
       operation_id: expect.stringMatching(/^op-/),
@@ -495,7 +369,7 @@ describe('an MCP catalogue continuation', () => {
     const reference = 'division:42'
     for (let index = 0; index < 51; index++)
       await grantReference(await artefact({ slug: `div-${index}`, at: index + 1 }), reference, 'reader')
-    answer = confirm({ groups: [reference] })
+    application.answer = confirm({ groups: [reference] })
     const list = (args: object) => mcp(bearer, 'list_artefacts', { group: reference, ...args })
 
     const first = await toolResult(await list({}))
@@ -503,20 +377,17 @@ describe('an MCP catalogue continuation', () => {
     const second = await toolResult(await list({ cursor: first.value.nextCursor }))
     expect(second.value.artefacts.map(({ slug }: { slug: string }) => slug)).toEqual(['div-0'])
 
-    answer = confirm({ groups: [reference, 'grp-new'] })
+    application.answer = confirm({ groups: [reference, 'grp-new'] })
     const changed = await toolResult(await list({ cursor: first.value.nextCursor }))
     expect(changed.isError).toBe(true)
     expect(changed.value.message).toMatch(/restart/)
 
-    answer = confirm({ groups: [reference] }, [reference])
+    application.answer = confirm({ groups: [reference] }, [reference])
     const hidden = await toolResult(await list({}))
     expect(hidden.value).toEqual({ artefacts: [] })
-    expect(calls.filter(({ path }) => path.endsWith('/groups')).map(({ body }) => body.describe)).toEqual([
-      [reference],
-      [reference],
-      [reference],
-      [reference],
-    ])
+    expect(
+      application.calls.filter(({ path }) => path.endsWith('/groups')).map(({ body }) => body.describe),
+    ).toEqual([[reference], [reference], [reference], [reference]])
     // Confirmation stays distinct from the outcome of a call that fails after it.
     expect((await audits()).map(({ detail }) => [detail.confirmation, detail.outcome])).toEqual([
       ['confirmed', 'allowed'],
@@ -567,7 +438,7 @@ describe('standalone operations', () => {
       async ({ actor, groups }) => ({ actor, groups }),
     )
     expect(seen).toEqual({ actor: member, groups: null })
-    expect(calls).toEqual([])
+    expect(application.calls).toEqual([])
     expect(await audits()).toEqual([])
   })
 })
