@@ -1,5 +1,7 @@
 import type { Runtime } from '../config'
+import { type Actor, actorFacts, isDelegated } from './actor-projection'
 import { accessRankSql, activeInternalSql } from './artefact-access'
+import { ArtefactError } from './artefact-error'
 import {
   type AudienceState,
   audienceStateSql,
@@ -10,7 +12,7 @@ import {
 } from './artefact-grants'
 import { type ArtefactFile, diagnostic } from './artefact-head'
 import { replaceArtefactTags } from './artefact-tags'
-import { auditChange, type Member } from './index'
+import { auditChange } from './index'
 import { cacheRevisionEntries, computeRevisionEntry, entryUrl, type RevisionEntry } from './revision-entry'
 import type { StoredNotes } from './revision-notes'
 
@@ -41,7 +43,7 @@ type Commit = {
 function appendPublicationFiles(
   db: D1Database,
   statements: D1PreparedStatement[],
-  member: Member,
+  member: Actor,
   revision: number,
   { id, slug, current, carry, newFiles, uploaded }: Commit & Publication,
 ) {
@@ -86,7 +88,10 @@ function appendPublicationFiles(
   }
 }
 
-function revisionBatch(db: D1Database, member: Member, commit: Commit, revision: number, retention: number) {
+// Standalone, the guards read the member from D1 in this batch. Delegated, they evaluate the
+// publishing operation's facts (bound as ?11 and ?6); the batch first ensures the attribution
+// reference it writes. Either way a failed guard writes nothing.
+function revisionBatch(db: D1Database, member: Actor, commit: Commit, revision: number, retention: number) {
   const { id, slug, current, message, action } = commit
   const { title, tags, audience, epoch } = action === 'artefact.publish' ? commit : {}
   const source =
@@ -95,7 +100,13 @@ function revisionBatch(db: D1Database, member: Member, commit: Commit, revision:
   const internalAccess = audience?.internalAccess ?? null
   const groupsJson = audience?.groupsJson ?? null
   const now = Date.now()
+  const facts = actorFacts(member)
   const statements = []
+  if (isDelegated(member)) {
+    // Delegated group grants have their own writes; local groups confer nothing in this mode.
+    if (groupsJson !== null) throw new ArtefactError('invalid_input', 'Local group grants are unavailable')
+    statements.push(member.delegated.ensure)
+  }
   if (current === 0) {
     statements.push(
       db
@@ -104,9 +115,12 @@ function revisionBatch(db: D1Database, member: Member, commit: Commit, revision:
           (id, slug, title, visibility, current_revision, created_by, created_at, updated_at, owner_id)
           VALUES (?1, CASE WHEN NOT EXISTS (
             SELECT 1 FROM reserved_lifecycle_slugs WHERE slug = ?2
-          ) AND `.concat(activeInternalSql('?4'), ` THEN ?2 END, ?3, 'private', 0, ?4, ?5, ?5, ?4)`),
+          ) AND `.concat(
+            activeInternalSql('?4', facts === undefined ? undefined : '?6'),
+            ` THEN ?2 END, ?3, 'private', 0, ?4, ?5, ?5, ?4)`,
+          ),
         )
-        .bind(id, slug, title ?? slug, member.id, now),
+        .bind(id, slug, title ?? slug, member.id, now, ...(facts === undefined ? [] : [facts])),
     )
   }
   // A failed guard aborts the entire batch via the NOT NULL constraint, before any files are inserted.
@@ -117,7 +131,7 @@ function revisionBatch(db: D1Database, member: Member, commit: Commit, revision:
         VALUES (CASE WHEN EXISTS (
           SELECT 1 FROM artefacts a WHERE a.id = ?1 AND a.slug = ?2 AND a.current_revision = ?3
             AND a.deleted_at IS NULL AND `.concat(
-          accessRankSql('a', '?6'),
+          accessRankSql('a', '?6', facts === undefined ? undefined : '?11'),
           ` >= ?10
         ) AND (?4 IS NULL OR ?4 = (SELECT epoch FROM blob_purge_epoch WHERE singleton = 1))
         AND (?9 IS NULL OR EXISTS (SELECT 1 FROM revisions WHERE artefact_id = ?1 AND number = ?9))
@@ -135,6 +149,7 @@ function revisionBatch(db: D1Database, member: Member, commit: Commit, revision:
         message ?? null,
         source ?? null,
         audience === undefined ? 2 : 3,
+        ...(facts === undefined ? [] : [facts]),
       ),
   )
   if (action === 'artefact.publish') {
@@ -208,7 +223,7 @@ function revisionBatch(db: D1Database, member: Member, commit: Commit, revision:
 
 export async function commitRevision(
   { env: { DB: db }, config, onRevisionCommitted }: Runtime,
-  member: Member,
+  member: Actor,
   commit: Commit,
   ctx?: ExecutionContext,
 ) {

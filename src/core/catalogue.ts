@@ -1,4 +1,5 @@
 import type { Runtime } from '../config'
+import { type Actor, actorFacts } from './actor-projection'
 import { accessRankSql, type InternalAccess, requireMember } from './artefact-access'
 import { ArtefactError } from './artefact-error'
 import { type AudiencePreset, audiencePreset, hasGroupGrantsSql } from './artefact-grants'
@@ -7,37 +8,46 @@ import { catalogueEligibleSql, catalogueState, hasActiveShareLinksSql } from './
 import { encodeCatalogueCursor, readCatalogueContinuation } from './catalogue-cursor'
 import { catalogueFilterSql, manageFilters } from './catalogue-filter'
 import { catalogueCountLimit, catalogueSearch, scanCataloguePage } from './catalogue-search'
-import type { Member } from './index'
 import { cacheRevisionEntries, computeRevisionEntry, entryUrl, type RevisionEntry } from './revision-entry'
 
 const shared = hasActiveShareLinksSql('a')
-const hasGroups = hasGroupGrantsSql('a')
-const groupsColumn = `CASE a.visibility WHEN 'private' THEN ${hasGroups} ELSE 0 END AS hasGroups`
+// `facts` is the delegated actor's facts parameter; standalone SQL has none.
+const groupsColumn = (facts?: string) =>
+  "CASE a.visibility WHEN 'private' THEN ".concat(hasGroupGrantsSql('a', facts), ' ELSE 0 END AS hasGroups')
 const favourite =
   'EXISTS (SELECT 1 FROM artefact_favourites f WHERE f.member_id = ?1 AND f.artefact_id = a.id)'
-const columns = [
-  `id, slug, catalogue_title AS displayTitle, visibility, internal_access AS internalAccess, ${groupsColumn},`,
-  shared,
-  `AS shared,
+const columns = (facts?: string) =>
+  [
+    'id, slug, catalogue_title AS displayTitle, visibility, internal_access AS internalAccess,',
+    groupsColumn(facts),
+    ',',
+    shared,
+    `AS shared,
   (SELECT group_concat(tag, ',' ORDER BY tag) FROM artefact_tags WHERE artefact_id = a.id) AS tagList,
   current_revision AS revision, updated_at AS updatedAt`,
-].join(' ')
-const readable = `${accessRankSql('a', '?1')} >= 1`
+  ].join(' ')
 // Seek the member's saved IDs first for sparse favourites. Otherwise merge the two
 // ordered visibility seeks. Both paths apply access and filters before LIMIT.
-const orderedCandidates = (sort: 'recent' | 'title', tagCount: number, favourites: boolean) => {
+// A delegated actor's facts take ?9 and move the tags one place.
+const orderedCandidates = (
+  sort: 'recent' | 'title',
+  tagCount: number,
+  favourites: boolean,
+  delegated: boolean,
+) => {
   const title = sort === 'title'
+  const facts = delegated ? '?9' : undefined
   const candidate = [
     'SELECT',
-    columns,
+    columns(facts),
     `, ${favourites ? '1' : favourite} AS favourite`,
     title ? ', a.display_title_key AS titleKey' : '',
     favourites
       ? 'FROM artefact_favourites f CROSS JOIN artefacts a ON a.id = f.artefact_id WHERE f.member_id = ?1 AND'
       : `FROM artefacts a INDEXED BY artefacts_catalogue_${title ? 'title_seek' : 'recent'} WHERE`,
-    catalogueEligibleSql,
+    catalogueEligibleSql(facts),
     'AND',
-    catalogueFilterSql('?1', '?5', 9, tagCount),
+    catalogueFilterSql('?1', '?5', delegated ? 10 : 9, tagCount),
     title ? 'AND (a.display_title_key, a.id) > (?3, ?4)' : 'AND (updated_at, id) < (?3, ?4)',
   ].join(' ')
   const order = title ? 'ORDER BY titleKey, id LIMIT ?6' : 'ORDER BY updatedAt DESC, id DESC LIMIT ?6'
@@ -69,24 +79,28 @@ export type CatalogueEntry = Pick<Row, 'id' | 'slug' | 'revision' | 'updatedAt'>
   tags: string[]
 }
 
-export async function catalogueCounts({ env: { DB: db } }: Runtime, member: Member) {
-  requireMember(member)
+export async function catalogueCounts({ env: { DB: db } }: Runtime, actor: Actor) {
+  requireMember(actor)
+  const facts = actorFacts(actor)
+  const factsSql = facts === undefined ? undefined : '?3'
   // One extra readable row detects overflow; never display partial counts.
   const { results } = await db
     .prepare(
       [
         `SELECT visibility, internalAccess, hasGroups, shared, COUNT(*) AS total FROM (
-        SELECT visibility, internal_access AS internalAccess, ${groupsColumn},`,
+        SELECT visibility, internal_access AS internalAccess,`,
+        groupsColumn(factsSql),
+        ',',
         shared,
         `AS shared
         FROM artefacts a INDEXED BY artefacts_catalogue_recent
         WHERE deleted_at IS NULL AND`,
-        readable,
-        `LIMIT ?2
+        accessRankSql('a', '?1', factsSql),
+        `>= 1 LIMIT ?2
       ) GROUP BY visibility, internalAccess, hasGroups, shared`,
       ].join(' '),
     )
-    .bind(member.id, catalogueCountLimit + 1)
+    .bind(actor.id, catalogueCountLimit + 1, ...(facts === undefined ? [] : [facts]))
     .all<Pick<Row, 'visibility' | 'internalAccess' | 'hasGroups' | 'shared'> & { total: number }>()
   const counts: CatalogueCounts = { all: 0, private: 0, internal: 0, groups: 0, shared: 0, public: 0 }
   for (const row of results) {
@@ -138,7 +152,7 @@ export async function publicArtefacts({ env: { DB: db }, config }: Runtime, ctx?
 
 export async function searchArtefacts(
   { env: { DB: db }, config }: Runtime,
-  member: Member,
+  member: Actor,
   params: URLSearchParams,
   access?: CatalogueAccess,
   cursor?: string,
@@ -174,7 +188,9 @@ export async function searchArtefacts(
   } as const
   if (filter.tags.length > 10) return { ...result, artefacts: [], changed: false, nextCursor: undefined }
   const restart = () => ({ ...result, artefacts: [], changed: true, nextCursor: undefined })
-  const reader = await catalogueState(db, member.id)
+  // A delegated page has one set of facts: its digest is computed from them, never re-read.
+  const facts = actorFacts(member)
+  const reader = await catalogueState(db, member)
   if (after && after.reader !== reader) return restart()
 
   const [scope, otherScope] =
@@ -183,7 +199,7 @@ export async function searchArtefacts(
       : access === 'private' || access === 'internal' || access === 'groups'
         ? ['private']
         : ['private', 'public']
-  const statement = db.prepare(orderedCandidates(sort, filter.tags.length, favourites))
+  const statement = db.prepare(orderedCandidates(sort, filter.tags.length, favourites, facts !== undefined))
   const { artefacts, next } = await scanCataloguePage(
     search,
     after,
@@ -198,6 +214,7 @@ export async function searchArtefacts(
           limit,
           selected,
           otherScope ?? null,
+          ...(facts === undefined ? [] : [facts]),
           ...filter.tags,
         )
         .all<Row & { titleKey?: string }>()
@@ -217,7 +234,7 @@ export async function searchArtefacts(
     }),
   )
   // Every seek checks access. Discard the page if the reader's authority changed between seeks.
-  if (reader !== (await catalogueState(db, member.id))) return restart()
+  if (facts === undefined && reader !== (await catalogueState(db, member))) return restart()
   const nextCursor = next ? await encodeCatalogueCursor(config, settings, next) : undefined
   return { ...result, artefacts, changed: false, nextCursor }
 }

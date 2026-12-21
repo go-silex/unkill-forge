@@ -38,7 +38,7 @@ export async function listArtefacts(
   if (after && (after[2] !== query || after[3] !== filter.key))
     throw new ArtefactError('invalid_input', 'Cursor belongs to a different query')
   const search = catalogueSearch(query)
-  const reader = search.query ? await catalogueState(db, member.id) : undefined
+  const reader = search.query ? await catalogueState(db, member) : undefined
   const sql = [
     'SELECT a.id, a.slug, a.title, a.catalogue_title AS displayTitle, a.visibility,',
     'a.current_revision AS revision, a.updated_at AS updatedAt,',
@@ -90,7 +90,7 @@ export async function listArtefacts(
       tags,
     }),
   )
-  if (reader !== undefined && reader !== (await catalogueState(db, member.id)))
+  if (reader !== undefined && reader !== (await catalogueState(db, member)))
     throw new ArtefactError('invalid_input', 'Catalogue access changed; restart the search')
   return {
     artefacts: page.artefacts,

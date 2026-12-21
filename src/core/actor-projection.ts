@@ -1,0 +1,77 @@
+import type { Confirmation } from './actor-confirmation'
+import { attribution } from './attribution'
+import type { BoundActor } from './delegated-identity'
+import type { Member } from './index'
+
+// The actor every document decision of one operation sees (ADR-0002 §8). Standalone, it is the local
+// member, whose status, role, affiliation and memberships the decision reads from D1 in its own
+// statement. Delegated, the operation's confirmed facts replace them: `id` is the attribution
+// reference that owner and author columns record, and no local members row, role, status, affiliation
+// or membership takes part in the decision. Credential validity stays with the caller's local checks.
+export type DelegatedProjection = {
+  id: string
+  delegated: {
+    // Bound as one JSON parameter; group references are sorted and unique, so order and duplicates
+    // in the provider answer never change a decision or the catalogue digest.
+    facts: string
+    affiliation: 'internal' | 'external'
+    admin: boolean
+    externalSharing: boolean
+    // Creates the reference on first use; run first in a batch that writes `id`.
+    ensure: D1PreparedStatement
+  }
+}
+export type Actor = Member | DelegatedProjection
+
+export function isDelegated(actor: Actor): actor is DelegatedProjection {
+  return 'delegated' in actor
+}
+
+// Only a confirmed identity is projected; any other answer gives no actor and therefore no right.
+export async function projectDelegatedActor(
+  db: D1Database,
+  bound: BoundActor,
+  confirmation: Confirmation,
+): Promise<DelegatedProjection | null> {
+  const reference = await attribution(db, bound, confirmation)
+  if (!reference || confirmation.outcome !== 'confirmed') return null
+  const { affiliation, administration, groups, external_sharing } = confirmation.facts
+  // A scope never implies a rank; confirmation already refuses any administration for a service.
+  const admin = administration.global
+  return {
+    id: reference.memberId,
+    delegated: {
+      facts: JSON.stringify({
+        instance: bound.instance,
+        affiliation,
+        admin,
+        groups: [...new Set(groups)].sort(),
+      }),
+      affiliation,
+      admin,
+      externalSharing: external_sharing,
+      ensure: reference.ensure,
+    },
+  }
+}
+
+// The bound value of the facts parameter in delegated SQL, or `undefined` for standalone SQL.
+export function actorFacts(actor: Actor): string | undefined {
+  return isDelegated(actor) ? actor.delegated.facts : undefined
+}
+
+// One effective capability to open external access (ADR-0003). Standalone: active internal
+// membership of the designated active internal group, read in the caller's statement; a missing
+// (NULL) or archived group enables nobody. Delegated: the `external_sharing` fact alone. It implies
+// no document right; the setting and the routes it guards belong to their callers. Like the facts
+// parameter, `member` and `designatedGroup` are bound only for standalone SQL: the delegated value is
+// a constant read from this operation's facts.
+export function externalSharingSql(actor: Actor, member: string, designatedGroup: string): string {
+  if (isDelegated(actor)) return actor.delegated.externalSharing ? '1' : '0'
+  return `EXISTS (SELECT 1 FROM members sharing_member
+    JOIN group_members sharing_gm ON sharing_gm.member_id = sharing_member.id
+    JOIN groups sharing_group ON sharing_group.id = sharing_gm.group_id
+    WHERE sharing_member.id = ${member} AND sharing_member.status = 'active'
+      AND sharing_member.affiliation = 'internal' AND sharing_group.id = ${designatedGroup}
+      AND sharing_group.status = 'active' AND sharing_group.affiliation = 'internal')`
+}
