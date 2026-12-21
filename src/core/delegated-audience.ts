@@ -80,14 +80,32 @@ type Row = {
   rank: number
   grants: string
 }
-type State = Row & { stored: StoredGrant[] }
+type State = Row & { stored: StoredGrant[]; version: number }
 
-// The artefact's grants of the facts' instance, in a stable order and text.
+// The version of the instance's grants on the artefact: how many changes of them were committed.
+// Equal values and an equal time do not make a recreated grant the one presented (#327), so neither
+// the presentation nor the guard compares grants alone. Every write of these grants is
+// `setDelegatedAudience`, which records in the same batch an `artefact.audience` entry by a delegated
+// actor of the instance whose grants differ before and after (`auditDetail`); internal access alone
+// leaves them equal and does not count. Entries are never deleted, so the count only grows, whatever
+// the clock or the order of entries with equal times.
+function versionSql(facts: string) {
+  return `(SELECT count(*) FROM audit_log change
+    JOIN members author ON author.id = change.member_id AND author.kind = 'delegated'
+      AND author.delegated_instance = json_extract(${facts}, '$.instance')
+    WHERE change.artefact_id = a.id AND change.action = 'artefact.audience'
+      AND (json_extract(change.detail_json, '$.before.groups') IS NOT json_extract(change.detail_json, '$.after.groups')
+        OR json_extract(change.detail_json, '$.before.hiddenGroups')
+          IS NOT json_extract(change.detail_json, '$.after.hiddenGroups')))`
+}
+
+// The artefact's grants of the facts' instance and their version, in a stable order and text.
 function snapshotSql(facts: string) {
-  return `(SELECT json_group_array(json_object('reference', delegated_group,
-    'affiliation', delegated_affiliation, 'access', access, 'grantedBy', granted_by, 'grantedAt', granted_at)
-    ORDER BY delegated_group) FROM artefact_grants WHERE artefact_id = a.id AND group_id IS NULL
-      AND delegated_instance = json_extract(${facts}, '$.instance'))`
+  return `json_object('version', ${versionSql(facts)}, 'grants', (SELECT json_group_array(json_object(
+    'reference', delegated_group, 'affiliation', delegated_affiliation, 'access', access,
+    'grantedBy', granted_by, 'grantedAt', granted_at) ORDER BY delegated_group)
+    FROM artefact_grants WHERE artefact_id = a.id AND group_id IS NULL
+      AND delegated_instance = json_extract(${facts}, '$.instance')))`
 }
 const stateColumns = `SELECT a.id, a.visibility, a.internal_access AS internalAccess, `.concat(
   accessRankSql('a', '?2', '?3'),
@@ -115,7 +133,8 @@ const auditSql = `INSERT INTO audit_log (id, at, member_id, action, artefact_id,
   VALUES (?1, ?2, ?3, ?4, ?5, CASE WHEN changes() = 1 THEN ?6 END)`
 
 function state(row: Row): State {
-  return { ...row, stored: JSON.parse(row.grants) as StoredGrant[] }
+  const { version, grants } = JSON.parse(row.grants) as { version: number; grants: StoredGrant[] }
+  return { ...row, stored: grants, version }
 }
 
 async function readState(db: D1Database, actor: DelegatedProjection, slug: string, expectedId?: string) {
@@ -136,8 +155,8 @@ async function describeGroups(describer: GroupDescriber, refs: string[]) {
   return new Map(answer.groups.map((group) => [group.ref, group]))
 }
 
-function binding(actor: DelegatedProjection, { id }: State) {
-  return { identity: actor.delegated.identity, artefactId: id }
+function binding(actor: DelegatedProjection, { id, version }: State) {
+  return { identity: actor.delegated.identity, artefactId: id, version }
 }
 
 async function present(
