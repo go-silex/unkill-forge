@@ -1,0 +1,101 @@
+import type { Runtime } from '../config'
+import { type Actor, projectDelegatedActor } from './actor-projection'
+import { ArtefactError } from './artefact-error'
+import { type AuthenticatedCredential, auditAttribution, bindIdentity } from './delegated-identity'
+import { type Member, randomSecret } from './index'
+import { type GroupQuery, lookupOperation } from './provider-client'
+
+// The trusted caller of one protected operation, as Forge's authentication accepted it. Standalone
+// decides with the local member; delegated mode binds the credential and ignores the member's
+// status, role and affiliation. A service has no local member.
+export type OperationCaller = { credential: AuthenticatedCredential; member?: Member }
+// What every document decision of the operation sees. `groups` is the operation's single group
+// query, available only after a delegated confirmation.
+export type OperationContext = { actor: Actor; groups: GroupQuery | null }
+type Outcome = 'allowed' | 'denied' | 'unavailable'
+type Confirmation = 'unbound' | 'confirmed' | 'refused' | 'unavailable'
+
+// A temporary refusal: HTTP answers 503 with Retry-After, MCP a retryable error. Nothing was written.
+export class AuthorityUnavailable extends Error {
+  constructor() {
+    super('Authority is temporarily unavailable')
+  }
+}
+
+export const lookupAuditAction = 'authority.lookup'
+
+const noAccess = 'This identity has no access'
+
+// The operation's outcome, distinct from the confirmation: confirmed facts can still be refused by
+// the document policy, which answers forbidden or, for an artefact without access, not found.
+function outcomeOf(error: unknown): Outcome {
+  if (error instanceof AuthorityUnavailable) return 'unavailable'
+  if (error instanceof ArtefactError && (error.code === 'forbidden' || error.code === 'not_found'))
+    return 'denied'
+  return 'allowed'
+}
+
+// One entry per lookup (ADR-0002 §7): identities, the operation and its outcome only. Never a
+// credential, grant or token ID, group, scope, label or other fact.
+function record(
+  db: D1Database,
+  at: number,
+  entry: { operation_id: string; subject: object; kind?: string },
+  operation: string,
+  confirmation: Confirmation,
+  outcome: Outcome,
+) {
+  const detail = { ...entry, operation, confirmation, outcome, contract_version: '1' }
+  return db
+    .prepare(`INSERT INTO audit_log (id, at, member_id, action, artefact_id, detail_json)
+      VALUES (?1, ?2, NULL, ?3, NULL, ?4)`)
+    .bind(crypto.randomUUID(), at, lookupAuditAction, JSON.stringify(detail))
+    .run()
+}
+
+// The lifetime of one protected operation: a Manage request or catalogue page, or one MCP tool call.
+// Delegated, it binds the credential, makes one fresh lookup through the configured channel,
+// projects the confirmed facts and records the outcome; no answer is cached, replayed or replaced
+// by local rights. Standalone keeps the local member and records nothing.
+export async function runOperation<T>(
+  runtime: Runtime,
+  operation: string,
+  caller: OperationCaller,
+  run: (context: OperationContext) => Promise<T>,
+): Promise<T> {
+  const { authority, authorityChannel } = runtime.config
+  const db = runtime.env.DB
+  if (authority.mode !== 'delegated') {
+    if (!caller.member) throw new Error('A standalone operation runs as its local member')
+    return run({ actor: caller.member, groups: null })
+  }
+  if (!authorityChannel) throw new Error('Delegated authority requires its channel')
+  const binding = await bindIdentity(db, authority, caller.credential)
+  if ('refused' in binding) {
+    const entry = { operation_id: `op-${randomSecret()}`, subject: { instance: authority.instance } }
+    await record(db, Date.now(), entry, operation, 'unbound', 'denied')
+    throw new ArtefactError('forbidden', noAccess)
+  }
+  const provider = { application: authority.application, channel: authorityChannel }
+  const { operationId, lookup } = await lookupOperation(provider, binding.bound)
+  const at = Date.now()
+  const entry = { operation_id: operationId, ...auditAttribution(binding.bound) }
+  if (lookup.outcome === 'unavailable') {
+    await record(db, at, entry, operation, 'unavailable', 'unavailable')
+    throw new AuthorityUnavailable()
+  }
+  const actor = lookup.outcome === 'confirmed' ? await projectDelegatedActor(db, binding.bound, lookup) : null
+  if (lookup.outcome !== 'confirmed' || !actor) {
+    await record(db, at, entry, operation, 'refused', 'denied')
+    throw new ArtefactError('forbidden', noAccess)
+  }
+  let result: T
+  try {
+    result = await run({ actor, groups: lookup.groups })
+  } catch (error) {
+    await record(db, at, entry, operation, 'confirmed', outcomeOf(error))
+    throw error
+  }
+  await record(db, at, entry, operation, 'confirmed', 'allowed')
+  return result
+}

@@ -1,6 +1,7 @@
 import { createRemoteJWKSet, customFetch, errors, jwtVerify } from 'jose'
 import * as oauth from 'oauth4webapi'
 import type { Provider } from '../../config'
+import { verifyServiceToken } from '../../core/delegated-identity'
 import { isDirectoryDotSegment } from '../../core/directory-keys'
 import type { ProviderAffiliation } from '../../core/provider-affiliation'
 import { IdentityDenied, providerClaims } from './provider-claims'
@@ -107,6 +108,14 @@ function remoteKeys(as: oauth.AuthorizationServer) {
       return response
     },
   })
+}
+
+// An application service's access token for Forge's MCP resource, verified against the delegated
+// identity source (ADR-0002 §1). `null` when it is not a valid service token; a failure to reach the
+// source's metadata or keys throws.
+export async function verifyServiceAccess(provider: OidcProvider, token: string, audience: string) {
+  const as = await discover(provider)
+  return verifyServiceToken(token, remoteKeys(as), { issuer: as.issuer, audience, now: Date.now() })
 }
 
 function verificationError(error: unknown): never {

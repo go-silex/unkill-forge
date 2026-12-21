@@ -1,13 +1,14 @@
 import type { z } from 'zod'
-import { requireMember } from '../../core/artefact-access'
+import { type MemberRequirement, requireMember } from '../../core/artefact-access'
 import { ArtefactError } from '../../core/artefact-error'
 import { GroupGrantWriteError } from '../../core/artefact-grants'
 import { AccessConfirmationError } from '../../core/artefacts'
 import type { BrowserSession, Member } from '../../core/index'
+import { AuthorityUnavailable, type OperationContext, runOperation } from '../../core/operation'
 import { readForm } from '../../http'
-import { type AdminMessage, type AdminTranslate, adminMessages } from '../../i18n'
+import { type AdminMessage, type AdminTranslate, adminMessages, messages } from '../../i18n'
 import { manageError } from '../access'
-import { requireBrowserSession } from '../login'
+import { authenticateBrowser, requireBrowserSession } from '../login'
 import { artefactLabels } from './artefact-labels'
 import { flash } from './flash'
 import { pageLink, type UiContext } from './page'
@@ -18,6 +19,12 @@ type BrowserHandler = (
   actor: Member,
   t: AdminTranslate,
 ) => Promise<Response>
+type OperationHandler = (
+  c: UiContext,
+  session: BrowserSession,
+  operation: OperationContext,
+  t: AdminTranslate,
+) => Promise<Response>
 // `recorded`: the action committed. Returned results default to true; refusals and repeatable steps pass false.
 type ActionResult = ({ message: AdminMessage } | { notice: string }) & {
   path?: string
@@ -26,11 +33,26 @@ type ActionResult = ({ message: AdminMessage } | { notice: string }) & {
   recorded?: boolean
 }
 
-function browserRoute(
-  minimum: 'member' | 'internal' | 'admin',
-  handler: BrowserHandler,
-  hideForbidden: boolean,
-) {
+function refusal(c: UiContext, t: AdminTranslate, error: unknown, hideForbidden: boolean) {
+  const { config } = c.env
+  if (error instanceof AuthorityUnavailable) {
+    const response = manageError(config, 503, messages(config).unavailable, { retry: true })
+    response.headers.set('Retry-After', '5')
+    return response
+  }
+  if (!(error instanceof ArtefactError)) throw error
+  const status =
+    error.code === 'not_found' || (hideForbidden && error.code === 'forbidden')
+      ? 404
+      : error.code === 'forbidden'
+        ? 403
+        : error.code === 'conflict'
+          ? 409
+          : 400
+  return manageError(config, status, t(status === 404 ? 'not_found' : error.code), { home: '/artefacts' })
+}
+
+function browserRoute(minimum: MemberRequirement, handler: BrowserHandler, hideForbidden: boolean) {
   return async (c: UiContext) => {
     const t = adminMessages(c.env.config.locale)
     const session = await requireBrowserSession(c.req.raw, c.env)
@@ -41,18 +63,33 @@ function browserRoute(
       requireMember(session.member, minimum)
       return await handler(c, session, session.member, t)
     } catch (error) {
-      if (!(error instanceof ArtefactError)) throw error
-      const status =
-        error.code === 'not_found' || (hideForbidden && error.code === 'forbidden')
-          ? 404
-          : error.code === 'forbidden'
-            ? 403
-            : error.code === 'conflict'
-              ? 409
-              : 400
-      return manageError(c.env.config, status, t(status === 404 ? 'not_found' : error.code), {
-        home: '/artefacts',
-      })
+      return refusal(c, t, error, hideForbidden)
+    }
+  }
+}
+
+// One request is one protected operation (ADR-0002 §5): its actor decides every row of the page.
+// Delegated, the session only authenticates; its member's status, role and affiliation decide nothing.
+export function operationBrowser(operation: string, minimum: MemberRequirement, handler: OperationHandler) {
+  return async (c: UiContext) => {
+    const t = adminMessages(c.env.config.locale)
+    const session = await authenticateBrowser(c.req.raw, c.env)
+    if (session instanceof Response) return session
+    const { member } = session
+    if (c.env.config.authority.mode !== 'delegated' && member.status === 'pending' && c.req.method === 'GET')
+      return c.redirect('/', 303)
+    try {
+      return await runOperation(
+        c.env,
+        operation,
+        { credential: { type: 'session', session }, member },
+        (context) => {
+          requireMember(context.actor, minimum)
+          return handler(c, session, context, t)
+        },
+      )
+    } catch (error) {
+      return refusal(c, t, error, false)
     }
   }
 }

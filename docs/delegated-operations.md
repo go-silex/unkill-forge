@@ -1,0 +1,73 @@
+# Protected operations in delegated mode
+
+This inventory maps every Forge request surface to its caller, its lookup boundary and the code
+that decides. [ADR-0002 §5](adr/0002-delegated-authorization-contract.md#5-operation-boundary)
+defines the boundary. Delegated mode still cannot start
+(go-silex/unkill-forge#312). Standalone behaviour is unchanged on every row.
+
+## The operation context
+
+[`runOperation`](../src/core/operation.ts) runs one protected operation:
+
+1. Binds the caller from the credential Forge authenticated (`bindIdentity`).
+2. Makes one fresh actor lookup through the `AUTHORITY_CHANNEL` binding (`lookupOperation`).
+3. Projects the confirmed facts (`projectDelegatedActor`).
+4. Records one `authority.lookup` audit entry.
+
+Every document decision of the operation uses that one `Actor`; it can make at most one group query
+(`OperationContext.groups`). The context caches, replays and falls back to nothing. An unavailable
+lookup is a temporary refusal: HTTP 503 with `Retry-After`, or MCP `unavailable` with
+`retryable: true`.
+
+Each audit entry is an `audit_log` row with `member_id` and `artefact_id` NULL. Its detail holds
+`operation_id`, `subject` (`instance`, `subject` and, for an agent, `represents`), `kind`,
+`operation`, `confirmation` (`unbound`, `confirmed`, `refused` or `unavailable`), `outcome`
+(`allowed`, `denied` or `unavailable`) and `contract_version`; the row's `at` is the time of the
+lookup. The outcome is the operation's own result: when confirmed facts are refused by the document
+policy (forbidden, or not found for an artefact without access), the outcome is `denied`. Entries
+never contain credentials, grant or token IDs, groups, scopes, labels or other facts.
+
+Standalone, `runOperation` runs as the authenticated local member: it makes no lookup and records
+no lookup entry.
+
+## Callers
+
+| Caller                   | Authentication (validity only in delegated mode)                                                 | Bound identity                   |
+| ------------------------ | ------------------------------------------------------------------------------------------------ | -------------------------------- |
+| Browser session          | Live, unexpired, unrevoked session of the current member generation (`authenticateBrowser`)      | `human`                          |
+| Consented MCP connection | OAuth grant in KV, grant credential source: generation and revocations (`grantMember`)           | `agent` for the consenting human |
+| Personal API token       | Unrevoked token (`useApiToken`); generation and revocation guarded per statement (`mcpDatabase`) | `agent` for the holder           |
+| Application service      | RFC 9068 access token from the identity source (`verifyServiceAccess`)                           | `service`                        |
+
+In delegated mode, local `status`, `role` and `affiliation` never authenticate an MCP credential and
+never decide an operation.
+
+## Inventory
+
+Until a surface's slice lands, delegated mode does not serve it: browser routes still on the local
+member go through `requireBrowserSession`, which answers 404 there; MCP offers only operation tools;
+the read origin treats every visitor as anonymous.
+
+| Surface                                                                                                                                                  | Operations                                                                            | Caller                          | Lookup boundary                                                        | Decision owner                                                                      | Delegated slice                                           |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- | ------------------------------- | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| Manage catalogue `GET /artefacts`                                                                                                                        | List, counts, filters, tag and group facets, pagination, infinite scroll (same route) | Session                         | One per page                                                           | `catalogue.ts`, `catalogue-consistency.ts`, `catalogue-facets.ts`                   | **#330, served**                                          |
+| MCP `list_artefacts`                                                                                                                                     | Search, tag and group filters, pagination                                             | Grant, token, service           | One per tool call                                                      | `artefact-list.ts`                                                                  | **#330, served**                                          |
+| Catalogue previews `GET /_forge/preview/…` (member)                                                                                                      | Preview and generated cover per row                                                   | Session                         | Must not be one per image                                              | `gallery-previews.ts`                                                               | #331; not shown on delegated pages yet                    |
+| Catalogue favourite `POST /artefacts`                                                                                                                    | Save or remove a favourite                                                            | Session                         | One per action                                                         | `favourites.ts`                                                                     | #332                                                      |
+| Upload preparation: MCP `create_uploads`                                                                                                                 | Prepare upload capabilities                                                           | Grant, token                    | One per call                                                           | `uploads.ts`                                                                        | #331                                                      |
+| Upload `PUT /upload/…`                                                                                                                                   | Stream prepared bytes                                                                 | Capability from the preparation | No lookup; uses the prepared capability                                | `upload-storage.ts`                                                                 | #331 (no capability exists in delegated mode before then) |
+| Publication: MCP `publish`, `edit_file`, `restore_revision`                                                                                              | Commit one revision batch                                                             | Grant, token                    | One per call, checked again at commit                                  | `artefacts.ts`, `revision-commit.ts`                                                | #331                                                      |
+| Revision notes: MCP `get_notes`, `edit_notes`, presenter notes `GET /view/:slug/notes`                                                                   | Read and write speaker notes                                                          | Grant, token, session           | One per call or request                                                | `revision-notes.ts`                                                                 | #331                                                      |
+| Ordinary reads: MCP `get_artefact`, `read_file`, `list_revisions`; Manage `GET /artefacts/:slug`                                                         | Head, files, revisions, detail                                                        | Grant, token, session           | One per call or page                                                   | `artefact-queries.ts`, `artefact-head.ts`, `artefacts.ts`                           | #331                                                      |
+| Comments: MCP comment tools, reading-room comment endpoint                                                                                               | List, add, reply, edit, set status, delete                                            | Grant, token, session           | One per call or request; long-lived rooms check again on every request | `comments.ts`, `comment-writes.ts`, `comment-rows.ts`                               | #331                                                      |
+| Audience and settings: MCP `set_visibility`, `set_audience`, `set_artefact_tags`, `rename_artefact`, `delete_artefact`; Manage `POST /artefacts/:slug`   | Visibility, internal access, grants, tags, slug, deletion                             | Grant, token, session           | One per call or saved form                                             | `artefact-audience.ts`, `delegated-audience.ts`, `artefact-tags.ts`, `artefacts.ts` | #332 (external sharing rule: #302)                        |
+| Share links: MCP share-link tools; Manage share-link copy and visits                                                                                     | Create, revoke, list, statistics                                                      | Grant, token, session           | One per call or page                                                   | `share-management.ts`, `share-link-stats.ts`                                        | #332 (#302)                                               |
+| Short links: MCP short-link tools; Manage `/links`                                                                                                       | Create, update, delete, list                                                          | Grant, token, session           | One per call or page                                                   | `short-links.ts`, `short-targets.ts`, `short-link-access.ts`                        | #332 (#302)                                               |
+| Redirects: MCP `set_redirects`; Manage `/admin/redirects`                                                                                                | Administrator redirects                                                               | Grant, token, session           | One per call or page                                                   | `artefacts.ts`                                                                      | #332                                                      |
+| MCP `list_groups`, Manage `/groups`                                                                                                                      | Group discovery and management                                                        | Grant, token, session           | One per call or page; discovery through the group query                | `groups.ts`                                                                         | #332 (local group administration: #311)                   |
+| Opening: reading room `GET /view/:slug`, private read-origin documents, framed resources, read handoff                                                   | Open a private artefact and its resources at one revision                             | Session (read cookie)           | One per opening, bound to the revision                                 | `artefact-delivery.ts`, `read/`                                                     | #310                                                      |
+| Local administration: Manage home and approvals, `/admin/members`, `/admin/bots`, `/admin/owners`, `/admin/deleted`, `/connect`, `/tokens`, MCP `whoami` | Admission, roles, robots, tokens, transfers, recovery                                 | Session, grant, token           | None: removed from delegated mode                                      | `admin.ts`, `admission.ts`, `member-change.ts`, `purge.ts`                          | #311                                                      |
+| OAuth consent `/authorize`, token `/token`                                                                                                               | Grant a connection, refresh                                                           | Session, client                 | Credential lifecycle, no lookup                                        | `manage/oauth/`                                                                     | Consent page: #311; refresh keeps credential checks only  |
+| Sign-in `/login/…`, `/logout`, back-channel logout                                                                                                       | Prove identity                                                                        | Identity source                 | No lookup                                                              | `manage/login/`                                                                     | Retained                                                  |
+| Public and share-link delivery: read origin, `/s/…`, public gallery, public previews, short redirects                                                    | Anonymous delivery                                                                    | None                            | No actor, no lookup                                                    | `artefact-delivery.ts`, `short-redirect.ts`                                         | Exempt                                                    |
+| Directory Sync API                                                                                                                                       | Provisioning                                                                          | Directory token                 | None                                                                   | `manage/directory/`                                                                 | Refused by delegated configuration                        |

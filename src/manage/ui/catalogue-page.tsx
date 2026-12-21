@@ -1,10 +1,12 @@
 import { raw } from 'hono/html'
 import { z } from 'zod'
+import { isDelegated } from '../../core/actor-projection'
 import { catalogueCounts, searchArtefacts } from '../../core/catalogue'
 import { catalogueFacets } from '../../core/catalogue-facets'
 import { hasReadableFavourites } from '../../core/favourites'
 import { galleryPreviewSlugs } from '../../core/gallery-previews'
-import type { BrowserSession, Member } from '../../core/index'
+import type { BrowserSession } from '../../core/index'
+import type { OperationContext } from '../../core/operation'
 import type { AdminTranslate } from '../../i18n'
 import { manageError } from '../access'
 import { CatalogueControls } from './catalogue-controls'
@@ -19,7 +21,15 @@ const access = z.enum(['private', 'internal', 'groups', 'shared', 'public'])
 const url = (params: URLSearchParams) => (params.size ? `${cataloguePath}?${params}` : cataloguePath)
 const noPreviews: ReadonlySet<string> = new Set()
 
-export async function cataloguePage(c: UiContext, session: BrowserSession, actor: Member, t: AdminTranslate) {
+// One catalogue page is one operation: its single actor decides every row, count, facet and the
+// continuation digest.
+export async function cataloguePage(
+  c: UiContext,
+  session: BrowserSession,
+  operation: OperationContext,
+  t: AdminTranslate,
+) {
+  const { actor } = operation
   const { config } = c.env
   const { searchParams } = new URL(c.req.url)
   const visibility = searchParams.get('visibility')
@@ -36,15 +46,18 @@ export async function cataloguePage(c: UiContext, session: BrowserSession, actor
   ] = await Promise.all([
     searchArtefacts(c.env, actor, searchParams, selected, cursor),
     catalogueCounts(c.env, actor),
-    catalogueFacets(c.env, actor),
+    catalogueFacets(c.env, operation),
   ])
-  const previews = artefacts.length
-    ? await galleryPreviewSlugs(
-        c.env,
-        artefacts.map(({ slug }) => slug),
-        actor,
-      )
-    : noPreviews
+  // A preview is its own request; delegated mode serves none until previews are bound to the page's
+  // operation (go-silex/unkill-forge#331), never one lookup per image.
+  const previews =
+    artefacts.length && !isDelegated(actor)
+      ? await galleryPreviewSlugs(
+          c.env,
+          artefacts.map(({ slug }) => slug),
+          actor,
+        )
+      : noPreviews
   const params = new URLSearchParams()
   if (sort === 'title' || searchParams.get('sort') === 'recent') params.set('sort', sort)
   const unfiltered = new URLSearchParams(params)
@@ -68,7 +81,7 @@ export async function cataloguePage(c: UiContext, session: BrowserSession, actor
   if (nextCursor) nextParams.set('cursor', nextCursor)
   const narrowed = !!(q || selected || tag || facets.length || group)
   const filtered = favourites || narrowed
-  const internal = actor.affiliation === 'internal'
+  const internal = (isDelegated(actor) ? actor.delegated : actor).affiliation === 'internal'
   let empty = ''
   if (!changed && !artefacts.length) {
     if (nextCursor) empty = t('noNewMatches')
@@ -128,5 +141,6 @@ export async function cataloguePage(c: UiContext, session: BrowserSession, actor
       )}
       <script>{raw(catalogueScrollScript)}</script>
     </>,
+    { actor },
   )
 }

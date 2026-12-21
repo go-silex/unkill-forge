@@ -101,7 +101,7 @@ async function cataloguePlans() {
         .first<Member>()
       if (!member) throw new Error('Expected member')
       await catalogueCounts(core, member)
-      await catalogueFacets(core, member)
+      await catalogueFacets(core, { actor: member, groups: null })
       for (const query of ['', 'group=team', 'tag=client-a', 'q=doc', 'group=team&tag=type-b'])
         await searchArtefacts(core, member, new URLSearchParams(query))
       for (const access of ['groups', 'internal', 'private'] as const)

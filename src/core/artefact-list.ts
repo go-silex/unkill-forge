@@ -1,6 +1,7 @@
 import { base64url } from 'jose'
 import { z } from 'zod'
 import type { Runtime } from '../config'
+import { type Actor, actorFacts } from './actor-projection'
 import { accessLevel, accessRankSql, requireMember } from './artefact-access'
 import { ArtefactError } from './artefact-error'
 import { decodeCursor, normaliseTags, type Visibility } from './artefact-head'
@@ -8,7 +9,6 @@ import { artefactOwner, artefactOwnerColumns, type OwnerColumns } from './artefa
 import { catalogueState } from './catalogue-consistency'
 import { catalogueFilter, catalogueFilterSql } from './catalogue-filter'
 import { catalogueSearch, scanCataloguePage } from './catalogue-search'
-import type { Member } from './index'
 
 const listCursor = z.tuple([z.int().nonnegative(), z.uuid(), z.string(), z.string().optional()])
 type Position = [number, string]
@@ -28,7 +28,7 @@ type ListFilters = { query?: string; cursor?: string; tag?: string; tags?: strin
 
 export async function listArtefacts(
   { env: { DB: db } }: Runtime,
-  member: Member,
+  member: Actor,
   { query = '', cursor, tag, tags = [], group }: ListFilters,
 ) {
   requireMember(member)
@@ -38,6 +38,9 @@ export async function listArtefacts(
   if (after && (after[2] !== query || after[3] !== filter.key))
     throw new ArtefactError('invalid_input', 'Cursor belongs to a different query')
   const search = catalogueSearch(query)
+  // A delegated actor's facts take ?6 and move the tags one place.
+  const facts = actorFacts(member)
+  const factsSql = facts === undefined ? undefined : '?6'
   const reader = search.query ? await catalogueState(db, member) : undefined
   const sql = [
     'SELECT a.id, a.slug, a.title, a.catalogue_title AS displayTitle, a.visibility,',
@@ -45,12 +48,12 @@ export async function listArtefacts(
     artefactOwnerColumns,
     ',',
     "(SELECT group_concat(tag, ',' ORDER BY tag) FROM artefact_tags WHERE artefact_id = a.id) AS tagList,",
-    accessRankSql('a', '?4'),
+    accessRankSql('a', '?4', factsSql),
     'AS rank',
     'FROM artefacts a JOIN members owner ON owner.id = a.owner_id WHERE a.deleted_at IS NULL',
     'AND a.updated_at <= ?1 AND (a.updated_at < ?1 OR a.id > ?2) AND rank > 0',
     'AND',
-    catalogueFilterSql('?4', '?3', 6, filter.tags.length),
+    catalogueFilterSql('?4', '?3', facts === undefined ? 6 : 7, filter.tags.length, factsSql),
     'ORDER BY a.updated_at DESC, a.id LIMIT ?5',
   ].join(' ')
   const statement = db.prepare(sql)
@@ -65,6 +68,7 @@ export async function listArtefacts(
           filter.group,
           member.id,
           limit,
+          ...(facts === undefined ? [] : [facts]),
           ...filter.tags,
         )
         .all<Row>()

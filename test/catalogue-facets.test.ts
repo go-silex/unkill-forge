@@ -70,7 +70,7 @@ it('filters by every facet and visible group, without exposing hidden or deleted
   await db.prepare("UPDATE artefacts SET deleted_at = 1 WHERE slug = 'deleted-document'").run()
 
   const { core, member } = await coreFor('facet-reader@example.com')
-  expect(await catalogueFacets(core, member)).toEqual({
+  expect(await catalogueFacets(core, { actor: member, groups: null })).toEqual({
     families: [
       { prefix: 'client-', label: 'Client', values: [{ tag: 'client-acme', count: 3 }] },
       { prefix: 'type-', label: 'Type', values: [{ tag: 'type-report', count: 3 }] },
@@ -241,7 +241,7 @@ it('rejects malformed or repeated selections', async () => {
 it('keeps free-form tag filtering without families and accepts independent group filters', async () => {
   const unconfigured = await groupFixture()
   const { core, member } = await coreFor('owner@example.com', false)
-  expect(await catalogueFacets(core, member)).toEqual({ families: [], groups: [] })
+  expect(await catalogueFacets(core, { actor: member, groups: null })).toEqual({ families: [], groups: [] })
   const html = await page(unconfigured.owner, '/artefacts?tag=legacy')
   expect(html).toContain('name="tag"')
   expect(html).not.toContain('name="facet"')
@@ -285,7 +285,7 @@ it('keeps facet choices at 1000 and 1001 readable items while only showing compl
   ])
   const { core, member } = await coreFor('owner@example.com')
   expect((await catalogueCounts(core, member))?.all).toBe(1000)
-  const options = await catalogueFacets(core, member)
+  const options = await catalogueFacets(core, { actor: member, groups: null })
   expect(options.families[0].values).toEqual([{ tag: 'client-acme', count: 1000 }])
   expect(options.groups).toEqual([{ slug: 'partners', name: 'Partner team', kind: null, count: 1000 }])
   const atLimit = await page(fixture.owner, '/artefacts')

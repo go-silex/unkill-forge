@@ -22,10 +22,11 @@ import {
 } from '../../core/artefacts'
 import { externalGroupTypePattern } from '../../core/group-metadata'
 import { McpCredentialRevoked } from '../../core/mcp-authority'
+import type { OperationCaller } from '../../core/operation'
 import { maxRedirectPrefix } from '../../core/read-path'
 import { checkUploadCount, createUploads } from '../../core/uploads'
 import { MAX_ARTEFACT_FILES } from '../../settings'
-import { catalogueTools } from './catalogue'
+import { listArtefactsTool, listGroupsTool } from './catalogue'
 import { commentTools } from './comments'
 import { notesInput, notesTools } from './notes'
 import { shareLinkTools } from './share-links'
@@ -89,6 +90,8 @@ const uploadRequest = z.strictObject({
     )
     .optional(),
 })
+// Standalone tools that decide with the local member also need its generation.
+export type McpCaller = OperationCaller & { member?: Member & { generation: number } }
 const externalTools = {
   whoami: true,
   list_artefacts: true,
@@ -100,14 +103,38 @@ const externalTools = {
 export async function handleMcp(
   request: Request,
   runtime: Runtime,
-  member: Member & { generation: number },
+  caller: McpCaller,
   ctx: ExecutionContext,
 ): Promise<Response> {
-  const { config } = runtime
-  const prepared = await prepareMcpRequest(request, config)
+  const prepared = await prepareMcpRequest(request, runtime.config)
   if (prepared instanceof Response) return prepared
   const { server } = prepared
+  const { member } = caller
+  // Delegated, only operation tools exist, so no call can decide with the local member.
+  const { tools, allowed } =
+    runtime.config.authority.mode !== 'delegated' && member
+      ? memberTools(runtime, caller, member, ctx)
+      : { tools: [listArtefactsTool(runtime, caller, cursor, tag)], allowed: () => true }
+  server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: tools.map((tool) => tool.definition) }))
+  server.setRequestHandler(CallToolRequestSchema, ({ params }) => {
+    const entry = tools.find((tool) => tool.definition.name === params.name)
+    if (!entry) return result({ error: 'invalid_input', message: 'Unknown Forge tool' }, true)
+    if (!allowed(params.name))
+      return result({ error: 'forbidden', message: 'This tool requires internal membership' }, true)
+    return entry.call(params.arguments)
+  })
+  return serveMcp(request, prepared)
+}
+
+function memberTools(
+  runtime: Runtime,
+  caller: OperationCaller,
+  member: Member & { generation: number },
+  ctx: ExecutionContext,
+) {
+  const { config } = runtime
   const comments = commentTools(runtime.env.DB, member.id)
+  const commentNames = new Set(comments.map((entry) => entry.definition.name))
   const tools = [
     tool(
       'whoami',
@@ -125,7 +152,8 @@ export async function handleMcp(
       },
       true,
     ),
-    ...catalogueTools(runtime, member, cursor, tag),
+    listArtefactsTool(runtime, caller, cursor, tag),
+    listGroupsTool(runtime, member, cursor),
     ...comments,
     tool(
       'get_artefact',
@@ -260,15 +288,9 @@ export async function handleMcp(
     ),
     ...(config.shortOrigin ? shortLinkTools(runtime, member) : []),
   ]
-  server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: tools.map((tool) => tool.definition) }))
-  server.setRequestHandler(CallToolRequestSchema, ({ params }) => {
-    const entry = tools.find((tool) => tool.definition.name === params.name)
-    if (!entry) return result({ error: 'invalid_input', message: 'Unknown Forge tool' }, true)
-    const external = member.affiliation === 'external'
-    if (external && !comments.includes(entry) && !Object.hasOwn(externalTools, params.name)) {
-      return result({ error: 'forbidden', message: 'This tool requires internal membership' }, true)
-    }
-    return entry.call(params.arguments)
-  })
-  return serveMcp(request, prepared)
+  const external = member.affiliation === 'external'
+  return {
+    tools,
+    allowed: (name: string) => !external || commentNames.has(name) || Object.hasOwn(externalTools, name),
+  }
 }

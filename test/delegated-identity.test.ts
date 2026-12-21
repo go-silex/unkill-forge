@@ -32,6 +32,8 @@ function delegatedAuthority(instance = 'forge-example') {
         application: 'https://app.example',
         identitySource: provider.id,
       }),
+      // Never called: binding makes no lookup.
+      AUTHORITY_CHANNEL: { fetch: () => Promise.reject(new Error('No application in tests')) },
     }),
   )
   if (!('config' in result) || result.config.authority.mode !== 'delegated')
