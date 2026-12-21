@@ -2,7 +2,8 @@ import type { Context } from 'hono'
 import { html, raw } from 'hono/html'
 import type { Child } from 'hono/jsx'
 import type { Config, Runtime } from '../../config'
-import type { BrowserSession } from '../../core'
+import type { BrowserSession, Member } from '../../core'
+import { type Actor, isDelegated } from '../../core/actor-projection'
 import type { CatalogueAccess, CatalogueEntry } from '../../core/catalogue'
 import { type AdminTranslate, messages } from '../../i18n'
 import { audienceLabel } from './artefact-labels'
@@ -220,17 +221,36 @@ export async function page(
     beforeTitle,
     flashArtefactId,
     flashGroupId,
+    actor,
     ...head
-  }: PageHead & { beforeTitle?: Child; flashArtefactId?: string; flashGroupId?: string } = {},
+  }: PageHead & {
+    beforeTitle?: Child
+    flashArtefactId?: string
+    flashGroupId?: string
+    // The operation's actor, when the page is one.
+    actor?: Actor
+  } = {},
 ) {
   const { config, env } = c.env
   const t = messages(config)
-  const { member } = session
-  const [notice, pendingMembers, hasManagedGroups] = await Promise.all([
-    navigationFlash(c, session, flashArtefactId, flashGroupId),
-    pendingBadge(env.DB, member),
-    managedGroupsLink(env.DB, member),
-  ])
+  // Delegated, the shell shows the operation's facts, not the local row. Flash notices, approvals and
+  // local group management decide with the local member, so they are not shown there.
+  const delegated = actor && isDelegated(actor) ? actor.delegated : null
+  const member: Member = delegated
+    ? {
+        ...session.member,
+        status: 'active',
+        affiliation: delegated.affiliation,
+        role: delegated.admin ? 'admin' : 'member',
+      }
+    : session.member
+  const [notice, pendingMembers, hasManagedGroups] = delegated
+    ? [null, false, false]
+    : await Promise.all([
+        navigationFlash(c, session, flashArtefactId, flashGroupId),
+        pendingBadge(env.DB, member),
+        managedGroupsLink(env.DB, member),
+      ])
   const secret = notice?.secret
   return c.html(
     html`<!doctype html>${(

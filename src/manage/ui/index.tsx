@@ -28,7 +28,7 @@ import { time } from '../../dates'
 import { isDocumentNavigation, readForm } from '../../http'
 import { messages } from '../../i18n'
 import { isUnambiguousBrowserPath, manageError, PendingAccess, SignIn } from '../access'
-import { openInvite, requireBrowserSession, returnPath } from '../login'
+import { authenticateBrowser, openInvite, requireBrowserSession, returnPath } from '../login'
 import { adminPages } from './admin-pages'
 import { flash } from './flash'
 import { groupPages } from './groups'
@@ -140,9 +140,15 @@ app.get('/', async (c) => {
         ? `${c.env.config.readOrigin}${publicHome}`
         : '/login?return=%2Fartefacts'
       : undefined
-  const session = await requireBrowserSession(request, c.env, anonymousLocation)
+  // Delegated, the home page only routes: the catalogue's operation decides, never the local status.
+  const delegated = c.env.config.authority.mode === 'delegated'
+  const session = await (delegated ? authenticateBrowser : requireBrowserSession)(
+    request,
+    c.env,
+    anonymousLocation,
+  )
   if (session instanceof Response) return session
-  if (session.member.status === 'active') return c.redirect('/artefacts', 303)
+  if (delegated || session.member.status === 'active') return c.redirect('/artefacts', 303)
   return c.html(html`<!doctype html>${<PendingAccess config={c.env.config} member={session.member} />}`)
 })
 

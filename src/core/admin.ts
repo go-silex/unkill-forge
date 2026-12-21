@@ -279,13 +279,18 @@ async function revokeToken(db: D1Database, actor: string, id: string, now: numbe
   return result.meta.changes === 1
 }
 
-export async function useApiToken(db: D1Database, token: string, now: number) {
+const tokenUse = 'UPDATE api_tokens SET last_used_at = ? WHERE token_hash = ? AND revoked_at IS NULL'
+const tokenHolder =
+  " AND member_id IN (SELECT id FROM members WHERE status = 'active' AND affiliation = 'internal')"
+const tokenCredential = ` RETURNING id AS tokenId, member_id AS memberId,
+      (SELECT generation FROM members WHERE id = member_id) AS generation`
+
+// Delegated, only the token's validity counts: its holder's local status and affiliation decide
+// nothing, and the operation binds the holder's identity (`bindIdentity`).
+export async function useApiToken(db: D1Database, token: string, now: number, delegated = false) {
   if (!/^fgt_[A-Za-z0-9_-]{43}$/.test(token)) return null
   return db
-    .prepare(`UPDATE api_tokens SET last_used_at = ? WHERE token_hash = ? AND revoked_at IS NULL
-    AND member_id IN (SELECT id FROM members WHERE status = 'active' AND affiliation = 'internal')
-    RETURNING id AS tokenId, member_id AS memberId,
-      (SELECT generation FROM members WHERE id = member_id) AS generation`)
+    .prepare(delegated ? tokenUse + tokenCredential : tokenUse + tokenHolder + tokenCredential)
     .bind(now, await hashSecret(token))
     .first<{ tokenId: string; memberId: string; generation: number }>()
 }

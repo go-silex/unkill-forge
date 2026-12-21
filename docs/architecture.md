@@ -39,6 +39,8 @@ Core resolves per-artefact access from the highest level that applies: admin, ac
 
 MCP database operations use the authenticated credential's D1 authority in the same transaction as the live access decision or write. Rechecking an active member ID alone would let an in-flight call use a role it did not authenticate with. OAuth still requires a provider grant at request authentication; the transaction checks its D1 identity, generation and revocation records.
 
+[`operation.ts`](../src/core/operation.ts) owns the lifetime of a protected operation: one Manage request or catalogue page, or one MCP tool call. Standalone, it runs as the authenticated local member. Delegated, it binds the credential, makes one actor lookup, projects the facts that every document decision of the operation reads, and records the lookup. [Protected operations in delegated mode](delegated-operations.md) maps each surface to its caller, boundary and decision owner.
+
 ## Manage UI
 
 Manage keeps personal favourites in D1 by member and artefact ID. A star changes only that pair. The catalogue intersects the member's saved IDs with current read access and the other filters before pagination. Purge removes favourites in batches before deleting the artefact.

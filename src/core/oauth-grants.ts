@@ -24,10 +24,18 @@ export function grantBindings(grant: Grant, grantId: string) {
   ]
 }
 
-export function grantMember(db: D1Database, grant: Grant, grantId: string): Promise<Member | null> {
+const grantMemberColumns = `SELECT m.id, m.kind, m.name, m.email, CASE WHEN m.role = 'admin' THEN 'admin' ELSE 'member' END AS role,
+    m.affiliation, m.status `
+
+// Delegated, only the grant's validity counts (`grantCredentialSource`).
+export function grantMember(
+  db: D1Database,
+  grant: Grant,
+  grantId: string,
+  delegated = false,
+): Promise<Member | null> {
   return db
-    .prepare(`SELECT m.id, m.kind, m.name, m.email, CASE WHEN m.role = 'admin' THEN 'admin' ELSE 'member' END AS role,
-    m.affiliation, m.status ${liveGrantSource}`)
+    .prepare(grantMemberColumns + (delegated ? grantCredentialSource : liveGrantSource))
     .bind(...grantBindings(grant, grantId))
     .first<Member>()
 }

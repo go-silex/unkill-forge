@@ -1,4 +1,5 @@
 import type { Runtime } from '../config'
+import { type Actor, actorFacts } from './actor-projection'
 import { accessRankSql, requireMember } from './artefact-access'
 import { ArtefactError } from './artefact-error'
 import type { Member } from './index'
@@ -34,14 +35,15 @@ export async function setFavourite(
   if (access.results.length === 0) throw new ArtefactError('not_found', 'Artefact not found')
 }
 
-export async function hasReadableFavourites(runtime: Runtime, member: Member): Promise<boolean> {
+export async function hasReadableFavourites(runtime: Runtime, member: Actor): Promise<boolean> {
   requireMember(member)
+  const facts = actorFacts(member)
   const row = await runtime.env.DB.prepare(
     'SELECT 1 FROM artefact_favourites f JOIN artefacts a ON a.id = f.artefact_id WHERE f.member_id = ?1 AND a.deleted_at IS NULL AND ' +
-      accessRankSql('a', '?1') +
+      accessRankSql('a', '?1', facts === undefined ? undefined : '?2') +
       ' > 0 LIMIT 1',
   )
-    .bind(member.id)
+    .bind(member.id, ...(facts === undefined ? [] : [facts]))
     .first()
   return row !== null
 }
