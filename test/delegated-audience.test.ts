@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { configuration } from '../src/config'
 import { actorQuery, describedGroups } from '../src/core/actor-confirmation'
 import { type DelegatedProjection, projectDelegatedActor } from '../src/core/actor-projection'
@@ -565,6 +565,80 @@ describe('changing a delegated audience', () => {
     expect(error).toBeInstanceOf(ArtefactError)
     expect(await references(id)).toEqual(
       [...before.map(({ delegated_group }) => delegated_group), 'grp-49'].sort(),
+    )
+  })
+})
+
+// #327: equal values and an equal recorded time do not make a recreated grant the one presented.
+describe('a replacement grant at the same recorded time', () => {
+  afterEach(() => vi.restoreAllMocks())
+  const T = 1_800_000_000_000
+  const shown: Record<string, Entry> = { 'grp-x': { label: 'X label' } }
+  const hidden: Record<string, Entry> = { 'grp-x': {} }
+  const regrant = async (manager: DelegatedProjection) => {
+    await change(manager, { groups: [] }, shown)
+    await change(manager, { groups: [{ reference: 'grp-x', access: 'reader' }] }, shown)
+  }
+
+  async function granted() {
+    await seedFounder()
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(T)
+    const manager = await delegated('user-manager', { administration: { global: true, scopes: [] } })
+    const id = await artefact({ slug: 'doc' })
+    await change(manager, { groups: [{ reference: 'grp-x', access: 'reader' }] }, shown)
+    return { clock, manager, id }
+  }
+
+  it.each([
+    ['the same millisecond', T],
+    ['a later time', T + 1],
+  ])('refuses a presentation shown before the grant was recreated at %s', async (_, at) => {
+    const { clock, manager, id } = await granted()
+    const { presentation } = await present(manager, 'doc', hidden)
+    clock.mockReturnValue(at)
+    await regrant(manager)
+    const recreated = await grantRows(id)
+    const error = await refusedWithoutWrite(id, () =>
+      change(manager, { removeHidden: true, presentation }, hidden),
+    )
+    expect(error).toMatchObject({ code: 'conflict' })
+    expect(await grantRows(id)).toEqual(recreated)
+    // A fresh presentation of the recreated grant still removes it, with time standing still.
+    const view = await change(manager, { removeHidden: true }, hidden)
+    expect(view.hidden).toEqual({ active: 0, inactive: 0 })
+    expect(await grantRows(id)).toEqual([])
+  })
+
+  it('keeps a presentation valid across an independent internal access or visibility change', async () => {
+    const { manager, id } = await setup()
+    const { presentation } = await present(manager)
+    await change(manager, { internalAccess: 'editor', visibility: 'public' })
+    const view = await change(manager, { removeHidden: true, presentation })
+    expect(view).toMatchObject({ hidden: { active: 0, inactive: 0 }, internalAccess: 'editor' })
+    expect(await references(id)).toEqual(['grp-design', 'grp-team'])
+  })
+
+  it('refuses the write when the grant is recreated between the operation read and the commit', async () => {
+    const { manager, id } = await granted()
+    const outer = bound('user-outer')
+    const actor = await projectDelegatedActor(
+      db,
+      outer,
+      confirmation(outer, { administration: { global: true, scopes: [] } }),
+    )
+    if (!actor) throw new Error('Expected a projected actor')
+    const { presentation } = await delegatedAudience(runtime, actor, application(hidden).describer, 'doc')
+    const concurrent = application(hidden, () => regrant(manager))
+    const audited = (await audits()).length
+    const error = await refusal(
+      setDelegatedAudience(runtime, actor, concurrent.describer, 'doc', { removeHidden: true, presentation }),
+    )
+    expect(error).toMatchObject({ code: 'conflict' })
+    expect(await references(id)).toEqual(['grp-x'])
+    // The two concurrent writes are audited; the refused one leaves no entry and no attribution.
+    expect(await audits()).toHaveLength(audited + 2)
+    expect(await db.prepare('SELECT count(*) AS n FROM members WHERE id = ?').bind(actor.id).first('n')).toBe(
+      0,
     )
   })
 })

@@ -19,7 +19,7 @@ export type StoredGrant = {
   grantedAt: number
 }
 export type Descriptor = Extract<Description, { outcome: 'described' }>['groups'][number]
-export type Binding = { identity: string; artefactId: string }
+export type Binding = { identity: string; artefactId: string; version: number }
 export type RequestedChange = {
   // The complete list of visible grants to keep; omitted visible grants are removed. Hidden grants are
   // never named here and stay unless `removeHidden` asks to remove all of them.
@@ -55,7 +55,8 @@ export function classify(grants: StoredGrant[], described: Map<string, Descripto
 // makes it the same grant and whether it was shown or hidden. A grant change must carry it, so a
 // visible edit removes only grants the caller saw as visible, and a collective removal confirms
 // exactly the hidden grants presented. It names no reference: a caller can neither choose a subset nor
-// learn what is hidden. Any grant added, replaced, removed, shown or hidden since then makes it stale.
+// learn what is hidden. Any grant added, replaced, removed, shown or hidden since then makes it stale,
+// including a grant recreated with equal values at an equal time: the version counts committed changes.
 // Nothing is stored.
 const encoder = new TextEncoder()
 const keys = new WeakMap<Config, Promise<CryptoKey>>()
@@ -77,7 +78,7 @@ function key(config: Config) {
 
 type Classified = ReturnType<typeof classify>
 
-function message({ identity, artefactId }: Binding, { visible, hidden }: Classified) {
+function message({ identity, artefactId, version }: Binding, { visible, hidden }: Classified) {
   const tuple = (grant: StoredGrant) => [
     grant.reference,
     grant.affiliation,
@@ -86,7 +87,7 @@ function message({ identity, artefactId }: Binding, { visible, hidden }: Classif
     grant.grantedAt,
   ]
   const shown = visible.map(([grant]) => tuple(grant))
-  const payload = ['forge:delegated-audience:v1', identity, artefactId, shown, hidden.map(tuple)]
+  const payload = ['forge:delegated-audience:v2', identity, artefactId, version, shown, hidden.map(tuple)]
   return encoder.encode(JSON.stringify(payload))
 }
 
@@ -136,7 +137,8 @@ export async function plan(
   return { removed, writes, before: visible.map(([grant]) => grant), hidden }
 }
 
-// The audit entry names only visible references and roles; hidden grants appear as counts.
+// The audit entry names only visible references and roles; hidden grants appear as counts. A change
+// of grants always makes `before` and `after` differ, which is what the grant version counts.
 export function auditDetail(
   internalAccess: { before: InternalAccess; after: InternalAccess },
   { removed, writes, before, hidden }: Plan,
