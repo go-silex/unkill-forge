@@ -69,9 +69,14 @@ export function prepareAudience({
   return { internalAccess: internalAccess ?? null, groupsJson, visibility: visibility ?? null }
 }
 
-// Local group grants only, like the audience projection; application references are not local groups.
-export function hasGroupGrantsSql(artefact: string) {
-  return `EXISTS (SELECT 1 FROM artefact_grants WHERE artefact_id = ${artefact}.id AND group_id IS NOT NULL)`
+// The grants that can apply to the actor make a Groups audience: local groups standalone, and with a
+// delegated actor's `facts` only references of their instance. A reference of another instance, or a
+// local group in delegated mode, never classifies a document.
+export function hasGroupGrantsSql(artefact: string, facts?: string) {
+  return facts === undefined
+    ? `EXISTS (SELECT 1 FROM artefact_grants WHERE artefact_id = ${artefact}.id AND group_id IS NOT NULL)`
+    : `EXISTS (SELECT 1 FROM artefact_grants WHERE artefact_id = ${artefact}.id AND group_id IS NULL
+      AND delegated_instance = json_extract(${facts}, '$.instance'))`
 }
 
 const boundGroupJoin = 'LEFT JOIN group_bindings b ON b.group_id = g.id'

@@ -1,5 +1,5 @@
+import { type Actor, isDelegated } from './actor-projection'
 import { ArtefactError } from './artefact-error'
-import type { Member } from './index'
 
 export const artefactAccessValues = ['reader', 'editor', 'manager'] as const
 export const internalAccessValues = ['none', ...artefactAccessValues] as const
@@ -14,12 +14,16 @@ export function accessLevel(rank: number): ArtefactAccess | null {
   return levels[rank] ?? null
 }
 
-export function requireMember(member: Member, minimum: MemberRequirement = 'member') {
-  if (member.status !== 'active') throw new ArtefactError('forbidden', 'An active member is required')
-  if (minimum !== 'member' && member.affiliation !== 'internal') {
+// A delegated actor is active by confirmation; its affiliation and administration are its facts.
+export function requireMember(actor: Actor, minimum: MemberRequirement = 'member') {
+  const { status, affiliation, admin } = isDelegated(actor)
+    ? { status: 'active', ...actor.delegated }
+    : { ...actor, admin: actor.role === 'admin' }
+  if (status !== 'active') throw new ArtefactError('forbidden', 'An active member is required')
+  if (minimum !== 'member' && affiliation !== 'internal') {
     throw new ArtefactError('forbidden', 'An active internal member is required')
   }
-  if (minimum === 'admin' && member.role !== 'admin') {
+  if (minimum === 'admin' && !admin) {
     throw new ArtefactError('forbidden', 'An active admin is required')
   }
 }
@@ -28,24 +32,50 @@ function rankSql(access: string) {
   return `CASE ${access} WHEN 'manager' THEN 3 WHEN 'editor' THEN 2 WHEN 'reader' THEN 1 ELSE 0 END`
 }
 
-// Inputs are fixed query aliases and SQL expressions, not request data. Callers select only live artefacts.
-export function accessRankSql(artefact: string, memberId: string): string {
+// The one document rank. Inputs are fixed query aliases and SQL expressions, not request data; callers
+// select only live artefacts. Without `facts` the actor is the active local member and its grants are
+// local groups it belongs to, read from D1 in this statement. With `facts`, the expression of a
+// delegated actor's facts (`actorFacts`), the same policy reads only those facts: `memberId` is the
+// attribution reference, and a grant applies when it names one of the actor's groups in the facts'
+// instance with the actor's affiliation. The membership list is an uncorrelated subquery, built once
+// per statement and probed for each grant, never scanned per candidate.
+export function accessRankSql(artefact: string, memberId: string, facts?: string): string {
+  const source =
+    facts === undefined
+      ? {
+          admin: "access_member.role = 'admin'",
+          owner: `${artefact}.owner_id = access_member.id`,
+          grants: `FROM artefact_grants ag
+        CROSS JOIN group_members gm ON gm.group_id = ag.group_id AND gm.member_id = access_member.id
+        JOIN groups g ON g.id = ag.group_id AND g.affiliation = access_member.affiliation AND g.status = 'active'
+        WHERE ag.artefact_id = ${artefact}.id`,
+          actor: `FROM members access_member WHERE access_member.id = ${memberId} AND access_member.status = 'active'`,
+        }
+      : {
+          admin: 'access_member.admin',
+          // Only the delegated reference row owns for the actor, never a local row with an equal ID.
+          owner: `${artefact}.owner_id = access_member.id AND EXISTS (SELECT 1 FROM members owner_reference
+        WHERE owner_reference.id = access_member.id AND owner_reference.kind = 'delegated')`,
+          grants: `FROM artefact_grants ag WHERE ag.artefact_id = ${artefact}.id AND ag.group_id IS NULL
+        AND ag.delegated_instance = access_member.instance AND ag.delegated_affiliation = access_member.affiliation
+        AND ag.delegated_group IN (SELECT value FROM json_each(${facts}, '$.groups'))`,
+          actor: `FROM (SELECT ${memberId} AS id, json_extract(${facts}, '$.instance') AS instance,
+        json_extract(${facts}, '$.affiliation') AS affiliation, json_extract(${facts}, '$.admin') AS admin) access_member`,
+        }
   return `COALESCE((SELECT CASE
     WHEN access_member.affiliation = 'internal'
-      AND (access_member.role = 'admin' OR ${artefact}.owner_id = access_member.id
+      AND (${source.admin} OR (${source.owner})
         OR ${artefact}.internal_access = 'manager') THEN 3
     ELSE max(
       CASE WHEN ${artefact}.visibility = 'public' THEN 1 ELSE 0 END,
       CASE WHEN access_member.affiliation = 'internal' THEN ${rankSql(`${artefact}.internal_access`)} ELSE 0 END,
       COALESCE((SELECT MAX(CASE WHEN access_member.affiliation = 'external' THEN 1 ELSE ${rankSql('ag.access')} END)
-        FROM artefact_grants ag
-        CROSS JOIN group_members gm ON gm.group_id = ag.group_id AND gm.member_id = access_member.id
-        JOIN groups g ON g.id = ag.group_id AND g.affiliation = access_member.affiliation AND g.status = 'active'
-        WHERE ag.artefact_id = ${artefact}.id), 0)
-    ) END FROM members access_member WHERE access_member.id = ${memberId} AND access_member.status = 'active'), 0)`
+        ${source.grants}), 0)
+    ) END ${source.actor}), 0)`
 }
 
-export function activeInternalSql(memberId: string): string {
+export function activeInternalSql(memberId: string, facts?: string): string {
+  if (facts !== undefined) return `json_extract(${facts}, '$.affiliation') = 'internal'`
   return `EXISTS (SELECT 1 FROM members internal_member WHERE internal_member.id = ${memberId}
       AND internal_member.status = 'active' AND internal_member.affiliation = 'internal')`
 }
