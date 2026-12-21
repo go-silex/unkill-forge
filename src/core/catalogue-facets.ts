@@ -95,19 +95,14 @@ async function describedChoices(
   selected: string | undefined,
 ) {
   if (!counted.length && selected === undefined) return { groups: [] }
+  // The offered choices are the same ranked candidates whatever the selection, which keeps the last
+  // place: the choices shown never tell whether a selected hidden reference is among the grants.
   const shown = counted
     .sort((a, b) => b.count - a.count || (a.ref < b.ref ? -1 : 1))
-    .slice(0, maxDescribedGroups)
+    .slice(0, maxDescribedGroups - 1)
   const refs = shown.map(({ ref }) => ref)
   let at = selected === undefined ? -1 : refs.indexOf(selected)
-  if (selected !== undefined && at < 0) {
-    // The selection takes the place of the least used choice.
-    if (refs.length === maxDescribedGroups) {
-      shown.pop()
-      refs.pop()
-    }
-    at = refs.push(selected) - 1
-  }
+  if (selected !== undefined && at < 0) at = refs.push(selected) - 1
   const described = await describeGroups(query, refs)
   const groups = shown
     .flatMap(({ ref, count }, index) => {

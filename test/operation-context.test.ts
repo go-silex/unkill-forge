@@ -306,6 +306,42 @@ describe('a Manage catalogue page is one operation', () => {
     expect(lookups()).toHaveLength(3)
   })
 
+  it('offers the same choices at saturation whether the selection is hidden, unknown or visible', async () => {
+    const session = await signedIn('alice', 'user-1')
+    // Two readable artefacts carry 100 references with equal counts: ref-099 ranks last, outside the
+    // 99 offered candidates; ref-005 is ranked and hidden.
+    const refs = Array.from({ length: 100 }, (_, index) => `ref-${String(index).padStart(3, '0')}`)
+    for (const [index, slug] of ['low', 'high'].entries()) {
+      const id = await artefact({ slug, internal: 'reader', at: index + 1 })
+      for (const ref of refs.slice(index * 50, index * 50 + 50)) await grantReference(id, ref, 'reader')
+    }
+    answer = confirm({}, ['ref-005', 'unknown'])
+    const choices = (html: string) => [...html.matchAll(/Label (ref-\d+)/g)].map(([, ref]) => ref)
+    const page = async (group: string) => {
+      calls = []
+      const html = await (await visit(session, `/artefacts?group=${group}`)).text()
+      const described = calls.filter(({ path }) => path.endsWith('/groups'))
+      expect(described).toHaveLength(1)
+      return { html, described: described[0].body.describe ?? [] }
+    }
+
+    const hidden = await page('ref-005')
+    const unknown = await page('unknown')
+    expect(choices(hidden.html)).toEqual(choices(unknown.html))
+    expect(choices(hidden.html)).toHaveLength(98)
+    expect(choices(hidden.html)).not.toContain('ref-099')
+    for (const { html } of [hidden, unknown]) expect(html).not.toMatch(/>(low|high)</)
+    // A ranked selection is not described twice.
+    expect(hidden.described).toEqual(refs.slice(0, 99))
+    expect(unknown.described).toEqual([...refs.slice(0, 99), 'unknown'])
+
+    // A visible selection outside the ranking still filters, with the same single description.
+    const visible = await page('ref-099')
+    expect(visible.described).toEqual([...refs.slice(0, 99), 'ref-099'])
+    expect(visible.html).toMatch(/>high</)
+    expect(visible.html).not.toMatch(/>low</)
+  })
+
   it('sends an anonymous read-origin visitor to the public gallery and a signed-in one to the catalogue', async () => {
     const gallery: Runtime = { ...runtime, config: { ...runtime.config, publicIndex: true } }
     const anonymous = await manageUi.request(
