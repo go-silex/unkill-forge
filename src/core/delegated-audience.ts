@@ -8,17 +8,15 @@ import {
   requireArtefactAccess,
   requireMember,
 } from './artefact-access'
-import { auditVisibilitySql } from './artefact-audience'
 import { ArtefactError } from './artefact-error'
 import { type AudiencePreset, audiencePreset, prepareAudience } from './artefact-grants'
 import { checkArtefactId, checkSlug, diagnostic, type Visibility } from './artefact-head'
-import { auditChange } from './audit'
 import {
   auditDetail,
   classify,
   type Descriptor,
-  hiddenConfirmation,
   plan,
+  presentation,
   type RequestedChange,
   type StoredGrant,
 } from './delegated-audience-plan'
@@ -33,7 +31,7 @@ import type { Affiliation } from './index'
 // The one owner of delegated audience decisions (ADR-0002 §3, #319). A Manager, checked with the
 // operation's facts, sees and edits only the grants of groups the application lets them discover.
 // Grants to hidden groups stay in place, show only as active and inactive counts, and go only through
-// a collective removal confirmed for exactly the hidden grants presented (`delegated-audience-plan.ts`).
+// a collective removal of exactly the hidden grants presented (`delegated-audience-plan.ts`).
 // Each operation makes at most one group description, stores no label, and writes in one batch whose
 // guard refuses it whole if authority, the audience or any grant of the instance changed since it was
 // read. Grants of other instances and local group grants are never read or written here.
@@ -67,8 +65,8 @@ export type DelegatedAudience = {
   preset: AudiencePreset
   groups: VisibleGrant[]
   hidden: { active: number; inactive: number }
-  // Present only when hidden grants exist; pass it as `removeHidden` to remove all of them.
-  hiddenConfirmation: string | null
+  // Pass it back with a change of grants; it confirms what this view showed, hidden grants included.
+  presentation: string
 }
 export type DelegatedAudienceChange = RequestedChange & {
   internalAccess?: InternalAccess
@@ -113,6 +111,9 @@ const guardSql = `UPDATE artefacts AS a
   WHERE a.id = ?4`,
 )
 
+const auditSql = `INSERT INTO audit_log (id, at, member_id, action, artefact_id, detail_json)
+  VALUES (?1, ?2, ?3, ?4, ?5, CASE WHEN changes() = 1 THEN ?6 END)`
+
 function state(row: Row): State {
   return { ...row, stored: JSON.parse(row.grants) as StoredGrant[] }
 }
@@ -136,7 +137,7 @@ async function describeGroups(describer: GroupDescriber, refs: string[]) {
 }
 
 function binding(actor: DelegatedProjection, { id }: State) {
-  return { instance: actor.delegated.instance, actorId: actor.id, artefactId: id }
+  return { identity: actor.delegated.identity, artefactId: id }
 }
 
 async function present(
@@ -145,7 +146,8 @@ async function present(
   current: State,
   described: Map<string, Descriptor>,
 ): Promise<DelegatedAudience> {
-  const { visible, hidden, summary } = classify(current.stored, described)
+  const classified = classify(current.stored, described)
+  const { visible, summary } = classified
   const { visibility, internalAccess } = current
   return {
     visibility,
@@ -160,7 +162,7 @@ async function present(
       access,
     })),
     hidden: summary,
-    hiddenConfirmation: await hiddenConfirmation(config, binding(actor, current), hidden),
+    presentation: await presentation(config, binding(actor, current), classified),
   }
 }
 
@@ -205,11 +207,14 @@ export async function setDelegatedAudience(
   const now = Date.now()
   const { id } = current
   const { facts, ensure, instance } = actor.delegated
-  const statements = [ensure]
-  if (visibility !== null)
-    statements.push(
-      db.prepare(auditVisibilitySql).bind(crypto.randomUUID(), now, actor.id, visibility, id, slug),
-    )
+  const audits: [string, object][] = []
+  if (grantsChanged || internalChanged) {
+    const access = { before: current.internalAccess, after: internalAccess ?? current.internalAccess }
+    audits.push(['artefact.audience', auditDetail(access, decided)])
+  }
+  if (visibilityChanged) audits.push(['artefact.visibility', { visibility }])
+  // A change writes the actor's reference, so `ensure` runs first, but only for a change.
+  const statements = audits.length ? [ensure] : []
   statements.push(
     db
       .prepare(guardSql)
@@ -224,14 +229,14 @@ export async function setDelegatedAudience(
         current.internalAccess,
         current.visibility,
         current.grants,
-        grantsChanged || internalChanged || visibilityChanged ? 1 : 0,
+        audits.length ? 1 : 0,
       ),
+    // Each entry follows the guard or the previous entry; one that follows no change (the artefact is
+    // gone) has no detail and aborts the batch, `ensure` included.
+    ...audits.map(([action, detail]) =>
+      db.prepare(auditSql).bind(crypto.randomUUID(), now, actor.id, action, id, JSON.stringify(detail)),
+    ),
   )
-  // Straight after the guard: the audit entry is written only when the guard updated the row.
-  if (grantsChanged || internalChanged) {
-    const access = { before: current.internalAccess, after: internalAccess ?? current.internalAccess }
-    statements.push(auditChange(db, now, actor.id, 'artefact.audience', auditDetail(access, decided), id))
-  }
   // Removals first, so a replacement at the 50-grant cap makes room before it adds.
   if (removed.length) statements.push(removeDelegatedGrants(db, id, instance, removed))
   if (writes.length)
@@ -244,7 +249,12 @@ export async function setDelegatedAudience(
     updated = (await db.batch<Row>(statements)).at(-1)?.results[0]
   } catch (error) {
     checkDelegatedGrantWrite(error)
-    if (!/NOT NULL constraint failed: artefacts\.internal_access\b/.test(diagnostic(error))) throw error
+    if (
+      !/NOT NULL constraint failed: (artefacts\.internal_access|audit_log\.detail_json)\b/.test(
+        diagnostic(error),
+      )
+    )
+      throw error
   }
   if (updated) return present(runtime, actor, state(updated), described)
   // Refused by the guard: report lost authority or a replaced artefact, else a concurrent change.

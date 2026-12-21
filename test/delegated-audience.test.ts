@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { configuration } from '../src/config'
-import type { DelegatedProjection } from '../src/core/actor-projection'
+import { actorQuery, describedGroups } from '../src/core/actor-confirmation'
+import { type DelegatedProjection, projectDelegatedActor } from '../src/core/actor-projection'
 import { ArtefactError } from '../src/core/artefact-error'
 import {
   type DelegatedAudienceChange,
@@ -9,9 +10,12 @@ import {
   GroupDescriptionError,
   setDelegatedAudience,
 } from '../src/core/delegated-audience'
+import type { BoundActor } from '../src/core/delegated-identity'
 import type { Affiliation } from '../src/core/index'
 import {
   artefact,
+  bound,
+  confirmation,
   db,
   delegated,
   grantLocal,
@@ -142,8 +146,18 @@ async function refusedWithoutWrite(id: string, write: () => Promise<unknown>) {
   return error
 }
 
-const change = (actor: DelegatedProjection, input: DelegatedAudienceChange, directory = team) =>
-  setDelegatedAudience(runtime, actor, application(directory).describer, 'doc', input)
+// A grant change is decided on a fresh presentation of the same directory, unless the test passes one.
+async function change(actor: DelegatedProjection, input: DelegatedAudienceChange, directory = team) {
+  const decided = input.groups !== undefined || input.removeHidden
+  const presentation =
+    decided && !('presentation' in input)
+      ? (await present(actor, 'doc', directory)).presentation
+      : input.presentation
+  return setDelegatedAudience(runtime, actor, application(directory).describer, 'doc', {
+    ...input,
+    presentation,
+  })
+}
 const present = async (actor: DelegatedProjection, slug = 'doc', directory = team) =>
   delegatedAudience(runtime, actor, application(directory).describer, slug)
 
@@ -177,7 +191,7 @@ describe('presenting a delegated audience', () => {
       ],
       hidden: { active: 1, inactive: 2 },
     })
-    expect(view.hiddenConfirmation).toMatch(/^[A-Za-z0-9_-]{43}$/)
+    expect(view.presentation).toMatch(/^[A-Za-z0-9_-]{43}$/)
     const shown = JSON.stringify(view)
     for (const secret of [...hiddenRefs, 'editor', 'external']) expect(shown).not.toContain(secret)
     expect(await storage()).not.toMatch(labels)
@@ -191,7 +205,6 @@ describe('presenting a delegated audience', () => {
     const { calls, describer } = application({})
     const empty = await delegatedAudience(runtime, admin, describer, 'doc')
     expect(empty).toMatchObject({ preset: 'private', groups: [], hidden: { active: 0, inactive: 0 } })
-    expect(empty.hiddenConfirmation).toBe(null)
     expect(calls).toEqual([])
     expect(await present(admin, 'other')).toMatchObject({
       preset: 'groups',
@@ -306,16 +319,34 @@ describe('changing a delegated audience', () => {
     const { manager, id } = await setup()
     const other = await artefact({ slug: 'other', internal: 'manager' })
     await grantReference(other, 'grp-board', 'editor')
-    const foreign = (await present(manager, 'other')).hiddenConfirmation
+    const foreign = (await present(manager, 'other')).presentation
     const colleague = await delegated('user-colleague', { groups: ['grp-team'] })
-    const theirs = (await present(colleague)).hiddenConfirmation
-    for (const token of [foreign, theirs, 'x'.repeat(43), 'grp-board', '']) {
-      const error = await refusedWithoutWrite(id, () => change(manager, { removeHidden: token ?? '' }))
+    const theirs = (await present(colleague)).presentation
+    // An agent of the same person shares its attribution reference but is another acting identity.
+    const agentBound: BoundActor = {
+      instance: 'forge-example',
+      actor: { kind: 'agent', subject: 'agent-1', represents: { kind: 'human', subject: 'user-manager' } },
+    }
+    const agent = await projectDelegatedActor(
+      db,
+      agentBound,
+      confirmation(agentBound, { groups: ['grp-team'] }),
+    )
+    if (!agent) throw new Error('Expected a projected agent')
+    expect(agent.id).toBe(manager.id)
+    const mine = (await present(manager)).presentation
+    for (const token of [foreign, theirs, 'x'.repeat(43), 'grp-board', '', undefined]) {
+      const error = await refusedWithoutWrite(id, () =>
+        change(manager, { removeHidden: true, presentation: token }),
+      )
       expect(error).toMatchObject({ code: 'conflict' })
     }
-    const { hiddenConfirmation } = await present(manager)
-    const view = await change(manager, { removeHidden: hiddenConfirmation ?? '' })
-    expect(view).toMatchObject({ hidden: { active: 0, inactive: 0 }, hiddenConfirmation: null })
+    const error = await refusedWithoutWrite(id, () =>
+      change(agent, { removeHidden: true, presentation: mine }),
+    )
+    expect(error).toMatchObject({ code: 'conflict' })
+    const view = await change(manager, { removeHidden: true, presentation: mine })
+    expect(view).toMatchObject({ hidden: { active: 0, inactive: 0 } })
     expect(await references(id)).toEqual(['grp-design', 'grp-team'])
     expect(await grantRows(other)).toHaveLength(1)
     const audit = (await audits()).at(-1)?.detail_json ?? ''
@@ -330,24 +361,84 @@ describe('changing a delegated audience', () => {
     ['a visible group becomes hidden', async () => {}, { ...team, 'grp-design': {} }],
   ])('refuses a stale confirmation when %s', async (_, drift, directory) => {
     const { manager, id } = await setup()
-    const { hiddenConfirmation } = await present(manager)
+    const { presentation } = await present(manager)
     await drift(id)
     const error = await refusedWithoutWrite(id, () =>
-      change(manager, { removeHidden: hiddenConfirmation ?? '' }, directory),
+      change(manager, { removeHidden: true, presentation }, directory),
     )
     expect(error).toMatchObject({ code: 'conflict' })
   })
 
-  it('refuses to keep a grant whose group became hidden since the form was shown', async () => {
+  it.each([
+    ['became hidden', { ...team, 'grp-design': {} }],
+    ['became visible', { ...team, 'grp-board': { label: 'Board label' } }],
+  ])('refuses a visible edit shown before a group %s', async (_, directory) => {
     const { manager, id } = await setup()
-    const visible = [
+    const { presentation } = await present(manager)
+    const groups = [
       { reference: 'grp-team', access: 'manager' },
       { reference: 'grp-design', access: 'reader' },
     ] as const
+    // The form showed grp-board as hidden: omitting it from the visible list must not remove it.
     const error = await refusedWithoutWrite(id, () =>
-      change(manager, { groups: [...visible] }, { ...team, 'grp-design': {} }),
+      change(manager, { groups: [...groups], presentation }, directory),
     )
-    expect(error).toMatchObject({ code: 'invalid_input' })
+    expect(error).toMatchObject({ code: 'conflict' })
+    // Decided on what it now shows, a hidden group still cannot be kept by name.
+    const named = await refusedWithoutWrite(id, () =>
+      change(manager, { groups: [...groups] }, { ...team, 'grp-design': {} }),
+    )
+    expect(named).toMatchObject({ code: 'invalid_input' })
+  })
+
+  it('writes nothing, not even the actor reference, when the artefact is purged during the description', async () => {
+    await seedFounder()
+    const id = await artefact({ slug: 'doc' })
+    await grantReference(id, 'grp-team', 'reader')
+    const first = bound('user-first')
+    const actor = await projectDelegatedActor(
+      db,
+      first,
+      confirmation(first, { administration: { global: true, scopes: [] } }),
+    )
+    if (!actor) throw new Error('Expected a projected actor')
+    const purge = application(team, () => db.prepare('DELETE FROM artefacts WHERE id = ?').bind(id).run())
+    const error = await refusal(
+      setDelegatedAudience(runtime, actor, purge.describer, 'doc', {
+        visibility: 'public',
+        internalAccess: 'editor',
+      }),
+    )
+    expect(error).toMatchObject({ code: 'not_found' })
+    expect(await db.prepare('SELECT count(*) AS n FROM members WHERE id = ?').bind(actor.id).first('n')).toBe(
+      0,
+    )
+    expect(await audits()).toEqual([])
+  })
+
+  it('refuses a write when the provider omits a descriptor', async () => {
+    const { manager, id } = await setup()
+    const { presentation } = await present(manager)
+    const query = actorQuery(bound('user-manager'))
+    const partial: GroupDescriber = {
+      describe: async (refs) =>
+        describedGroups(query, refs, {
+          status: 200,
+          body: {
+            ...query,
+            groups: refs.slice(1).map((ref) => ({ ref, discoverable: false, active: true })),
+          },
+        }),
+    }
+    const error = await refusedWithoutWrite(id, () =>
+      setDelegatedAudience(runtime, manager, partial, 'doc', {
+        visibility: 'public',
+        groups: [{ reference: 'grp-team', access: 'manager' }],
+        presentation,
+      }),
+    )
+    expect(error).toBeInstanceOf(GroupDescriptionError)
+    expect(error).toMatchObject({ outcome: 'unavailable' })
   })
 
   it.each([
@@ -357,13 +448,14 @@ describe('changing a delegated audience', () => {
     'writes nothing when a hidden grant is %s between the description and the commit',
     async (_, concurrently, reference, access) => {
       const { manager, id } = await setup()
-      const { hiddenConfirmation } = await present(manager)
+      const { presentation } = await present(manager)
       const concurrent = application(team, () => concurrently(id))
       const before = await documentRow(id)
       const error = await refusal(
         setDelegatedAudience(runtime, manager, concurrent.describer, 'doc', {
           internalAccess: 'none',
-          removeHidden: hiddenConfirmation ?? '',
+          removeHidden: true,
+          presentation,
         }),
       )
       expect(error).toMatchObject({ code: 'conflict', message: 'Artefact changed' })
@@ -393,6 +485,7 @@ describe('changing a delegated audience', () => {
     )
     expect(lost).toMatchObject({ code: 'forbidden' })
     expect(await documentRow(id)).toEqual(before)
+    expect(await audits()).toEqual([])
     await grantReference(id, 'grp-team', 'manager')
     const unavailable: GroupDescriber = { describe: async () => ({ outcome: 'unavailable' }) }
     const refused = await refusedWithoutWrite(id, () =>
@@ -451,12 +544,7 @@ describe('changing a delegated audience', () => {
     // At the cap, removing one visible grant and adding another fits.
     await change(admin, { groups: [...visible.slice(1), added] }, directory)
     expect(await grantRows(id)).toHaveLength(50)
-    const { hiddenConfirmation } = await present(admin, 'doc', directory)
-    const view = await change(
-      admin,
-      { groups: [...visible, added], removeHidden: hiddenConfirmation ?? '' },
-      directory,
-    )
+    const view = await change(admin, { groups: [...visible, added], removeHidden: true }, directory)
     expect(view.groups).toHaveLength(11)
     expect(await grantRows(id)).toHaveLength(11)
   })

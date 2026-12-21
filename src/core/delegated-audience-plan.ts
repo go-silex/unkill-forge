@@ -19,12 +19,14 @@ export type StoredGrant = {
   grantedAt: number
 }
 export type Descriptor = Extract<Description, { outcome: 'described' }>['groups'][number]
-export type Binding = { instance: string; actorId: string; artefactId: string }
+export type Binding = { identity: string; artefactId: string }
 export type RequestedChange = {
   // The complete list of visible grants to keep; omitted visible grants are removed. Hidden grants are
-  // never named here and stay unless `removeHidden` confirms them.
+  // never named here and stay unless `removeHidden` asks to remove all of them.
   groups?: { reference: string; access: ArtefactAccess }[]
-  removeHidden?: string
+  removeHidden?: true
+  // The `presentation` of the audience this change was decided on; required to change grants.
+  presentation?: string
 }
 export type Plan = {
   removed: string[]
@@ -49,10 +51,12 @@ export function classify(grants: StoredGrant[], described: Map<string, Descripto
   return { visible, hidden, summary }
 }
 
-// The confirmation of a collective removal is a MAC over the exact hidden grants presented for one
-// artefact to one actor (the attribution reference of the person, whom an agent represents). It names
-// no reference, so a caller can neither choose a subset nor learn what is hidden; a grant added,
-// replaced, removed or no longer hidden since the presentation makes it stale. Nothing is stored.
+// A presentation is a MAC over the grants shown for one artefact to one acting identity, each with what
+// makes it the same grant and whether it was shown or hidden. A grant change must carry it, so a
+// visible edit removes only grants the caller saw as visible, and a collective removal confirms
+// exactly the hidden grants presented. It names no reference: a caller can neither choose a subset nor
+// learn what is hidden. Any grant added, replaced, removed, shown or hidden since then makes it stale.
+// Nothing is stored.
 const encoder = new TextEncoder()
 const keys = new WeakMap<Config, Promise<CryptoKey>>()
 
@@ -71,27 +75,30 @@ function key(config: Config) {
   return value
 }
 
-function message({ instance, actorId, artefactId }: Binding, hidden: readonly StoredGrant[]) {
-  const grants = hidden.map((grant) => [
+type Classified = ReturnType<typeof classify>
+
+function message({ identity, artefactId }: Binding, { visible, hidden }: Classified) {
+  const tuple = (grant: StoredGrant) => [
     grant.reference,
     grant.affiliation,
     grant.access,
     grant.grantedBy,
     grant.grantedAt,
-  ])
-  return encoder.encode(JSON.stringify(['forge:hidden-grants:v1', instance, actorId, artefactId, grants]))
+  ]
+  const shown = visible.map(([grant]) => tuple(grant))
+  const payload = ['forge:delegated-audience:v1', identity, artefactId, shown, hidden.map(tuple)]
+  return encoder.encode(JSON.stringify(payload))
 }
 
-export async function hiddenConfirmation(config: Config, binding: Binding, hidden: readonly StoredGrant[]) {
-  if (!hidden.length) return null
-  const signature = await crypto.subtle.sign('HMAC', await key(config), message(binding, hidden))
+export async function presentation(config: Config, binding: Binding, classified: Classified) {
+  const signature = await crypto.subtle.sign('HMAC', await key(config), message(binding, classified))
   return base64url.encode(new Uint8Array(signature))
 }
 
-async function confirmsHidden(config: Config, binding: Binding, hidden: StoredGrant[], confirmation: string) {
-  if (!hidden.length || !/^[A-Za-z0-9_-]{43}$/.test(confirmation)) return false
-  const signature = base64url.decode(confirmation) as Uint8Array<ArrayBuffer>
-  return crypto.subtle.verify('HMAC', await key(config), signature, message(binding, hidden))
+async function presented(config: Config, binding: Binding, classified: Classified, token = '') {
+  if (!/^[A-Za-z0-9_-]{43}$/.test(token)) return false
+  const signature = base64url.decode(token) as Uint8Array<ArrayBuffer>
+  return crypto.subtle.verify('HMAC', await key(config), signature, message(binding, classified))
 }
 
 export async function plan(
@@ -99,12 +106,13 @@ export async function plan(
   binding: Binding,
   grants: StoredGrant[],
   described: Map<string, Descriptor>,
-  { groups: requested, removeHidden }: RequestedChange,
+  { groups: requested, removeHidden, presentation: token }: RequestedChange,
 ): Promise<Plan> {
-  const { visible, hidden } = classify(grants, described)
-  if (removeHidden !== undefined && !(await confirmsHidden(config, binding, hidden, removeHidden)))
-    throw new ArtefactError('conflict', 'The hidden grants changed. Review the audience again.')
-  const removed = removeHidden === undefined ? [] : hidden.map(({ reference }) => reference)
+  const classified = classify(grants, described)
+  const { visible, hidden } = classified
+  if ((requested !== undefined || removeHidden) && !(await presented(config, binding, classified, token)))
+    throw new ArtefactError('conflict', 'The audience changed. Review it again.')
+  const removed = removeHidden ? hidden.map(({ reference }) => reference) : []
   const writes: DelegatedGrant[] = []
   if (requested !== undefined) {
     const kept = new Set(requested.map(({ reference }) => reference))
