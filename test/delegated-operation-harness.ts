@@ -5,7 +5,7 @@ import { createOwnToken } from '../src/core/admin'
 import { hashSecret } from '../src/core/index'
 import { lookupAuditAction } from '../src/core/operation'
 import { oauthFetch } from '../src/manage/oauth'
-import { adminPages } from '../src/manage/ui/admin-pages'
+import { manageUi } from '../src/manage/ui'
 import { db, localMember, seedFounder } from './actor-projection-helpers'
 import { clientId, configuredEnv, manage, navigation, provider } from './http'
 
@@ -22,7 +22,12 @@ const source = {
 }
 export type Call = {
   path: string
-  body: Record<string, unknown> & { operation_id: string; actor: { subject: string }; describe?: string[] }
+  body: Record<string, unknown> & {
+    operation_id: string
+    actor: { subject: string }
+    describe?: string[]
+    search?: { text: string; limit: number; cursor?: string }
+  }
 }
 export type Answer = { status: number; body: unknown } | 'fail'
 const facts = (overrides: object = {}) => ({
@@ -55,6 +60,32 @@ export const confirm =
     }
     return { status: 200, body: { ...body, facts: facts(overrides) } }
   }
+// A synthetic application directory: an entry with a label is discoverable, one without is hidden, and
+// an unknown reference is hidden and inactive. A search page holds two groups, in directory order.
+export type DirectoryEntry = { label?: string; active?: boolean; affiliation?: 'internal' | 'external' }
+export const directory =
+  (overrides: object, entries: Record<string, DirectoryEntry>) =>
+  (call: Call): Answer => {
+    const { path, body } = call
+    if (!path.endsWith('/groups')) return confirm(overrides)(call)
+    const descriptor = (ref: string) => {
+      const { label, active = !!entries[ref], affiliation = 'internal' } = entries[ref] ?? {}
+      return label
+        ? { ref, discoverable: true, active, label, kind: 'team', affiliation }
+        : { ref, discoverable: false, active }
+    }
+    if (!body.search) return { status: 200, body: { ...body, groups: (body.describe ?? []).map(descriptor) } }
+    const { text, cursor = '0' } = body.search
+    const start = Number(cursor)
+    const found = Object.keys(entries).filter((ref) =>
+      entries[ref].label?.toLowerCase().includes(text.toLowerCase()),
+    )
+    const next_cursor = start + 2 < found.length ? String(start + 2) : null
+    return {
+      status: 200,
+      body: { ...body, groups: found.slice(start, start + 2).map(descriptor), next_cursor },
+    }
+  }
 // `during` runs while a call is in flight, before the application answers it.
 export const application: {
   calls: Call[]
@@ -74,6 +105,8 @@ const channel = {
     return new Response(JSON.stringify(reply.body), { status: reply.status })
   },
 }
+export const groupQueries = () =>
+  application.calls.filter(({ path }) => path === '/forge-authority/v1/groups')
 export const lookups = () => application.calls.filter(({ path }) => path === '/forge-authority/v1/actor')
 
 const environment = configuredEnv({
@@ -117,11 +150,11 @@ export async function signedIn(id: string, subject: string) {
   return { cookie: `__Host-forge-session=${cookie}` }
 }
 
-export function visit(session: { cookie: string }, path: string, init: RequestInit = {}) {
-  return adminPages.request(
+export function visit(session: { cookie: string }, path: string, init: RequestInit = {}, target = runtime) {
+  return manageUi.request(
     new Request(new URL(path, manage), { ...init, headers: { ...navigation, ...session, ...init.headers } }),
     undefined,
-    runtime,
+    target,
   )
 }
 

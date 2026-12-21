@@ -6,6 +6,7 @@ import {
   application,
   audits,
   confirm,
+  groupQueries,
   lookups,
   mcp,
   runtime,
@@ -79,10 +80,10 @@ describe('delegated document reads', () => {
       title,
       access: 'manager',
       hasNotes: true,
-      audience: { internalAccess: 'none' },
+      // A Manager also sees the application groups they may edit (#354), never the local grant.
+      audience: { internalAccess: 'none', groups: [{ reference: 'grp-7', access: 'manager' }] },
     })
     expect(head.value).not.toHaveProperty('shareLinks')
-    expect(head.value.audience).not.toHaveProperty('groups')
     expect(
       await toolResult(await mcp(bearer, 'read_file', { slug: 'granted', path: 'index.html' })),
     ).toMatchObject({
@@ -101,7 +102,8 @@ describe('delegated document reads', () => {
       isError: true,
       value: { error: 'not_found' },
     })
-    expect(application.calls.every(({ path }) => path === '/forge-authority/v1/actor')).toBe(true)
+    // Only the Manager's detail describes groups, once.
+    expect(groupQueries()).toHaveLength(1)
     expect(lookups()).toHaveLength(5)
     expect(await outcomes()).toEqual([
       ['mcp.get_artefact', 'allowed'],
@@ -120,10 +122,11 @@ describe('delegated document reads', () => {
     expect(page.status).toBe(200)
     const html = await page.text()
     expect(html).toContain(title)
-    // Only controls backed by delegated operations show (#353): tags, rename and deletion.
+    // Only controls backed by delegated operations show (#353, #354).
     expect(html).toContain('Advanced settings')
     expect(html).toContain('value="rename"')
-    expect(html).not.toContain('value="access"')
+    expect(html).toContain('value="access"')
+    expect(html).not.toContain('grantSnapshot')
     expect(html).not.toContain('Restore revision')
     expect(html).not.toContain('Create share link')
     expect(html).not.toContain('forge-detail__preview')

@@ -4,6 +4,7 @@ import { maxGroupGrants } from '../../core/artefact-grants'
 import { groupSlug } from '../../core/groups'
 import { artefactPath } from '../../core/read-path'
 import { maxShareLabelLength } from './artefact-settings'
+import { delegatedAccess } from './delegated-access-form'
 
 // The forms of the Manage document detail.
 export const id = z.uuid()
@@ -39,6 +40,9 @@ const confirmedCount = z
   .transform(Number)
   .pipe(z.int().nonnegative())
 const transferFields = { artefactId: id, expectedOwnerId: id, newOwnerId: id }
+const tagsForm = z.strictObject({ action: z.literal('tags'), tags: z.string(), artefactId: id })
+const renameForm = z.strictObject({ action: z.literal('rename'), slug, artefactId: id })
+const deleteForm = z.strictObject({ action: z.literal('delete'), artefactId: id })
 export const artefactAction = z.discriminatedUnion('action', [
   z
     .strictObject({
@@ -61,7 +65,7 @@ export const artefactAction = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('revoke-all'), artefactId: id, confirmedCount }),
   z.strictObject({ action: z.literal('transfer'), ...transferFields }),
   z.strictObject({ action: z.literal('restore-revision'), revision, artefactId: id }),
-  z.strictObject({ action: z.literal('tags'), tags: z.string(), artefactId: id }),
+  tagsForm,
   z.strictObject({
     action: z.literal('create-share'),
     artefactId: id,
@@ -69,9 +73,14 @@ export const artefactAction = z.discriminatedUnion('action', [
     key: z.string().optional(),
   }),
   z.strictObject({ action: z.literal('revoke-share'), id, artefactId: id }),
-  z.strictObject({ action: z.literal('rename'), slug, artefactId: id }),
-  z.strictObject({ action: z.literal('delete'), artefactId: id }),
+  renameForm,
+  deleteForm,
 ])
-// The detail actions that run on the operation's facts (#353). Delegated, any other form, such as
-// one saved from a standalone page, is refused before a lookup.
-export const settingsActions: Record<string, true> = { tags: true, rename: true, delete: true }
+// The forms delegated mode serves, each on its operation's facts (#353, #354). Any other form, such as
+// one saved from a standalone page, is malformed and refused before a lookup.
+export const delegatedAction = z.discriminatedUnion('action', [
+  delegatedAccess,
+  tagsForm,
+  renameForm,
+  deleteForm,
+])

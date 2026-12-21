@@ -3,6 +3,7 @@ import type { Config } from '../../config'
 import type { ArtefactGroupOption } from '../../core/artefact-group-options'
 import type { RevisionSummary } from '../../core/artefact-queries'
 import type { ArtefactDetails, EligibleOwner } from '../../core/artefacts'
+import type { OfferedAudience } from '../../core/delegated-audience'
 import { encodeFilePath } from '../../core/revision-entry'
 import { time } from '../../dates'
 import { type AdminTranslate, type DetailLabels, messages } from '../../i18n'
@@ -12,6 +13,7 @@ import { artefactLabels } from './artefact-labels'
 import { OwnerTransfer } from './artefact-owners'
 import { AccessSettings, ManagerSettings, ShareLinks, TagSettings } from './artefact-settings'
 import { CopyField } from './copy'
+import { DelegatedAccess } from './delegated-access'
 import { groupKindLabel } from './group-labels'
 import { Action, AudienceBadges, Badge, Table } from './page'
 
@@ -21,12 +23,14 @@ type DetailProps = {
   path: string
   t: AdminTranslate
   groupOptions: ArtefactGroupOption[]
-  // Delegated, only controls backed by operations on its facts show: tags, rename and deletion (#353).
+  // Delegated, only controls backed by operations on its facts show (#353, #354).
   delegated?: boolean
+  // The audience a delegated Manager may edit.
+  audience?: OfferedAudience
 }
 
 function EffectiveAudience(props: DetailProps) {
-  const { config, artefact, delegated } = props
+  const { config, artefact, delegated, audience } = props
   const { detail: labels } = messages(config)
   const copy = artefactLabels(config)
   const grants = (
@@ -63,6 +67,7 @@ function EffectiveAudience(props: DetailProps) {
           </details>
         ))}
       {!delegated && <AccessSettings {...props} />}
+      {audience && <DelegatedAccess {...props} audience={audience} />}
     </section>
   )
 }
@@ -171,6 +176,7 @@ export function ArtefactDetail({
   customKeys,
   groupOptions,
   delegated,
+  audience: grantable,
 }: DetailProps & {
   // The cover's address, as the page's decision issued it.
   preview?: string
@@ -277,7 +283,7 @@ export function ArtefactDetail({
         )}
       </div>
       <div class="forge-detail__overview">
-        <EffectiveAudience {...settings} delegated={delegated} />
+        <EffectiveAudience {...settings} delegated={delegated} audience={grantable} />
         <section class="forge-panel-card">
           <h2>{labels.canonicalAddress}</h2>
           <p>{artefact.visibility === 'public' ? labels.canonicalPublic : labels.canonicalRestricted}</p>

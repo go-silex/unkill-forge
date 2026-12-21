@@ -302,6 +302,8 @@ describe('an MCP tool call is one operation', () => {
       'set_artefact_tags',
       'rename_artefact',
       'delete_artefact',
+      'set_audience',
+      'list_groups',
     ])
     expect(await toolResult(await mcp(bearer, 'whoami'))).toMatchObject({ isError: true })
     expect(application.calls).toEqual([])

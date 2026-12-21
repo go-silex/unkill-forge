@@ -100,7 +100,10 @@ export async function prepareMcpRequest(request: Request, config: Runtime['confi
 
   const server = new Server(
     { name: config.name, version: '0.0.0' },
-    { capabilities: { tools: {} }, instructions: mcpInstructions(config.shortOrigin !== undefined) },
+    {
+      capabilities: { tools: {} },
+      instructions: mcpInstructions(config.shortOrigin !== undefined, config.authority.mode === 'delegated'),
+    },
   )
   return { server, parsedBody }
 }

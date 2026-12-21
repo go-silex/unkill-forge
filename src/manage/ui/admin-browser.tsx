@@ -161,9 +161,15 @@ export async function readAction<S extends z.ZodType>(
   c: UiContext,
   t: AdminTranslate,
   schema: S,
+  repeatedField?: string,
+  limit?: number,
 ): Promise<z.output<S> | Response> {
-  const form = await readForm(c.req.raw)
-  const parsed = form && schema.safeParse(Object.fromEntries(form))
+  const form = await readForm(c.req.raw, repeatedField, limit)
+  const fields: Record<string, unknown> | null = form && Object.fromEntries(form)
+  // Every value of the repeated field, only when the form names it.
+  if (form && fields && repeatedField && form.has(repeatedField))
+    fields[repeatedField] = form.getAll(repeatedField)
+  const parsed = fields && schema.safeParse(fields)
   if (!parsed?.success) return manageError(c.env.config, 400, t('malformed'), { home: '/artefacts' })
   return parsed.data
 }

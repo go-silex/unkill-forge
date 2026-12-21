@@ -25,14 +25,18 @@ export async function readBoundedBody(
 
 export const formBodyLimit = 32 * 1024
 
-export async function readForm(request: Request, repeatedField?: string): Promise<URLSearchParams | null> {
+export async function readForm(
+  request: Request,
+  repeatedField?: string,
+  limit = formBodyLimit,
+): Promise<URLSearchParams | null> {
   if (
     request.body &&
     request.headers.get('Content-Type')?.split(';', 1)[0].trim().toLowerCase() !==
       'application/x-www-form-urlencoded'
   )
     return null
-  const bytes = await readBoundedBody(request, formBodyLimit)
+  const bytes = await readBoundedBody(request, limit)
   if (bytes === null) return null
   const form = new URLSearchParams(new TextDecoder().decode(bytes))
   const seen = new Set<string>()

@@ -6,6 +6,7 @@ import { redirectBatchLimit, setAudience, setRedirects } from '../../core/artefa
 import { McpCredentialRevoked } from '../../core/mcp-authority'
 import type { OperationCaller } from '../../core/operation'
 import { maxRedirectPrefix } from '../../core/read-path'
+import { delegatedAudienceTools } from './audience'
 import { listArtefactsTool, listGroupsTool } from './catalogue'
 import { commentTools } from './comments'
 import { notesTools } from './notes'
@@ -53,7 +54,8 @@ export async function handleMcp(
   return serveMcp(request, prepared)
 }
 
-// Tools whose every call is one operation, in both modes.
+// The tools of delegated mode: every call is one operation. Standalone shares all but the audience
+// tools, whose references and presentations only an application's groups have.
 function operationTools(runtime: Runtime, caller: McpCaller, ctx: ExecutionContext) {
   return [
     listArtefactsTool(runtime, caller, cursor, tag),
@@ -61,6 +63,7 @@ function operationTools(runtime: Runtime, caller: McpCaller, ctx: ExecutionConte
     ...revisionTools(runtime, caller, ctx),
     ...notesTools(runtime, caller, ctx),
     ...settingsTools(runtime, caller),
+    ...delegatedAudienceTools(runtime, caller),
   ]
 }
 

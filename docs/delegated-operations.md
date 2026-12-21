@@ -69,8 +69,8 @@ inactive group selects nothing, so a filter never tells which documents carry it
   The reading room's comment and notes endpoints make one lookup per request. Public and share-link
   delivery stay independent.
 - Delegated, the Manage document detail shows only controls backed by operations on its facts:
-  tags, rename and deletion. It shows no local grants, access form, share links, revision restore
-  or owner transfer; the audience and links belong to #332, owner transfer to #311.
+  tags, rename, deletion and, for a Manager, the access form below. It shows no local grants, share
+  links, revision restore or owner transfer; links belong to #332, owner transfer to #311.
 
 ## Document settings and favourites
 
@@ -89,8 +89,7 @@ Each of these is one operation, from the MCP tool call or from the submitted Man
 - **Favourites** (`POST /artefacts`) belong to the actor's attribution reference. Saving checks
   readability with the facts in the same transaction; an unreadable document aborts it.
 - **Forms.** The form is read and validated before the lookup, so a malformed form, or one for an
-  action that delegated mode does not serve yet (such as the combined access form of the audience
-  slice), is refused with 400 and makes no lookup. A form rendered for a document whose slug now
+  action that delegated mode does not serve yet (such as creating a share link), is refused with 400 and makes no lookup. A form rendered for a document whose slug now
   names another one is refused as a conflict and changes neither. A form submitted after the
   application withdrew the access, on the same session, is refused by the new lookup. Delegated,
   every statement of a submitted form runs behind the session's credential guard, like MCP writes:
@@ -100,8 +99,34 @@ Each of these is one operation, from the MCP tool call or from the submitted Man
   operation: an unavailable lookup there answers 503 for a reload, never a request to submit
   the form again.
 
-The combined Manage access form (visibility, internal access and groups) stays one atomic write in
-the audience slice; it is not split into these operations.
+## Audience and group selection
+
+[`delegated-audience.ts`](../src/core/delegated-audience.ts) alone reads and changes a delegated
+audience ([spec §6](spec.md#6-access-model)). Three kinds of operation use it
+(go-silex/unkill-forge#354):
+
+- **Reading.** A Manager's document detail (Manage) and `get_artefact` (MCP) describe the stored
+  groups once and return the visible grants, the count of hidden ones and the presentation. When
+  the application cannot confirm the groups, the whole operation is unavailable. Nobody else
+  triggers a group query.
+- **Changing.** The Manage access form and MCP `set_audience` change visibility, internal access and
+  grants in one guarded batch, after one description of the stored and requested groups. Omitted MCP
+  values stay unchanged. In the form, visibility and internal access are submitted only when the
+  Manager picks another value, so an old form never restores what someone else changed; a form whose
+  grants are no longer the ones shown is refused as a conflict. Each visible grant is submitted with
+  its choice: one that is neither kept nor explicitly removed refuses the save. Hidden grants go only with
+  the collective checkbox or `removeHiddenGroups`, against the presentation that counted them.
+- **Finding groups.** MCP `list_groups` and the read-only Manage `/groups` page make one search each;
+  every page of results is a new operation. A group chosen there, one at a time, returns to the
+  document's form in the page address. That address is no authorization: the form's page describes the choice with the
+  stored groups, offers it only when it is discoverable and active, and preselects no level. A choice
+  that cannot be offered gets one message, whether the group is hidden, archived, unknown or already
+  holds a hidden grant.
+
+After a save, the operation's own facts choose the next page: the document, or the catalogue when the
+actor removed their own last access. That page is a new operation. If the acknowledgement of a write
+is lost, Forge neither retries nor reports success; the reloaded page shows the current
+audience.
 
 ## Covers on delegated pages
 
@@ -157,11 +182,11 @@ the read origin treats every visitor as anonymous.
 | Revision notes: MCP `get_notes`, `edit_notes`, presenter notes `GET /view/:slug/notes`                                                                  | Read and write speaker notes                                                          | Grant, token, session                      | One per call or request                                                | `revision-notes.ts`                                               | **#336, served**                                                                      |
 | Ordinary reads: MCP `get_artefact`, `read_file`, `list_revisions`; Manage `GET /artefacts/:slug`                                                        | Head, files, revisions, detail                                                        | Grant, token, session                      | One per call or page                                                   | `artefact-queries.ts`, `artefact-head.ts`, `artefacts.ts`         | **#336, served**                                                                      |
 | Comments: MCP comment tools, reading-room comment endpoint                                                                                              | List, add, reply, edit, set status, delete                                            | Grant, token, session                      | One per call or request; long-lived rooms check again on every request | `comments.ts`, `comment-writes.ts`, `comment-rows.ts`             | **#336, served**                                                                      |
-| Audience: MCP `set_audience`; Manage `POST /artefacts/:slug` combined access form                                                                       | Visibility with internal access and grants, as one write                              | Grant, token, session                      | One per call or saved form                                             | `artefact-audience.ts`, `delegated-audience.ts`                   | #332 (external sharing rule: #302)                                                    |
+| Audience: MCP `set_audience`; Manage `POST /artefacts/:slug` combined access form                                                                       | Visibility with internal access and grants, as one write                              | Grant, token, session                      | One per call or saved form                                             | `artefact-audience.ts`, `delegated-audience.ts`                   | **#354, served** (external sharing rule: #302)                                        |
 | Share links: MCP share-link tools; Manage share-link copy and visits                                                                                    | Create, revoke, list, statistics                                                      | Grant, token, session                      | One per call or page                                                   | `share-management.ts`, `share-link-stats.ts`                      | #332 (#302)                                                                           |
 | Short links: MCP short-link tools; Manage `/links`                                                                                                      | Create, update, delete, list                                                          | Grant, token, session                      | One per call or page                                                   | `short-links.ts`, `short-targets.ts`, `short-link-access.ts`      | #332 (#302)                                                                           |
 | Redirects: MCP `set_redirects`; Manage `/admin/redirects`                                                                                               | Administrator redirects                                                               | Grant, token, session                      | One per call or page                                                   | `artefacts.ts`                                                    | #332                                                                                  |
-| MCP `list_groups`, Manage `/groups`                                                                                                                     | Group discovery and management                                                        | Grant, token, session                      | One per call or page; discovery through the group query                | `groups.ts`                                                       | #332 (local group administration: #311)                                               |
+| MCP `list_groups`, Manage `/groups`                                                                                                                     | Group discovery and management                                                        | Grant, token, session                      | One per call or page; discovery through the group query                | `group-query.ts`; standalone `groups.ts`                          | **#354, served**: read-only discovery (local group administration: #311)              |
 | Opening: reading room `GET /view/:slug`, private read-origin documents, framed resources, read handoff                                                  | Open a private artefact and its resources at one revision                             | Session (read cookie)                      | One per opening, bound to the revision                                 | `artefact-delivery.ts`, `read/`                                   | #310; until then a read session, even one issued under standalone, reads as anonymous |
 | Local administration: approvals, `/admin/members`, `/admin/bots`, `/admin/owners`, `/admin/deleted`, `/connect`, `/tokens`, MCP `whoami`                | Admission, roles, robots, tokens, transfers, recovery                                 | Session, grant, token                      | None: removed from delegated mode                                      | `admin.ts`, `admission.ts`, `member-change.ts`, `purge.ts`        | #311                                                                                  |
 | OAuth consent `/authorize`, token `/token`                                                                                                              | Grant a connection, refresh                                                           | Session, client                            | Credential lifecycle, no lookup                                        | `manage/oauth/`                                                   | Consent page: #311; refresh keeps credential checks only                              |
