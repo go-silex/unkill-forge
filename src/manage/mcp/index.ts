@@ -63,6 +63,7 @@ function operationTools(runtime: Runtime, caller: McpCaller, ctx: ExecutionConte
     ...revisionTools(runtime, caller, ctx),
     ...notesTools(runtime, caller, ctx),
     ...settingsTools(runtime, caller),
+    ...shareLinkTools(runtime, caller),
     ...delegatedAudienceTools(runtime, caller),
   ]
 }
@@ -110,7 +111,7 @@ function memberTools(
       },
     ),
     tagsTool,
-    ...shareLinkTools(runtime, member),
+    ...shareLinkTools(runtime, caller),
     renameTool,
     deleteTool,
     tool(

@@ -1,4 +1,5 @@
 import type { BrowserSession } from '../../core'
+import type { Actor } from '../../core/actor-projection'
 import { hasPendingMembers, isAdmin } from '../../core/admin'
 import { hasManagedGroups } from '../../core/groups'
 import { takeUiFlash } from '../../core/ui-flash'
@@ -33,6 +34,7 @@ export async function navigationFlash(
   session: BrowserSession,
   artefactId?: string,
   groupId?: string,
+  actor?: Actor,
 ) {
   const request = c.req.raw
   if (
@@ -57,5 +59,6 @@ export async function navigationFlash(
     query.length ? `${pathname}?${query.join('&')}` : pathname,
     artefactId,
     groupId,
+    actor,
   )
 }

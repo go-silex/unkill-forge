@@ -27,7 +27,6 @@ import { messages } from '../../i18n'
 import { manageError } from '../access'
 import {
   type ActionResult,
-  artefactBrowser,
   nextPage,
   operationBrowser,
   readAction,
@@ -67,7 +66,7 @@ export function registerArtefactPages(app: Hono<{ Bindings: Runtime }>) {
     operationBrowser(
       'manage.artefact',
       'member',
-      async (c, session, operation, t) => {
+      async (c, session, operation, t, runtime) => {
         const actor = operation.actor
         const delegated = isDelegated(actor)
         const slugValue = slug.safeParse(c.req.param('slug'))
@@ -79,14 +78,14 @@ export function registerArtefactPages(app: Hono<{ Bindings: Runtime }>) {
         const add = delegated ? c.req.query('add') : undefined
         const chosen = add === undefined ? undefined : reference.safeParse(add)
         if (chosen && !chosen.success) throw new ArtefactError('invalid_input', 'Invalid group choice')
-        const { artefact, audience } = await artefactView(c.env, operation, currentSlug, {
+        const { artefact, audience } = await artefactView(runtime, operation, currentSlug, {
           cursor: fileCursor,
           choice: chosen?.data,
         })
         const query = ownerQuery(c.req.query('ownerQuery'))
         const [history, previews, eligible, groupOptions] = await Promise.all([
-          listRevisions(c.env, actor, currentSlug, revisionCursor, artefact.id),
-          pagePreviews(c.env, session, operation, [artefact]),
+          listRevisions(runtime, actor, currentSlug, revisionCursor, artefact.id),
+          pagePreviews(runtime, session, operation, [artefact]),
           !delegated && artefact.canTransfer
             ? listEligibleOwners(c.env, actor, currentSlug, artefact.id, query)
             : undefined,
@@ -113,7 +112,7 @@ export function registerArtefactPages(app: Hono<{ Bindings: Runtime }>) {
             revisionsNext={nextPage(path, history.nextCursor, t('nextRevisions'), pageParams, 'revisions')}
             eligibleOwners={eligible?.owners}
             groupOptions={groupOptions}
-            customKeys={delegated ? false : actor.role === 'admin'}
+            customKeys={delegated ? actor.delegated.admin : actor.role === 'admin'}
           />,
           {
             flashArtefactId: artefact.id,
@@ -134,7 +133,7 @@ export function registerArtefactPages(app: Hono<{ Bindings: Runtime }>) {
 
   app.post(
     '/artefacts/:slug/share-links/:id/copy',
-    artefactBrowser(async (c, _session, actor, t) => {
+    sessionOperation(async (c, _session, t, run) => {
       const currentSlug = slug.safeParse(c.req.param('slug'))
       const shareId = id.safeParse(c.req.param('id'))
       if (!currentSlug.success || !shareId.success)
@@ -142,8 +141,12 @@ export function registerArtefactPages(app: Hono<{ Bindings: Runtime }>) {
       const form = await readForm(c.req.raw)
       const parsed = form && shareCopyFields.safeParse(Object.fromEntries(form))
       if (!parsed?.success) return manageError(c.env.config, 400, t('malformed'), { home: cataloguePath })
-      return c.json(await getShareLink(c.env, actor, shareId.data, currentSlug.data, parsed.data.artefactId))
-    }),
+      return c.json(
+        await run('manage.copy_share_link', ({ actor }, runtime) =>
+          getShareLink(runtime, actor, shareId.data, currentSlug.data, parsed.data.artefactId),
+        ),
+      )
+    }, true),
   )
 
   app.post(
@@ -181,6 +184,34 @@ export function registerArtefactPages(app: Hono<{ Bindings: Runtime }>) {
                 case 'delete':
                   await deleteArtefact(runtime, operationActor, currentSlug, input.artefactId)
                   return { message: 'artefactDeleted', path: cataloguePath, actor: operationActor }
+                case 'create-share': {
+                  const { artefactId } = input
+                  const { id, url } = await createShareLink(
+                    runtime,
+                    operationActor,
+                    { slug: currentSlug, label: input.label || undefined, key: input.key || undefined },
+                    artefactId,
+                  )
+                  return isDelegated(operationActor)
+                    ? {
+                        message: 'shareCreated',
+                        link: { id, identity: operationActor.delegated.identity },
+                        actor: operationActor,
+                      }
+                    : { message: 'shareCreated', secret: url, artefactId }
+                }
+                case 'revoke-share':
+                  await revokeShareLink(runtime, operationActor, input.id, currentSlug, input.artefactId)
+                  return { message: 'shareRevoked', actor: operationActor }
+                case 'revoke-all':
+                  await revokeAllShareLinks(
+                    runtime,
+                    operationActor,
+                    currentSlug,
+                    input.artefactId,
+                    input.confirmedCount,
+                  )
+                  return { notice: copy.revokedAll, actor: operationActor }
                 case 'delegated-access': {
                   const { change, artefactId } = input
                   if (!isDelegated(operationActor))
@@ -217,9 +248,6 @@ export function registerArtefactPages(app: Hono<{ Bindings: Runtime }>) {
                       : await afterAccessChange(c.env, actor, currentSlug, input.artefactId)
                   return { message: 'accessSaved', path }
                 }
-                case 'revoke-all':
-                  await revokeAllShareLinks(c.env, actor, currentSlug, input.artefactId, input.confirmedCount)
-                  return { notice: copy.revokedAll }
                 case 'transfer':
                   await transferArtefact(
                     c.env,
@@ -243,18 +271,6 @@ export function registerArtefactPages(app: Hono<{ Bindings: Runtime }>) {
                     input.artefactId,
                   )
                   return { message: 'revisionRestored' }
-                case 'create-share': {
-                  const share = await createShareLink(
-                    c.env,
-                    actor,
-                    { slug: currentSlug, label: input.label || undefined, key: input.key || undefined },
-                    input.artefactId,
-                  )
-                  return { message: 'shareCreated', secret: share.url, artefactId: input.artefactId }
-                }
-                case 'revoke-share':
-                  await revokeShareLink(c.env, actor, input.id, currentSlug, input.artefactId)
-                  return { message: 'shareRevoked' }
               }
             },
           ),

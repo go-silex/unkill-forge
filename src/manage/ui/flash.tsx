@@ -1,11 +1,13 @@
 import type { BrowserSession } from '../../core'
 import type { Actor } from '../../core/actor-projection'
-import { putUiFlash } from '../../core/ui-flash'
+import { type DelegatedLinkNotice, putUiFlash } from '../../core/ui-flash'
 import { messages } from '../../i18n'
 import { Notice, page, pageLink, type UiContext } from './page'
 
 type FlashOptions = {
   secret?: string
+  // Delegated, a new share link, whose URL the next page reveals on its own facts.
+  link?: DelegatedLinkNotice
   artefactId?: string
   groupId?: string
   // The action committed. A refused one changed nothing, so a failed notice keeps the 503 for a retry.
@@ -21,13 +23,13 @@ export async function flash(
   session: BrowserSession,
   location: string,
   message: string,
-  { secret, artefactId, groupId, recorded = false, list, actor }: FlashOptions = {},
+  { secret, link, artefactId, groupId, recorded = false, list, actor }: FlashOptions = {},
 ) {
   const { pathname, search, hash } = new URL(location, c.env.config.manageOrigin)
   const path = pathname + search
   let id: string
   try {
-    id = await putUiFlash(c.env, session, path, message, secret, artefactId, groupId)
+    id = await putUiFlash(c.env, session, path, message, secret, artefactId, groupId, link)
   } catch (error) {
     if (!recorded) throw error
     // Report the committed action instead of a 503 that invites repeating it; never show its secret here.

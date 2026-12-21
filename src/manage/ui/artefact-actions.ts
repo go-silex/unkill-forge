@@ -43,6 +43,14 @@ const transferFields = { artefactId: id, expectedOwnerId: id, newOwnerId: id }
 const tagsForm = z.strictObject({ action: z.literal('tags'), tags: z.string(), artefactId: id })
 const renameForm = z.strictObject({ action: z.literal('rename'), slug, artefactId: id })
 const deleteForm = z.strictObject({ action: z.literal('delete'), artefactId: id })
+const createShareForm = z.strictObject({
+  action: z.literal('create-share'),
+  artefactId: id,
+  label: z.string().trim().max(maxShareLabelLength).optional(),
+  key: z.string().optional(),
+})
+const revokeShareForm = z.strictObject({ action: z.literal('revoke-share'), id, artefactId: id })
+const revokeAllForm = z.strictObject({ action: z.literal('revoke-all'), artefactId: id, confirmedCount })
 export const artefactAction = z.discriminatedUnion('action', [
   z
     .strictObject({
@@ -62,25 +70,23 @@ export const artefactAction = z.discriminatedUnion('action', [
         (!removeGroup || (groups !== undefined && grantSnapshot !== undefined)) &&
         (!groupChoice || (groups !== undefined && grantSnapshot !== undefined && groupAccess !== undefined)),
     ),
-  z.strictObject({ action: z.literal('revoke-all'), artefactId: id, confirmedCount }),
+  revokeAllForm,
   z.strictObject({ action: z.literal('transfer'), ...transferFields }),
   z.strictObject({ action: z.literal('restore-revision'), revision, artefactId: id }),
   tagsForm,
-  z.strictObject({
-    action: z.literal('create-share'),
-    artefactId: id,
-    label: z.string().trim().max(maxShareLabelLength).optional(),
-    key: z.string().optional(),
-  }),
-  z.strictObject({ action: z.literal('revoke-share'), id, artefactId: id }),
+  createShareForm,
+  revokeShareForm,
   renameForm,
   deleteForm,
 ])
-// The forms delegated mode serves, each on its operation's facts (#353, #354). Any other form, such as
+// The forms delegated mode serves, each on its operation's facts (#353, #354, #355). Any other form, such as
 // one saved from a standalone page, is malformed and refused before a lookup.
 export const delegatedAction = z.discriminatedUnion('action', [
   delegatedAccess,
   tagsForm,
   renameForm,
   deleteForm,
+  createShareForm,
+  revokeShareForm,
+  revokeAllForm,
 ])

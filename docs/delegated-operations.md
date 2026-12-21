@@ -29,7 +29,9 @@ the credential), `refused` (identity mismatch), `unavailable`, or `confirmed`, e
 then deny, such as an inactive status. The outcome is the operation's own result: `allowed`,
 `denied` (the facts or the document policy refused it, including a slug answered as unavailable
 because the caller cannot see its artefact), `unavailable`, or `failed` (it ended after the decision
-for another reason, such as invalid input or a revision conflict). The entry bypasses the MCP
+for another reason, such as invalid input or a revision conflict). If the entry of a completed
+operation cannot be stored, Forge logs its operation ID and still returns the result: a committed write
+is never reported as a failure to repeat. The entry bypasses the MCP
 credential guard: a credential revoked after the operation's writes committed neither loses the
 entry nor turns the committed write into a refusal.
 
@@ -69,8 +71,8 @@ inactive group selects nothing, so a filter never tells which documents carry it
   The reading room's comment and notes endpoints make one lookup per request. Public and share-link
   delivery stay independent.
 - Delegated, the Manage document detail shows only controls backed by operations on its facts:
-  tags, rename, deletion and, for a Manager, the access form below. It shows no local grants, share
-  links, revision restore or owner transfer; links belong to #332, owner transfer to #311.
+  tags, rename, deletion and, for a Manager, the access form and the share links below. It shows no
+  local grants, revision restore or owner transfer; owner transfer belongs to #311.
 
 ## Document settings and favourites
 
@@ -89,13 +91,14 @@ Each of these is one operation, from the MCP tool call or from the submitted Man
 - **Favourites** (`POST /artefacts`) belong to the actor's attribution reference. Saving checks
   readability with the facts in the same transaction; an unreadable document aborts it.
 - **Forms.** The form is read and validated before the lookup, so a malformed form, or one for an
-  action that delegated mode does not serve yet (such as creating a share link), is refused with 400 and makes no lookup. A form rendered for a document whose slug now
-  names another one is refused as a conflict and changes neither. A form submitted after the
+  action that delegated mode does not serve yet (such as transferring ownership), is refused with 400
+  and makes no lookup. A form rendered for a document whose slug now names another one is refused as a conflict and changes neither. A form submitted after the
   application withdrew the access, on the same session, is refused by the new lookup. Delegated,
   every statement of a submitted form runs behind the session's credential guard, like MCP writes:
   a session ended or revoked during the lookup commits nothing.
 - **Notices.** Delegated, the notice after an action binds only the live session, without local
-  status, role or affiliation, and never carries a secret. The page that shows it is a new
+  status, role or affiliation, and never stores a secret. That of a new share link has the further
+  conditions described [below](#share-links). The page that shows it is a new
   operation: an unavailable lookup there answers 503 for a reload, never a request to submit
   the form again.
 
@@ -127,6 +130,39 @@ After a save, the operation's own facts choose the next page: the document, or t
 actor removed their own last access. That page is a new operation. If the acknowledgement of a write
 is lost, Forge neither retries nor reports success; the reloaded page shows the current
 audience.
+
+## Share links
+
+[`share-management.ts`](../src/core/share-management.ts) alone creates, lists, reveals and revokes
+share links, and [`share-link-stats.ts`](../src/core/share-link-stats.ts) reads their visits
+(go-silex/unkill-forge#355). Every operation requires Manager access under its own facts:
+
+- **Operations.** Each MCP call, submitted form, copy request and statistics page makes one lookup,
+  and none makes a group query. A Manager's document detail and `get_artefact` list the links, without
+  keys, on the lookup of that page or call. In delegated mode, nobody else sees the links or their
+  number there.
+- **Target.** A call that names a slug targets the document the slug named on arrival. A call that
+  carries only a link ID targets that link's document, whatever its current slug: a link never moves to
+  another document. Forms and copy requests carry the document ID, and the link must belong to it.
+- **Writes.** The guarded write checks the document ID, slug when given, liveness, Manager rank and the
+  active link or links again, with the same facts. A refusal aborts the batch: no link, revocation,
+  audit entry or attribution reference is written. **Revoke all** also compares the confirmed number
+  with the current one in the write itself; the notice of a stale number does not repeat it. Only an
+  administrator in the facts may supply a key.
+- **One delivery of a new URL.** MCP returns it once, in the result. Manage redirects after the
+  creation, so a reload never creates a second link. The notice names the link, not its URL, and is bound
+  to the session, address, document, acting identity and instance. The detail page that shows it is a
+  new operation: one statement takes the notice and reads the sealed URL, only while the session is live,
+  the link is active and its own facts give Manager access. Otherwise the notice waits, for at most two minutes. A missed notice loses
+  nothing: a Manager can copy the link.
+- **Refusals.** Without Manager access, a call with a link ID answers `not_found`, whether the link is
+  active, revoked or unknown.
+- **Ended sessions.** The page reads of a document's detail and of the statistics run behind the
+  session's credential guard, like writes: a session revoked during the lookup reads nothing.
+- **Audit.** Lookup entries never name a link, label, key, URL or document. The `share.create`,
+  `share.revoke` and `share.revoke_all` entries hold only the link ID or the count.
+- **Delivery by key** stays anonymous, public documents included: no lookup, and no effect from a
+  withdrawal until the link is revoked.
 
 ## Covers on delegated pages
 
@@ -183,7 +219,7 @@ the read origin treats every visitor as anonymous.
 | Ordinary reads: MCP `get_artefact`, `read_file`, `list_revisions`; Manage `GET /artefacts/:slug`                                                        | Head, files, revisions, detail                                                        | Grant, token, session                      | One per call or page                                                   | `artefact-queries.ts`, `artefact-head.ts`, `artefacts.ts`         | **#336, served**                                                                      |
 | Comments: MCP comment tools, reading-room comment endpoint                                                                                              | List, add, reply, edit, set status, delete                                            | Grant, token, session                      | One per call or request; long-lived rooms check again on every request | `comments.ts`, `comment-writes.ts`, `comment-rows.ts`             | **#336, served**                                                                      |
 | Audience: MCP `set_audience`; Manage `POST /artefacts/:slug` combined access form                                                                       | Visibility with internal access and grants, as one write                              | Grant, token, session                      | One per call or saved form                                             | `artefact-audience.ts`, `delegated-audience.ts`                   | **#354, served** (external sharing rule: #302)                                        |
-| Share links: MCP share-link tools; Manage share-link copy and visits                                                                                    | Create, revoke, list, statistics                                                      | Grant, token, session                      | One per call or page                                                   | `share-management.ts`, `share-link-stats.ts`                      | #332 (#302)                                                                           |
+| Share links: MCP share-link tools; Manage `POST /artefacts/:slug` create, revoke, revoke all; share-link copy and visits                                | Create, list, reveal, revoke one or all, statistics                                   | Grant, token, session                      | One per call, form, copy or page                                       | `share-management.ts`, `share-link-stats.ts`                      | **#355, served** (external sharing rule: #302)                                        |
 | Short links: MCP short-link tools; Manage `/links`                                                                                                      | Create, update, delete, list                                                          | Grant, token, session                      | One per call or page                                                   | `short-links.ts`, `short-targets.ts`, `short-link-access.ts`      | #332 (#302)                                                                           |
 | Redirects: MCP `set_redirects`; Manage `/admin/redirects`                                                                                               | Administrator redirects                                                               | Grant, token, session                      | One per call or page                                                   | `artefacts.ts`                                                    | #332                                                                                  |
 | MCP `list_groups`, Manage `/groups`                                                                                                                     | Group discovery and management                                                        | Grant, token, session                      | One per call or page; discovery through the group query                | `group-query.ts`; standalone `groups.ts`                          | **#354, served**: read-only discovery (local group administration: #311)              |
