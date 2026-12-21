@@ -1,7 +1,9 @@
 import { z } from 'zod'
 import type { Runtime } from '../../config'
 import type { Member } from '../../core'
+import { isDelegated } from '../../core/actor-projection'
 import { listArtefacts } from '../../core/artefacts'
+import { selectableGroup } from '../../core/catalogue-facets'
 import { catalogueQueryLimit } from '../../core/catalogue-search'
 import { externalGroupTypePattern, groupKindPattern, groupStatusValues } from '../../core/group-metadata'
 import { listGroups } from '../../core/groups'
@@ -26,12 +28,19 @@ export function listArtefactsTool(
       group: z
         .string()
         .optional()
-        .describe('Slug of a group visible to you with a direct grant on the artefact'),
+        .describe(
+          'Group slug, or reference in delegated mode, visible to you with a direct grant on the artefact',
+        ),
       cursor,
     }),
     (input) =>
-      runOperation(runtime, 'mcp.list_artefacts', caller, ({ actor }) =>
-        listArtefacts(runtime, actor, input),
+      runOperation(runtime, 'mcp.list_artefacts', caller, async ({ actor, groups }) =>
+        listArtefacts(
+          runtime,
+          actor,
+          input,
+          isDelegated(actor) && input.group !== undefined && !(await selectableGroup(groups, input.group)),
+        ),
       ),
     true,
   )

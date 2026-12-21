@@ -10,7 +10,15 @@ import { catalogueState } from './catalogue-consistency'
 import { catalogueFilter, catalogueFilterSql } from './catalogue-filter'
 import { catalogueSearch, scanCataloguePage } from './catalogue-search'
 
-const listCursor = z.tuple([z.int().nonnegative(), z.uuid(), z.string(), z.string().optional()])
+// Position, query and filter key; delegated cursors add the issuing page's facts digest.
+const listCursor = z.tuple([
+  z.int().nonnegative(),
+  z.uuid(),
+  z.string(),
+  z.string().optional(),
+  z.string().optional(),
+])
+const accessChanged = 'Catalogue access changed; restart the search'
 type Position = [number, string]
 type Row = OwnerColumns & {
   id: string
@@ -30,18 +38,28 @@ export async function listArtefacts(
   { env: { DB: db } }: Runtime,
   member: Actor,
   { query = '', cursor, tag, tags = [], group }: ListFilters,
+  // Delegated: the operation's group query found the selected group hidden or inactive.
+  hiddenGroup = false,
 ) {
   requireMember(member)
   const selected = tag === undefined ? tags : [tag, ...tags]
-  const filter = catalogueFilter(selected.length ? normaliseTags(selected) : selected, group)
-  const after = cursor === undefined ? undefined : decodeCursor(cursor, listCursor)
-  if (after && (after[2] !== query || after[3] !== filter.key))
-    throw new ArtefactError('invalid_input', 'Cursor belongs to a different query')
-  const search = catalogueSearch(query)
   // A delegated actor's facts take ?6 and move the tags one place.
   const facts = actorFacts(member)
+  const filter = catalogueFilter(
+    selected.length ? normaliseTags(selected) : selected,
+    group,
+    facts !== undefined,
+  )
+  const after = cursor === undefined ? undefined : decodeCursor(cursor, listCursor)
+  if (after && (after[2] !== query || (after[3] || undefined) !== filter.key))
+    throw new ArtefactError('invalid_input', 'Cursor belongs to a different query')
+  const search = catalogueSearch(query)
   const factsSql = facts === undefined ? undefined : '?6'
-  const reader = search.query ? await catalogueState(db, member) : undefined
+  // Delegated, the digest of this call's facts: a continuation issued under other facts restarts.
+  const reader = search.query || facts !== undefined ? await catalogueState(db, member) : undefined
+  if (after && facts !== undefined && after[4] !== reader)
+    throw new ArtefactError('invalid_input', accessChanged)
+  if (hiddenGroup) return { artefacts: [], nextCursor: undefined }
   const sql = [
     'SELECT a.id, a.slug, a.title, a.catalogue_title AS displayTitle, a.visibility,',
     'a.current_revision AS revision, a.updated_at AS updatedAt,',
@@ -94,12 +112,20 @@ export async function listArtefacts(
       tags,
     }),
   )
-  if (reader !== undefined && reader !== (await catalogueState(db, member)))
-    throw new ArtefactError('invalid_input', 'Catalogue access changed; restart the search')
+  // Standalone reads the authority again; delegated facts do not change within the call.
+  if (facts === undefined && reader !== undefined && reader !== (await catalogueState(db, member)))
+    throw new ArtefactError('invalid_input', accessChanged)
+  const position = page.next ? [...page.next, query] : undefined
   return {
     artefacts: page.artefacts,
-    nextCursor: page.next
-      ? base64url.encode(JSON.stringify([...page.next, query, ...(filter.key ? [filter.key] : [])]))
+    nextCursor: position
+      ? base64url.encode(
+          JSON.stringify(
+            facts === undefined
+              ? [...position, ...(filter.key ? [filter.key] : [])]
+              : [...position, filter.key ?? '', reader],
+          ),
+        )
       : undefined,
   }
 }

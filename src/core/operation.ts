@@ -12,7 +12,9 @@ export type OperationCaller = { credential: AuthenticatedCredential; member?: Me
 // What every document decision of the operation sees. `groups` is the operation's single group
 // query, available only after a delegated confirmation.
 export type OperationContext = { actor: Actor; groups: GroupQuery | null }
-type Outcome = 'allowed' | 'denied' | 'unavailable'
+// `failed`: the operation ended after its decision for another reason, such as invalid input.
+type Outcome = 'allowed' | 'denied' | 'unavailable' | 'failed'
+// What the application said about the identity, whatever the facts then decide.
 type Confirmation = 'unbound' | 'confirmed' | 'refused' | 'unavailable'
 
 // A temporary refusal: HTTP answers 503 with Retry-After, MCP a retryable error. Nothing was written.
@@ -32,7 +34,7 @@ function outcomeOf(error: unknown): Outcome {
   if (error instanceof AuthorityUnavailable) return 'unavailable'
   if (error instanceof ArtefactError && (error.code === 'forbidden' || error.code === 'not_found'))
     return 'denied'
-  return 'allowed'
+  return 'failed'
 }
 
 // One entry per lookup (ADR-0002 §7): identities, the operation and its outcome only. Never a
@@ -86,7 +88,10 @@ export async function runOperation<T>(
   }
   const actor = lookup.outcome === 'confirmed' ? await projectDelegatedActor(db, binding.bound, lookup) : null
   if (lookup.outcome !== 'confirmed' || !actor) {
-    await record(db, at, entry, operation, 'refused', 'denied')
+    // Only an identity mismatch refuses the identity; inactive or otherwise unusable facts were
+    // confirmed and deny the operation.
+    const mismatch = lookup.outcome === 'refused' && lookup.reason === 'identity_mismatch'
+    await record(db, at, entry, operation, mismatch ? 'refused' : 'confirmed', 'denied')
     throw new ArtefactError('forbidden', noAccess)
   }
   let result: T

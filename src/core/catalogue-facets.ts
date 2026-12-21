@@ -69,30 +69,63 @@ const delegatedChoices = `WITH readable AS MATERIALIZED (
     GROUP BY ag.delegated_group
   ORDER BY family, value`
 
-// One description of the most used references, made only when the page offers a group. A hidden or
-// inactive group is not offered; an answer that cannot be used refuses the page as a whole.
-async function describedChoices(query: GroupQuery | null, counted: { ref: string; count: number }[]) {
-  if (!counted.length) return []
+// The operation's single group query, in request order. An answer that cannot be used refuses the
+// operation as a whole.
+async function describeGroups(query: GroupQuery | null, refs: string[]) {
   if (!query) throw new Error('A delegated operation has its group query')
-  const shown = counted
-    .sort((a, b) => b.count - a.count || (a.ref < b.ref ? -1 : 1))
-    .slice(0, maxDescribedGroups)
-  const description = await query.describe(shown.map(({ ref }) => ref))
+  const description = await query.describe(refs)
   if (description.outcome === 'unavailable') throw new AuthorityUnavailable()
   if (description.outcome === 'refused') throw new ArtefactError('forbidden', 'This identity has no access')
   return description.groups
-    .flatMap((group, index) =>
-      group.discoverable && group.active
-        ? [{ slug: group.ref, name: group.label, kind: group.kind, count: shown[index].count }]
-        : [],
-    )
-    .sort((a, b) => (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0))
 }
 
+// Whether a delegated actor may filter by a group: like a choice, only a discoverable, active group
+// selects anything, so a filter never tells which documents carry a hidden group's grant.
+export async function selectableGroup(query: GroupQuery | null, ref: string) {
+  if (!ref) throw new ArtefactError('invalid_input', 'Invalid group filter')
+  const [group] = await describeGroups(query, [ref])
+  return group.discoverable && group.active
+}
+
+// One description of the most used references and the selected one, made only when the page offers
+// or selects a group. A hidden or inactive group is neither offered nor selectable.
+async function describedChoices(
+  query: GroupQuery | null,
+  counted: { ref: string; count: number }[],
+  selected: string | undefined,
+) {
+  if (!counted.length && selected === undefined) return { groups: [] }
+  const shown = counted
+    .sort((a, b) => b.count - a.count || (a.ref < b.ref ? -1 : 1))
+    .slice(0, maxDescribedGroups)
+  const refs = shown.map(({ ref }) => ref)
+  let at = selected === undefined ? -1 : refs.indexOf(selected)
+  if (selected !== undefined && at < 0) {
+    // The selection takes the place of the least used choice.
+    if (refs.length === maxDescribedGroups) {
+      shown.pop()
+      refs.pop()
+    }
+    at = refs.push(selected) - 1
+  }
+  const described = await describeGroups(query, refs)
+  const groups = shown
+    .flatMap(({ ref, count }, index) => {
+      const group = described[index]
+      return group.discoverable && group.active
+        ? [{ slug: ref, name: group.label, kind: group.kind, count }]
+        : []
+    })
+    .sort((a, b) => (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0))
+  return at < 0 ? { groups } : { groups, selectable: described[at].discoverable && described[at].active }
+}
+
+// Delegated, `selected` is the page's group filter: the same description says whether it selects.
 export async function catalogueFacets(
   { config, env: { DB: db } }: Runtime,
   { actor, groups: query }: OperationContext,
-): Promise<CatalogueFacets> {
+  selected?: string,
+): Promise<CatalogueFacets & { selectable?: boolean }> {
   requireMember(actor)
   const { catalogueFacets: definitions, locale } = config
   const facts = actorFacts(actor)
@@ -120,5 +153,6 @@ export async function catalogueFacets(
     else if (row.name === null) counted.push({ ref: row.value, count: row.total })
     else groups.push({ slug: row.value, name: row.name, kind: row.kind, count: row.total })
   }
-  return { families, groups: facts === undefined ? groups : await describedChoices(query, counted) }
+  if (facts === undefined) return { families, groups }
+  return { families, ...(await describedChoices(query, counted, selected)) }
 }

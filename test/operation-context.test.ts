@@ -6,15 +6,35 @@ import { createOwnToken } from '../src/core/admin'
 import { readBoundSession } from '../src/core/handoffs'
 import { hashSecret } from '../src/core/index'
 import { lookupAuditAction, runOperation } from '../src/core/operation'
+import { publicHome } from '../src/core/read-path'
+import { loginRoute } from '../src/manage/login'
 import { oauthFetch } from '../src/manage/oauth'
 import { adminPages } from '../src/manage/ui/admin-pages'
+import { manageUi } from '../src/manage/ui/index'
 import { artefact, db, grantReference, localMember, seedFounder } from './actor-projection-helpers'
-import { configuredEnv, manage, navigation, provider, setupStorage } from './http'
+import {
+  Browser,
+  clientId,
+  configuredEnv,
+  type Handle,
+  manage,
+  navigation,
+  provider,
+  setupStorage,
+} from './http'
+import { mockProvider, setupOidc } from './oidc'
 
 setupStorage()
 
 const instance = 'forge-example'
-const source = { id: 'team', type: 'oidc', label: 'Test team', issuer: provider.issuer, clientId: 'forge' }
+const source = {
+  id: 'team',
+  type: 'oidc',
+  label: 'Test team',
+  issuer: provider.issuer,
+  clientId,
+  revalidateAfterMinutes: 10,
+}
 type Call = {
   path: string
   body: Record<string, unknown> & { operation_id: string; actor: { subject: string }; describe?: string[] }
@@ -33,17 +53,21 @@ const facts = (overrides: object = {}) => ({
 let calls: Call[] = []
 let answer: (call: Call) => Answer
 const confirm =
-  (overrides: object = {}) =>
+  (overrides: object = {}, hidden: string[] = []) =>
   ({ path, body }: Call): Answer => {
     if (path.endsWith('/groups')) {
-      const groups = (body.describe ?? []).map((ref) => ({
-        ref,
-        discoverable: true,
-        active: true,
-        label: `Label ${ref}`,
-        kind: 'team',
-        affiliation: 'internal',
-      }))
+      const groups = (body.describe ?? []).map((ref) =>
+        hidden.includes(ref)
+          ? { ref, discoverable: false, active: true }
+          : {
+              ref,
+              discoverable: true,
+              active: true,
+              label: `Label ${ref}`,
+              kind: 'team',
+              affiliation: 'internal',
+            },
+      )
       return { status: 200, body: { ...body, groups } }
     }
     return { status: 200, body: { ...body, facts: facts(overrides) } }
@@ -141,6 +165,21 @@ beforeEach(async () => {
 })
 afterEach(() => vi.unstubAllGlobals())
 
+async function token(subject: string | null) {
+  // Token props carry a UUID member ID.
+  const id = crypto.randomUUID()
+  await localMember(id)
+  if (subject)
+    await db
+      .prepare(`INSERT INTO identities (provider, subject, member_id, email_verified, last_login_at)
+        VALUES ('team', ?, ?, 1, 0)`)
+      .bind(subject, id)
+      .run()
+  const bearer = await createOwnToken(db, { id, generation: 1 }, 'Assistant', Date.now())
+  if (!bearer) throw new Error('Expected a token')
+  return bearer
+}
+
 describe('a Manage catalogue page is one operation', () => {
   it('decides every row, count and facet with one lookup and records it without facts', async () => {
     const session = await signedIn('alice', 'user-1')
@@ -199,8 +238,9 @@ describe('a Manage catalogue page is one operation', () => {
     // External facts read nothing private even though the local row is unchanged.
     answer = confirm({ affiliation: 'external' })
     expect(await (await visit(session, '/artefacts')).text()).not.toContain('team')
+    // Inactive facts confirm the identity and deny the operation.
     expect((await audits()).map(({ detail }) => [detail.confirmation, detail.outcome])).toEqual([
-      ['refused', 'denied'],
+      ['confirmed', 'denied'],
       ['unavailable', 'unavailable'],
       ['confirmed', 'allowed'],
     ])
@@ -232,6 +272,60 @@ describe('a Manage catalogue page is one operation', () => {
     expect(lookups()).toHaveLength(3)
   })
 
+  it('filters by an opaque group reference across pages and selects nothing by a hidden group', async () => {
+    const session = await signedIn('alice', 'user-1')
+    const reference = 'division:42'
+    for (let index = 0; index < 51; index++)
+      await grantReference(await artefact({ slug: `div-${index}`, at: index + 1 }), reference, 'reader')
+    await artefact({ slug: 'elsewhere', internal: 'reader', at: 100 })
+    answer = confirm({ groups: [reference] })
+
+    const filtered = `/artefacts?group=${encodeURIComponent(reference)}`
+    const first = await visit(session, filtered)
+    expect(first.status).toBe(200)
+    const firstHtml = await first.text()
+    expect(firstHtml).toContain('div-50')
+    expect(firstHtml).toContain(`Label ${reference}`)
+    expect(firstHtml).not.toContain('elsewhere')
+    const next = /href="(\/artefacts\?[^"]*cursor=[^"]+)"/.exec(firstHtml)?.[1]?.replaceAll('&amp;', '&')
+    if (!next) throw new Error('Expected a next page')
+    const second = await (await visit(session, next)).text()
+    expect(second).toContain('div-0')
+    expect(second).not.toContain('Your role or group memberships changed')
+    // One description per page answers both the offered choices and the selection.
+    const described = calls.filter(({ path }) => path.endsWith('/groups'))
+    expect(described.map(({ body }) => body.describe)).toEqual([[reference], [reference]])
+
+    // A group the application hides selects nothing, so no document reveals its grant.
+    answer = confirm({ groups: [reference] }, [reference])
+    const hidden = await visit(session, filtered)
+    expect(hidden.status).toBe(200)
+    const hiddenHtml = await hidden.text()
+    expect(hiddenHtml).not.toMatch(/div-\d/)
+    expect(hiddenHtml).not.toContain(`Label ${reference}`)
+    expect(lookups()).toHaveLength(3)
+  })
+
+  it('sends an anonymous read-origin visitor to the public gallery and a signed-in one to the catalogue', async () => {
+    const gallery: Runtime = { ...runtime, config: { ...runtime.config, publicIndex: true } }
+    const anonymous = await manageUi.request(
+      new Request(`${manage}/?from=read`, { headers: navigation }),
+      undefined,
+      gallery,
+    )
+    expect(anonymous.status).toBe(302)
+    expect(anonymous.headers.get('location')).toBe(`${runtime.config.readOrigin}${publicHome}`)
+    const session = await signedIn('alice', 'user-1')
+    const home = await manageUi.request(
+      new Request(`${manage}/`, { headers: { ...navigation, ...session } }),
+      undefined,
+      runtime,
+    )
+    expect(home.status).toBe(303)
+    expect(home.headers.get('location')).toBe('/artefacts')
+    expect(calls).toEqual([])
+  })
+
   it('serves no route that would decide with the local member', async () => {
     const session = await signedIn('alice', 'user-1')
     await artefact({ slug: 'team', internal: 'manager' })
@@ -251,21 +345,6 @@ describe('a Manage catalogue page is one operation', () => {
 })
 
 describe('an MCP tool call is one operation', () => {
-  async function token(subject: string | null) {
-    // Token props carry a UUID member ID.
-    const id = crypto.randomUUID()
-    await localMember(id)
-    if (subject)
-      await db
-        .prepare(`INSERT INTO identities (provider, subject, member_id, email_verified, last_login_at)
-          VALUES ('team', ?, ?, 1, 0)`)
-        .bind(subject, id)
-        .run()
-    const bearer = await createOwnToken(db, { id, generation: 1 }, 'Assistant', Date.now())
-    if (!bearer) throw new Error('Expected a token')
-    return bearer
-  }
-
   it('looks up each call afresh under one credential and sees a withdrawal at the next call', async () => {
     const bearer = await token('user-2')
     for (let at = 1; at <= 3; at++) await artefact({ slug: `doc-${at}`, internal: 'reader', at })
@@ -371,6 +450,71 @@ describe('an MCP tool call is one operation', () => {
     const refused = await mcp(bearer, 'list_artefacts')
     expect(refused.status).toBe(503)
     expect(lookups()).toHaveLength(1)
+  })
+})
+
+describe('an MCP catalogue continuation', () => {
+  it('pages an opaque group reference, restarts under changed facts and hides a hidden group', async () => {
+    const bearer = await token('user-3')
+    const reference = 'division:42'
+    for (let index = 0; index < 51; index++)
+      await grantReference(await artefact({ slug: `div-${index}`, at: index + 1 }), reference, 'reader')
+    answer = confirm({ groups: [reference] })
+    const list = (args: object) => mcp(bearer, 'list_artefacts', { group: reference, ...args })
+
+    const first = await toolResult(await list({}))
+    expect(first.value.artefacts).toHaveLength(50)
+    const second = await toolResult(await list({ cursor: first.value.nextCursor }))
+    expect(second.value.artefacts.map(({ slug }: { slug: string }) => slug)).toEqual(['div-0'])
+
+    answer = confirm({ groups: [reference, 'grp-new'] })
+    const changed = await toolResult(await list({ cursor: first.value.nextCursor }))
+    expect(changed.isError).toBe(true)
+    expect(changed.value.message).toMatch(/restart/)
+
+    answer = confirm({ groups: [reference] }, [reference])
+    const hidden = await toolResult(await list({}))
+    expect(hidden.value).toEqual({ artefacts: [] })
+    expect(calls.filter(({ path }) => path.endsWith('/groups')).map(({ body }) => body.describe)).toEqual([
+      [reference],
+      [reference],
+      [reference],
+      [reference],
+    ])
+    // Confirmation stays distinct from the outcome of a call that fails after it.
+    expect((await audits()).map(({ detail }) => [detail.confirmation, detail.outcome])).toEqual([
+      ['confirmed', 'allowed'],
+      ['confirmed', 'allowed'],
+      ['confirmed', 'failed'],
+      ['confirmed', 'allowed'],
+    ])
+  })
+})
+
+describe('browser sign-in in delegated mode', () => {
+  setupOidc()
+
+  it('signs in and revalidates a verified person without local admission', async () => {
+    const idp = mockProvider()
+    const send: Handle = async (path, init) => {
+      const request = new Request(new URL(path, manage), init)
+      return new URL(request.url).pathname.startsWith('/login/')
+        ? loginRoute(request, runtime)
+        : manageUi.fetch(request, runtime)
+    }
+    const b = new Browser(send)
+    expect((await idp.login(b, 'user-9')).status).toBe(302)
+    await artefact({ slug: 'team', internal: 'reader' })
+    const listed = await b.request('/artefacts', { headers: navigation })
+    expect(listed.status).toBe(200)
+    expect(await listed.text()).toContain('team')
+    expect(lookups()[0].body.actor).toEqual({ kind: 'human', subject: 'user-9' })
+
+    // Revalidation after the freshness interval keeps the session: no local status decides.
+    await db.prepare('UPDATE sessions SET validated_at = 0').run()
+    expect((await idp.revalidate(b, 'user-9')).status).toBe(302)
+    expect((await b.request('/artefacts', { headers: navigation })).status).toBe(200)
+    expect(lookups()).toHaveLength(2)
   })
 })
 

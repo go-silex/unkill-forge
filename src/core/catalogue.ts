@@ -1,5 +1,5 @@
 import type { Runtime } from '../config'
-import { type Actor, actorFacts } from './actor-projection'
+import { type Actor, actorFacts, isDelegated } from './actor-projection'
 import { accessRankSql, type InternalAccess, requireMember } from './artefact-access'
 import { ArtefactError } from './artefact-error'
 import { type AudiencePreset, audiencePreset, hasGroupGrantsSql } from './artefact-grants'
@@ -156,10 +156,12 @@ export async function searchArtefacts(
   params: URLSearchParams,
   access?: CatalogueAccess,
   cursor?: string,
+  // Delegated: the operation's group query found the selected group hidden or inactive.
+  hiddenGroup = false,
 ) {
   requireMember(member)
   const search = catalogueSearch(params.get('q') ?? '')
-  const { tag, facets, group, filter } = manageFilters(params, config.catalogueFacets)
+  const { tag, facets, group, filter } = manageFilters(params, config.catalogueFacets, isDelegated(member))
   const favouriteParams = params.getAll('favourites')
   if (favouriteParams.length > 1 || (favouriteParams.length === 1 && favouriteParams[0] !== '1'))
     throw new ArtefactError('invalid_input', 'Invalid favourites filter')
@@ -186,7 +188,8 @@ export async function searchArtefacts(
     favourites,
     continued: after !== undefined,
   } as const
-  if (filter.tags.length > 10) return { ...result, artefacts: [], changed: false, nextCursor: undefined }
+  if (filter.tags.length > 10 || hiddenGroup)
+    return { ...result, artefacts: [], changed: false, nextCursor: undefined }
   const restart = () => ({ ...result, artefacts: [], changed: true, nextCursor: undefined })
   // A delegated page has one set of facts: its digest is computed from them, never re-read.
   const facts = actorFacts(member)

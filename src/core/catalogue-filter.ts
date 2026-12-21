@@ -30,15 +30,20 @@ export function catalogueFilterSql(
   return sql
 }
 
-// Each surface supplies its own validated, canonical selection. Neither comma nor colon
-// is a valid tag or slug character. A single tag keeps its old cursor key.
-export function catalogueFilter(tags: string[], group?: string) {
-  if (group !== undefined) checkSlug(group)
+// Each surface supplies its own validated, canonical selection. Neither comma nor colon is a valid
+// tag character, so the first colon ends the tags even when an opaque group reference contains one.
+// A single tag keeps its old cursor key. Delegated, `opaque`: the group is the application's
+// reference, any non-empty string (ADR-0002 §3), not a local slug.
+export function catalogueFilter(tags: string[], group?: string, opaque = false) {
+  if (group !== undefined) {
+    if (!opaque) checkSlug(group)
+    else if (!group) throw new ArtefactError('invalid_input', 'Invalid group filter')
+  }
   const key = tags.join(',') + (group ? `:${group}` : '')
   return { key: key || undefined, tags, group: group ?? null }
 }
 
-export function manageFilters(params: URLSearchParams, families: Config['catalogueFacets']) {
+export function manageFilters(params: URLSearchParams, families: Config['catalogueFacets'], opaque = false) {
   const groups = params.getAll('group')
   const group = groups[0] || ''
   if (groups.length > 1) throw new ArtefactError('invalid_input', 'Invalid group filter')
@@ -64,5 +69,6 @@ export function manageFilters(params: URLSearchParams, families: Config['catalog
   }
   const facets = [...selected.values()].sort()
   // A retained tag plus ten families is a valid (necessarily empty) intersection.
-  return { tag, facets, group, filter: catalogueFilter(tag ? [...facets, tag] : facets, group || undefined) }
+  const filter = catalogueFilter(tag ? [...facets, tag] : facets, group || undefined, opaque)
+  return { tag, facets, group, filter }
 }

@@ -233,7 +233,10 @@ async function callback(
 
   const path = returnPath(flow.returnPath, runtime.config.manageOrigin)
   const validatedAt = Date.now()
-  const accessRequests = provider.type !== 'oidc' || provider.accessRequests
+  // Delegated, the local row only records the identity: its status never admits or refuses a
+  // verified person, whose status is a fact of each operation (ADR-0002 §8). Removal stays a revocation.
+  const accessRequests =
+    runtime.config.authority.mode === 'delegated' || provider.type !== 'oidc' || provider.accessRequests
   if (previous) {
     const outcome = await revalidateSession(db, {
       idHash: previous.idHash,
