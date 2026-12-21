@@ -1,3 +1,4 @@
+import { type Actor, actorFacts, isDelegated } from './actor-projection'
 import { accessRankSql } from './artefact-access'
 import type { CommentScope, CommentStatus, StoredCommentTarget } from './comment-input'
 import type { Member } from './index'
@@ -10,6 +11,44 @@ export const readableCommentArtefactSql = `SELECT * FROM (
     WHERE a.slug = ?2 AND a.deleted_at IS NULL
   ) WHERE rank > 0`,
 )
+
+// `facts` is a bound parameter slot, never request text. Affiliation and rank come only from it.
+export function delegatedReadableCommentArtefactSql(facts: string) {
+  return `SELECT * FROM (
+  SELECT a.id, a.current_revision AS revision, json_extract(`.concat(
+    facts,
+    `, '$.affiliation') AS affiliation, `,
+    accessRankSql('a', '?1', facts),
+    ` AS rank FROM artefacts a
+    WHERE a.slug = ?2 AND a.deleted_at IS NULL
+  ) WHERE rank > 0`,
+  )
+}
+
+export const commentVisibleSql = "(c.scope = 'shared' OR a.affiliation = 'internal')"
+export const commentCapacitySql =
+  '(SELECT COUNT(*) FROM comments quota WHERE quota.artefact_id = a.id AND quota.deleted_at IS NULL) < 2000'
+
+export function commentReadableSql(facts: string | undefined) {
+  return 'WITH readable AS ('.concat(
+    facts === undefined ? readableCommentArtefactSql : delegatedReadableCommentArtefactSql(facts),
+    ') ',
+  )
+}
+
+export function bindCommentActor(statement: D1PreparedStatement, actor: Actor, values: unknown[]) {
+  const facts = isDelegated(actor) ? actorFacts(actor) : undefined
+  return facts === undefined
+    ? statement.bind(actor.id, ...values)
+    : statement.bind(actor.id, ...values, facts)
+}
+
+// A delegated refusal changes nothing, so these nulls abort the batch and roll the reference back.
+export function commentRefusal(db: D1Database) {
+  return db.prepare(
+    'INSERT INTO audit_log (id, at, action, detail_json) SELECT NULL, NULL, NULL, NULL WHERE changes() = 0',
+  )
+}
 
 export const commentColumns = `c.id, c.parent_id, c.scope, c.author_id, author.name AS author_name,
   author.kind AS author_kind, c.body, c.target_json, c.revision, c.created_at, c.edited_at,

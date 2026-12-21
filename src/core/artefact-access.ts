@@ -1,5 +1,5 @@
 import { type Actor, isDelegated } from './actor-projection'
-import { ArtefactError } from './artefact-error'
+import { ArtefactError, HiddenArtefactError } from './artefact-error'
 
 export const artefactAccessValues = ['reader', 'editor', 'manager'] as const
 export const internalAccessValues = ['none', ...artefactAccessValues] as const
@@ -82,7 +82,7 @@ export function activeInternalSql(memberId: string, facts?: string): string {
 
 export function requireArtefactAccess(rank: number, minimum: ArtefactAccess, hiddenConflict = false) {
   if (rank === 0) {
-    if (hiddenConflict) throw new ArtefactError('conflict', 'The slug is unavailable')
+    if (hiddenConflict) throw new HiddenArtefactError()
     throw new ArtefactError('not_found', 'Artefact not found')
   }
   if (rank < ranks[minimum]) throw new ArtefactError('forbidden', `${minimum} access is required`)

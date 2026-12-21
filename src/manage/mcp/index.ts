@@ -2,94 +2,28 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprot
 import { z } from 'zod'
 import type { Runtime } from '../../config'
 import { activeMember, type Member } from '../../core'
-import { artefactAccessValues, internalAccessValues } from '../../core/artefact-access'
-import { maxGroupGrants } from '../../core/artefact-grants'
 import {
-  checkPublishArrayLengths,
   deleteArtefact,
-  editFile,
-  getArtefact,
-  listRevisions,
-  publish,
-  readFile,
   redirectBatchLimit,
   renameArtefact,
-  restoreRevision,
   setArtefactTags,
   setAudience,
   setRedirects,
   setVisibility,
 } from '../../core/artefacts'
-import { externalGroupTypePattern } from '../../core/group-metadata'
 import { McpCredentialRevoked } from '../../core/mcp-authority'
 import type { OperationCaller } from '../../core/operation'
 import { maxRedirectPrefix } from '../../core/read-path'
-import { checkUploadCount, createUploads } from '../../core/uploads'
-import { MAX_ARTEFACT_FILES } from '../../settings'
 import { listArtefactsTool, listGroupsTool } from './catalogue'
 import { commentTools } from './comments'
-import { notesInput, notesTools } from './notes'
+import { notesTools } from './notes'
+import { revisionTools } from './revisions'
+import { audienceFields, cursor, slug, tag, tags } from './schemas'
 import { shareLinkTools } from './share-links'
 import { shortLinkTools } from './short-links'
 import { result, tool } from './tool'
 import { prepareMcpRequest, serveMcp } from './transport'
 
-const slug = z.string().describe('1–64 lowercase letters, digits or internal hyphens')
-const tag = z.string().describe('1–32 lowercase letters, digits or internal hyphens')
-const tags = z.array(tag).describe('Up to 10 distinct tags; duplicates are ignored and [] clears them')
-const groupAccess = z.enum(artefactAccessValues)
-const externalGroup = z.strictObject({
-  source: z.string().min(1).max(64),
-  externalType: z.string().regex(externalGroupTypePattern),
-  externalId: z
-    .string()
-    .min(1)
-    .max(256)
-    .refine((id) => !id.includes('\0')),
-})
-const audienceFields = {
-  internalAccess: z.enum(internalAccessValues).optional(),
-  groups: z
-    .array(
-      z.union([
-        z.strictObject({ group: slug.max(64), access: groupAccess }),
-        z.strictObject({ externalGroup, access: groupAccess }),
-      ]),
-    )
-    .max(maxGroupGrants)
-    .optional()
-    .describe(
-      'Replace all group grants by slug or external binding from list_groups; omit to keep them or pass [] to clear them. New or changed grants require active groups. External groups are Reader only.',
-    ),
-}
-const path = z.string().describe('Relative POSIX file path; no hidden or empty segments')
-const cursor = z.string().optional().describe('Cursor from the previous page')
-const revision = z.int().positive()
-const inlineFile = z.strictObject({
-  path,
-  content: z.string(),
-  encoding: z.enum(['utf8', 'base64']).optional().describe('Defaults to utf8'),
-})
-const uploadFile = z.strictObject({ path, uploadId: z.uuid() })
-const uploadRequest = z.strictObject({
-  path: path.max(1024),
-  size: z.int().nonnegative(),
-  sha256: z
-    .string()
-    .length(64)
-    .regex(/^[a-f0-9]+$/),
-  contentType: z
-    .string()
-    .max(255)
-    .pipe(
-      z
-        .string()
-        .regex(
-          /^[!#$%&'*+.^_`|~\w-]+\/[!#$%&'*+.^_`|~\w-]+(?:[ \t]*;[ \t]*[!#$%&'*+.^_`|~\w-]+=(?:[!#$%&'*+.^_`|~\w-]+|"(?:[\t !#-[\]-~]|\\[\t -~])*"))*$/,
-        ),
-    )
-    .optional(),
-})
 // Standalone tools that decide with the local member also need its generation.
 export type McpCaller = OperationCaller & { member?: Member & { generation: number } }
 const externalTools = {
@@ -114,7 +48,7 @@ export async function handleMcp(
   const { tools, allowed } =
     runtime.config.authority.mode !== 'delegated' && member
       ? memberTools(runtime, caller, member, ctx)
-      : { tools: [listArtefactsTool(runtime, caller, cursor, tag)], allowed: () => true }
+      : { tools: operationTools(runtime, caller, ctx), allowed: () => true }
   server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: tools.map((tool) => tool.definition) }))
   server.setRequestHandler(CallToolRequestSchema, ({ params }) => {
     const entry = tools.find((tool) => tool.definition.name === params.name)
@@ -126,14 +60,24 @@ export async function handleMcp(
   return serveMcp(request, prepared)
 }
 
+// Tools whose every call is one operation, in both modes.
+function operationTools(runtime: Runtime, caller: McpCaller, ctx: ExecutionContext) {
+  return [
+    listArtefactsTool(runtime, caller, cursor, tag),
+    ...commentTools(runtime, caller),
+    ...revisionTools(runtime, caller, ctx),
+    ...notesTools(runtime, caller, ctx),
+  ]
+}
+
 function memberTools(
   runtime: Runtime,
-  caller: OperationCaller,
+  caller: McpCaller,
   member: Member & { generation: number },
   ctx: ExecutionContext,
 ) {
   const { config } = runtime
-  const comments = commentTools(runtime.env.DB, member.id)
+  const comments = commentTools(runtime, caller)
   const commentNames = new Set(comments.map((entry) => entry.definition.name))
   const tools = [
     tool(
@@ -155,73 +99,8 @@ function memberTools(
     listArtefactsTool(runtime, caller, cursor, tag),
     listGroupsTool(runtime, member, cursor),
     ...comments,
-    tool(
-      'get_artefact',
-      'Inspect the head, owner, your access, tags, files and entry URL. Internal members also see whether the head has speaker notes. Managers see internal access, group grants (including status and bindings) and keyless share-link metadata. Keep the revision for conditional writes.',
-      z.strictObject({ slug, cursor }),
-      (input) => getArtefact(runtime, member, input.slug, input.cursor, ctx),
-      true,
-    ),
-    tool(
-      'read_file',
-      'Read a text slice at the head or a specific revision without changing it. Use the returned revision for edits, and tell the user if only metadata was available.',
-      z.strictObject({
-        slug,
-        path,
-        revision: revision.optional(),
-        offset: z.int().nonnegative().optional(),
-        limit: z.int().positive().optional().describe('Defaults to 40,000 characters, capped at 100,000'),
-      }),
-      (input) => readFile(runtime, member, input.slug, input.path, input.revision, input.offset, input.limit),
-      true,
-    ),
-    tool(
-      'publish',
-      'Create or publish a revision with inline content or stored upload IDs. New artefacts are private with internal Editor access and no group grants by default. Only Managers may change an existing audience in the revision commit; visibility and share links are unchanged. Merge keeps omitted paths; replace drops them. Omit notes to keep the head’s notes or pass null to clear them. Use expectedRevision to protect the head. Report the entry URL and revision.',
-      z.strictObject({
-        slug,
-        title: z.string().max(200).optional(),
-        tags: tags.optional().describe('Omit to preserve tags; [] clears them; up to 10 distinct tags'),
-        audience: z.strictObject(audienceFields).optional(),
-        files: z.array(z.union([inlineFile, uploadFile])).max(MAX_ARTEFACT_FILES),
-        mode: z.enum(['merge', 'replace']),
-        delete: z.array(path).max(MAX_ARTEFACT_FILES).optional(),
-        expectedRevision: z.int().nonnegative().optional().describe('Use 0 to require a new slug'),
-        message: z.string().max(1_000).optional(),
-        notes: notesInput.optional(),
-      }),
-      (input) => publish(runtime, member, input, ctx),
-      false,
-      (args) => {
-        if (typeof args === 'object' && args !== null) checkPublishArrayLengths(args)
-      },
-    ),
-    tool(
-      'create_uploads',
-      'Prepare binary or large files for a publish. PUT each file to its single-use URL with exact Content-Length. Skip PUT only when alreadyStored is true: Forge found the hash in a live artefact you can read. Use the uploadId and path in publish. Never share upload URLs.',
-      z.strictObject({
-        slug: slug.max(64),
-        files: z.array(uploadRequest).min(1).max(config.maxBlobWritesPerCall),
-      }),
-      (input) => createUploads(runtime, member, input),
-      false,
-      (args) => {
-        if (typeof args === 'object' && args !== null) checkUploadCount(args, config.maxBlobWritesPerCall)
-      },
-    ),
-    tool(
-      'edit_file',
-      'Replace literal text in a file and publish a new revision. Read the file first and pass its revision. Use replaceAll only when every match should change. On conflict, read again before editing. Tell the user the new revision.',
-      z.strictObject({
-        slug,
-        path,
-        oldText: z.string(),
-        newText: z.string(),
-        expectedRevision: revision,
-        replaceAll: z.boolean().optional(),
-      }),
-      (input) => editFile(runtime, member, input, ctx),
-    ),
+    ...revisionTools(runtime, caller, ctx),
+    ...notesTools(runtime, caller, ctx),
     tool(
       'set_visibility',
       'Change canonical visibility without publishing a revision. Private uses the artefact audience; public lets everyone read. This does not change the audience or share links. Report the resulting visibility.',
@@ -244,20 +123,6 @@ function memberTools(
       (input) => setArtefactTags(runtime, member, input.slug, input.tags),
     ),
     ...shareLinkTools(runtime, member),
-    tool(
-      'list_revisions',
-      'List retained revisions newest first, with author, date and message. Use nextCursor for more and the revision number to restore.',
-      z.strictObject({ slug: slug.max(64), cursor: cursor.unwrap().max(4096).optional() }),
-      (input) => listRevisions(runtime, member, input.slug, input.cursor),
-      true,
-    ),
-    tool(
-      'restore_revision',
-      'Publish the files and speaker notes from a retained revision as a new revision, keeping the artefact slug and visibility. Tell the user the new revision number.',
-      z.strictObject({ slug: slug.max(64), revision }),
-      (input) => restoreRevision(runtime, member, input.slug, input.revision, ctx),
-    ),
-    ...notesTools(runtime, member, ctx),
     tool(
       'rename_artefact',
       'Move an artefact to an available slug. Old canonical and share links redirect to the new slug. Tell the user the new URL.',

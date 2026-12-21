@@ -53,7 +53,7 @@ export async function cataloguePage(
     facetsRequest,
   ])
   // A preview is its own request; delegated mode serves none until previews are bound to the page's
-  // operation (go-silex/unkill-forge#331), never one lookup per image.
+  // operation (go-silex/unkill-forge#337), never one lookup per image.
   const previews =
     artefacts.length && !isDelegated(actor)
       ? await galleryPreviewSlugs(

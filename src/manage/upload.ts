@@ -1,5 +1,5 @@
 import type { Runtime } from '../config'
-import { receiveUpload } from '../core/uploads'
+import { receiveUpload } from '../core/upload-receive'
 
 export async function manageUpload(request: Request, path: string, runtime: Runtime): Promise<Response> {
   if (request.method !== 'PUT') return new Response(null, { status: 405, headers: { Allow: 'PUT' } })

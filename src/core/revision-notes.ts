@@ -1,16 +1,32 @@
 import type { Runtime } from '../config'
+import { type Actor, actorFacts } from './actor-projection'
 import { accessRankSql, activeInternalSql, requireMember } from './artefact-access'
 import { ArtefactError } from './artefact-error'
 import { checkSlug, tooLarge } from './artefact-head'
-import type { Member } from './index'
 
 type SlideNote = { key: string | number; body: string }
 export type RevisionNotesInput = { global?: string; slides?: SlideNote[] }
 export type StoredNotes = { global: string; slidesJson: string }
-// Fixed aliases and parameter slots shared with the head metadata query.
-export const notesPresenceSql = `CASE WHEN NOT ?3 AND ${activeInternalSql('?2')} THEN EXISTS (
-  SELECT 1 FROM revision_notes n WHERE n.artefact_id = a.id AND n.revision = a.current_revision
-) END`
+// Fixed aliases and parameter slots shared with the head metadata query. `facts` is the bound facts
+// slot; omitted, the predicate is the standalone check on ?2 and the text is unchanged in effect.
+export function notesPresenceSql(facts?: string) {
+  return 'CASE WHEN NOT ?3 AND '.concat(
+    activeInternalSql('?2', facts),
+    ' THEN EXISTS (\n  SELECT 1 FROM revision_notes n WHERE n.artefact_id = a.id AND n.revision = a.current_revision\n) END',
+  )
+}
+
+const notesSelect = `SELECT r.number AS revision, COALESCE(n.global_md, '') AS global, n.slides_json AS slidesJson
+      FROM artefacts a JOIN revisions r ON r.artefact_id = a.id AND r.number = COALESCE(?3, a.current_revision)
+      LEFT JOIN revision_notes n ON n.artefact_id = a.id AND n.revision = r.number
+      WHERE a.slug = ?1 AND a.deleted_at IS NULL AND `
+const notesReadSql = notesSelect.concat(activeInternalSql('?2'), ' AND ', accessRankSql('a', '?2'), ' > 0')
+const delegatedNotesReadSql = notesSelect.concat(
+  activeInternalSql('?2', '?4'),
+  ' AND ',
+  accessRankSql('a', '?2', '?4'),
+  ' > 0',
+)
 
 function block(value: unknown, limit: number, label: string): string {
   if (typeof value !== 'string' || value.length > limit * 2 || !value.isWellFormed())
@@ -59,28 +75,15 @@ export function normaliseNotes(input: RevisionNotesInput | null): StoredNotes | 
   return { global: globalMd, slidesJson: `[${slides.join(',')}]` }
 }
 
-export async function getNotes(
-  { env: { DB: db } }: Runtime,
-  member: Member,
-  slug: string,
-  revision?: number,
-) {
-  requireMember(member, 'internal')
+export async function getNotes(runtime: Runtime, actor: Actor, slug: string, revision?: number) {
+  const { DB: db } = runtime.env
+  requireMember(actor, 'internal')
   checkSlug(slug)
+  const facts = actorFacts(actor)
   // Without a revision, the head's notes; otherwise those of that retained revision.
   const row = await db
-    .prepare(
-      `SELECT r.number AS revision, COALESCE(n.global_md, '') AS global, n.slides_json AS slidesJson
-      FROM artefacts a JOIN revisions r ON r.artefact_id = a.id AND r.number = COALESCE(?3, a.current_revision)
-      LEFT JOIN revision_notes n ON n.artefact_id = a.id AND n.revision = r.number
-      WHERE a.slug = ?1 AND a.deleted_at IS NULL AND `.concat(
-        activeInternalSql('?2'),
-        ' AND ',
-        accessRankSql('a', '?2'),
-        ' > 0',
-      ),
-    )
-    .bind(slug, member.id, revision ?? null)
+    .prepare(facts === undefined ? notesReadSql : delegatedNotesReadSql)
+    .bind(slug, actor.id, revision ?? null, ...(facts === undefined ? [] : [facts]))
     .first<{ revision: number; global: string; slidesJson: string | null }>()
   if (!row)
     throw new ArtefactError('not_found', revision === undefined ? 'Artefact not found' : 'Revision not found')

@@ -1,6 +1,7 @@
 import type { Hono } from 'hono'
 import { z } from 'zod'
 import type { Runtime } from '../../config'
+import { isDelegated } from '../../core/actor-projection'
 import { artefactAccessValues, internalAccessValues } from '../../core/artefact-access'
 import { maxGroupGrants } from '../../core/artefact-grants'
 import { artefactGroupOptions } from '../../core/artefact-group-options'
@@ -27,7 +28,7 @@ import { artefactPath } from '../../core/read-path'
 import { readForm } from '../../http'
 import { messages } from '../../i18n'
 import { manageError } from '../access'
-import { artefactBrowser, nextPage, runAction } from './admin-browser'
+import { artefactBrowser, nextPage, operationBrowser, runAction } from './admin-browser'
 import { ArtefactDetail } from './artefact-detail'
 import { artefactLabels } from './artefact-labels'
 import { ownerQuery } from './artefact-owners'
@@ -116,54 +117,65 @@ async function afterAccessChange(runtime: Runtime, actor: Member, slug: string, 
 export function registerArtefactPages(app: Hono<{ Bindings: Runtime }>) {
   app.get(
     '/artefacts/:slug',
-    artefactBrowser(async (c, session, actor, t) => {
-      const slugValue = slug.safeParse(c.req.param('slug'))
-      if (!slugValue.success) return manageError(c.env.config, 404, t('not_found'), { home: '/artefacts' })
-      const currentSlug = slugValue.data
-      const path = detailPath(currentSlug)
-      const fileCursor = c.req.query('files')
-      const revisionCursor = c.req.query('revisions')
-      const artefact = await getArtefactDetails(c.env, actor, currentSlug, fileCursor)
-      const query = ownerQuery(c.req.query('ownerQuery'))
-      const [history, previews, eligible, groupOptions] = await Promise.all([
-        listRevisions(c.env, actor, currentSlug, revisionCursor, artefact.id),
-        galleryPreviewSlugs(c.env, [currentSlug], actor),
-        artefact.canTransfer ? listEligibleOwners(c.env, actor, currentSlug, artefact.id, query) : undefined,
-        artefact.grantSnapshot !== null ? artefactGroupOptions(c.env, actor) : [],
-      ])
-      const { config } = c.env
-      const { detail: labels } = messages(config)
-      const params = new URLSearchParams()
-      if (fileCursor) params.set('files', fileCursor)
-      if (revisionCursor) params.set('revisions', revisionCursor)
-      const pageParams = query && artefact.canTransfer ? new URLSearchParams(params) : params
-      if (pageParams !== params) pageParams.set('ownerQuery', query)
-      return page(
-        c,
-        session,
-        artefact.title,
-        <ArtefactDetail
-          {...{ config, artefact, path, t, params, query }}
-          preview={previews.has(currentSlug)}
-          revisions={history.revisions}
-          filesNext={nextPage(path, artefact.nextCursor, t('nextFiles'), pageParams, 'files')}
-          revisionsNext={nextPage(path, history.nextCursor, t('nextRevisions'), pageParams, 'revisions')}
-          eligibleOwners={eligible?.owners}
-          groupOptions={groupOptions}
-          customKeys={actor.role === 'admin'}
-        />,
-        {
-          flashArtefactId: artefact.id,
-          beforeTitle: (
-            <nav class="forge-breadcrumb" aria-label={labels.breadcrumb}>
-              <a href={cataloguePath}>{t('artefacts')}</a>
-              <span aria-hidden="true"> › </span>
-              <span aria-current="page">{currentSlug}</span>
-            </nav>
-          ),
-        },
-      )
-    }),
+    operationBrowser(
+      'manage.artefact',
+      'member',
+      async (c, session, operation, t) => {
+        const actor = operation.actor
+        const delegated = isDelegated(actor)
+        const slugValue = slug.safeParse(c.req.param('slug'))
+        if (!slugValue.success) return manageError(c.env.config, 404, t('not_found'), { home: '/artefacts' })
+        const currentSlug = slugValue.data
+        const path = detailPath(currentSlug)
+        const fileCursor = c.req.query('files')
+        const revisionCursor = c.req.query('revisions')
+        const artefact = await getArtefactDetails(c.env, actor, currentSlug, fileCursor)
+        const query = ownerQuery(c.req.query('ownerQuery'))
+        const [history, previews, eligible, groupOptions] = await Promise.all([
+          listRevisions(c.env, actor, currentSlug, revisionCursor, artefact.id),
+          delegated ? new Set<string>() : galleryPreviewSlugs(c.env, [currentSlug], actor),
+          !delegated && artefact.canTransfer
+            ? listEligibleOwners(c.env, actor, currentSlug, artefact.id, query)
+            : undefined,
+          !delegated && artefact.grantSnapshot !== null ? artefactGroupOptions(c.env, actor) : [],
+        ])
+        const { config } = c.env
+        const { detail: labels } = messages(config)
+        const params = new URLSearchParams()
+        if (fileCursor) params.set('files', fileCursor)
+        if (revisionCursor) params.set('revisions', revisionCursor)
+        const pageParams = query && artefact.canTransfer ? new URLSearchParams(params) : params
+        if (pageParams !== params) pageParams.set('ownerQuery', query)
+        return page(
+          c,
+          session,
+          artefact.title,
+          <ArtefactDetail
+            {...{ config, artefact, path, t, params, query }}
+            preview={delegated ? false : previews.has(currentSlug)}
+            readonly={delegated}
+            revisions={history.revisions}
+            filesNext={nextPage(path, artefact.nextCursor, t('nextFiles'), pageParams, 'files')}
+            revisionsNext={nextPage(path, history.nextCursor, t('nextRevisions'), pageParams, 'revisions')}
+            eligibleOwners={eligible?.owners}
+            groupOptions={groupOptions}
+            customKeys={delegated ? false : actor.role === 'admin'}
+          />,
+          {
+            flashArtefactId: artefact.id,
+            actor,
+            beforeTitle: (
+              <nav class="forge-breadcrumb" aria-label={labels.breadcrumb}>
+                <a href={cataloguePath}>{t('artefacts')}</a>
+                <span aria-hidden="true"> › </span>
+                <span aria-current="page">{currentSlug}</span>
+              </nav>
+            ),
+          },
+        )
+      },
+      true,
+    ),
   )
 
   app.post(

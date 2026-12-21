@@ -22,10 +22,11 @@ type DetailProps = {
   path: string
   t: AdminTranslate
   groupOptions: ArtefactGroupOption[]
+  readonly?: boolean
 }
 
 function EffectiveAudience(props: DetailProps) {
-  const { config, artefact } = props
+  const { config, artefact, readonly } = props
   const { detail: labels } = messages(config)
   const copy = artefactLabels(config)
   const grants = (
@@ -47,20 +48,21 @@ function EffectiveAudience(props: DetailProps) {
         <dt>{copy.accessLevel}</dt>
         <dd>{copy.levels[artefact.access]}</dd>
       </dl>
-      {artefact.groups.length === 0 ? (
-        <p>{copy.noGroupGrants}</p>
-      ) : artefact.groups.length <= 3 ? (
-        <>
-          <p>{copy.groupGrants}</p>
-          {grants}
-        </>
-      ) : (
-        <details>
-          <summary>{labels.groupCount(artefact.groups.length)}</summary>
-          {grants}
-        </details>
-      )}
-      <AccessSettings {...props} />
+      {!readonly &&
+        (artefact.groups.length === 0 ? (
+          <p>{copy.noGroupGrants}</p>
+        ) : artefact.groups.length <= 3 ? (
+          <>
+            <p>{copy.groupGrants}</p>
+            {grants}
+          </>
+        ) : (
+          <details>
+            <summary>{labels.groupCount(artefact.groups.length)}</summary>
+            {grants}
+          </details>
+        ))}
+      {!readonly && <AccessSettings {...props} />}
     </section>
   )
 }
@@ -123,6 +125,7 @@ function RevisionHistory({
   config,
   t,
   path,
+  readonly,
 }: DetailProps & { revisions: RevisionSummary[] }) {
   const { detail: labels } = messages(config)
   return revisions.length > 0 ? (
@@ -137,7 +140,7 @@ function RevisionHistory({
               {time(config, entry.createdAt)} · {entry.author}
             </p>
           </div>
-          {artefact.access !== 'reader' && (
+          {!readonly && artefact.access !== 'reader' && (
             <Action
               action="restore-revision"
               label={t('restoreRevision')}
@@ -167,6 +170,7 @@ export function ArtefactDetail({
   query,
   customKeys,
   groupOptions,
+  readonly,
 }: DetailProps & {
   preview: boolean
   revisions: RevisionSummary[]
@@ -245,6 +249,7 @@ export function ArtefactDetail({
           <summary>{t('revisions')}</summary>
           <RevisionHistory
             {...settings}
+            readonly={readonly}
             revisions={revisions.filter(({ number }) => number < artefact.revision)}
           />
           {revisionsNext}
@@ -254,7 +259,7 @@ export function ArtefactDetail({
           <RevisionFiles {...{ artefact, readBase, labels, t }} />
           {filesNext}
         </details>
-        {artefact.access !== 'reader' && (
+        {!readonly && artefact.access !== 'reader' && (
           <details class="forge-detail__disclosure" open={!!query}>
             <summary>{labels.settings}</summary>
             <div class="forge-detail__aside">
@@ -271,13 +276,13 @@ export function ArtefactDetail({
         )}
       </div>
       <div class="forge-detail__overview">
-        <EffectiveAudience {...settings} />
+        <EffectiveAudience {...settings} readonly={readonly} />
         <section class="forge-panel-card">
           <h2>{labels.canonicalAddress}</h2>
           <p>{artefact.visibility === 'public' ? labels.canonicalPublic : labels.canonicalRestricted}</p>
           <CopyField value={artefact.url} labels={{ ...copy, copy: labels.copyAddress }} />
         </section>
-        <ShareLinks {...settings} customKeys={customKeys} />
+        {!readonly && <ShareLinks {...settings} customKeys={customKeys} />}
       </div>
     </div>
   )

@@ -10,6 +10,14 @@ export class ArtefactError extends Error {
   }
 }
 
+// The caller has no access to the artefact holding this slug. It answers like any unavailable slug,
+// so it discloses nothing, but the operation's audit records a denial.
+export class HiddenArtefactError extends ArtefactError {
+  constructor() {
+    super('conflict', 'The slug is unavailable')
+  }
+}
+
 export class CommentRateLimitError extends Error {
   readonly code = 'rate_limited'
 

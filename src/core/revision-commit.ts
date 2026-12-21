@@ -243,6 +243,8 @@ export async function commitRevision(
   if (!returnAudience) return result
   const state = results[entryIndex + 1]?.results[0]
   if (!state || !('groupsJson' in state)) throw new Error('Committed revision has no audience')
+  // Local grants confer nothing on a delegated actor and are never shown to one (as `get_artefact`).
+  if (isDelegated(member)) return { ...result, audience: { internalAccess: state.internalAccess } }
   return {
     ...result,
     audience: { internalAccess: state.internalAccess, groups: parseGroupGrants(state.groupsJson) },

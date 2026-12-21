@@ -1,5 +1,6 @@
 import { base64url } from 'jose'
 import { z } from 'zod'
+import { type Actor, actorFacts } from './actor-projection'
 import { ArtefactError } from './artefact-error'
 import { type ArtefactHead, checkSlug, decodeCursor } from './artefact-head'
 import type { listCommentsInput } from './comment-input'
@@ -9,6 +10,7 @@ import {
   commentAuthorJoins,
   commentColumns,
   commentView,
+  delegatedReadableCommentArtefactSql,
   readableCommentArtefactSql,
 } from './comment-rows'
 
@@ -23,9 +25,7 @@ const cursorSchema = z.tuple([
 ])
 type Thread = CommentView & { replies: CommentView[] }
 type PageRow = { page_artefact_id: string } & (CommentRow | { id: null })
-const sql = 'WITH artefact AS ('.concat(
-  readableCommentArtefactSql,
-  `), live_roots AS (
+const pageTail = `), live_roots AS (
     SELECT DISTINCT coalesce(c.parent_id, c.id) AS id
     FROM artefact a JOIN comments c ON c.artefact_id = a.id
     WHERE c.deleted_at IS NULL AND (a.affiliation = 'internal' OR c.scope = 'shared')
@@ -42,18 +42,16 @@ const sql = 'WITH artefact AS ('.concat(
     SELECT id FROM page
     UNION ALL SELECT reply.id FROM (SELECT id FROM page ORDER BY created_at, id LIMIT ?9) root
     JOIN comments reply ON reply.parent_id = root.id AND reply.deleted_at IS NULL
-  ) SELECT a.id AS page_artefact_id, `,
+  ) SELECT a.id AS page_artefact_id, `.concat(
   commentColumns,
   ` FROM artefact a LEFT JOIN visible v ON true LEFT JOIN comments c ON c.id = v.id `,
   commentAuthorJoins,
   ' ORDER BY c.parent_id IS NOT NULL, c.created_at, c.id',
 )
+const sql = 'WITH artefact AS ('.concat(readableCommentArtefactSql, pageTail)
+const delegatedSql = 'WITH artefact AS ('.concat(delegatedReadableCommentArtefactSql('?10'), pageTail)
 
-export async function listComments(
-  db: D1Database,
-  memberId: string,
-  input: z.output<typeof listCommentsInput>,
-) {
+export async function listComments(db: D1Database, actor: Actor, input: z.output<typeof listCommentsInput>) {
   const { slug, cursor } = input
   const status = input.status ?? null
   const slide = input.slide ?? null
@@ -64,19 +62,21 @@ export async function listComments(
     throw new ArtefactError('invalid_input', 'Use the same comment filters as on the previous page')
   }
   // The left join distinguishes an accessible empty page from a denied or nonexistent artefact.
+  const facts = actorFacts(actor)
+  const bound = [
+    actor.id,
+    slug,
+    status,
+    slide,
+    scope,
+    after?.[4] ?? -1,
+    after?.[5] ?? '',
+    after?.[0] ?? null,
+    pageSize,
+  ]
   const { results } = await db
-    .prepare(sql)
-    .bind(
-      memberId,
-      slug,
-      status,
-      slide,
-      scope,
-      after?.[4] ?? -1,
-      after?.[5] ?? '',
-      after?.[0] ?? null,
-      pageSize,
-    )
+    .prepare(facts === undefined ? sql : delegatedSql)
+    .bind(...bound, ...(facts === undefined ? [] : [facts]))
     .all<PageRow>()
   const artefactId = results[0]?.page_artefact_id
   if (artefactId === undefined) throw new ArtefactError('not_found', 'Artefact not found')

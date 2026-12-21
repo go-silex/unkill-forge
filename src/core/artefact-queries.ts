@@ -1,6 +1,7 @@
 import { base64url } from 'jose'
 import { z } from 'zod'
 import type { Runtime } from '../config'
+import { type Actor, actorFacts } from './actor-projection'
 import {
   type ArtefactAccess,
   accessLevel,
@@ -30,7 +31,6 @@ import {
 } from './artefact-head'
 import { unpackArtefactTags } from './artefact-tags'
 import { blobText, textSlice } from './blobs'
-import type { Member } from './index'
 import { trimLookahead } from './pagination'
 import { entryUrl, revisionEntry } from './revision-entry'
 import { notesPresenceSql } from './revision-notes'
@@ -58,10 +58,46 @@ export function artefactOwner({ ownerId, ownerName, ownerActive }: OwnerColumns)
   return { id: ownerId, name: ownerName, active: !!ownerActive }
 }
 const tagsColumn = `(SELECT group_concat(tag, ',' ORDER BY tag) FROM artefact_tags WHERE artefact_id = a.id) AS tagList`
+const detailHead = `a.id, a.slug, a.title, a.visibility, a.current_revision AS revision,
+        a.created_by AS createdBy, a.created_at AS createdAt, a.updated_at AS updatedAt,
+        a.internal_access AS internalAccess, `
+const shareCount = `CASE WHEN ?3 THEN (SELECT COUNT(*) FROM share_links INDEXED BY share_links_active_artefact
+        WHERE artefact_id = a.id AND revoked_at IS NULL) ELSE 0 END AS activeShareLinks`
+
+function detailQuery(facts?: string) {
+  const grants =
+    facts === undefined
+      ? 'CASE WHEN ?3 OR rank = 3 THEN '.concat(
+          groupGrantsSql('a'),
+          ' END AS grantsJson, CASE WHEN ?3 AND rank = 3 THEN ',
+          groupGrantsSql('a', 'snapshot'),
+          ' END AS grantSnapshot, ',
+          shareCount,
+        )
+      : 'NULL AS grantsJson, NULL AS grantSnapshot, 0 AS activeShareLinks'
+  const transfer = facts === undefined ? '(?3 AND '.concat(canTransferSql('a', '?2'), ')') : '0'
+  return 'SELECT a.*, '.concat(
+    grants,
+    ' FROM (SELECT ',
+    detailHead,
+    artefactOwnerColumns,
+    ', ',
+    tagsColumn,
+    ', ',
+    accessRankSql('a', '?2', facts),
+    ' AS rank, ',
+    transfer,
+    ' AS canTransfer, ',
+    notesPresenceSql(facts),
+    ' AS hasNotes FROM artefacts a JOIN members owner ON owner.id = a.owner_id WHERE a.slug = ?1 AND a.deleted_at IS NULL) a WHERE rank > 0',
+  )
+}
+const standaloneDetailsSql = detailQuery()
+const delegatedDetailsSql = detailQuery('?4')
 
 export async function getArtefact(
   runtime: Runtime,
-  member: Member,
+  actor: Actor,
   slug: string,
   cursor?: string,
   ctx?: ExecutionContext,
@@ -77,7 +113,7 @@ export async function getArtefact(
     activeShareLinks: _activeShareLinks,
     grantSnapshot: _grantSnapshot,
     ...artefact
-  } = await getArtefactDetails(runtime, member, slug, cursor, ctx, false)
+  } = await getArtefactDetails(runtime, actor, slug, cursor, ctx, false)
   return artefact
 }
 export type ArtefactDetails = Pick<
@@ -91,7 +127,7 @@ export type ArtefactDetails = Pick<
   tags: string[]
   files: Pick<ArtefactFile, 'path' | 'size' | 'type'>[]
   url: string
-  audience?: { internalAccess: InternalAccess; groups: GroupGrant[] }
+  audience?: { internalAccess: InternalAccess; groups?: GroupGrant[] }
   shareLinks?: (ShareLinkMetadata & { creator?: string })[]
   hasNotes?: boolean
   nextCursor?: string
@@ -107,38 +143,28 @@ export type ArtefactDetails = Pick<
 
 export async function canReadArtefact(
   { env: { DB: db } }: Runtime,
-  member: Member,
+  actor: Actor,
   slug: string,
   expectedId: string,
 ) {
-  const row = await head(db, slug, member.id)
+  const row = await head(db, slug, actor)
   return row !== null && row.id === expectedId && row.rank > 0
 }
 export async function getArtefactDetails(
   { env: { DB: db }, config }: Runtime,
-  member: Member,
+  actor: Actor,
   slug: string,
   cursor?: string,
   ctx?: ExecutionContext,
   ui = true,
 ): Promise<ArtefactDetails> {
-  requireMember(member)
+  requireMember(actor)
   checkSlug(slug)
+  const facts = actorFacts(actor)
   // Publish commits tags, the head and the audience together; project them in one snapshot.
   const row = await db
-    .prepare(`SELECT a.*,
-      CASE WHEN ?3 OR rank = 3 THEN ${groupGrantsSql('a')} END AS grantsJson,
-      CASE WHEN ?3 AND rank = 3 THEN ${groupGrantsSql('a', 'snapshot')} END AS grantSnapshot,
-      CASE WHEN ?3 THEN (SELECT COUNT(*) FROM share_links INDEXED BY share_links_active_artefact
-        WHERE artefact_id = a.id AND revoked_at IS NULL) ELSE 0 END AS activeShareLinks
-      FROM (SELECT a.id, a.slug, a.title, a.visibility, a.current_revision AS revision,
-        a.created_by AS createdBy, a.created_at AS createdAt, a.updated_at AS updatedAt,
-        a.internal_access AS internalAccess, ${artefactOwnerColumns}, ${tagsColumn},
-        ${accessRankSql('a', '?2')} AS rank, (?3 AND ${canTransferSql('a', '?2')}) AS canTransfer,
-        ${notesPresenceSql} AS hasNotes
-        FROM artefacts a JOIN members owner ON owner.id = a.owner_id
-        WHERE a.slug = ?1 AND a.deleted_at IS NULL) a WHERE rank > 0`)
-    .bind(slug, member.id, Number(ui))
+    .prepare(facts === undefined ? standaloneDetailsSql : delegatedDetailsSql)
+    .bind(slug, actor.id, Number(ui), ...(facts === undefined ? [] : [facts]))
     .first<
       ListedArtefact &
         Pick<ArtefactDetails, 'createdBy' | 'createdAt' | 'internalAccess' | 'grantSnapshot'> & {
@@ -162,7 +188,7 @@ export async function getArtefactDetails(
       .bind(id, revision, after?.[2] ?? '')
       .all<Pick<ArtefactFile, 'path' | 'size' | 'type'>>(),
     revisionEntry(db, id, revision, { ctx }),
-    access === 'manager' ? shareLinkMetadata(db, id, member.id, ui) : undefined,
+    facts === undefined && access === 'manager' ? shareLinkMetadata(db, id, actor.id, ui) : undefined,
     ui
       ? db
           .prepare(`SELECT m.name AS author, r.created_at AS createdAt, r.message,
@@ -176,7 +202,10 @@ export async function getArtefactDetails(
   if (!path) throw new Error('Artefact head has no entry file')
   const files = page.results
   const last = trimLookahead(files, 200)
-  const groups = grantsJson === null ? [] : parseGroupGrants(grantsJson)
+  const delegated = facts !== undefined
+  // Local group grants confer nothing on a delegated actor. An empty `audience.groups` would claim
+  // the artefact has no grants, so a delegated manager sees internal access only.
+  const groups = delegated || grantsJson === null ? [] : parseGroupGrants(grantsJson)
   return {
     id,
     slug: row.slug,
@@ -192,28 +221,33 @@ export async function getArtefactDetails(
     files,
     url: entryUrl(config.readOrigin, slug, path),
     ...(row.hasNotes === null ? {} : { hasNotes: !!row.hasNotes }),
-    ...(access === 'manager' ? { audience: { internalAccess, groups }, shareLinks } : {}),
+    ...(access === 'manager'
+      ? {
+          audience: delegated ? { internalAccess } : { internalAccess, groups },
+          ...(delegated ? {} : { shareLinks }),
+        }
+      : {}),
     nextCursor: last ? base64url.encode(JSON.stringify([id, revision, last.path])) : undefined,
     entryPath: path,
     revisionMeta,
     scope: audiencePreset({ visibility: row.visibility, internalAccess, hasGroups: groups.length > 0 }),
     internalAccess,
     groups,
-    grantSnapshot: row.grantSnapshot,
-    activeShareLinks: row.activeShareLinks,
-    canTransfer: !!row.canTransfer,
+    grantSnapshot: delegated ? null : row.grantSnapshot,
+    activeShareLinks: delegated ? 0 : row.activeShareLinks,
+    canTransfer: delegated ? false : !!row.canTransfer,
   }
 }
 
 export type RevisionSummary = { number: number; author: string; createdAt: number; message: string | null }
 export async function listRevisions(
   { env: { DB: db }, config }: Runtime,
-  member: Member,
+  actor: Actor,
   slug: string,
   cursor?: string,
   expectedId?: string,
 ) {
-  const artefact = await liveHead(db, member, slug, 'reader', expectedId)
+  const artefact = await liveHead(db, actor, slug, 'reader', expectedId)
   const after = cursor === undefined ? null : decodeCursor(cursor, revisionCursor)
   if (after && after[0] !== artefact.id)
     throw new ArtefactError('invalid_input', 'Cursor belongs to a different artefact')
@@ -237,7 +271,7 @@ export async function listRevisions(
 }
 export async function readFile(
   { env: { DB: db, BLOBS: blobs }, config }: Runtime,
-  member: Member,
+  actor: Actor,
   slug: string,
   path: string,
   revision?: number,
@@ -245,7 +279,7 @@ export async function readFile(
   limit = 40_000,
 ) {
   checkPath(path)
-  const artefact = await liveHead(db, member, slug, 'reader')
+  const artefact = await liveHead(db, actor, slug, 'reader')
   const number = revision ?? artefact.revision
   if (number <= artefact.revision - config.revisionRetention)
     throw new ArtefactError('not_found', 'Revision not found')

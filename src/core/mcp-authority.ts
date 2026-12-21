@@ -35,6 +35,15 @@ function guard(db: D1Database, authority: McpAuthority, delegated: boolean) {
     )
 }
 
+// Each guarded database and the one it guards.
+const guarded = new WeakMap<D1Database, D1Database>()
+
+// The database behind a credential guard. Only records of what already happened may use it, such as
+// the lookup audit of an operation whose writes went through the guard.
+export function unguarded(db: D1Database): D1Database {
+  return guarded.get(db) ?? db
+}
+
 function unsupported(): never {
   // Only prepared queries can participate in the credential transaction.
   throw new Error('Unsupported MCP database operation')
@@ -77,7 +86,7 @@ export function mcpDatabase(db: D1Database, authority: McpAuthority, delegated =
     return statement
   }
 
-  return {
+  const database: D1Database = {
     prepare: (sql) => wrap(db.prepare(sql)),
     async batch<T>(queries: D1PreparedStatement[]) {
       const batch = [authorize]
@@ -94,4 +103,6 @@ export function mcpDatabase(db: D1Database, authority: McpAuthority, delegated =
     dump: unsupported,
     withSession: unsupported,
   }
+  guarded.set(database, db)
+  return database
 }

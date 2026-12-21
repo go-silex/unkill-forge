@@ -1,8 +1,9 @@
 import type { Runtime } from '../config'
 import { type Actor, projectDelegatedActor } from './actor-projection'
-import { ArtefactError } from './artefact-error'
+import { ArtefactError, HiddenArtefactError } from './artefact-error'
 import { type AuthenticatedCredential, auditAttribution, bindIdentity } from './delegated-identity'
 import { type Member, randomSecret } from './index'
+import { unguarded } from './mcp-authority'
 import { type GroupQuery, lookupOperation } from './provider-client'
 
 // The trusted caller of one protected operation, as Forge's authentication accepted it. Standalone
@@ -32,13 +33,18 @@ const noAccess = 'This identity has no access'
 // the document policy, which answers forbidden or, for an artefact without access, not found.
 function outcomeOf(error: unknown): Outcome {
   if (error instanceof AuthorityUnavailable) return 'unavailable'
-  if (error instanceof ArtefactError && (error.code === 'forbidden' || error.code === 'not_found'))
+  if (
+    error instanceof HiddenArtefactError ||
+    (error instanceof ArtefactError && (error.code === 'forbidden' || error.code === 'not_found'))
+  )
     return 'denied'
   return 'failed'
 }
 
 // One entry per lookup (ADR-0002 §7): identities, the operation and its outcome only. Never a
-// credential, grant or token ID, group, scope, label or other fact.
+// credential, grant or token ID, group, scope, label or other fact. It records what happened, so a
+// credential revoked after the operation's writes neither loses the entry nor turns a committed
+// write into a refusal.
 function record(
   db: D1Database,
   at: number,
@@ -48,7 +54,7 @@ function record(
   outcome: Outcome,
 ) {
   const detail = { ...entry, operation, confirmation, outcome, contract_version: '1' }
-  return db
+  return unguarded(db)
     .prepare(`INSERT INTO audit_log (id, at, member_id, action, artefact_id, detail_json)
       VALUES (?1, ?2, NULL, ?3, NULL, ?4)`)
     .bind(crypto.randomUUID(), at, lookupAuditAction, JSON.stringify(detail))
