@@ -49,7 +49,7 @@ const updateAudienceSql = `UPDATE artefacts AS a
   requestedGroupGrantsSql('?7'),
   `) THEN MAX(?3, a.updated_at) ELSE a.updated_at END WHERE a.id = ?4`,
 )
-const auditVisibilitySql = `INSERT INTO audit_log (id, at, member_id, action, artefact_id, detail_json)
+export const auditVisibilitySql = `INSERT INTO audit_log (id, at, member_id, action, artefact_id, detail_json)
   SELECT ?1, ?2, ?3, 'artefact.visibility', a.id, json_object('visibility', ?4)
   FROM artefacts a WHERE a.id = ?5 AND a.slug = ?6 AND a.deleted_at IS NULL AND a.visibility <> ?4`
 

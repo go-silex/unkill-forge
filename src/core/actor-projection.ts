@@ -14,6 +14,8 @@ export type DelegatedProjection = {
     // Bound as one JSON parameter; group references are sorted and unique, so order and duplicates
     // in the provider answer never change a decision or the catalogue digest.
     facts: string
+    // The instance of the facts, for writes scoped to it.
+    instance: string
     affiliation: 'internal' | 'external'
     admin: boolean
     externalSharing: boolean
@@ -47,6 +49,7 @@ export async function projectDelegatedActor(
         admin,
         groups: [...new Set(groups)].sort(),
       }),
+      instance: bound.instance,
       affiliation,
       admin,
       externalSharing: external_sharing,
