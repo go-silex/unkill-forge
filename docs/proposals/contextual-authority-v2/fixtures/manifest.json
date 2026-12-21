@@ -1,5 +1,5 @@
 {
-  "proposal": "contextual-authority-v2/draft.1",
+  "proposal": "contextual-authority-v2/draft.2",
   "status": "proposed",
   "adopted": false,
   "contract_version": "2",
@@ -21,8 +21,8 @@
     },
     {
       "path": "sharing.json",
-      "scenarios": 31
+      "scenarios": 33
     }
   ],
-  "scenario_count": 94
+  "scenario_count": 96
 }
