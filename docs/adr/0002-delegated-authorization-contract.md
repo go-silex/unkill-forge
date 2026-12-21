@@ -75,7 +75,7 @@ The application recognises the human and service subjects of its instance, not a
 | 1: actor facts | `/forge-authority/v1/actor`  |
 | 2: groups      | `/forge-authority/v1/groups` |
 
-The channel is mutually authenticated: Forge presents its client certificate through a Workers mTLS certificate binding and verifies the application's server certificate under standard TLS. Each call is one attempt with a deadline of 2 s that covers the whole response body. Forge follows no redirect (a `3xx` is unavailable), never caches a response, never replays a write and has no fallback. The transport carries no document, artefact or action and is the same for every application. The provider answers from committed state only.
+The channel is mutually authenticated: Forge presents its client certificate through a Workers mTLS certificate binding and verifies the application's server certificate under standard TLS. Each call is one attempt with a deadline of 2 s that covers the whole response body: a timer cancels an unfinished exchange, and a response whose body completes more than 2 s after the call started is unavailable even if that timer has not run yet. A Worker's clock advances only at I/O events, so the elapsed time Forge observes is the time the body arrived; CPU time spent after that is not counted. This bound is checked with a controlled clock in tests, not measured in production. Forge follows no redirect (a `3xx` is unavailable), never caches a response, never replays a write and has no fallback. The transport carries no document, artefact or action and is the same for every application. The provider answers from committed state only.
 
 **Query 1.** Forge sends one actor-facts query per protected operation:
 
