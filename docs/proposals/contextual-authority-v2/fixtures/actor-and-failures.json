@@ -1,0 +1,2255 @@
+[
+  {
+    "id": "CTX-A01",
+    "title": "One subject, two contexts: receipt in B without creation in B",
+    "covers": ["AC2", "AC3", "AC5"],
+    "engine": {
+      "before": {
+        "installation": {
+          "mode": "delegated",
+          "contract_version": "2",
+          "instance": "forge-example-v2"
+        },
+        "artefacts": [
+          {
+            "id": "art-b-internal",
+            "context": "ctx-unit-b",
+            "owner": {
+              "kind": "human",
+              "subject": "user-2010"
+            },
+            "visibility": "private",
+            "internal_access": "editor",
+            "grants": [],
+            "share_links": [],
+            "short_links": [],
+            "deleted": false
+          }
+        ]
+      },
+      "operation": {
+        "surface": "manage",
+        "name": "artefact.read",
+        "actor": {
+          "kind": "human",
+          "subject": "user-2001"
+        },
+        "input": {
+          "artefact": "art-b-internal"
+        }
+      }
+    },
+    "wire": [
+      {
+        "query": "actor",
+        "path": "/forge-authority/v2/actor",
+        "request": {
+          "contract_version": "2",
+          "instance": "forge-example-v2",
+          "operation_id": "op-ctx-be3739ace0264ecd",
+          "actor": {
+            "kind": "human",
+            "subject": "user-2001"
+          }
+        },
+        "response": {
+          "status": 200,
+          "headers": {
+            "content-type": "application/json",
+            "cache-control": "no-store"
+          },
+          "body": {
+            "contract_version": "2",
+            "instance": "forge-example-v2",
+            "operation_id": "op-ctx-be3739ace0264ecd",
+            "actor": {
+              "kind": "human",
+              "subject": "user-2001"
+            },
+            "facts": {
+              "status": "active",
+              "affiliation": "internal",
+              "administration": {
+                "global": false,
+                "scopes": []
+              },
+              "groups": ["grp-team-a1"],
+              "contexts": [
+                {
+                  "ref": "ctx-unit-a",
+                  "kind": "unit",
+                  "create": true,
+                  "receive_internal": true,
+                  "target_internal": true,
+                  "open_identified": true,
+                  "open_anonymous": false
+                },
+                {
+                  "ref": "ctx-unit-b",
+                  "kind": "unit",
+                  "create": false,
+                  "receive_internal": true,
+                  "target_internal": false,
+                  "open_identified": false,
+                  "open_anonymous": false
+                }
+              ]
+            }
+          },
+          "arrives_after_ms": 40
+        }
+      }
+    ],
+    "expected": {
+      "outcome": "allowed",
+      "rank": "editor",
+      "audit": [
+        {
+          "operation": "artefact.read",
+          "outcome": "allowed",
+          "context": "ctx-unit-b"
+        }
+      ],
+      "after": "unchanged"
+    }
+  },
+  {
+    "id": "CTX-A02",
+    "title": "Agent acts with its represented human's facts",
+    "covers": ["AC2", "AC5"],
+    "engine": {
+      "before": {
+        "installation": {
+          "mode": "delegated",
+          "contract_version": "2",
+          "instance": "forge-example-v2"
+        },
+        "artefacts": [
+          {
+            "id": "art-a-internal",
+            "context": "ctx-unit-a",
+            "owner": {
+              "kind": "human",
+              "subject": "user-2001"
+            },
+            "visibility": "private",
+            "internal_access": "reader",
+            "grants": [],
+            "share_links": [],
+            "short_links": [],
+            "deleted": false
+          }
+        ]
+      },
+      "operation": {
+        "surface": "mcp",
+        "name": "artefact.read",
+        "actor": {
+          "kind": "agent",
+          "subject": "Qm7tR2vX9pL4nB8wZ1cY6dF3gH5jK0sA2eU7xW4yT1o",
+          "represents": {
+            "kind": "human",
+            "subject": "user-2001"
+          }
+        },
+        "input": {
+          "artefact": "art-a-internal"
+        }
+      }
+    },
+    "wire": [
+      {
+        "query": "actor",
+        "path": "/forge-authority/v2/actor",
+        "request": {
+          "contract_version": "2",
+          "instance": "forge-example-v2",
+          "operation_id": "op-ctx-74c7488778815db7",
+          "actor": {
+            "kind": "agent",
+            "subject": "Qm7tR2vX9pL4nB8wZ1cY6dF3gH5jK0sA2eU7xW4yT1o",
+            "represents": {
+              "kind": "human",
+              "subject": "user-2001"
+            }
+          }
+        },
+        "response": {
+          "status": 200,
+          "headers": {
+            "content-type": "application/json",
+            "cache-control": "no-store"
+          },
+          "body": {
+            "contract_version": "2",
+            "instance": "forge-example-v2",
+            "operation_id": "op-ctx-74c7488778815db7",
+            "actor": {
+              "kind": "agent",
+              "subject": "Qm7tR2vX9pL4nB8wZ1cY6dF3gH5jK0sA2eU7xW4yT1o",
+              "represents": {
+                "kind": "human",
+                "subject": "user-2001"
+              }
+            },
+            "facts": {
+              "status": "active",
+              "affiliation": "internal",
+              "administration": {
+                "global": false,
+                "scopes": []
+              },
+              "groups": ["grp-team-a1"],
+              "contexts": [
+                {
+                  "ref": "ctx-unit-a",
+                  "kind": "unit",
+                  "create": true,
+                  "receive_internal": true,
+                  "target_internal": true,
+                  "open_identified": true,
+                  "open_anonymous": false
+                },
+                {
+                  "ref": "ctx-unit-b",
+                  "kind": "unit",
+                  "create": false,
+                  "receive_internal": true,
+                  "target_internal": false,
+                  "open_identified": false,
+                  "open_anonymous": false
+                }
+              ]
+            }
+          },
+          "arrives_after_ms": 40
+        }
+      }
+    ],
+    "expected": {
+      "outcome": "allowed",
+      "rank": "manager",
+      "audit": [
+        {
+          "operation": "artefact.read",
+          "outcome": "allowed",
+          "context": "ctx-unit-a"
+        }
+      ],
+      "after": "unchanged"
+    }
+  },
+  {
+    "id": "CTX-A03",
+    "title": "Service receives a context's internal audience without any other power",
+    "covers": ["AC2", "AC5"],
+    "engine": {
+      "before": {
+        "installation": {
+          "mode": "delegated",
+          "contract_version": "2",
+          "instance": "forge-example-v2"
+        },
+        "artefacts": [
+          {
+            "id": "art-a-internal",
+            "context": "ctx-unit-a",
+            "owner": {
+              "kind": "human",
+              "subject": "user-2001"
+            },
+            "visibility": "private",
+            "internal_access": "reader",
+            "grants": [],
+            "share_links": [],
+            "short_links": [],
+            "deleted": false
+          }
+        ]
+      },
+      "operation": {
+        "surface": "mcp",
+        "name": "artefact.read",
+        "actor": {
+          "kind": "service",
+          "subject": "svc-3001"
+        },
+        "input": {
+          "artefact": "art-a-internal"
+        }
+      }
+    },
+    "wire": [
+      {
+        "query": "actor",
+        "path": "/forge-authority/v2/actor",
+        "request": {
+          "contract_version": "2",
+          "instance": "forge-example-v2",
+          "operation_id": "op-ctx-0ef89bbb46d973ca",
+          "actor": {
+            "kind": "service",
+            "subject": "svc-3001"
+          }
+        },
+        "response": {
+          "status": 200,
+          "headers": {
+            "content-type": "application/json",
+            "cache-control": "no-store"
+          },
+          "body": {
+            "contract_version": "2",
+            "instance": "forge-example-v2",
+            "operation_id": "op-ctx-0ef89bbb46d973ca",
+            "actor": {
+              "kind": "service",
+              "subject": "svc-3001"
+            },
+            "facts": {
+              "status": "active",
+              "affiliation": "internal",
+              "administration": {
+                "global": false,
+                "scopes": []
+              },
+              "groups": [],
+              "contexts": [
+                {
+                  "ref": "ctx-unit-a",
+                  "kind": "unit",
+                  "create": false,
+                  "receive_internal": true,
+                  "target_internal": false,
+                  "open_identified": false,
+                  "open_anonymous": false
+                }
+              ]
+            }
+          },
+          "arrives_after_ms": 40
+        }
+      }
+    ],
+    "expected": {
+      "outcome": "allowed",
+      "rank": "reader",
+      "audit": [
+        {
+          "operation": "artefact.read",
+          "outcome": "allowed",
+          "context": "ctx-unit-a"
+        }
+      ],
+      "after": "unchanged"
+    }
+  },
+  {
+    "id": "CTX-A04",
+    "title": "Service reported with a creation power is a ceiling violation",
+    "covers": ["AC2", "AC5"],
+    "engine": {
+      "before": {
+        "installation": {
+          "mode": "delegated",
+          "contract_version": "2",
+          "instance": "forge-example-v2"
+        },
+        "artefacts": []
+      },
+      "operation": {
+        "surface": "mcp",
+        "name": "artefact.create",
+        "actor": {
+          "kind": "service",
+          "subject": "svc-3001"
+        },
+        "input": {
+          "slug": "svc-report"
+        }
+      }
+    },
+    "wire": [
+      {
+        "query": "actor",
+        "path": "/forge-authority/v2/actor",
+        "request": {
+          "contract_version": "2",
+          "instance": "forge-example-v2",
+          "operation_id": "op-ctx-66f230afea1125c5",
+          "actor": {
+            "kind": "service",
+            "subject": "svc-3001"
+          }
+        },
+        "response": {
+          "status": 200,
+          "headers": {
+            "content-type": "application/json",
+            "cache-control": "no-store"
+          },
+          "body": {
+            "contract_version": "2",
+            "instance": "forge-example-v2",
+            "operation_id": "op-ctx-66f230afea1125c5",
+            "actor": {
+              "kind": "service",
+              "subject": "svc-3001"
+            },
+            "facts": {
+              "status": "active",
+              "affiliation": "internal",
+              "administration": {
+                "global": false,
+                "scopes": []
+              },
+              "groups": [],
+              "contexts": [
+                {
+                  "ref": "ctx-unit-a",
+                  "kind": "unit",
+                  "create": true,
+                  "receive_internal": false,
+                  "target_internal": false,
+                  "open_identified": false,
+                  "open_anonymous": false
+                }
+              ]
+            }
+          },
+          "arrives_after_ms": 40
+        }
+      }
+    ],
+    "expected": {
+      "outcome": "denied",
+      "reason": "ceiling_violation",
+      "audit": [
+        {
+          "operation": "artefact.create",
+          "outcome": "denied",
+          "context": null
+        }
+      ],
+      "after": "unchanged"
+    }
+  },
+  {
+    "id": "CTX-A05",
+    "title": "External actor reported as receiving an internal audience is a ceiling violation",
+    "covers": ["AC2", "AC5"],
+    "engine": {
+      "before": {
+        "installation": {
+          "mode": "delegated",
+          "contract_version": "2",
+          "instance": "forge-example-v2"
+        },
+        "artefacts": [
+          {
+            "id": "art-a-internal",
+            "context": "ctx-unit-a",
+            "owner": {
+              "kind": "human",
+              "subject": "user-2001"
+            },
+            "visibility": "private",
+            "internal_access": "reader",
+            "grants": [],
+            "share_links": [],
+            "short_links": [],
+            "deleted": false
+          }
+        ]
+      },
+      "operation": {
+        "surface": "manage",
+        "name": "artefact.read",
+        "actor": {
+          "kind": "human",
+          "subject": "user-2004"
+        },
+        "input": {
+          "artefact": "art-a-internal"
+        }
+      }
+    },
+    "wire": [
+      {
+        "query": "actor",
+        "path": "/forge-authority/v2/actor",
+        "request": {
+          "contract_version": "2",
+          "instance": "forge-example-v2",
+          "operation_id": "op-ctx-897cce5d64a41700",
+          "actor": {
+            "kind": "human",
+            "subject": "user-2004"
+          }
+        },
+        "response": {
+          "status": 200,
+          "headers": {
+            "content-type": "application/json",
+            "cache-control": "no-store"
+          },
+          "body": {
+            "contract_version": "2",
+            "instance": "forge-example-v2",
+            "operation_id": "op-ctx-897cce5d64a41700",
+            "actor": {
+              "kind": "human",
+              "subject": "user-2004"
+            },
+            "facts": {
+              "status": "active",
+              "affiliation": "external",
+              "administration": {
+                "global": false,
+                "scopes": []
+              },
+              "groups": [],
+              "contexts": [
+                {
+                  "ref": "ctx-unit-a",
+                  "kind": "unit",
+                  "create": false,
+                  "receive_internal": true,
+                  "target_internal": false,
+                  "open_identified": false,
+                  "open_anonymous": false
+                }
+              ]
+            }
+          },
+          "arrives_after_ms": 40
+        }
+      }
+    ],
+    "expected": {
+      "outcome": "denied",
+      "reason": "ceiling_violation",
+      "audit": [
+        {
+          "operation": "artefact.read",
+          "outcome": "denied",
+          "context": "ctx-unit-a"
+        }
+      ],
+      "after": "unchanged"
+    }
+  },
+  {
+    "id": "CTX-A06",
+    "title": "Service reported with administration is a ceiling violation",
+    "covers": ["AC3", "AC5"],
+    "engine": {
+      "before": {
+        "installation": {
+          "mode": "delegated",
+          "contract_version": "2",
+          "instance": "forge-example-v2"
+        },
+        "artefacts": [
+          {
+            "id": "art-a-internal",
+            "context": "ctx-unit-a",
+            "owner": {
+              "kind": "human",
+              "subject": "user-2001"
+            },
+            "visibility": "private",
+            "internal_access": "reader",
+            "grants": [],
+            "share_links": [],
+            "short_links": [],
+            "deleted": false
+          }
+        ]
+      },
+      "operation": {
+        "surface": "mcp",
+        "name": "artefact.read",
+        "actor": {
+          "kind": "service",
+          "subject": "svc-3001"
+        },
+        "input": {
+          "artefact": "art-a-internal"
+        }
+      }
+    },
+    "wire": [
+      {
+        "query": "actor",
+        "path": "/forge-authority/v2/actor",
+        "request": {
+          "contract_version": "2",
+          "instance": "forge-example-v2",
+          "operation_id": "op-ctx-7ec2b86218f639d0",
+          "actor": {
+            "kind": "service",
+            "subject": "svc-3001"
+          }
+        },
+        "response": {
+          "status": 200,
+          "headers": {
+            "content-type": "application/json",
+            "cache-control": "no-store"
+          },
+          "body": {
+            "contract_version": "2",
+            "instance": "forge-example-v2",
+            "operation_id": "op-ctx-7ec2b86218f639d0",
+            "actor": {
+              "kind": "service",
+              "subject": "svc-3001"
+            },
+            "facts": {
+              "status": "active",
+              "affiliation": "internal",
+              "administration": {
+                "global": true,
+                "scopes": []
+              },
+              "groups": [],
+              "contexts": [
+                {
+                  "ref": "ctx-unit-a",
+                  "kind": "unit",
+                  "create": false,
+                  "receive_internal": true,
+                  "target_internal": false,
+                  "open_identified": false,
+                  "open_anonymous": false
+                }
+              ]
+            }
+          },
+          "arrives_after_ms": 40
+        }
+      }
+    ],
+    "expected": {
+      "outcome": "denied",
+      "reason": "ceiling_violation",
+      "audit": [
+        {
+          "operation": "artefact.read",
+          "outcome": "denied",
+          "context": "ctx-unit-a"
+        }
+      ],
+      "after": "unchanged"
+    }
+  },
+  {
+    "id": "CTX-A07",
+    "title": "A v1 binary external-sharing fact in a v2 answer is never translated",
+    "covers": ["AC1", "AC2"],
+    "engine": {
+      "before": {
+        "installation": {
+          "mode": "delegated",
+          "contract_version": "2",
+          "instance": "forge-example-v2"
+        },
+        "artefacts": [
+          {
+            "id": "art-a-internal",
+            "context": "ctx-unit-a",
+            "owner": {
+              "kind": "human",
+              "subject": "user-2001"
+            },
+            "visibility": "private",
+            "internal_access": "reader",
+            "grants": [],
+            "share_links": [],
+            "short_links": [],
+            "deleted": false
+          }
+        ]
+      },
+      "operation": {
+        "surface": "manage",
+        "name": "artefact.read",
+        "actor": {
+          "kind": "human",
+          "subject": "user-2001"
+        },
+        "input": {
+          "artefact": "art-a-internal"
+        }
+      }
+    },
+    "wire": [
+      {
+        "query": "actor",
+        "path": "/forge-authority/v2/actor",
+        "request": {
+          "contract_version": "2",
+          "instance": "forge-example-v2",
+          "operation_id": "op-ctx-95fa21aede25f348",
+          "actor": {
+            "kind": "human",
+            "subject": "user-2001"
+          }
+        },
+        "response": {
+          "status": 200,
+          "headers": {
+            "content-type": "application/json",
+            "cache-control": "no-store"
+          },
+          "body": {
+            "contract_version": "2",
+            "instance": "forge-example-v2",
+            "operation_id": "op-ctx-95fa21aede25f348",
+            "actor": {
+              "kind": "human",
+              "subject": "user-2001"
+            },
+            "facts": {
+              "status": "active",
+              "affiliation": "internal",
+              "administration": {
+                "global": false,
+                "scopes": []
+              },
+              "groups": ["grp-team-a1"],
+              "contexts": [
+                {
+                  "ref": "ctx-unit-a",
+                  "kind": "unit",
+                  "create": true,
+                  "receive_internal": true,
+                  "target_internal": true,
+                  "open_identified": true,
+                  "open_anonymous": false
+                },
+                {
+                  "ref": "ctx-unit-b",
+                  "kind": "unit",
+                  "create": false,
+                  "receive_internal": true,
+                  "target_internal": false,
+                  "open_identified": false,
+                  "open_anonymous": false
+                }
+              ],
+              "external_sharing": true
+            }
+          },
+          "arrives_after_ms": 40
+        }
+      }
+    ],
+    "expected": {
+      "outcome": "unavailable",
+      "reason": "invalid_facts",
+      "audit": [
+        {
+          "operation": "artefact.read",
+          "outcome": "unavailable",
+          "context": "ctx-unit-a"
+        }
+      ],
+      "after": "unchanged"
+    }
+  },
+  {
+    "id": "CTX-A08",
+    "title": "A v1 answer to a v2 request is unavailable, never a downgrade",
+    "covers": ["AC1"],
+    "engine": {
+      "before": {
+        "installation": {
+          "mode": "delegated",
+          "contract_version": "2",
+          "instance": "forge-example-v2"
+        },
+        "artefacts": [
+          {
+            "id": "art-a-internal",
+            "context": "ctx-unit-a",
+            "owner": {
+              "kind": "human",
+              "subject": "user-2001"
+            },
+            "visibility": "private",
+            "internal_access": "reader",
+            "grants": [],
+            "share_links": [],
+            "short_links": [],
+            "deleted": false
+          }
+        ]
+      },
+      "operation": {
+        "surface": "manage",
+        "name": "artefact.read",
+        "actor": {
+          "kind": "human",
+          "subject": "user-2001"
+        },
+        "input": {
+          "artefact": "art-a-internal"
+        }
+      }
+    },
+    "wire": [
+      {
+        "query": "actor",
+        "path": "/forge-authority/v2/actor",
+        "request": {
+          "contract_version": "2",
+          "instance": "forge-example-v2",
+          "operation_id": "op-ctx-b0b5594c068b7bec",
+          "actor": {
+            "kind": "human",
+            "subject": "user-2001"
+          }
+        },
+        "response": {
+          "status": 200,
+          "headers": {
+            "content-type": "application/json",
+            "cache-control": "no-store"
+          },
+          "body": {
+            "contract_version": "1",
+            "instance": "forge-example-v2",
+            "operation_id": "op-ctx-b0b5594c068b7bec",
+            "actor": {
+              "kind": "human",
+              "subject": "user-2001"
+            },
+            "facts": {
+              "status": "active",
+              "affiliation": "internal",
+              "administration": {
+                "global": false,
+                "scopes": []
+              },
+              "groups": ["grp-team-a1"],
+              "contexts": [
+                {
+                  "ref": "ctx-unit-a",
+                  "kind": "unit",
+                  "create": true,
+                  "receive_internal": true,
+                  "target_internal": true,
+                  "open_identified": true,
+                  "open_anonymous": false
+                },
+                {
+                  "ref": "ctx-unit-b",
+                  "kind": "unit",
+                  "create": false,
+                  "receive_internal": true,
+                  "target_internal": false,
+                  "open_identified": false,
+                  "open_anonymous": false
+                }
+              ]
+            }
+          },
+          "arrives_after_ms": 40
+        }
+      }
+    ],
+    "expected": {
+      "outcome": "unavailable",
+      "reason": "version_mismatch",
+      "audit": [
+        {
+          "operation": "artefact.read",
+          "outcome": "unavailable",
+          "context": "ctx-unit-a"
+        }
+      ],
+      "after": "unchanged"
+    }
+  },
+  {
+    "id": "CTX-A09",
+    "title": "Duplicate context reference makes the facts invalid",
+    "covers": ["AC2", "AC3"],
+    "engine": {
+      "before": {
+        "installation": {
+          "mode": "delegated",
+          "contract_version": "2",
+          "instance": "forge-example-v2"
+        },
+        "artefacts": [
+          {
+            "id": "art-a-internal",
+            "context": "ctx-unit-a",
+            "owner": {
+              "kind": "human",
+              "subject": "user-2001"
+            },
+            "visibility": "private",
+            "internal_access": "reader",
+            "grants": [],
+            "share_links": [],
+            "short_links": [],
+            "deleted": false
+          }
+        ]
+      },
+      "operation": {
+        "surface": "manage",
+        "name": "artefact.read",
+        "actor": {
+          "kind": "human",
+          "subject": "user-2001"
+        },
+        "input": {
+          "artefact": "art-a-internal"
+        }
+      }
+    },
+    "wire": [
+      {
+        "query": "actor",
+        "path": "/forge-authority/v2/actor",
+        "request": {
+          "contract_version": "2",
+          "instance": "forge-example-v2",
+          "operation_id": "op-ctx-8c3f62ed9376d862",
+          "actor": {
+            "kind": "human",
+            "subject": "user-2001"
+          }
+        },
+        "response": {
+          "status": 200,
+          "headers": {
+            "content-type": "application/json",
+            "cache-control": "no-store"
+          },
+          "body": {
+            "contract_version": "2",
+            "instance": "forge-example-v2",
+            "operation_id": "op-ctx-8c3f62ed9376d862",
+            "actor": {
+              "kind": "human",
+              "subject": "user-2001"
+            },
+            "facts": {
+              "status": "active",
+              "affiliation": "internal",
+              "administration": {
+                "global": false,
+                "scopes": []
+              },
+              "groups": ["grp-team-a1"],
+              "contexts": [
+                {
+                  "ref": "ctx-unit-a",
+                  "kind": "unit",
+                  "create": true,
+                  "receive_internal": true,
+                  "target_internal": true,
+                  "open_identified": true,
+                  "open_anonymous": false
+                },
+                {
+                  "ref": "ctx-unit-b",
+                  "kind": "unit",
+                  "create": false,
+                  "receive_internal": true,
+                  "target_internal": false,
+                  "open_identified": false,
+                  "open_anonymous": false
+                },
+                {
+                  "ref": "ctx-unit-a",
+                  "kind": "unit",
+                  "create": true,
+                  "receive_internal": true,
+                  "target_internal": true,
+                  "open_identified": true,
+                  "open_anonymous": false
+                }
+              ]
+            }
+          },
+          "arrives_after_ms": 40
+        }
+      }
+    ],
+    "expected": {
+      "outcome": "unavailable",
+      "reason": "invalid_facts",
+      "audit": [
+        {
+          "operation": "artefact.read",
+          "outcome": "unavailable",
+          "context": "ctx-unit-a"
+        }
+      ],
+      "after": "unchanged"
+    }
+  },
+  {
+    "id": "CTX-A10",
+    "title": "Incomplete context entry is unavailability, not detachment",
+    "covers": ["AC2", "AC3"],
+    "notes": "Contrast with CTX-A11: a complete answer without the context is a settled detachment.",
+    "engine": {
+      "before": {
+        "installation": {
+          "mode": "delegated",
+          "contract_version": "2",
+          "instance": "forge-example-v2"
+        },
+        "artefacts": [
+          {
+            "id": "art-b-internal",
+            "context": "ctx-unit-b",
+            "owner": {
+              "kind": "human",
+              "subject": "user-2010"
+            },
+            "visibility": "private",
+            "internal_access": "editor",
+            "grants": [],
+            "share_links": [],
+            "short_links": [],
+            "deleted": false
+          }
+        ]
+      },
+      "operation": {
+        "surface": "manage",
+        "name": "artefact.read",
+        "actor": {
+          "kind": "human",
+          "subject": "user-2001"
+        },
+        "input": {
+          "artefact": "art-b-internal"
+        }
+      }
+    },
+    "wire": [
+      {
+        "query": "actor",
+        "path": "/forge-authority/v2/actor",
+        "request": {
+          "contract_version": "2",
+          "instance": "forge-example-v2",
+          "operation_id": "op-ctx-f64ae52839af81d9",
+          "actor": {
+            "kind": "human",
+            "subject": "user-2001"
+          }
+        },
+        "response": {
+          "status": 200,
+          "headers": {
+            "content-type": "application/json",
+            "cache-control": "no-store"
+          },
+          "body": {
+            "contract_version": "2",
+            "instance": "forge-example-v2",
+            "operation_id": "op-ctx-f64ae52839af81d9",
+            "actor": {
+              "kind": "human",
+              "subject": "user-2001"
+            },
+            "facts": {
+              "status": "active",
+              "affiliation": "internal",
+              "administration": {
+                "global": false,
+                "scopes": []
+              },
+              "groups": ["grp-team-a1"],
+              "contexts": [
+                {
+                  "ref": "ctx-unit-a",
+                  "kind": "unit",
+                  "create": true,
+                  "receive_internal": true,
+                  "target_internal": true,
+                  "open_identified": true,
+                  "open_anonymous": false
+                },
+                {
+                  "ref": "ctx-unit-b",
+                  "kind": "unit",
+                  "create": false,
+                  "receive_internal": true,
+                  "target_internal": false,
+                  "open_identified": false
+                }
+              ]
+            }
+          },
+          "arrives_after_ms": 40
+        }
+      }
+    ],
+    "expected": {
+      "outcome": "unavailable",
+      "reason": "invalid_facts",
+      "audit": [
+        {
+          "operation": "artefact.read",
+          "outcome": "unavailable",
+          "context": "ctx-unit-b"
+        }
+      ],
+      "after": "unchanged"
+    }
+  },
+  {
+    "id": "CTX-A11",
+    "title": "Committed withdrawal: complete answer without context B denies at the next operation",
+    "covers": ["AC2", "AC5"],
+    "engine": {
+      "before": {
+        "installation": {
+          "mode": "delegated",
+          "contract_version": "2",
+          "instance": "forge-example-v2"
+        },
+        "artefacts": [
+          {
+            "id": "art-b-internal",
+            "context": "ctx-unit-b",
+            "owner": {
+              "kind": "human",
+              "subject": "user-2010"
+            },
+            "visibility": "private",
+            "internal_access": "editor",
+            "grants": [],
+            "share_links": [],
+            "short_links": [],
+            "deleted": false
+          }
+        ]
+      },
+      "operation": {
+        "surface": "manage",
+        "name": "artefact.read",
+        "actor": {
+          "kind": "human",
+          "subject": "user-2001"
+        },
+        "input": {
+          "artefact": "art-b-internal"
+        }
+      }
+    },
+    "wire": [
+      {
+        "query": "actor",
+        "path": "/forge-authority/v2/actor",
+        "request": {
+          "contract_version": "2",
+          "instance": "forge-example-v2",
+          "operation_id": "op-ctx-f6c1247c6ce525af",
+          "actor": {
+            "kind": "human",
+            "subject": "user-2001"
+          }
+        },
+        "response": {
+          "status": 200,
+          "headers": {
+            "content-type": "application/json",
+            "cache-control": "no-store"
+          },
+          "body": {
+            "contract_version": "2",
+            "instance": "forge-example-v2",
+            "operation_id": "op-ctx-f6c1247c6ce525af",
+            "actor": {
+              "kind": "human",
+              "subject": "user-2001"
+            },
+            "facts": {
+              "status": "active",
+              "affiliation": "internal",
+              "administration": {
+                "global": false,
+                "scopes": []
+              },
+              "groups": ["grp-team-a1"],
+              "contexts": [
+                {
+                  "ref": "ctx-unit-a",
+                  "kind": "unit",
+                  "create": true,
+                  "receive_internal": true,
+                  "target_internal": true,
+                  "open_identified": true,
+                  "open_anonymous": false
+                }
+              ]
+            }
+          },
+          "arrives_after_ms": 40
+        }
+      }
+    ],
+    "expected": {
+      "outcome": "denied",
+      "reason": "not_found",
+      "audit": [
+        {
+          "operation": "artefact.read",
+          "outcome": "denied",
+          "context": "ctx-unit-b"
+        }
+      ],
+      "after": "unchanged"
+    }
+  },
+  {
+    "id": "CTX-A12",
+    "title": "Timeout is unavailable",
+    "covers": ["AC2", "AC5"],
+    "engine": {
+      "before": {
+        "installation": {
+          "mode": "delegated",
+          "contract_version": "2",
+          "instance": "forge-example-v2"
+        },
+        "artefacts": [
+          {
+            "id": "art-a-internal",
+            "context": "ctx-unit-a",
+            "owner": {
+              "kind": "human",
+              "subject": "user-2001"
+            },
+            "visibility": "private",
+            "internal_access": "reader",
+            "grants": [],
+            "share_links": [],
+            "short_links": [],
+            "deleted": false
+          }
+        ]
+      },
+      "operation": {
+        "surface": "manage",
+        "name": "artefact.read",
+        "actor": {
+          "kind": "human",
+          "subject": "user-2001"
+        },
+        "input": {
+          "artefact": "art-a-internal"
+        }
+      }
+    },
+    "wire": [
+      {
+        "query": "actor",
+        "path": "/forge-authority/v2/actor",
+        "request": {
+          "contract_version": "2",
+          "instance": "forge-example-v2",
+          "operation_id": "op-ctx-b0f3e0421e5b03ac",
+          "actor": {
+            "kind": "human",
+            "subject": "user-2001"
+          }
+        },
+        "response": {
+          "transport": "timeout",
+          "arrives_after_ms": 2000
+        }
+      }
+    ],
+    "expected": {
+      "outcome": "unavailable",
+      "reason": "timeout",
+      "audit": [
+        {
+          "operation": "artefact.read",
+          "outcome": "unavailable",
+          "context": "ctx-unit-a"
+        }
+      ],
+      "after": "unchanged"
+    }
+  },
+  {
+    "id": "CTX-A13",
+    "title": "Late body after the deadline is discarded",
+    "covers": ["AC2", "AC5"],
+    "engine": {
+      "before": {
+        "installation": {
+          "mode": "delegated",
+          "contract_version": "2",
+          "instance": "forge-example-v2"
+        },
+        "artefacts": [
+          {
+            "id": "art-a-internal",
+            "context": "ctx-unit-a",
+            "owner": {
+              "kind": "human",
+              "subject": "user-2001"
+            },
+            "visibility": "private",
+            "internal_access": "reader",
+            "grants": [],
+            "share_links": [],
+            "short_links": [],
+            "deleted": false
+          }
+        ]
+      },
+      "operation": {
+        "surface": "manage",
+        "name": "artefact.read",
+        "actor": {
+          "kind": "human",
+          "subject": "user-2001"
+        },
+        "input": {
+          "artefact": "art-a-internal"
+        }
+      }
+    },
+    "wire": [
+      {
+        "query": "actor",
+        "path": "/forge-authority/v2/actor",
+        "request": {
+          "contract_version": "2",
+          "instance": "forge-example-v2",
+          "operation_id": "op-ctx-e302accb09688c5f",
+          "actor": {
+            "kind": "human",
+            "subject": "user-2001"
+          }
+        },
+        "response": {
+          "status": 200,
+          "headers": {
+            "content-type": "application/json",
+            "cache-control": "no-store"
+          },
+          "body": {
+            "contract_version": "2",
+            "instance": "forge-example-v2",
+            "operation_id": "op-ctx-e302accb09688c5f",
+            "actor": {
+              "kind": "human",
+              "subject": "user-2001"
+            },
+            "facts": {
+              "status": "active",
+              "affiliation": "internal",
+              "administration": {
+                "global": false,
+                "scopes": []
+              },
+              "groups": ["grp-team-a1"],
+              "contexts": [
+                {
+                  "ref": "ctx-unit-a",
+                  "kind": "unit",
+                  "create": true,
+                  "receive_internal": true,
+                  "target_internal": true,
+                  "open_identified": true,
+                  "open_anonymous": false
+                },
+                {
+                  "ref": "ctx-unit-b",
+                  "kind": "unit",
+                  "create": false,
+                  "receive_internal": true,
+                  "target_internal": false,
+                  "open_identified": false,
+                  "open_anonymous": false
+                }
+              ]
+            }
+          },
+          "arrives_after_ms": 2300
+        }
+      }
+    ],
+    "expected": {
+      "outcome": "unavailable",
+      "reason": "late",
+      "audit": [
+        {
+          "operation": "artefact.read",
+          "outcome": "unavailable",
+          "context": "ctx-unit-a"
+        }
+      ],
+      "after": "unchanged"
+    }
+  },
+  {
+    "id": "CTX-A14",
+    "title": "Uncorrelated operation identifier is discarded",
+    "covers": ["AC2"],
+    "engine": {
+      "before": {
+        "installation": {
+          "mode": "delegated",
+          "contract_version": "2",
+          "instance": "forge-example-v2"
+        },
+        "artefacts": [
+          {
+            "id": "art-a-internal",
+            "context": "ctx-unit-a",
+            "owner": {
+              "kind": "human",
+              "subject": "user-2001"
+            },
+            "visibility": "private",
+            "internal_access": "reader",
+            "grants": [],
+            "share_links": [],
+            "short_links": [],
+            "deleted": false
+          }
+        ]
+      },
+      "operation": {
+        "surface": "manage",
+        "name": "artefact.read",
+        "actor": {
+          "kind": "human",
+          "subject": "user-2001"
+        },
+        "input": {
+          "artefact": "art-a-internal"
+        }
+      }
+    },
+    "wire": [
+      {
+        "query": "actor",
+        "path": "/forge-authority/v2/actor",
+        "request": {
+          "contract_version": "2",
+          "instance": "forge-example-v2",
+          "operation_id": "op-ctx-1325446eea754547",
+          "actor": {
+            "kind": "human",
+            "subject": "user-2001"
+          }
+        },
+        "response": {
+          "status": 200,
+          "headers": {
+            "content-type": "application/json",
+            "cache-control": "no-store"
+          },
+          "body": {
+            "contract_version": "2",
+            "instance": "forge-example-v2",
+            "operation_id": "op-ctx-0000000000000000",
+            "actor": {
+              "kind": "human",
+              "subject": "user-2001"
+            },
+            "facts": {
+              "status": "active",
+              "affiliation": "internal",
+              "administration": {
+                "global": false,
+                "scopes": []
+              },
+              "groups": ["grp-team-a1"],
+              "contexts": [
+                {
+                  "ref": "ctx-unit-a",
+                  "kind": "unit",
+                  "create": true,
+                  "receive_internal": true,
+                  "target_internal": true,
+                  "open_identified": true,
+                  "open_anonymous": false
+                },
+                {
+                  "ref": "ctx-unit-b",
+                  "kind": "unit",
+                  "create": false,
+                  "receive_internal": true,
+                  "target_internal": false,
+                  "open_identified": false,
+                  "open_anonymous": false
+                }
+              ]
+            }
+          },
+          "arrives_after_ms": 40
+        }
+      }
+    ],
+    "expected": {
+      "outcome": "unavailable",
+      "reason": "uncorrelated",
+      "audit": [
+        {
+          "operation": "artefact.read",
+          "outcome": "unavailable",
+          "context": "ctx-unit-a"
+        }
+      ],
+      "after": "unchanged"
+    }
+  },
+  {
+    "id": "CTX-A15",
+    "title": "Facts from another instance are discarded",
+    "covers": ["AC2"],
+    "engine": {
+      "before": {
+        "installation": {
+          "mode": "delegated",
+          "contract_version": "2",
+          "instance": "forge-example-v2"
+        },
+        "artefacts": [
+          {
+            "id": "art-a-internal",
+            "context": "ctx-unit-a",
+            "owner": {
+              "kind": "human",
+              "subject": "user-2001"
+            },
+            "visibility": "private",
+            "internal_access": "reader",
+            "grants": [],
+            "share_links": [],
+            "short_links": [],
+            "deleted": false
+          }
+        ]
+      },
+      "operation": {
+        "surface": "manage",
+        "name": "artefact.read",
+        "actor": {
+          "kind": "human",
+          "subject": "user-2001"
+        },
+        "input": {
+          "artefact": "art-a-internal"
+        }
+      }
+    },
+    "wire": [
+      {
+        "query": "actor",
+        "path": "/forge-authority/v2/actor",
+        "request": {
+          "contract_version": "2",
+          "instance": "forge-example-v2",
+          "operation_id": "op-ctx-2457ea839b9b5a60",
+          "actor": {
+            "kind": "human",
+            "subject": "user-2001"
+          }
+        },
+        "response": {
+          "status": 200,
+          "headers": {
+            "content-type": "application/json",
+            "cache-control": "no-store"
+          },
+          "body": {
+            "contract_version": "2",
+            "instance": "forge-other-v2",
+            "operation_id": "op-ctx-2457ea839b9b5a60",
+            "actor": {
+              "kind": "human",
+              "subject": "user-2001"
+            },
+            "facts": {
+              "status": "active",
+              "affiliation": "internal",
+              "administration": {
+                "global": false,
+                "scopes": []
+              },
+              "groups": ["grp-team-a1"],
+              "contexts": [
+                {
+                  "ref": "ctx-unit-a",
+                  "kind": "unit",
+                  "create": true,
+                  "receive_internal": true,
+                  "target_internal": true,
+                  "open_identified": true,
+                  "open_anonymous": false
+                },
+                {
+                  "ref": "ctx-unit-b",
+                  "kind": "unit",
+                  "create": false,
+                  "receive_internal": true,
+                  "target_internal": false,
+                  "open_identified": false,
+                  "open_anonymous": false
+                }
+              ]
+            }
+          },
+          "arrives_after_ms": 40
+        }
+      }
+    ],
+    "expected": {
+      "outcome": "unavailable",
+      "reason": "uncorrelated",
+      "audit": [
+        {
+          "operation": "artefact.read",
+          "outcome": "unavailable",
+          "context": "ctx-unit-a"
+        }
+      ],
+      "after": "unchanged"
+    }
+  },
+  {
+    "id": "CTX-A16",
+    "title": "Correlated identity mismatch is a definitive refusal",
+    "covers": ["AC2", "AC5"],
+    "engine": {
+      "before": {
+        "installation": {
+          "mode": "delegated",
+          "contract_version": "2",
+          "instance": "forge-example-v2"
+        },
+        "artefacts": [
+          {
+            "id": "art-a-internal",
+            "context": "ctx-unit-a",
+            "owner": {
+              "kind": "human",
+              "subject": "user-2001"
+            },
+            "visibility": "private",
+            "internal_access": "reader",
+            "grants": [],
+            "share_links": [],
+            "short_links": [],
+            "deleted": false
+          }
+        ]
+      },
+      "operation": {
+        "surface": "manage",
+        "name": "artefact.read",
+        "actor": {
+          "kind": "human",
+          "subject": "user-2099"
+        },
+        "input": {
+          "artefact": "art-a-internal"
+        }
+      }
+    },
+    "wire": [
+      {
+        "query": "actor",
+        "path": "/forge-authority/v2/actor",
+        "request": {
+          "contract_version": "2",
+          "instance": "forge-example-v2",
+          "operation_id": "op-ctx-4911a52fe10cca84",
+          "actor": {
+            "kind": "human",
+            "subject": "user-2099"
+          }
+        },
+        "response": {
+          "status": 403,
+          "headers": {
+            "content-type": "application/json",
+            "cache-control": "no-store"
+          },
+          "body": {
+            "contract_version": "2",
+            "instance": "forge-example-v2",
+            "operation_id": "op-ctx-4911a52fe10cca84",
+            "actor": {
+              "kind": "human",
+              "subject": "user-2099"
+            },
+            "error": {
+              "class": "identity_mismatch"
+            }
+          },
+          "arrives_after_ms": 40
+        }
+      }
+    ],
+    "expected": {
+      "outcome": "denied",
+      "reason": "identity_mismatch",
+      "audit": [
+        {
+          "operation": "artefact.read",
+          "outcome": "denied",
+          "context": "ctx-unit-a"
+        }
+      ],
+      "after": "unchanged"
+    }
+  },
+  {
+    "id": "CTX-A17",
+    "title": "Provider 503 is a temporary refusal",
+    "covers": ["AC2", "AC5"],
+    "engine": {
+      "before": {
+        "installation": {
+          "mode": "delegated",
+          "contract_version": "2",
+          "instance": "forge-example-v2"
+        },
+        "artefacts": [
+          {
+            "id": "art-a-internal",
+            "context": "ctx-unit-a",
+            "owner": {
+              "kind": "human",
+              "subject": "user-2001"
+            },
+            "visibility": "private",
+            "internal_access": "reader",
+            "grants": [],
+            "share_links": [],
+            "short_links": [],
+            "deleted": false
+          }
+        ]
+      },
+      "operation": {
+        "surface": "manage",
+        "name": "artefact.read",
+        "actor": {
+          "kind": "human",
+          "subject": "user-2001"
+        },
+        "input": {
+          "artefact": "art-a-internal"
+        }
+      }
+    },
+    "wire": [
+      {
+        "query": "actor",
+        "path": "/forge-authority/v2/actor",
+        "request": {
+          "contract_version": "2",
+          "instance": "forge-example-v2",
+          "operation_id": "op-ctx-9ec467390502fdf5",
+          "actor": {
+            "kind": "human",
+            "subject": "user-2001"
+          }
+        },
+        "response": {
+          "status": 503,
+          "headers": {
+            "content-type": "application/json",
+            "cache-control": "no-store"
+          },
+          "body": {
+            "contract_version": "2",
+            "instance": "forge-example-v2",
+            "operation_id": "op-ctx-9ec467390502fdf5",
+            "actor": {
+              "kind": "human",
+              "subject": "user-2001"
+            },
+            "error": {
+              "class": "unavailable"
+            }
+          },
+          "arrives_after_ms": 40
+        }
+      }
+    ],
+    "expected": {
+      "outcome": "unavailable",
+      "reason": "provider_unavailable",
+      "audit": [
+        {
+          "operation": "artefact.read",
+          "outcome": "unavailable",
+          "context": "ctx-unit-a"
+        }
+      ],
+      "after": "unchanged"
+    }
+  },
+  {
+    "id": "CTX-A18",
+    "title": "Inactive status denies",
+    "covers": ["AC2", "AC5"],
+    "engine": {
+      "before": {
+        "installation": {
+          "mode": "delegated",
+          "contract_version": "2",
+          "instance": "forge-example-v2"
+        },
+        "artefacts": [
+          {
+            "id": "art-a-internal",
+            "context": "ctx-unit-a",
+            "owner": {
+              "kind": "human",
+              "subject": "user-2001"
+            },
+            "visibility": "private",
+            "internal_access": "reader",
+            "grants": [],
+            "share_links": [],
+            "short_links": [],
+            "deleted": false
+          }
+        ]
+      },
+      "operation": {
+        "surface": "manage",
+        "name": "artefact.read",
+        "actor": {
+          "kind": "human",
+          "subject": "user-2001"
+        },
+        "input": {
+          "artefact": "art-a-internal"
+        }
+      }
+    },
+    "wire": [
+      {
+        "query": "actor",
+        "path": "/forge-authority/v2/actor",
+        "request": {
+          "contract_version": "2",
+          "instance": "forge-example-v2",
+          "operation_id": "op-ctx-2b279b321511fb89",
+          "actor": {
+            "kind": "human",
+            "subject": "user-2001"
+          }
+        },
+        "response": {
+          "status": 200,
+          "headers": {
+            "content-type": "application/json",
+            "cache-control": "no-store"
+          },
+          "body": {
+            "contract_version": "2",
+            "instance": "forge-example-v2",
+            "operation_id": "op-ctx-2b279b321511fb89",
+            "actor": {
+              "kind": "human",
+              "subject": "user-2001"
+            },
+            "facts": {
+              "status": "inactive",
+              "affiliation": "internal",
+              "administration": {
+                "global": false,
+                "scopes": []
+              },
+              "groups": [],
+              "contexts": [
+                {
+                  "ref": "ctx-unit-a",
+                  "kind": "unit",
+                  "create": false,
+                  "receive_internal": true,
+                  "target_internal": false,
+                  "open_identified": false,
+                  "open_anonymous": false
+                }
+              ]
+            }
+          },
+          "arrives_after_ms": 40
+        }
+      }
+    ],
+    "expected": {
+      "outcome": "denied",
+      "reason": "inactive",
+      "audit": [
+        {
+          "operation": "artefact.read",
+          "outcome": "denied",
+          "context": "ctx-unit-a"
+        }
+      ],
+      "after": "unchanged"
+    }
+  },
+  {
+    "id": "CTX-A19",
+    "title": "Scoped administration gives no document rank",
+    "covers": ["AC3", "AC5"],
+    "engine": {
+      "before": {
+        "installation": {
+          "mode": "delegated",
+          "contract_version": "2",
+          "instance": "forge-example-v2"
+        },
+        "artefacts": [
+          {
+            "id": "art-a-blake",
+            "context": "ctx-unit-a",
+            "owner": {
+              "kind": "human",
+              "subject": "user-2002"
+            },
+            "visibility": "private",
+            "internal_access": "none",
+            "grants": [],
+            "share_links": [],
+            "short_links": [],
+            "deleted": false
+          }
+        ]
+      },
+      "operation": {
+        "surface": "manage",
+        "name": "artefact.read",
+        "actor": {
+          "kind": "human",
+          "subject": "user-2006"
+        },
+        "input": {
+          "artefact": "art-a-blake"
+        }
+      }
+    },
+    "wire": [
+      {
+        "query": "actor",
+        "path": "/forge-authority/v2/actor",
+        "request": {
+          "contract_version": "2",
+          "instance": "forge-example-v2",
+          "operation_id": "op-ctx-3a32825aaaa4af9c",
+          "actor": {
+            "kind": "human",
+            "subject": "user-2006"
+          }
+        },
+        "response": {
+          "status": 200,
+          "headers": {
+            "content-type": "application/json",
+            "cache-control": "no-store"
+          },
+          "body": {
+            "contract_version": "2",
+            "instance": "forge-example-v2",
+            "operation_id": "op-ctx-3a32825aaaa4af9c",
+            "actor": {
+              "kind": "human",
+              "subject": "user-2006"
+            },
+            "facts": {
+              "status": "active",
+              "affiliation": "internal",
+              "administration": {
+                "global": false,
+                "scopes": ["grp-team-a1"]
+              },
+              "groups": [],
+              "contexts": [
+                {
+                  "ref": "ctx-unit-a",
+                  "kind": "unit",
+                  "create": false,
+                  "receive_internal": false,
+                  "target_internal": false,
+                  "open_identified": false,
+                  "open_anonymous": false
+                }
+              ]
+            }
+          },
+          "arrives_after_ms": 40
+        }
+      }
+    ],
+    "expected": {
+      "outcome": "denied",
+      "reason": "not_found",
+      "audit": [
+        {
+          "operation": "artefact.read",
+          "outcome": "denied",
+          "context": "ctx-unit-a"
+        }
+      ],
+      "after": "unchanged"
+    }
+  },
+  {
+    "id": "CTX-A20",
+    "title": "Standalone control: no provider contact, local rules unchanged",
+    "covers": ["AC1"],
+    "notes": "Forge-only control. Standalone keeps local members, groups and ADR-0003; `context` is ignored and no v2 rule applies. Audit is the standalone audit, not a lookup entry.",
+    "engine": {
+      "before": {
+        "installation": {
+          "mode": "standalone"
+        },
+        "artefacts": [
+          {
+            "id": "art-a-internal",
+            "context": "ctx-unit-a",
+            "owner": {
+              "kind": "human",
+              "subject": "user-2001"
+            },
+            "visibility": "private",
+            "internal_access": "reader",
+            "grants": [],
+            "share_links": [],
+            "short_links": [],
+            "deleted": false
+          }
+        ]
+      },
+      "operation": {
+        "surface": "manage",
+        "name": "artefact.read",
+        "actor": {
+          "kind": "human",
+          "subject": "user-2001"
+        },
+        "input": {
+          "artefact": "art-a-internal"
+        }
+      }
+    },
+    "wire": [],
+    "expected": {
+      "outcome": "allowed",
+      "rank": "manager",
+      "audit": [],
+      "after": "unchanged"
+    }
+  },
+  {
+    "id": "CTX-A21",
+    "title": "Catalogue page: one lookup, every row decided from the same facts",
+    "covers": ["AC2", "AC3", "AC5"],
+    "notes": "art-a-blake (internal none) and art-a-stale (grant to a group Avery is not in) are absent.",
+    "engine": {
+      "before": {
+        "installation": {
+          "mode": "delegated",
+          "contract_version": "2",
+          "instance": "forge-example-v2"
+        },
+        "artefacts": [
+          {
+            "id": "art-a-internal",
+            "context": "ctx-unit-a",
+            "owner": {
+              "kind": "human",
+              "subject": "user-2001"
+            },
+            "visibility": "private",
+            "internal_access": "reader",
+            "grants": [],
+            "share_links": [],
+            "short_links": [],
+            "deleted": false
+          },
+          {
+            "id": "art-b-internal",
+            "context": "ctx-unit-b",
+            "owner": {
+              "kind": "human",
+              "subject": "user-2010"
+            },
+            "visibility": "private",
+            "internal_access": "editor",
+            "grants": [],
+            "share_links": [],
+            "short_links": [],
+            "deleted": false
+          },
+          {
+            "id": "art-a-blake",
+            "context": "ctx-unit-a",
+            "owner": {
+              "kind": "human",
+              "subject": "user-2002"
+            },
+            "visibility": "private",
+            "internal_access": "none",
+            "grants": [],
+            "share_links": [],
+            "short_links": [],
+            "deleted": false
+          },
+          {
+            "id": "art-a-stale",
+            "context": "ctx-unit-a",
+            "owner": {
+              "kind": "human",
+              "subject": "user-2009"
+            },
+            "visibility": "private",
+            "internal_access": "none",
+            "grants": [
+              {
+                "group": "grp-team-b1",
+                "affiliation": "internal",
+                "access": "reader"
+              }
+            ],
+            "share_links": [],
+            "short_links": [],
+            "deleted": false
+          },
+          {
+            "id": "art-b-avery",
+            "context": "ctx-unit-b",
+            "owner": {
+              "kind": "human",
+              "subject": "user-2001"
+            },
+            "visibility": "private",
+            "internal_access": "none",
+            "grants": [],
+            "share_links": [],
+            "short_links": [],
+            "deleted": false
+          }
+        ]
+      },
+      "operation": {
+        "surface": "manage",
+        "name": "catalogue.page",
+        "actor": {
+          "kind": "human",
+          "subject": "user-2001"
+        },
+        "input": {
+          "page_size": 50
+        }
+      }
+    },
+    "wire": [
+      {
+        "query": "actor",
+        "path": "/forge-authority/v2/actor",
+        "request": {
+          "contract_version": "2",
+          "instance": "forge-example-v2",
+          "operation_id": "op-ctx-b61b127017bdebf6",
+          "actor": {
+            "kind": "human",
+            "subject": "user-2001"
+          }
+        },
+        "response": {
+          "status": 200,
+          "headers": {
+            "content-type": "application/json",
+            "cache-control": "no-store"
+          },
+          "body": {
+            "contract_version": "2",
+            "instance": "forge-example-v2",
+            "operation_id": "op-ctx-b61b127017bdebf6",
+            "actor": {
+              "kind": "human",
+              "subject": "user-2001"
+            },
+            "facts": {
+              "status": "active",
+              "affiliation": "internal",
+              "administration": {
+                "global": false,
+                "scopes": []
+              },
+              "groups": ["grp-team-a1"],
+              "contexts": [
+                {
+                  "ref": "ctx-unit-a",
+                  "kind": "unit",
+                  "create": true,
+                  "receive_internal": true,
+                  "target_internal": true,
+                  "open_identified": true,
+                  "open_anonymous": false
+                },
+                {
+                  "ref": "ctx-unit-b",
+                  "kind": "unit",
+                  "create": false,
+                  "receive_internal": true,
+                  "target_internal": false,
+                  "open_identified": false,
+                  "open_anonymous": false
+                }
+              ]
+            }
+          },
+          "arrives_after_ms": 40
+        }
+      }
+    ],
+    "expected": {
+      "outcome": "allowed",
+      "rows": [
+        {
+          "artefact": "art-a-internal",
+          "rank": "manager"
+        },
+        {
+          "artefact": "art-b-internal",
+          "rank": "editor"
+        },
+        {
+          "artefact": "art-b-avery",
+          "rank": "manager"
+        }
+      ],
+      "audit": [
+        {
+          "operation": "catalogue.page",
+          "outcome": "allowed",
+          "context": null
+        }
+      ],
+      "after": "unchanged"
+    }
+  }
+]

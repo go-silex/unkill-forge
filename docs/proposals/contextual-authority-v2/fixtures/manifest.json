@@ -1,0 +1,28 @@
+{
+  "proposal": "contextual-authority-v2/draft.1",
+  "status": "proposed",
+  "adopted": false,
+  "contract_version": "2",
+  "fixture_format": 1,
+  "instance": "forge-example-v2",
+  "specification": "../README.md",
+  "files": [
+    {
+      "path": "actor-and-failures.json",
+      "scenarios": 21
+    },
+    {
+      "path": "creation.json",
+      "scenarios": 15
+    },
+    {
+      "path": "access-and-ownership.json",
+      "scenarios": 25
+    },
+    {
+      "path": "sharing.json",
+      "scenarios": 29
+    }
+  ],
+  "scenario_count": 90
+}
