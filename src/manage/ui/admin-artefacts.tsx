@@ -163,6 +163,7 @@ export function registerArtefactPages(app: Hono<{ Bindings: Runtime }>) {
           />,
           {
             flashArtefactId: artefact.id,
+            actor,
             beforeTitle: (
               <nav class="forge-breadcrumb" aria-label={labels.breadcrumb}>
                 <a href={cataloguePath}>{t('artefacts')}</a>

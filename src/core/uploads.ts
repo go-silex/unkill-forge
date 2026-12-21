@@ -4,25 +4,19 @@ import { accessRankSql, activeInternalSql, requireArtefactAccess, requireMember 
 import { ArtefactError } from './artefact-error'
 import { checkPath, checkSlug } from './artefacts'
 import { contentType } from './blobs'
-import { auditChange, hashSecret, type Member, randomSecret } from './index'
-import { storeUpload } from './upload-storage'
+import { hashSecret, type Member, randomSecret } from './index'
 
 const putLifetime = 15 * 60_000
-const receivingLifetime = 60 * 60_000
-const publishLifetime = 60 * 60_000
+export const publishLifetime = 60 * 60_000
 
-const issuer = "m.status = 'active' AND m.affiliation = 'internal'"
+export const issuer = "m.status = 'active' AND m.affiliation = 'internal'"
 const liveSlugRank = [
   '(SELECT',
   accessRankSql('a', 'm.id'),
   'FROM artefacts a WHERE a.slug = ?1 AND a.deleted_at IS NULL)',
 ].join(' ')
-const validPutIssuer = [
-  'EXISTS (SELECT 1 FROM members m WHERE m.id = uploads.member_id',
-  'AND m.generation = uploads.member_generation AND (',
-  issuer,
-  "OR m.kind = 'delegated'))",
-].join(' ')
+// A delegated issue that inserts nothing aborts its batch, so `ensure` leaves no reference behind.
+const refusedIssue = 'forge_upload_refused'
 // Keep the hash index probe ahead of the live artefact and audience checks.
 const retainedSource = (actor: string, retention: string, facts?: string) =>
   [
@@ -196,6 +190,12 @@ export async function createUploads(
         : db
             .prepare(issueUploads)
             .bind(slug, now, chunk, issuer.id, issuer.generation, config.revisionRetention),
+    )
+    if (isDelegated(issuer))
+      statements.push(
+        db.prepare("SELECT CASE WHEN changes() = 0 THEN json_extract('{}', '".concat(refusedIssue, "') END")),
+      )
+    statements.push(
       db
         .prepare(`INSERT INTO audit_log (id, at, member_id, action, detail_json)
         SELECT value ->> 8, ?1, ?2, 'upload.issue',
@@ -214,85 +214,12 @@ export async function createUploads(
     }
     return { files: receipts }
   } catch (error) {
-    if (
-      error instanceof Error &&
-      /NOT NULL constraint failed: uploads\.state\b|forge blob purge in progress/.test(
-        `${error.message} ${error.cause}`,
-      )
-    )
+    if (!(error instanceof Error)) throw error
+    const message = `${error.message} ${error.cause}`
+    if (/NOT NULL constraint failed: uploads\.state\b|forge blob purge in progress/.test(message))
       throw new ArtefactError('conflict', 'Blob references changed; request new uploads')
-    throw error
+    if (!message.includes(refusedIssue)) throw error
+    await checkIssuer(db, issuer, slug)
+    throw new ArtefactError('conflict', 'The slug is unavailable')
   }
-}
-
-type ClaimedUpload = {
-  uploadId: string
-  memberId: string
-  slug: string
-  path: string
-  size: number
-  sha256: string
-  epoch: number
-}
-
-export async function receiveUpload(
-  runtime: Runtime,
-  token: string,
-  length: string | null,
-  body: ReadableStream | null,
-) {
-  if (!/^[A-Za-z0-9_-]{43}$/.test(token)) return 404
-  const { DB: db, BLOBS: bucket } = runtime.env
-  const hash = await hashSecret(token)
-  const claimedAt = Date.now()
-  const upload = await db
-    .prepare(
-      [
-        `UPDATE uploads SET state = 'receiving', expires_at = ?1
-      WHERE token_hash = ?2 AND state = 'pending' AND expires_at > ?3 AND`,
-        validPutIssuer,
-        `RETURNING upload_id AS uploadId, member_id AS memberId, slug, path, size, sha256,
-        (SELECT epoch FROM blob_purge_epoch WHERE singleton = 1) AS epoch`,
-      ].join(' '),
-    )
-    .bind(claimedAt + receivingLifetime, hash, claimedAt)
-    .first<ClaimedUpload>()
-  if (!upload) return 404
-
-  let status: number
-  if (length === null) status = 411
-  else if (!/^[0-9]+$/.test(length) || Number(length) !== upload.size || (!body && upload.size !== 0))
-    status = 400
-  else if (upload.size > runtime.config.maxUploadBytes) status = 413
-  else {
-    try {
-      status = await storeUpload(bucket, upload, body)
-    } catch {
-      status = 503
-    }
-  }
-
-  const failureSql = "UPDATE uploads SET state = 'failed' WHERE token_hash = ? AND state = 'receiving'"
-  if (status === 204) {
-    const now = Date.now()
-    const { memberId, slug, path, size, sha256 } = upload
-    const [stored] = await db.batch([
-      db
-        .prepare(
-          [
-            `UPDATE uploads SET state = 'stored', expires_at = ? WHERE token_hash = ? AND state = 'receiving'
-          AND expires_at > ?
-          AND (SELECT epoch FROM blob_purge_epoch WHERE singleton = 1) = ?
-          AND NOT EXISTS (SELECT 1 FROM blob_purge_claims WHERE sha256 = uploads.sha256) AND`,
-            validPutIssuer,
-          ].join(' '),
-        )
-        .bind(now + publishLifetime, hash, now, upload.epoch),
-      auditChange(db, now, memberId, 'upload.store', { slug, path, size, sha256 }),
-      db.prepare(failureSql).bind(hash),
-    ])
-    return stored.meta.changes === 1 ? 204 : 409
-  }
-  await db.prepare(failureSql).bind(hash).run()
-  return status
 }
