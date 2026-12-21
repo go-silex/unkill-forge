@@ -83,14 +83,18 @@ Each of these is one operation, from the MCP tool call or from the submitted Man
   own statement and with the same facts, the artefact ID, slug, liveness and the required rank
   (Editor for tags, Manager otherwise). A refusal aborts the whole batch, so neither the change,
   its audit entry, the rename's redirects nor the actor's attribution reference is written; Forge
-  then reads the decision again to report it. An unchanged visibility writes nothing.
+  then reads the decision again to report it. An unchanged visibility writes nothing. An MCP call
+  names its document by slug: it targets the document that slug named when the call arrived, so a
+  document that took the slug during the lookup is refused as a conflict.
 - **Favourites** (`POST /artefacts`) belong to the actor's attribution reference. Saving checks
   readability with the facts in the same transaction; an unreadable document aborts it.
 - **Forms.** The form is read and validated before the lookup, so a malformed form, or one for an
   action that delegated mode does not serve yet (such as the combined access form of the audience
   slice), is refused with 400 and makes no lookup. A form rendered for a document whose slug now
   names another one is refused as a conflict and changes neither. A form submitted after the
-  application withdrew the access, on the same session, is refused by the new lookup.
+  application withdrew the access, on the same session, is refused by the new lookup. Delegated,
+  every statement of a submitted form runs behind the session's credential guard, like MCP writes:
+  a session ended or revoked during the lookup commits nothing.
 - **Notices.** Delegated, the notice after an action binds only the live session, without local
   status, role or affiliation, and never carries a secret. The page that shows it is a new
   operation: an unavailable lookup there answers 503 for a reload, never a request to submit

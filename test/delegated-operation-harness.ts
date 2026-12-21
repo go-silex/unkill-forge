@@ -55,7 +55,12 @@ export const confirm =
     }
     return { status: 200, body: { ...body, facts: facts(overrides) } }
   }
-export const application: { calls: Call[]; answer: (call: Call) => Answer } = {
+// `during` runs while a call is in flight, before the application answers it.
+export const application: {
+  calls: Call[]
+  answer: (call: Call) => Answer
+  during?: (call: Call) => Promise<unknown>
+} = {
   calls: [],
   answer: confirm(),
 }
@@ -63,6 +68,7 @@ const channel = {
   async fetch(input: RequestInfo | URL, init?: RequestInit) {
     const call = { path: new URL(String(input)).pathname, body: JSON.parse(String(init?.body)) }
     application.calls.push(call)
+    await application.during?.(call)
     const reply = application.answer(call)
     if (reply === 'fail') throw new Error('Unreachable application')
     return new Response(JSON.stringify(reply.body), { status: reply.status })
@@ -165,6 +171,7 @@ export function setupDelegatedOperations() {
   beforeEach(async () => {
     application.calls = []
     application.answer = confirm()
+    application.during = undefined
     await seedFounder()
   })
 }

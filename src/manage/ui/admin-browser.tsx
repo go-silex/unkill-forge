@@ -1,9 +1,12 @@
 import type { z } from 'zod'
+import type { Runtime } from '../../config'
+import type { Actor } from '../../core/actor-projection'
 import { type MemberRequirement, requireMember } from '../../core/artefact-access'
 import { ArtefactError } from '../../core/artefact-error'
 import { GroupGrantWriteError } from '../../core/artefact-grants'
 import { AccessConfirmationError } from '../../core/artefacts'
 import type { BrowserSession, Member } from '../../core/index'
+import { sessionDatabase } from '../../core/mcp-authority'
 import { AuthorityUnavailable, type OperationContext, runOperation } from '../../core/operation'
 import { readForm } from '../../http'
 import { type AdminMessage, type AdminTranslate, adminMessages, messages } from '../../i18n'
@@ -25,18 +28,21 @@ type OperationHandler = (
   operation: OperationContext,
   t: AdminTranslate,
 ) => Promise<Response>
-// Runs the request's one protected operation; its refusal answers the request.
+// Runs the request's one protected operation; its refusal answers the request. `runtime` is the one
+// its writes must use.
 export type OperationRunner = <T>(
   operation: string,
-  decide: (context: OperationContext) => Promise<T>,
+  decide: (context: OperationContext, runtime: Runtime) => Promise<T>,
   minimum?: MemberRequirement,
 ) => Promise<T>
 // `recorded`: the action committed. Returned results default to true; refusals and repeatable steps pass false.
+// `actor`: the operation's actor, so a page rendered for the result shows its facts.
 export type ActionResult = ({ message: AdminMessage } | { notice: string }) & {
   path?: string
   secret?: string
   artefactId?: string
   recorded?: boolean
+  actor?: Actor
 }
 
 function refusal(c: UiContext, t: AdminTranslate, error: unknown, hideForbidden: boolean) {
@@ -92,10 +98,16 @@ export function sessionOperation(
     const session = await authenticateBrowser(c.req.raw, c.env)
     if (session instanceof Response) return session
     const caller = { credential: { type: 'session' as const, session }, member: session.member }
+    // Delegated, a state-changing request's statements run behind the session's credential guard, so
+    // a session ended during the lookup commits nothing.
+    const runtime =
+      c.env.config.authority.mode === 'delegated' && c.req.method !== 'GET' && c.req.method !== 'HEAD'
+        ? { ...c.env, env: { ...c.env.env, DB: sessionDatabase(c.env.env.DB, session.idHash) } }
+        : c.env
     const run: OperationRunner = (operation, decide, minimum = 'member') =>
-      runOperation(c.env, operation, caller, (context) => {
+      runOperation(runtime, operation, caller, (context) => {
         requireMember(context.actor, minimum)
-        return decide(context)
+        return decide(context, runtime)
       })
     try {
       return await handler(c, session, t, run)
@@ -183,9 +195,9 @@ export async function settleAction(
       throw error
     result = { message: error.code, recorded: false }
   }
-  const { secret, artefactId, recorded = true } = result
+  const { secret, artefactId, recorded = true, actor } = result
   const notice = 'notice' in result ? result.notice : t(result.message)
-  return flash(c, session, result.path ?? path, notice, { secret, artefactId, recorded })
+  return flash(c, session, result.path ?? path, notice, { secret, artefactId, recorded, actor })
 }
 
 export function nextPage(

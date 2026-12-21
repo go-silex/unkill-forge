@@ -187,6 +187,80 @@ describe('delegated document settings over MCP', () => {
   })
 })
 
+describe('writes decided during a lookup', () => {
+  it('refuses an MCP call whose slug another document took during the lookup', async () => {
+    const original = await document('swap')
+    await grantReference(original, 'grp-7', 'manager')
+    application.answer = confirm({ groups: ['grp-7'] })
+    const bearer = await token('user-swap')
+    let replacement = ''
+    application.during = async () => {
+      application.during = undefined
+      await db.prepare("UPDATE artefacts SET slug = 'swapped-out' WHERE id = ?").bind(original).run()
+      replacement = await document('swap')
+      await grantReference(replacement, 'grp-7', 'manager')
+    }
+    expect(await toolResult(await mcp(bearer, 'delete_artefact', { slug: 'swap' }))).toMatchObject({
+      isError: true,
+      value: { error: 'conflict' },
+    })
+    expect(await state(replacement)).toMatchObject({ slug: 'swap', deletedAt: null })
+    expect(await changes(replacement)).toEqual([])
+    expect(await outcomes()).toEqual([['mcp.delete_artefact', 'failed']])
+  })
+
+  it('commits nothing for a session revoked during the lookup', async () => {
+    const id = await document('revoked')
+    await grantReference(id, 'grp-7', 'manager')
+    application.answer = confirm({ groups: ['grp-7'] })
+    const session = await signedIn('dee', 'user-dee')
+    application.during = () => db.prepare('UPDATE sessions SET revoked_at = 1').run()
+    const response = await post(session, '/artefacts/revoked', { action: 'delete', artefactId: id })
+    expect(response.status).toBe(404)
+    expect(await state(id)).toMatchObject({ deletedAt: null })
+    expect(await changes(id)).toEqual([])
+    expect(await references()).toBe(0)
+    expect(await outcomes()).toEqual([['manage.artefact_action', 'denied']])
+  })
+
+  it('shows a committed action without local authority when its notice cannot be stored', async () => {
+    const id = await document('noted')
+    await grantReference(id, 'grp-7', 'editor')
+    application.answer = confirm({ groups: ['grp-7'] })
+    const session = await signedIn('eve', 'user-eve')
+    // The local row is an administrator with a pending request; the facts say otherwise.
+    await db
+      .prepare(
+        "UPDATE members SET role = 'admin', status = 'active', affiliation = 'internal' WHERE id = 'eve'",
+      )
+      .run()
+    await db
+      .prepare(
+        "INSERT INTO members (id, kind, name, role, affiliation, status, created_at) VALUES ('waiting', 'human', 'Waiting', 'viewer', 'internal', 'pending', 1)",
+      )
+      .run()
+    await db
+      .prepare(
+        "CREATE TRIGGER refuse_notice BEFORE INSERT ON ui_flashes BEGIN SELECT RAISE(ABORT, 'refused'); END",
+      )
+      .run()
+    try {
+      const response = await post(session, '/artefacts/noted', {
+        action: 'tags',
+        tags: 'kept',
+        artefactId: id,
+      })
+      expect(response.status).toBe(200)
+      const html = await response.text()
+      expect(html).not.toContain('forge-nav__pending')
+      expect(html).not.toContain('/admin/members')
+    } finally {
+      await db.prepare('DROP TRIGGER refuse_notice').run()
+    }
+    expect(await state(id)).toMatchObject({ tags: 'kept' })
+  })
+})
+
 describe('delegated document settings in Manage', () => {
   it('saves tags, renames and deletes from the detail page, one lookup per form', async () => {
     const id = await document('page-doc')

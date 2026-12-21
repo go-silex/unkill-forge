@@ -151,23 +151,23 @@ export function registerArtefactPages(app: Hono<{ Bindings: Runtime }>) {
         session,
         detailPath(currentSlug),
         () =>
-          run('manage.artefact_action', async ({ actor: operationActor }): Promise<ActionResult> => {
+          run('manage.artefact_action', async ({ actor: operationActor }, runtime): Promise<ActionResult> => {
             switch (input.action) {
               case 'tags':
                 await setArtefactTags(
-                  c.env,
+                  runtime,
                   operationActor,
                   currentSlug,
                   input.tags.trim() ? input.tags.split(',').map((tag) => tag.trim()) : [],
                   input.artefactId,
                 )
-                return { message: 'tagsSaved' }
+                return { message: 'tagsSaved', actor: operationActor }
               case 'rename':
-                await renameArtefact(c.env, operationActor, currentSlug, input.slug, input.artefactId)
-                return { message: 'artefactRenamed', path: detailPath(input.slug) }
+                await renameArtefact(runtime, operationActor, currentSlug, input.slug, input.artefactId)
+                return { message: 'artefactRenamed', path: detailPath(input.slug), actor: operationActor }
               case 'delete':
-                await deleteArtefact(c.env, operationActor, currentSlug, input.artefactId)
-                return { message: 'artefactDeleted', path: cataloguePath }
+                await deleteArtefact(runtime, operationActor, currentSlug, input.artefactId)
+                return { message: 'artefactDeleted', path: cataloguePath, actor: operationActor }
             }
             const actor = localMember(operationActor)
             switch (input.action) {

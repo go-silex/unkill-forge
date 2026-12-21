@@ -50,7 +50,28 @@ function unsupported(): never {
 }
 
 export function mcpDatabase(db: D1Database, authority: McpAuthority, delegated = false): D1Database {
-  const authorize = guard(db, authority, delegated)
+  return credentialDatabase(db, guard(db, authority, delegated))
+}
+
+// The credential guard of a delegated browser write: the session is still live, unexpired, unrevoked
+// and of its member's current generation when each statement runs, so a session ended during the
+// operation's lookup commits nothing. Like the delegated MCP guard, it reads no local status, role or
+// affiliation.
+export function sessionDatabase(db: D1Database, sessionHash: string): D1Database {
+  return credentialDatabase(
+    db,
+    db
+      .prepare(
+        `SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM sessions s JOIN members m ON m.id = s.member_id
+        WHERE s.id_hash = ? AND s.expires_at > unixepoch('subsec') * 1000 AND s.revoked_at IS NULL
+          AND s.generation = m.generation) THEN json_extract('{}', '`.concat(denied, "') END"),
+      )
+      .bind(sessionHash),
+  )
+}
+
+// Runs every statement in one batch after `authorize`, which aborts it when the credential is gone.
+function credentialDatabase(db: D1Database, authorize: D1PreparedStatement): D1Database {
   const statements = new WeakMap<D1PreparedStatement, D1PreparedStatement>()
 
   async function execute<T>(queries: D1PreparedStatement[]): Promise<D1Result<T>[]> {
