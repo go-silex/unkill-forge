@@ -170,18 +170,37 @@ describe('delegated page previews', () => {
 
   it('answers until just before 60 seconds after the decision, never at or after it', async () => {
     const alice = await signedIn('alice', 'user-alice')
+    await document('crossing', 'publisher', { at: 4 })
     await document('a', 'publisher', { at: 3 })
     await document('b', 'publisher', { at: 2 })
     await document('c', 'publisher', { at: 1 })
     const issued = Date.now()
     vi.spyOn(Date, 'now').mockReturnValue(issued)
-    const [a, b, c] = await addresses(alice)
+    const [crossing, a, b, c] = await addresses(alice)
     expect(pagePreviewMs).toBe(60_000)
-    expect((await stored()).map(({ expires_at }) => expires_at)).toEqual([
-      issued + 60_000,
-      issued + 60_000,
-      issued + 60_000,
-    ])
+    expect(new Set((await stored()).map(({ expires_at }) => expires_at))).toEqual(new Set([issued + 60_000]))
+
+    // A claim received at 59 999 ms whose delete completes at 60 000 ms is refused, and used.
+    let clock = issued + 59_999
+    vi.spyOn(Date, 'now').mockImplementation(() => clock)
+    const prepare = db.prepare.bind(db)
+    const claim = vi.spyOn(db, 'prepare').mockImplementation((sql: string) => {
+      const statement = prepare(sql)
+      if (!sql.startsWith('DELETE FROM page_previews')) return statement
+      return Object.assign(Object.create(statement), {
+        bind: (...values: unknown[]) =>
+          Object.assign(Object.create(statement), {
+            first: async () => {
+              const row = await statement.bind(...values).first()
+              clock = issued + 60_000
+              return row
+            },
+          }),
+      })
+    })
+    expect((await image(alice, crossing)).status).toBe(404)
+    claim.mockRestore()
+    expect(await stored()).toHaveLength(3)
 
     vi.spyOn(Date, 'now').mockReturnValue(issued + 59_999)
     expect(await bytes(await image(alice, a))).toEqual(png)

@@ -86,11 +86,12 @@ continuation. An image is part of that page's response, never a new operation:
   seconds the continuation is refused. Several simultaneous requests get it at most once.
 - **Delivery** makes no lookup. It requires a same-origin image request (`Sec-Fetch-Site:
   same-origin`, `Sec-Fetch-Dest: image`) and the same live, fresh session; another session, an
-  ended session, a non-image request or the address alone gets 404 without using it. Once used,
-  the artefact must still be live under that slug at that revision: a deletion, a rename or a new
-  revision refuses it. The answer is the cover of that revision only, in the catalogue cover order
-  with raster validation, as `Content-Disposition: attachment` and `Cache-Control: private,
-  no-store`. A generated cover captured after the decision is never added.
+  ended session, a non-image request or the address alone gets 404 without using it. A use that
+  completes at or after the cutoff is refused, even when the request arrived before it. Once
+  used, the artefact must still be live at that revision under the slug the address names: a
+  deletion, a new revision or a rename away from that slug refuses it. The answer is the cover of
+  that revision only, in the catalogue cover order with raster validation, as a non-cacheable
+  attachment. A generated cover captured after the decision is never added.
 - **Withdrawal** after the page was authorized does not interrupt an image of that page within
   its limit. A reload, a new catalogue page, including one loaded by infinite scroll, or a new
   detail page is a new operation and a new decision.

@@ -102,15 +102,18 @@ export async function pagePreviews(
 }
 
 // One use of a continuation by the session it was issued to, before it expires, whatever happens
-// next: the row is deleted atomically, so simultaneous requests get it at most once. Then the
-// artefact must still be live under that slug at that revision. The answer is only the cover of
-// that revision, in the catalogue order with raster validation.
+// next: the row is deleted atomically, so simultaneous requests get it at most once. The clock is
+// read again once the delete has completed, so a claim that finished at or after the cutoff is
+// refused even if the request arrived before it. Then the artefact must still be live under the
+// requested slug at that revision. The answer is only the cover of that revision, in the
+// catalogue order with raster validation.
 export async function takePagePreview(
   runtime: Runtime,
   use: { token: string | null; sessionHash: string; slug: string; head: boolean },
 ) {
   if (use.token === null || !token.test(use.token)) return null
   const db = runtime.env.DB
+  const tokenHash = await hashSecret(use.token)
   const now = Date.now()
   const taken = await db
     .prepare(`DELETE FROM page_previews
@@ -118,10 +121,10 @@ export async function takePagePreview(
       AND EXISTS (SELECT 1 FROM sessions AS s JOIN members AS m ON m.id = s.member_id
         WHERE s.id_hash = ?2 AND s.expires_at > ?3 AND s.revoked_at IS NULL
         AND m.status <> 'removed' AND s.generation = m.generation)
-      RETURNING artefact_id AS id, revision, generated`)
-    .bind(await hashSecret(use.token), use.sessionHash, now)
-    .first<{ id: string; revision: number; generated: number }>()
-  if (!taken) return null
+      RETURNING artefact_id AS id, revision, generated, expires_at AS expiresAt`)
+    .bind(tokenHash, use.sessionHash, now)
+    .first<{ id: string; revision: number; generated: number; expiresAt: number }>()
+  if (!taken || Date.now() >= taken.expiresAt) return null
   const live = await db
     .prepare(`SELECT 1 AS live FROM artefacts
       WHERE id = ?1 AND slug = ?2 AND current_revision = ?3 AND deleted_at IS NULL`)
