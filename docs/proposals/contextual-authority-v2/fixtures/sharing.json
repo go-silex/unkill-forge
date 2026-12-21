@@ -3,7 +3,7 @@
     "id": "CTX-S01",
     "title": "Powers identified=false anonymous=false: external team and share link in one write",
     "covers": ["AC3", "AC5"],
-    "notes": "Combination matrix. Forge makes no group query when a power already refuses. `sl-new` stands for the generated link.",
+    "notes": "Combination matrix. A missing anonymous power refuses before any group query; the identified power is checked after the description establishes the new group's affiliation. `sl-new` stands for the generated link.",
     "engine": {
       "before": {
         "installation": {
@@ -40,11 +40,14 @@
           "groups": [
             {
               "group": "grp-ext-reader-a",
-              "affiliation": "external",
               "access": "reader"
             }
           ],
-          "share_link": "create"
+          "share_link": "create",
+          "presented": {
+            "groups": [],
+            "hidden": 0
+          }
         }
       }
     },
@@ -107,7 +110,8 @@
         {
           "operation": "artefact.set_audience",
           "outcome": "denied",
-          "context": "ctx-unit-a"
+          "context": "ctx-unit-a",
+          "directory": null
         }
       ],
       "after": "unchanged"
@@ -117,7 +121,7 @@
     "id": "CTX-S02",
     "title": "Powers identified=true anonymous=false: external team and share link in one write",
     "covers": ["AC3", "AC5"],
-    "notes": "Combination matrix. Forge makes no group query when a power already refuses. `sl-new` stands for the generated link.",
+    "notes": "Combination matrix. A missing anonymous power refuses before any group query; the identified power is checked after the description establishes the new group's affiliation. `sl-new` stands for the generated link.",
     "engine": {
       "before": {
         "installation": {
@@ -154,11 +158,14 @@
           "groups": [
             {
               "group": "grp-ext-reader-a",
-              "affiliation": "external",
               "access": "reader"
             }
           ],
-          "share_link": "create"
+          "share_link": "create",
+          "presented": {
+            "groups": [],
+            "hidden": 0
+          }
         }
       }
     },
@@ -221,7 +228,8 @@
         {
           "operation": "artefact.set_audience",
           "outcome": "denied",
-          "context": "ctx-unit-a"
+          "context": "ctx-unit-a",
+          "directory": null
         }
       ],
       "after": "unchanged"
@@ -231,7 +239,7 @@
     "id": "CTX-S03",
     "title": "Powers identified=false anonymous=true: external team and share link in one write",
     "covers": ["AC3", "AC5"],
-    "notes": "Combination matrix. Forge makes no group query when a power already refuses. `sl-new` stands for the generated link.",
+    "notes": "Combination matrix. A missing anonymous power refuses before any group query; the identified power is checked after the description establishes the new group's affiliation. `sl-new` stands for the generated link.",
     "engine": {
       "before": {
         "installation": {
@@ -268,11 +276,14 @@
           "groups": [
             {
               "group": "grp-ext-reader-a",
-              "affiliation": "external",
               "access": "reader"
             }
           ],
-          "share_link": "create"
+          "share_link": "create",
+          "presented": {
+            "groups": [],
+            "hidden": 0
+          }
         }
       }
     },
@@ -326,6 +337,50 @@
           },
           "arrives_after_ms": 40
         }
+      },
+      {
+        "query": "groups",
+        "path": "/forge-authority/v2/groups",
+        "request": {
+          "contract_version": "2",
+          "instance": "forge-example-v2",
+          "operation_id": "op-ctx-3c327ad1f708904b",
+          "actor": {
+            "kind": "human",
+            "subject": "user-2011"
+          },
+          "context": "ctx-unit-a",
+          "describe": ["grp-ext-reader-a"]
+        },
+        "response": {
+          "status": 200,
+          "headers": {
+            "content-type": "application/json",
+            "cache-control": "no-store"
+          },
+          "body": {
+            "contract_version": "2",
+            "instance": "forge-example-v2",
+            "operation_id": "op-ctx-3c327ad1f708904b",
+            "actor": {
+              "kind": "human",
+              "subject": "user-2011"
+            },
+            "context": "ctx-unit-a",
+            "groups": [
+              {
+                "ref": "grp-ext-reader-a",
+                "discoverable": true,
+                "active": true,
+                "eligible": true,
+                "label": "Group ext-reader-a",
+                "kind": "team",
+                "affiliation": "external"
+              }
+            ]
+          },
+          "arrives_after_ms": 60
+        }
       }
     ],
     "expected": {
@@ -335,7 +390,8 @@
         {
           "operation": "artefact.set_audience",
           "outcome": "denied",
-          "context": "ctx-unit-a"
+          "context": "ctx-unit-a",
+          "directory": "groups.describe"
         }
       ],
       "after": "unchanged"
@@ -345,7 +401,7 @@
     "id": "CTX-S04",
     "title": "Powers identified=true anonymous=true: external team and share link in one write",
     "covers": ["AC3", "AC5"],
-    "notes": "Combination matrix. Forge makes no group query when a power already refuses. `sl-new` stands for the generated link.",
+    "notes": "Combination matrix. A missing anonymous power refuses before any group query; the identified power is checked after the description establishes the new group's affiliation. `sl-new` stands for the generated link.",
     "engine": {
       "before": {
         "installation": {
@@ -382,11 +438,14 @@
           "groups": [
             {
               "group": "grp-ext-reader-a",
-              "affiliation": "external",
               "access": "reader"
             }
           ],
-          "share_link": "create"
+          "share_link": "create",
+          "presented": {
+            "groups": [],
+            "hidden": 0
+          }
         }
       }
     },
@@ -517,7 +576,8 @@
         {
           "operation": "artefact.set_audience",
           "outcome": "allowed",
-          "context": "ctx-unit-a"
+          "context": "ctx-unit-a",
+          "directory": "groups.describe"
         }
       ]
     }
@@ -562,10 +622,13 @@
           "groups": [
             {
               "group": "grp-ext-reader-a",
-              "affiliation": "external",
               "access": "reader"
             }
-          ]
+          ],
+          "presented": {
+            "groups": [],
+            "hidden": 0
+          }
         }
       }
     },
@@ -691,7 +754,8 @@
         {
           "operation": "artefact.set_audience",
           "outcome": "allowed",
-          "context": "ctx-unit-a"
+          "context": "ctx-unit-a",
+          "directory": "groups.describe"
         }
       ]
     }
@@ -809,7 +873,8 @@
         {
           "operation": "artefact.set_audience",
           "outcome": "allowed",
-          "context": "ctx-unit-a"
+          "context": "ctx-unit-a",
+          "directory": null
         }
       ]
     }
@@ -818,7 +883,7 @@
     "id": "CTX-S07",
     "title": "Identified power in A does not open in B, despite receipt in B",
     "covers": ["AC3", "AC5"],
-    "notes": "Avery is the attached owner in B (Manager) and receives B's internal collection, but holds open_identified only in A.",
+    "notes": "Avery is the attached owner in B (Manager) and receives B's internal collection, but holds open_identified only in A. The description establishes that the new group is external.",
     "engine": {
       "before": {
         "installation": {
@@ -855,10 +920,13 @@
           "groups": [
             {
               "group": "grp-ext-reader-b",
-              "affiliation": "external",
               "access": "reader"
             }
-          ]
+          ],
+          "presented": {
+            "groups": [],
+            "hidden": 0
+          }
         }
       }
     },
@@ -921,6 +989,50 @@
           },
           "arrives_after_ms": 40
         }
+      },
+      {
+        "query": "groups",
+        "path": "/forge-authority/v2/groups",
+        "request": {
+          "contract_version": "2",
+          "instance": "forge-example-v2",
+          "operation_id": "op-ctx-24c4c6be16cda98b",
+          "actor": {
+            "kind": "human",
+            "subject": "user-2001"
+          },
+          "context": "ctx-unit-b",
+          "describe": ["grp-ext-reader-b"]
+        },
+        "response": {
+          "status": 200,
+          "headers": {
+            "content-type": "application/json",
+            "cache-control": "no-store"
+          },
+          "body": {
+            "contract_version": "2",
+            "instance": "forge-example-v2",
+            "operation_id": "op-ctx-24c4c6be16cda98b",
+            "actor": {
+              "kind": "human",
+              "subject": "user-2001"
+            },
+            "context": "ctx-unit-b",
+            "groups": [
+              {
+                "ref": "grp-ext-reader-b",
+                "discoverable": true,
+                "active": true,
+                "eligible": true,
+                "label": "Group ext-reader-b",
+                "kind": "team",
+                "affiliation": "external"
+              }
+            ]
+          },
+          "arrives_after_ms": 60
+        }
       }
     ],
     "expected": {
@@ -930,7 +1042,8 @@
         {
           "operation": "artefact.set_audience",
           "outcome": "denied",
-          "context": "ctx-unit-b"
+          "context": "ctx-unit-b",
+          "directory": "groups.describe"
         }
       ],
       "after": "unchanged"
@@ -1049,7 +1162,8 @@
         {
           "operation": "artefact.set_audience",
           "outcome": "allowed",
-          "context": "ctx-unit-a"
+          "context": "ctx-unit-a",
+          "directory": null
         }
       ]
     }
@@ -1153,7 +1267,8 @@
         {
           "operation": "artefact.create_share_link",
           "outcome": "denied",
-          "context": "ctx-unit-a"
+          "context": "ctx-unit-a",
+          "directory": null
         }
       ],
       "after": "unchanged"
@@ -1199,10 +1314,13 @@
           "groups": [
             {
               "group": "grp-team-a1",
-              "affiliation": "internal",
               "access": "reader"
             }
-          ]
+          ],
+          "presented": {
+            "groups": [],
+            "hidden": 0
+          }
         }
       }
     },
@@ -1328,10 +1446,12 @@
         {
           "operation": "artefact.set_audience",
           "outcome": "allowed",
-          "context": "ctx-unit-a"
+          "context": "ctx-unit-a",
+          "directory": "groups.describe"
         }
       ]
-    }
+    },
+    "notes": "The affiliation comes from the description, not from the request; an internal group needs no external power."
   },
   {
     "id": "CTX-S11",
@@ -1373,10 +1493,13 @@
           "groups": [
             {
               "group": "grp-team-b1",
-              "affiliation": "internal",
               "access": "reader"
             }
-          ]
+          ],
+          "presented": {
+            "groups": [],
+            "hidden": 0
+          }
         }
       }
     },
@@ -1492,7 +1615,8 @@
         {
           "operation": "artefact.set_audience",
           "outcome": "denied",
-          "context": "ctx-unit-a"
+          "context": "ctx-unit-a",
+          "directory": "groups.describe"
         }
       ],
       "after": "unchanged"
@@ -1538,11 +1662,14 @@
           "groups": [
             {
               "group": "grp-ext-reader-a",
-              "affiliation": "external",
               "access": "reader"
             }
           ],
-          "visibility": "public"
+          "visibility": "public",
+          "presented": {
+            "groups": [],
+            "hidden": 0
+          }
         }
       }
     },
@@ -1614,7 +1741,8 @@
         {
           "operation": "artefact.set_audience",
           "outcome": "denied",
-          "context": "ctx-unit-a"
+          "context": "ctx-unit-a",
+          "directory": null
         }
       ],
       "after": "unchanged"
@@ -1666,10 +1794,18 @@
           "groups": [
             {
               "group": "grp-ext-reader-a2",
-              "affiliation": "external",
               "access": "reader"
             }
-          ]
+          ],
+          "presented": {
+            "groups": [
+              {
+                "group": "grp-ext-reader-a",
+                "access": "reader"
+              }
+            ],
+            "hidden": 0
+          }
         }
       }
     },
@@ -1723,6 +1859,59 @@
           },
           "arrives_after_ms": 40
         }
+      },
+      {
+        "query": "groups",
+        "path": "/forge-authority/v2/groups",
+        "request": {
+          "contract_version": "2",
+          "instance": "forge-example-v2",
+          "operation_id": "op-ctx-245a83ea0928624f",
+          "actor": {
+            "kind": "human",
+            "subject": "user-2002"
+          },
+          "context": "ctx-unit-a",
+          "describe": ["grp-ext-reader-a", "grp-ext-reader-a2"]
+        },
+        "response": {
+          "status": 200,
+          "headers": {
+            "content-type": "application/json",
+            "cache-control": "no-store"
+          },
+          "body": {
+            "contract_version": "2",
+            "instance": "forge-example-v2",
+            "operation_id": "op-ctx-245a83ea0928624f",
+            "actor": {
+              "kind": "human",
+              "subject": "user-2002"
+            },
+            "context": "ctx-unit-a",
+            "groups": [
+              {
+                "ref": "grp-ext-reader-a",
+                "discoverable": true,
+                "active": true,
+                "eligible": true,
+                "label": "Group ext-reader-a",
+                "kind": "team",
+                "affiliation": "external"
+              },
+              {
+                "ref": "grp-ext-reader-a2",
+                "discoverable": true,
+                "active": true,
+                "eligible": true,
+                "label": "Group ext-reader-a2",
+                "kind": "team",
+                "affiliation": "external"
+              }
+            ]
+          },
+          "arrives_after_ms": 60
+        }
       }
     ],
     "expected": {
@@ -1732,7 +1921,8 @@
         {
           "operation": "artefact.set_audience",
           "outcome": "denied",
-          "context": "ctx-unit-a"
+          "context": "ctx-unit-a",
+          "directory": "groups.describe"
         }
       ],
       "after": "unchanged"
@@ -1783,7 +1973,16 @@
         "input": {
           "artefact": "art-a-blake-ext",
           "groups": [],
-          "internal_access": "none"
+          "internal_access": "none",
+          "presented": {
+            "groups": [
+              {
+                "group": "grp-ext-reader-a",
+                "access": "reader"
+              }
+            ],
+            "hidden": 0
+          }
         }
       }
     },
@@ -1903,7 +2102,8 @@
         {
           "operation": "artefact.set_audience",
           "outcome": "allowed",
-          "context": "ctx-unit-a"
+          "context": "ctx-unit-a",
+          "directory": "groups.describe"
         }
       ]
     }
@@ -1954,10 +2154,18 @@
           "groups": [
             {
               "group": "grp-ext-reader-a",
-              "affiliation": "external",
               "access": "reader"
             }
-          ]
+          ],
+          "presented": {
+            "groups": [
+              {
+                "group": "grp-ext-reader-a",
+                "access": "reader"
+              }
+            ],
+            "hidden": 0
+          }
         }
       }
     },
@@ -2063,7 +2271,8 @@
         {
           "operation": "artefact.set_audience",
           "outcome": "allowed",
-          "context": "ctx-unit-a"
+          "context": "ctx-unit-a",
+          "directory": "groups.describe"
         }
       ],
       "after": "unchanged"
@@ -2174,7 +2383,8 @@
         {
           "operation": "artefact.restore_revision",
           "outcome": "allowed",
-          "context": "ctx-unit-a"
+          "context": "ctx-unit-a",
+          "directory": null
         }
       ],
       "after": "unchanged"
@@ -2350,7 +2560,8 @@
         {
           "operation": "artefact.restore_trash",
           "outcome": "denied",
-          "context": "ctx-unit-a"
+          "context": "ctx-unit-a",
+          "directory": "groups.describe"
         }
       ],
       "after": "unchanged"
@@ -2559,7 +2770,8 @@
         {
           "operation": "artefact.restore_trash",
           "outcome": "allowed",
-          "context": "ctx-unit-a"
+          "context": "ctx-unit-a",
+          "directory": "groups.describe"
         }
       ]
     }
@@ -2664,7 +2876,8 @@
         {
           "operation": "artefact.set_audience",
           "outcome": "denied",
-          "context": "ctx-unit-b"
+          "context": "ctx-unit-b",
+          "directory": null
         }
       ],
       "after": "unchanged"
@@ -2778,7 +2991,8 @@
         {
           "operation": "artefact.read",
           "outcome": "denied",
-          "context": "ctx-unit-a"
+          "context": "ctx-unit-a",
+          "directory": null
         }
       ],
       "after": "unchanged"
@@ -2898,7 +3112,8 @@
         {
           "operation": "artefact.read",
           "outcome": "allowed",
-          "context": "ctx-unit-a"
+          "context": "ctx-unit-a",
+          "directory": null
         }
       ],
       "after": "unchanged"
@@ -3018,7 +3233,8 @@
         {
           "operation": "artefact.read",
           "outcome": "allowed",
-          "context": "ctx-unit-a"
+          "context": "ctx-unit-a",
+          "directory": null
         }
       ],
       "after": "unchanged"
@@ -3120,7 +3336,8 @@
         {
           "operation": "artefact.read",
           "outcome": "allowed",
-          "context": "ctx-unit-a"
+          "context": "ctx-unit-a",
+          "directory": null
         }
       ],
       "after": "unchanged"
@@ -3294,7 +3511,8 @@
         {
           "operation": "audience.search_groups",
           "outcome": "allowed",
-          "context": "ctx-unit-a"
+          "context": "ctx-unit-a",
+          "directory": "groups.search"
         }
       ],
       "after": "unchanged"
@@ -3453,7 +3671,8 @@
         {
           "operation": "audience.search_groups",
           "outcome": "unavailable",
-          "context": "ctx-unit-a"
+          "context": "ctx-unit-a",
+          "directory": "groups.search"
         }
       ],
       "after": "unchanged"
@@ -3499,10 +3718,13 @@
           "groups": [
             {
               "group": "grp-ext-reader-a",
-              "affiliation": "external",
               "access": "reader"
             }
-          ]
+          ],
+          "presented": {
+            "groups": [],
+            "hidden": 0
+          }
         }
       }
     },
@@ -3618,7 +3840,8 @@
         {
           "operation": "artefact.set_audience",
           "outcome": "unavailable",
-          "context": "ctx-unit-a"
+          "context": "ctx-unit-a",
+          "directory": "groups.describe"
         }
       ],
       "after": "unchanged"
@@ -3740,7 +3963,8 @@
         {
           "operation": "short_link.create",
           "outcome": "denied",
-          "context": "ctx-unit-a"
+          "context": "ctx-unit-a",
+          "directory": null
         }
       ],
       "after": "unchanged"
@@ -3846,7 +4070,8 @@
         {
           "operation": "artefact.set_audience",
           "outcome": "denied",
-          "context": null
+          "context": null,
+          "directory": null
         }
       ],
       "after": "unchanged"
@@ -3892,10 +4117,13 @@
           "groups": [
             {
               "group": "grp-ext-reader-b",
-              "affiliation": "external",
               "access": "reader"
             }
-          ]
+          ],
+          "presented": {
+            "groups": [],
+            "hidden": 0
+          }
         }
       }
     },
@@ -4002,7 +4230,323 @@
         {
           "operation": "artefact.set_audience",
           "outcome": "denied",
-          "context": "ctx-unit-a"
+          "context": "ctx-unit-a",
+          "directory": "groups.describe"
+        }
+      ],
+      "after": "unchanged"
+    }
+  },
+  {
+    "id": "CTX-S30",
+    "title": "Trash restore counts an active hidden external team on its own",
+    "covers": ["AC3", "AC4", "AC5"],
+    "notes": "The only route is a grant the administrator cannot discover; the refusal names no group.",
+    "engine": {
+      "before": {
+        "installation": {
+          "mode": "delegated",
+          "contract_version": "2",
+          "instance": "forge-example-v2"
+        },
+        "artefacts": [
+          {
+            "id": "art-a-trash-hidden",
+            "context": "ctx-unit-a",
+            "owner": {
+              "kind": "human",
+              "subject": "user-2001"
+            },
+            "visibility": "private",
+            "internal_access": "none",
+            "grants": [
+              {
+                "group": "grp-hidden-x",
+                "affiliation": "external",
+                "access": "reader"
+              }
+            ],
+            "share_links": [],
+            "short_links": [],
+            "deleted": true
+          }
+        ]
+      },
+      "operation": {
+        "surface": "manage",
+        "name": "artefact.restore_trash",
+        "actor": {
+          "kind": "human",
+          "subject": "user-2005"
+        },
+        "input": {
+          "artefact": "art-a-trash-hidden"
+        }
+      }
+    },
+    "wire": [
+      {
+        "query": "actor",
+        "path": "/forge-authority/v2/actor",
+        "request": {
+          "contract_version": "2",
+          "instance": "forge-example-v2",
+          "operation_id": "op-ctx-f0cebc83b0cdf56d",
+          "actor": {
+            "kind": "human",
+            "subject": "user-2005"
+          }
+        },
+        "response": {
+          "status": 200,
+          "headers": {
+            "content-type": "application/json",
+            "cache-control": "no-store"
+          },
+          "body": {
+            "contract_version": "2",
+            "instance": "forge-example-v2",
+            "operation_id": "op-ctx-f0cebc83b0cdf56d",
+            "actor": {
+              "kind": "human",
+              "subject": "user-2005"
+            },
+            "facts": {
+              "status": "active",
+              "affiliation": "internal",
+              "administration": {
+                "global": true,
+                "scopes": []
+              },
+              "groups": [],
+              "contexts": [
+                {
+                  "ref": "ctx-unit-a",
+                  "kind": "unit",
+                  "create": false,
+                  "receive_internal": true,
+                  "target_internal": true,
+                  "open_identified": false,
+                  "open_anonymous": true
+                }
+              ]
+            }
+          },
+          "arrives_after_ms": 40
+        }
+      },
+      {
+        "query": "groups",
+        "path": "/forge-authority/v2/groups",
+        "request": {
+          "contract_version": "2",
+          "instance": "forge-example-v2",
+          "operation_id": "op-ctx-f0cebc83b0cdf56d",
+          "actor": {
+            "kind": "human",
+            "subject": "user-2005"
+          },
+          "context": "ctx-unit-a",
+          "describe": ["grp-hidden-x"]
+        },
+        "response": {
+          "status": 200,
+          "headers": {
+            "content-type": "application/json",
+            "cache-control": "no-store"
+          },
+          "body": {
+            "contract_version": "2",
+            "instance": "forge-example-v2",
+            "operation_id": "op-ctx-f0cebc83b0cdf56d",
+            "actor": {
+              "kind": "human",
+              "subject": "user-2005"
+            },
+            "context": "ctx-unit-a",
+            "groups": [
+              {
+                "ref": "grp-hidden-x",
+                "discoverable": false,
+                "active": true
+              }
+            ]
+          },
+          "arrives_after_ms": 60
+        }
+      }
+    ],
+    "expected": {
+      "outcome": "denied",
+      "reason": "power_missing",
+      "audit": [
+        {
+          "operation": "artefact.restore_trash",
+          "outcome": "denied",
+          "context": "ctx-unit-a",
+          "directory": "groups.describe"
+        }
+      ],
+      "after": "unchanged"
+    }
+  },
+  {
+    "id": "CTX-S31",
+    "title": "A group change confirmed against a stale audience is refused",
+    "covers": ["AC4"],
+    "notes": "The presented audience (ADR-0002 §3, unchanged) showed no grant; the stored grant appeared since. Nothing is removed.",
+    "engine": {
+      "before": {
+        "installation": {
+          "mode": "delegated",
+          "contract_version": "2",
+          "instance": "forge-example-v2"
+        },
+        "artefacts": [
+          {
+            "id": "art-a-blake-ext",
+            "context": "ctx-unit-a",
+            "owner": {
+              "kind": "human",
+              "subject": "user-2002"
+            },
+            "visibility": "private",
+            "internal_access": "none",
+            "grants": [
+              {
+                "group": "grp-ext-reader-a",
+                "affiliation": "external",
+                "access": "reader"
+              }
+            ],
+            "share_links": [],
+            "short_links": [],
+            "deleted": false
+          }
+        ]
+      },
+      "operation": {
+        "surface": "manage",
+        "name": "artefact.set_audience",
+        "actor": {
+          "kind": "human",
+          "subject": "user-2002"
+        },
+        "input": {
+          "artefact": "art-a-blake-ext",
+          "groups": [],
+          "presented": {
+            "groups": [],
+            "hidden": 0
+          }
+        }
+      }
+    },
+    "wire": [
+      {
+        "query": "actor",
+        "path": "/forge-authority/v2/actor",
+        "request": {
+          "contract_version": "2",
+          "instance": "forge-example-v2",
+          "operation_id": "op-ctx-a2bc0e46b80ca50f",
+          "actor": {
+            "kind": "human",
+            "subject": "user-2002"
+          }
+        },
+        "response": {
+          "status": 200,
+          "headers": {
+            "content-type": "application/json",
+            "cache-control": "no-store"
+          },
+          "body": {
+            "contract_version": "2",
+            "instance": "forge-example-v2",
+            "operation_id": "op-ctx-a2bc0e46b80ca50f",
+            "actor": {
+              "kind": "human",
+              "subject": "user-2002"
+            },
+            "facts": {
+              "status": "active",
+              "affiliation": "internal",
+              "administration": {
+                "global": false,
+                "scopes": []
+              },
+              "groups": [],
+              "contexts": [
+                {
+                  "ref": "ctx-unit-a",
+                  "kind": "unit",
+                  "create": true,
+                  "receive_internal": false,
+                  "target_internal": true,
+                  "open_identified": false,
+                  "open_anonymous": false
+                }
+              ]
+            }
+          },
+          "arrives_after_ms": 40
+        }
+      },
+      {
+        "query": "groups",
+        "path": "/forge-authority/v2/groups",
+        "request": {
+          "contract_version": "2",
+          "instance": "forge-example-v2",
+          "operation_id": "op-ctx-a2bc0e46b80ca50f",
+          "actor": {
+            "kind": "human",
+            "subject": "user-2002"
+          },
+          "context": "ctx-unit-a",
+          "describe": ["grp-ext-reader-a"]
+        },
+        "response": {
+          "status": 200,
+          "headers": {
+            "content-type": "application/json",
+            "cache-control": "no-store"
+          },
+          "body": {
+            "contract_version": "2",
+            "instance": "forge-example-v2",
+            "operation_id": "op-ctx-a2bc0e46b80ca50f",
+            "actor": {
+              "kind": "human",
+              "subject": "user-2002"
+            },
+            "context": "ctx-unit-a",
+            "groups": [
+              {
+                "ref": "grp-ext-reader-a",
+                "discoverable": true,
+                "active": true,
+                "eligible": true,
+                "label": "Group ext-reader-a",
+                "kind": "team",
+                "affiliation": "external"
+              }
+            ]
+          },
+          "arrives_after_ms": 60
+        }
+      }
+    ],
+    "expected": {
+      "outcome": "denied",
+      "reason": "audience_changed",
+      "audit": [
+        {
+          "operation": "artefact.set_audience",
+          "outcome": "denied",
+          "context": "ctx-unit-a",
+          "directory": "groups.describe"
         }
       ],
       "after": "unchanged"

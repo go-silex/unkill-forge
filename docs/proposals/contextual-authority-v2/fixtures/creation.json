@@ -107,7 +107,8 @@
         {
           "operation": "artefact.create",
           "outcome": "allowed",
-          "context": "ctx-unit-a"
+          "context": "ctx-unit-a",
+          "directory": null
         }
       ]
     }
@@ -214,7 +215,8 @@
         {
           "operation": "artefact.create",
           "outcome": "denied",
-          "context": null
+          "context": null,
+          "directory": null
         }
       ],
       "after": "unchanged"
@@ -337,7 +339,8 @@
         {
           "operation": "artefact.create",
           "outcome": "allowed",
-          "context": "ctx-unit-b"
+          "context": "ctx-unit-b",
+          "directory": null
         }
       ]
     }
@@ -435,7 +438,8 @@
         {
           "operation": "artefact.create",
           "outcome": "denied",
-          "context": null
+          "context": null,
+          "directory": null
         }
       ],
       "after": "unchanged"
@@ -549,7 +553,8 @@
         {
           "operation": "artefact.create",
           "outcome": "allowed",
-          "context": "ctx-agg-north"
+          "context": "ctx-agg-north",
+          "directory": null
         }
       ]
     }
@@ -648,7 +653,8 @@
         {
           "operation": "artefact.create",
           "outcome": "denied",
-          "context": null
+          "context": null,
+          "directory": null
         }
       ],
       "after": "unchanged"
@@ -748,7 +754,8 @@
         {
           "operation": "artefact.create",
           "outcome": "denied",
-          "context": null
+          "context": null,
+          "directory": null
         }
       ],
       "after": "unchanged"
@@ -867,7 +874,8 @@
         {
           "operation": "artefact.publish_new",
           "outcome": "denied",
-          "context": "ctx-unit-a"
+          "context": "ctx-unit-a",
+          "directory": null
         }
       ],
       "after": "unchanged"
@@ -971,7 +979,8 @@
         {
           "operation": "artefact.create",
           "outcome": "allowed",
-          "context": "ctx-unit-a"
+          "context": "ctx-unit-a",
+          "directory": null
         }
       ]
     }
@@ -1077,7 +1086,8 @@
         {
           "operation": "artefact.create",
           "outcome": "allowed",
-          "context": "ctx-unit-a"
+          "context": "ctx-unit-a",
+          "directory": null
         }
       ]
     }
@@ -1169,7 +1179,8 @@
         {
           "operation": "artefact.create",
           "outcome": "denied",
-          "context": "ctx-unit-a"
+          "context": "ctx-unit-a",
+          "directory": null
         }
       ],
       "after": "unchanged"
@@ -1294,7 +1305,8 @@
         {
           "operation": "artefact.create",
           "outcome": "allowed",
-          "context": "ctx-unit-a"
+          "context": "ctx-unit-a",
+          "directory": null
         }
       ]
     }
@@ -1383,7 +1395,8 @@
         {
           "operation": "artefact.create",
           "outcome": "denied",
-          "context": null
+          "context": null,
+          "directory": null
         }
       ],
       "after": "unchanged"
@@ -1498,7 +1511,8 @@
         {
           "operation": "artefact.publish",
           "outcome": "denied",
-          "context": "ctx-unit-a"
+          "context": "ctx-unit-a",
+          "directory": null
         }
       ],
       "after": "unchanged"
@@ -1531,7 +1545,6 @@
             "groups": [
               {
                 "group": "grp-ext-reader-a",
-                "affiliation": "external",
                 "access": "reader"
               }
             ]
@@ -1671,9 +1684,120 @@
         {
           "operation": "artefact.create",
           "outcome": "allowed",
-          "context": "ctx-unit-a"
+          "context": "ctx-unit-a",
+          "directory": "groups.describe"
         }
       ]
+    }
+  },
+  {
+    "id": "CTX-C16",
+    "title": "A list of contexts is never a write target",
+    "covers": ["AC3"],
+    "engine": {
+      "before": {
+        "installation": {
+          "mode": "delegated",
+          "contract_version": "2",
+          "instance": "forge-example-v2"
+        },
+        "artefacts": []
+      },
+      "operation": {
+        "surface": "manage",
+        "name": "artefact.create",
+        "actor": {
+          "kind": "human",
+          "subject": "user-2007"
+        },
+        "input": {
+          "slug": "gil-multi",
+          "context": ["ctx-unit-a", "ctx-unit-b"]
+        }
+      }
+    },
+    "wire": [
+      {
+        "query": "actor",
+        "path": "/forge-authority/v2/actor",
+        "request": {
+          "contract_version": "2",
+          "instance": "forge-example-v2",
+          "operation_id": "op-ctx-303de241eaa738cd",
+          "actor": {
+            "kind": "human",
+            "subject": "user-2007"
+          }
+        },
+        "response": {
+          "status": 200,
+          "headers": {
+            "content-type": "application/json",
+            "cache-control": "no-store"
+          },
+          "body": {
+            "contract_version": "2",
+            "instance": "forge-example-v2",
+            "operation_id": "op-ctx-303de241eaa738cd",
+            "actor": {
+              "kind": "human",
+              "subject": "user-2007"
+            },
+            "facts": {
+              "status": "active",
+              "affiliation": "internal",
+              "administration": {
+                "global": false,
+                "scopes": []
+              },
+              "groups": [],
+              "contexts": [
+                {
+                  "ref": "ctx-unit-a",
+                  "kind": "unit",
+                  "create": true,
+                  "receive_internal": true,
+                  "target_internal": true,
+                  "open_identified": false,
+                  "open_anonymous": false
+                },
+                {
+                  "ref": "ctx-unit-b",
+                  "kind": "unit",
+                  "create": true,
+                  "receive_internal": true,
+                  "target_internal": false,
+                  "open_identified": false,
+                  "open_anonymous": false
+                },
+                {
+                  "ref": "ctx-agg-north",
+                  "kind": "aggregate",
+                  "create": true,
+                  "receive_internal": false,
+                  "target_internal": false,
+                  "open_identified": false,
+                  "open_anonymous": false
+                }
+              ]
+            }
+          },
+          "arrives_after_ms": 40
+        }
+      }
+    ],
+    "expected": {
+      "outcome": "invalid_input",
+      "reason": "context_not_single",
+      "audit": [
+        {
+          "operation": "artefact.create",
+          "outcome": "denied",
+          "context": null,
+          "directory": null
+        }
+      ],
+      "after": "unchanged"
     }
   }
 ]

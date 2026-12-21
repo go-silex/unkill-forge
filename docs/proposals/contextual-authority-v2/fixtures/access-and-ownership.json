@@ -98,7 +98,8 @@
         {
           "operation": "artefact.read",
           "outcome": "denied",
-          "context": "ctx-unit-a"
+          "context": "ctx-unit-a",
+          "directory": null
         }
       ],
       "after": "unchanged"
@@ -203,7 +204,8 @@
         {
           "operation": "artefact.read",
           "outcome": "allowed",
-          "context": "ctx-unit-a"
+          "context": "ctx-unit-a",
+          "directory": null
         }
       ],
       "after": "unchanged"
@@ -315,7 +317,8 @@
         {
           "operation": "artefact.read",
           "outcome": "allowed",
-          "context": "ctx-unit-a"
+          "context": "ctx-unit-a",
+          "directory": null
         }
       ],
       "after": "unchanged"
@@ -416,7 +419,8 @@
         {
           "operation": "artefact.read",
           "outcome": "allowed",
-          "context": "ctx-unit-a"
+          "context": "ctx-unit-a",
+          "directory": null
         }
       ],
       "after": "unchanged"
@@ -518,7 +522,8 @@
         {
           "operation": "comment.create",
           "outcome": "allowed",
-          "context": "ctx-unit-a"
+          "context": "ctx-unit-a",
+          "directory": null
         }
       ],
       "after": "unchanged"
@@ -620,7 +625,8 @@
         {
           "operation": "comment.create",
           "outcome": "denied",
-          "context": "ctx-unit-a"
+          "context": "ctx-unit-a",
+          "directory": null
         }
       ],
       "after": "unchanged"
@@ -721,7 +727,8 @@
         {
           "operation": "artefact.publish",
           "outcome": "denied",
-          "context": "ctx-unit-a"
+          "context": "ctx-unit-a",
+          "directory": null
         }
       ],
       "after": "unchanged"
@@ -833,7 +840,8 @@
         {
           "operation": "artefact.read",
           "outcome": "allowed",
-          "context": "ctx-unit-a"
+          "context": "ctx-unit-a",
+          "directory": null
         }
       ],
       "after": "unchanged"
@@ -882,8 +890,14 @@
         },
         "input": {
           "artefact": "art-a-stale",
-          "expected_owner": "user-2009",
-          "recipient": "user-2010"
+          "expected_owner": {
+            "kind": "human",
+            "subject": "user-2009"
+          },
+          "recipient": {
+            "kind": "human",
+            "subject": "user-2010"
+          }
         }
       }
     },
@@ -946,7 +960,8 @@
         {
           "operation": "artefact.transfer",
           "outcome": "denied",
-          "context": "ctx-unit-a"
+          "context": "ctx-unit-a",
+          "directory": null
         }
       ],
       "after": "unchanged"
@@ -1051,7 +1066,8 @@
         {
           "operation": "artefact.read",
           "outcome": "allowed",
-          "context": "ctx-unit-a"
+          "context": "ctx-unit-a",
+          "directory": null
         }
       ],
       "after": "unchanged"
@@ -1171,7 +1187,8 @@
         {
           "operation": "artefact.read",
           "outcome": "allowed",
-          "context": "ctx-unit-a"
+          "context": "ctx-unit-a",
+          "directory": null
         }
       ],
       "after": "unchanged"
@@ -1276,7 +1293,8 @@
         {
           "operation": "artefact.read",
           "outcome": "allowed",
-          "context": "ctx-unit-b"
+          "context": "ctx-unit-b",
+          "directory": null
         }
       ],
       "after": "unchanged"
@@ -1326,8 +1344,14 @@
         },
         "input": {
           "artefact": "art-a-stale",
-          "expected_owner": "user-2009",
-          "recipient": "user-2010"
+          "expected_owner": {
+            "kind": "human",
+            "subject": "user-2009"
+          },
+          "recipient": {
+            "kind": "human",
+            "subject": "user-2010"
+          }
         }
       }
     },
@@ -1395,6 +1419,7 @@
           },
           "describe": [
             {
+              "kind": "human",
               "subject": "user-2010",
               "context": "ctx-unit-a"
             }
@@ -1416,6 +1441,7 @@
             },
             "subjects": [
               {
+                "kind": "human",
                 "subject": "user-2010",
                 "context": "ctx-unit-a",
                 "discoverable": true,
@@ -1455,7 +1481,8 @@
         {
           "operation": "artefact.transfer",
           "outcome": "allowed",
-          "context": "ctx-unit-a"
+          "context": "ctx-unit-a",
+          "directory": "subjects.describe"
         }
       ]
     }
@@ -1497,8 +1524,14 @@
         },
         "input": {
           "artefact": "art-a-internal",
-          "expected_owner": "user-2001",
-          "recipient": "user-2003"
+          "expected_owner": {
+            "kind": "human",
+            "subject": "user-2001"
+          },
+          "recipient": {
+            "kind": "human",
+            "subject": "user-2003"
+          }
         }
       }
     },
@@ -1575,6 +1608,7 @@
           },
           "describe": [
             {
+              "kind": "human",
               "subject": "user-2003",
               "context": "ctx-unit-a"
             }
@@ -1596,6 +1630,7 @@
             },
             "subjects": [
               {
+                "kind": "human",
                 "subject": "user-2003",
                 "context": "ctx-unit-a",
                 "discoverable": true,
@@ -1616,7 +1651,8 @@
         {
           "operation": "artefact.transfer",
           "outcome": "denied",
-          "context": "ctx-unit-a"
+          "context": "ctx-unit-a",
+          "directory": "subjects.describe"
         }
       ],
       "after": "unchanged"
@@ -1659,8 +1695,14 @@
         },
         "input": {
           "artefact": "art-a-internal",
-          "expected_owner": "user-2001",
-          "recipient": "user-2099"
+          "expected_owner": {
+            "kind": "human",
+            "subject": "user-2001"
+          },
+          "recipient": {
+            "kind": "human",
+            "subject": "user-2099"
+          }
         }
       }
     },
@@ -1737,6 +1779,7 @@
           },
           "describe": [
             {
+              "kind": "human",
               "subject": "user-2099",
               "context": "ctx-unit-a"
             }
@@ -1758,6 +1801,7 @@
             },
             "subjects": [
               {
+                "kind": "human",
                 "subject": "user-2099",
                 "context": "ctx-unit-a",
                 "discoverable": false
@@ -1775,7 +1819,8 @@
         {
           "operation": "artefact.transfer",
           "outcome": "denied",
-          "context": "ctx-unit-a"
+          "context": "ctx-unit-a",
+          "directory": "subjects.describe"
         }
       ],
       "after": "unchanged"
@@ -1818,8 +1863,14 @@
         },
         "input": {
           "artefact": "art-a-internal",
-          "expected_owner": "user-2001",
-          "recipient": "user-2010"
+          "expected_owner": {
+            "kind": "human",
+            "subject": "user-2001"
+          },
+          "recipient": {
+            "kind": "human",
+            "subject": "user-2010"
+          }
         }
       }
     },
@@ -1896,6 +1947,7 @@
           },
           "describe": [
             {
+              "kind": "human",
               "subject": "user-2010",
               "context": "ctx-unit-a"
             }
@@ -1928,7 +1980,8 @@
         {
           "operation": "artefact.transfer",
           "outcome": "unavailable",
-          "context": "ctx-unit-a"
+          "context": "ctx-unit-a",
+          "directory": "subjects.describe"
         }
       ],
       "after": "unchanged"
@@ -1977,8 +2030,14 @@
         },
         "input": {
           "artefact": "art-a-stale",
-          "expected_owner": "user-2009",
-          "recipient": "user-2010"
+          "expected_owner": {
+            "kind": "human",
+            "subject": "user-2009"
+          },
+          "recipient": {
+            "kind": "human",
+            "subject": "user-2010"
+          }
         }
       }
     },
@@ -2046,6 +2105,7 @@
           },
           "describe": [
             {
+              "kind": "human",
               "subject": "user-2010",
               "context": "ctx-unit-a"
             }
@@ -2067,6 +2127,7 @@
             },
             "subjects": [
               {
+                "kind": "human",
                 "subject": "user-2010",
                 "context": "ctx-unit-a",
                 "discoverable": true,
@@ -2087,7 +2148,8 @@
         {
           "operation": "artefact.transfer",
           "outcome": "denied",
-          "context": "ctx-unit-a"
+          "context": "ctx-unit-a",
+          "directory": "subjects.describe"
         }
       ],
       "after": "unchanged"
@@ -2217,10 +2279,12 @@
           },
           "describe": [
             {
+              "kind": "human",
               "subject": "user-2009",
               "context": "ctx-unit-a"
             },
             {
+              "kind": "human",
               "subject": "user-2001",
               "context": "ctx-unit-a"
             }
@@ -2242,6 +2306,7 @@
             },
             "subjects": [
               {
+                "kind": "human",
                 "subject": "user-2009",
                 "context": "ctx-unit-a",
                 "discoverable": true,
@@ -2250,6 +2315,7 @@
                 "label": "Person 2009"
               },
               {
+                "kind": "human",
                 "subject": "user-2001",
                 "context": "ctx-unit-a",
                 "discoverable": true,
@@ -2279,7 +2345,8 @@
         {
           "operation": "admin.recovery_page",
           "outcome": "allowed",
-          "context": null
+          "context": null,
+          "directory": "subjects.describe"
         }
       ],
       "after": "unchanged"
@@ -2395,6 +2462,7 @@
           },
           "describe": [
             {
+              "kind": "human",
               "subject": "user-2009",
               "context": "ctx-unit-a"
             }
@@ -2416,6 +2484,7 @@
             },
             "subjects": [
               {
+                "kind": "human",
                 "subject": "user-2009",
                 "context": "ctx-unit-a",
                 "discoverable": false
@@ -2433,7 +2502,8 @@
         {
           "operation": "admin.recovery_page",
           "outcome": "unavailable",
-          "context": null
+          "context": null,
+          "directory": "subjects.describe"
         }
       ],
       "after": "unchanged"
@@ -2476,8 +2546,14 @@
         },
         "input": {
           "artefact": "art-b-internal",
-          "expected_owner": "user-2010",
-          "recipient": "user-2005"
+          "expected_owner": {
+            "kind": "human",
+            "subject": "user-2010"
+          },
+          "recipient": {
+            "kind": "human",
+            "subject": "user-2005"
+          }
         }
       }
     },
@@ -2545,6 +2621,7 @@
           },
           "describe": [
             {
+              "kind": "human",
               "subject": "user-2005",
               "context": "ctx-unit-b"
             }
@@ -2566,6 +2643,7 @@
             },
             "subjects": [
               {
+                "kind": "human",
                 "subject": "user-2005",
                 "context": "ctx-unit-b",
                 "discoverable": true,
@@ -2586,7 +2664,8 @@
         {
           "operation": "artefact.transfer",
           "outcome": "denied",
-          "context": "ctx-unit-b"
+          "context": "ctx-unit-b",
+          "directory": "subjects.describe"
         }
       ],
       "after": "unchanged"
@@ -2706,7 +2785,8 @@
         {
           "operation": "artefact.read",
           "outcome": "allowed",
-          "context": "ctx-unit-a"
+          "context": "ctx-unit-a",
+          "directory": null
         }
       ],
       "after": "unchanged"
@@ -2714,7 +2794,7 @@
   },
   {
     "id": "CTX-R22",
-    "title": "A service is never an eligible owner",
+    "title": "A service reference submitted as a human recipient is never eligible",
     "covers": ["AC4", "AC5"],
     "engine": {
       "before": {
@@ -2749,8 +2829,14 @@
         },
         "input": {
           "artefact": "art-a-internal",
-          "expected_owner": "user-2001",
-          "recipient": "svc-3001"
+          "expected_owner": {
+            "kind": "human",
+            "subject": "user-2001"
+          },
+          "recipient": {
+            "kind": "human",
+            "subject": "svc-3001"
+          }
         }
       }
     },
@@ -2827,6 +2913,7 @@
           },
           "describe": [
             {
+              "kind": "human",
               "subject": "svc-3001",
               "context": "ctx-unit-a"
             }
@@ -2848,12 +2935,10 @@
             },
             "subjects": [
               {
+                "kind": "human",
                 "subject": "svc-3001",
                 "context": "ctx-unit-a",
-                "discoverable": true,
-                "known": true,
-                "eligible_owner": false,
-                "label": "Nightly export"
+                "discoverable": false
               }
             ]
           },
@@ -2868,11 +2953,13 @@
         {
           "operation": "artefact.transfer",
           "outcome": "denied",
-          "context": "ctx-unit-a"
+          "context": "ctx-unit-a",
+          "directory": "subjects.describe"
         }
       ],
       "after": "unchanged"
-    }
+    },
+    "notes": "Subject descriptions are typed and human-only: the provider knows no human with this reference, so a non-administrator gets a hidden descriptor. Forge never describes a service."
   },
   {
     "id": "CTX-R23",
@@ -3008,6 +3095,7 @@
             },
             "subjects": [
               {
+                "kind": "human",
                 "subject": "user-2010",
                 "context": "ctx-unit-a",
                 "discoverable": true,
@@ -3031,7 +3119,8 @@
         {
           "operation": "transfer.search_subjects",
           "outcome": "allowed",
-          "context": "ctx-unit-a"
+          "context": "ctx-unit-a",
+          "directory": "subjects.search"
         }
       ],
       "after": "unchanged"
@@ -3143,7 +3232,8 @@
         {
           "operation": "transfer.search_subjects",
           "outcome": "denied",
-          "context": "ctx-unit-a"
+          "context": "ctx-unit-a",
+          "directory": null
         }
       ],
       "after": "unchanged"
@@ -3249,7 +3339,8 @@
         {
           "operation": "artefact.read",
           "outcome": "denied",
-          "context": null
+          "context": null,
+          "directory": null
         }
       ],
       "after": "unchanged"

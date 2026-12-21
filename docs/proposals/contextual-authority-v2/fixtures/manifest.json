@@ -9,11 +9,11 @@
   "files": [
     {
       "path": "actor-and-failures.json",
-      "scenarios": 21
+      "scenarios": 22
     },
     {
       "path": "creation.json",
-      "scenarios": 15
+      "scenarios": 16
     },
     {
       "path": "access-and-ownership.json",
@@ -21,8 +21,8 @@
     },
     {
       "path": "sharing.json",
-      "scenarios": 29
+      "scenarios": 31
     }
   ],
-  "scenario_count": 90
+  "scenario_count": 94
 }

@@ -156,7 +156,7 @@ As v1 §3, plus a required `context` in the request and echoed in the response, 
 
 New in v2. Used only for ownership transfer and recovery ([§8](#8-transfer-and-recovery)); never for audiences and never for access.
 
-Description of up to 50 distinct (subject, context) pairs:
+Subjects are typed and human-only: every item and descriptor carries `"kind": "human"`, so the key is the v1 identity key (instance, kind, subject) plus the context. Forge never describes a service or an agent reference. Description of up to 50 distinct (human subject, context) pairs:
 
 ```json
 {
@@ -165,8 +165,8 @@ Description of up to 50 distinct (subject, context) pairs:
   "operation_id": "op-ctx-9a8b7c6d5e4f3021",
   "actor": { "kind": "human", "subject": "user-2005" },
   "describe": [
-    { "subject": "user-2009", "context": "ctx-unit-a" },
-    { "subject": "user-2010", "context": "ctx-unit-a" }
+    { "kind": "human", "subject": "user-2009", "context": "ctx-unit-a" },
+    { "kind": "human", "subject": "user-2010", "context": "ctx-unit-a" }
   ]
 }
 ```
@@ -179,6 +179,7 @@ Description of up to 50 distinct (subject, context) pairs:
   "actor": { "kind": "human", "subject": "user-2005" },
   "subjects": [
     {
+      "kind": "human",
       "subject": "user-2009",
       "context": "ctx-unit-a",
       "discoverable": true,
@@ -187,6 +188,7 @@ Description of up to 50 distinct (subject, context) pairs:
       "label": "Owner Nine"
     },
     {
+      "kind": "human",
       "subject": "user-2010",
       "context": "ctx-unit-a",
       "discoverable": true,
@@ -198,11 +200,12 @@ Description of up to 50 distinct (subject, context) pairs:
 }
 ```
 
-- `eligible_owner` is `true` exactly when the subject is a known, active, internal human attached to that context. It ignores the creation power. A service or an agent reference is never eligible.
-- **Visibility.** The provider describes a pair visibly when the actor has explicit global administration or is attached to that context; otherwise the descriptor is hidden: `{ "subject", "context", "discoverable": false }`. A hidden descriptor for an actor with global administration is invalid. An unknown subject is hidden from a non-administrator and visible with `known: false`, `eligible_owner: false` and no `label` to an administrator.
+- `eligible_owner` is `true` exactly when the subject is a known, active, internal human attached to that context. It ignores the creation power. A reference that is not a human of the instance (for example a service's) is an unknown human: never eligible.
+- **Visibility.** The provider describes a pair visibly when the actor has explicit global administration or is attached to that context; otherwise the descriptor is hidden: `{ "kind", "subject", "context", "discoverable": false }`. A hidden descriptor for an actor with global administration is invalid. An unknown subject is hidden from a non-administrator and visible with `known: false`, `eligible_owner: false` and no `label` to an administrator.
 - `label` is a display name, present exactly when `known` is `true`. It never contains an email address or contact detail.
 - A search sends `"context"`, `"search": { "text": "...", "limit": 20 }` and an optional `cursor`, and returns at most `limit` distinct descriptors that are visible, known and eligible for that context, plus `next_cursor`. Forge sends a subject search only for an actor who is an effective owner in that context or a global administrator.
-- Missing, duplicate, extra or inconsistent descriptors make the whole answer unavailable.
+- Missing, duplicate, extra or inconsistent descriptors, or a descriptor whose `kind` is not `human`, make the whole answer unavailable.
+- **Error bodies** of any directory query echo `contract_version`, `instance`, `operation_id`, `actor` and, when the request has one, its top-level `context`. A subject description has none; its pairs are not echoed in an error, and correlation rests on the operation identifier, which applies to one request only.
 
 ## 6. Forge decision rules
 
@@ -220,6 +223,7 @@ The provider supplies facts; Forge alone evaluates these rules, in the same tran
 | No creatable context at all                                                        | Denied `no_creation_context`                               |
 | Publication after preparation when the bound context is no longer creatable        | Denied `context_not_allowed`; nothing written, no retarget |
 | A write to an existing artefact naming a context different from its own            | Invalid input `context_change_refused`                     |
+| A creation or write naming several contexts                                        | Invalid input `context_not_single`                         |
 
 Initial audience without an explicit audience: private, no group, no link; internal access `editor` when `e.receive_internal` and `e.target_internal` are both `true`, otherwise `none`. An explicit initial audience replaces only the fields it names and is evaluated by §6.3 against an empty "before" state (private, internal access `none`, nothing granted). An agent creates for its represented human, who becomes the owner. A service cannot create.
 
@@ -237,21 +241,23 @@ The rank is the highest applicable source, as in the [access model](../../spec.m
 
 External actors never exceed `reader`, read and comment only in shared threads, and never see internal threads or notes, as today. Anonymous routes never grant comment rights. One lookup feeds every row of a catalogue page, the consistency digest and the write guards.
 
+**Filters versus targets.** A catalogue or search may carry a **filter list** of context references. It only narrows rows that the rank already allows (`context IN list`); it is never an authority source, never sent to the provider and never a default for a write. A reference the actor is not attached to, or that is unknown, simply matches its rows or nothing. A **write target** is always exactly one context: the creation choice (§6.1) or the artefact's stored context. A list supplied where a target is expected is refused as `context_not_single`.
+
 ### 6.3 Openings
 
-Ordinary authority comes first (`manager` for audience changes, admin for trash restore). Then, for each route present after the write and absent before:
+Ordinary authority comes first (`manager` for audience changes, admin for trash restore). A requested group carries only its reference and access: its affiliation, like its eligibility, comes from the provider's description in `c`, never from the request. Then, for each route present after the write and absent before:
 
 | New route                                                                          | Needs, in context `c`                                                                                                                                                                          |
 | ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Internal access raised (`none`→`reader`, `reader`→`editor`, …)                     | `e.target_internal`                                                                                                                                                                            |
-| Grant to an internal group not granted before                                      | Descriptor in `c`: discoverable, active, `eligible`, internal                                                                                                                                  |
-| Grant to an external group not granted before (`reader` only)                      | `e.open_identified` and descriptor in `c`: discoverable, active, `eligible`, external                                                                                                          |
+| Grant to a group not granted before, described as internal                         | Descriptor in `c`: discoverable, active, `eligible`                                                                                                                                            |
+| Grant to a group not granted before, described as external (`reader` only)         | `e.open_identified` and descriptor in `c`: discoverable, active, `eligible`                                                                                                                    |
 | Public visibility, new share link, short link created for or moved to a share link | `e.open_anonymous`                                                                                                                                                                             |
 | Restore from trash                                                                 | Each route it brings back: internal access → `target_internal`; active external groups, hidden ones included → `open_identified`; public, share links and their short links → `open_anonymous` |
 
 - Reductions, removals, revocations, edits, publications without audience change, revision restores, saving the same audience and retrieving an existing link open nothing.
-- A role change on an existing grant needs the group discoverable and active, not new eligibility. Hidden grants follow ADR-0002 §3 unchanged.
-- Refusal precedence: rank (`rank_insufficient`), then power (`power_missing`), then eligibility (`target_not_eligible`). A hidden or ineligible target gets the same neutral `target_not_eligible`. Forge makes no directory exchange when the rank or a power already refuses the write; a trash restore with external grants describes them first, because only active groups count.
+- A role change on an existing grant needs the group discoverable and active, not new eligibility. Hidden grants and the presented-audience confirmation follow ADR-0002 §3 unchanged: a group change on an existing artefact is checked against the audience presented to the actor (visible grants and the count of hidden ones), and a stale presentation is refused (`audience_changed`) before any eligibility check. In the fixtures, `engine.operation.input.presented` stands for that confirmation.
+- Evaluation order: rank (`rank_insufficient`); powers whose need is known without the provider, that is internal access and anonymous routes (`power_missing`); then the group description; then the presentation check; then `open_identified` for each new group described as external (`power_missing`); then eligibility (`target_not_eligible`). Forge makes no directory exchange when an earlier step refuses. A hidden or ineligible target gets the same neutral `target_not_eligible`, which never reveals its affiliation. A trash restore with external grants describes them before checking `open_identified`, because only active groups count.
 - An artefact without a stored context (possible only on data that predates v2, which this proposal never creates) opens no route (`unbound_context`), grants no owner power and no internal access; administration, grants and public visibility still apply.
 
 ## 7. Failure classes
@@ -265,7 +271,7 @@ Ordinary authority comes first (`manager` for audience changes, admin for trash 
 | Unavailable                            | As v1, plus: `contract_version` other than `"2"`; `external_sharing` present; invalid, duplicate or over-bound `contexts`; incomplete or inconsistent directory answer; missing context echo | Temporary refusal; nothing written | `unavailable` |
 | Late or mismatched                     | As v1, including a context echo that differs from the request                                                                                                                                | Discarded; unavailable             | `unavailable` |
 
-A valid complete answer without context `c` is detachment, a settled fact. An invalid, partial or late answer is unavailability and proves nothing about attachment. Audit entries add the document or creation context reference and the directory query kind, and still never contain facts, groups, labels or eligibility.
+A valid complete answer without context `c` is detachment, a settled fact. An invalid, partial or late answer is unavailability and proves nothing about attachment. Audit entries add the document or creation context reference (`context`, `null` when none applies) and the directory query kind (`directory`: `groups.describe`, `groups.search`, `subjects.describe`, `subjects.search` or `null`), and still never contain facts, groups, labels or eligibility.
 
 ## 8. Transfer and recovery
 
@@ -323,8 +329,9 @@ No operation combines a group query and a subject query. Provider time per opera
 - `engine.operation.actor` is the identity Forge bound from the credential; the same object appears verbatim as `actor` in every request.
 - `response` holds `status`, `headers` and `body`, or `transport` for a failure without a body (`timeout`, `tls_failure`), and an optional `arrives_after_ms` measured from the start of the call.
 - `expected.outcome` is `allowed`, `denied`, `invalid_input` or `unavailable`, with a `reason` from §6–§7. `expected.after` is the artefact state after the operation, or `"unchanged"`. `expected.audit` lists the audit entries of the lookup.
+- Operation inputs name groups by `{ group, access }` only, recipients and observed owners by typed `{ kind, subject }`, filters by `filter_contexts`, and the confirmed audience by `presented`.
 - Depending on the operation, `expected` also holds `rank`, `context` (chosen at creation), `rows` (catalogue or recovery page), `choices`, `unavailable_choices` and `next_cursor` (picker pages).
-- Reason codes are fixture vocabulary for Forge outcomes, not wire values: `not_found`, `rank_insufficient`, `inactive`, `context_not_allowed`, `no_creation_context`, `context_required`, `context_change_refused`, `power_missing`, `target_not_eligible`, `owner_changed`, `unbound_context`, `identity_mismatch`, `ceiling_violation`, and for unavailability `timeout`, `transport_failure`, `late`, `uncorrelated`, `version_mismatch`, `provider_unavailable`, `invalid_facts`, `incomplete_directory`.
+- Reason codes are fixture vocabulary for Forge outcomes, not wire values: `not_found`, `rank_insufficient`, `inactive`, `context_not_allowed`, `no_creation_context`, `context_required`, `context_change_refused`, `context_not_single`, `audience_changed`, `external_reader_only`, `power_missing`, `target_not_eligible`, `owner_changed`, `unbound_context`, `identity_mismatch`, `ceiling_violation`, and for unavailability `timeout`, `transport_failure`, `late`, `uncorrelated`, `version_mismatch`, `provider_unavailable`, `invalid_facts`, `incomplete_directory`.
 - A provider consumer replays each `request` against its synthetic directory and compares the `response`; a Forge consumer plays the `response` and compares `expected`. Scenarios with no `wire` entry (standalone controls) concern Forge only.
 - Every `operation_id` is unique across the fixture set, and every exchange of one scenario shares it.
 
