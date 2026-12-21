@@ -22,9 +22,10 @@ export async function attribution(
   // The conflict target is the reference key alone: an ID already taken by any other row aborts
   // the batch instead of attributing the write to that row.
   const ensure = db
-    .prepare(`INSERT INTO members (id, kind, name, affiliation, created_at, instance, actor_kind, subject)
+    .prepare(`INSERT INTO members
+        (id, kind, name, affiliation, created_at, delegated_instance, delegated_kind, delegated_subject)
       VALUES (?1, 'delegated', ?4, NULL, ?5, ?2, ?3, ?4)
-      ON CONFLICT (instance, actor_kind, subject) WHERE kind = 'delegated' DO NOTHING`)
+      ON CONFLICT (delegated_instance, delegated_kind, delegated_subject) WHERE kind = 'delegated' DO NOTHING`)
     .bind(memberId, instance, kind, subject, Date.now())
   return { memberId, ensure }
 }

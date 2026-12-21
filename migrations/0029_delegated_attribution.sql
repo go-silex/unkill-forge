@@ -27,15 +27,16 @@ CREATE TABLE members (
   generation INTEGER NOT NULL DEFAULT 0,
   affiliation TEXT DEFAULT 'internal'
     CHECK (affiliation = 'internal' OR (affiliation = 'external' AND kind = 'human' AND role = 'viewer')),
-  instance TEXT,
-  actor_kind TEXT CHECK (actor_kind IN ('human', 'service')),
-  subject TEXT,
+  -- Prefixed so that unqualified identity columns in existing joins stay unambiguous.
+  delegated_instance TEXT,
+  delegated_kind TEXT CHECK (delegated_kind IN ('human', 'service')),
+  delegated_subject TEXT,
   CHECK (CASE WHEN kind = 'delegated'
     THEN role IS NULL AND status IS NULL AND affiliation IS NULL AND email IS NULL AND created_by IS NULL
-      AND removed_at IS NULL AND generation = 0 AND length(instance) > 0 AND actor_kind IS NOT NULL
-      AND length(subject) > 0
+      AND removed_at IS NULL AND generation = 0 AND length(delegated_instance) > 0
+      AND delegated_kind IS NOT NULL AND length(delegated_subject) > 0
     ELSE role IS NOT NULL AND status IS NOT NULL AND affiliation IS NOT NULL
-      AND instance IS NULL AND actor_kind IS NULL AND subject IS NULL END)
+      AND delegated_instance IS NULL AND delegated_kind IS NULL AND delegated_subject IS NULL END)
 );
 INSERT INTO members
   (id, kind, name, email, role, status, created_at, created_by, removed_at, generation, affiliation)
@@ -43,7 +44,8 @@ SELECT id, kind, name, email, role, status, created_at, created_by, removed_at, 
 FROM _m0029_members;
 DROP TABLE _m0029_members;
 CREATE INDEX members_generation ON members(generation);
-CREATE UNIQUE INDEX members_delegated ON members(instance, actor_kind, subject) WHERE kind = 'delegated';
+CREATE UNIQUE INDEX members_delegated ON members(delegated_instance, delegated_kind, delegated_subject)
+WHERE kind = 'delegated';
 
 CREATE TRIGGER delegated_member_immutable BEFORE UPDATE ON members
 WHEN OLD.kind = 'delegated' OR NEW.kind = 'delegated'

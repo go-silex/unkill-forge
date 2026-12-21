@@ -79,7 +79,12 @@ it('rebuilds members on a populated database without changing rows, references o
 
   await applyD1Migrations(db, TEST_MIGRATIONS)
   expect(await snapshot()).toEqual([
-    members.map((row) => ({ ...(row as object), instance: null, actor_kind: null, subject: null })),
+    members.map((row) => ({
+      ...(row as object),
+      delegated_instance: null,
+      delegated_kind: null,
+      delegated_subject: null,
+    })),
     ...rest,
   ])
   expect(await schemaObjects()).toEqual(objects)

@@ -46,7 +46,8 @@ async function reference(bound: BoundActor, confirmation: Confirmation = confirm
 const delegatedRows = () =>
   db
     .prepare(`SELECT id, kind, name, email, role, status, affiliation, created_by, removed_at, generation,
-      instance, actor_kind, subject FROM members WHERE kind = 'delegated' ORDER BY instance, actor_kind, subject`)
+      delegated_instance AS instance, delegated_kind AS actor_kind, delegated_subject AS subject
+      FROM members WHERE kind = 'delegated' ORDER BY instance, actor_kind, subject`)
     .all()
     .then(({ results }) => results)
 const count = (sql: string) => db.prepare(sql).first('n')
@@ -303,7 +304,7 @@ describe('delegated attribution references', () => {
       "UPDATE members SET role = 'admin' WHERE id = ?",
       "UPDATE members SET status = 'active' WHERE id = ?",
       "UPDATE members SET kind = 'human' WHERE id = ?",
-      "UPDATE members SET subject = 'svc-other' WHERE id = ?",
+      "UPDATE members SET delegated_subject = 'svc-other' WHERE id = ?",
       'UPDATE members SET generation = 1 WHERE id = ?',
       'DELETE FROM members WHERE id = ?',
     ])
@@ -313,11 +314,12 @@ describe('delegated attribution references', () => {
     await expect(
       db
         .prepare(`UPDATE members SET kind = 'delegated', role = NULL, status = NULL, affiliation = NULL,
-          instance = ?, actor_kind = 'human', subject = 'user-1001' WHERE id = ?`)
+          delegated_instance = ?, delegated_kind = 'human', delegated_subject = 'user-1001' WHERE id = ?`)
         .bind(instance, local)
         .run(),
     ).rejects.toThrow()
-    const insert = `INSERT INTO members (id, kind, name, role, status, affiliation, instance, actor_kind, subject,
+    const insert = `INSERT INTO members (id, kind, name, role, status, affiliation, delegated_instance,
+      delegated_kind, delegated_subject,
       created_at) VALUES (?1, ?2, ?1, ?3, ?4, ?5, 'i', ?6, ?1, 1)`
     for (const values of [
       ['x', 'delegated', 'viewer', null, null, 'human'],
