@@ -5,7 +5,7 @@ import type { OfferedAudience } from '../../core/delegated-audience'
 import { type AdminTranslate, messages } from '../../i18n'
 import { artefactLabels } from './artefact-labels'
 import { AudienceFields } from './artefact-settings'
-import { choicesValue, grantField, grantValue } from './delegated-access-form'
+import { grantField, grantValue } from './delegated-access-form'
 import { delegatedAccessLabels } from './delegated-access-labels'
 import { groupKindLabel } from './group-labels'
 import { Action, Badge } from './page'
@@ -17,7 +17,7 @@ type AccessProps = {
   path: string
   t: AdminTranslate
 }
-type Group = OfferedAudience['offered'][number]
+type Group = NonNullable<OfferedAudience['offered']>
 
 function GroupName({ config, group }: { config: Config; group: Group }) {
   return (
@@ -40,8 +40,6 @@ export function DelegatedAccess({ config, artefact, audience, path, t }: AccessP
   const { groups, offered, hidden, choiceLost } = audience
   const hiddenCount = hidden.active + hidden.inactive
   const summary = hiddenCount > 0 && <p>{labels.hidden(hiddenCount, hidden.active, hidden.inactive)}</p>
-  const search = new URLSearchParams({ artefact: artefact.slug })
-  if (offered.length) search.set('add', choicesValue(offered.map(({ reference }) => reference)))
   return (
     <>
       <p>{groups.length || hiddenCount ? copy.groupGrants : copy.noGroupGrants}</p>
@@ -60,11 +58,11 @@ export function DelegatedAccess({ config, artefact, audience, path, t }: AccessP
       <details
         class="forge-detail__disclosure forge-detail__access"
         id="access"
-        open={offered.length > 0 || choiceLost}
+        open={offered !== undefined || choiceLost}
       >
         <summary>{messages(config).detail.manageAudience}</summary>
         <p>
-          <a href={`/groups?${search}`}>{labels.find}</a>
+          <a href={`/groups?artefact=${artefact.slug}`}>{labels.find}</a>
         </p>
         <p class="forge-audience-help">{labels.findHelp}</p>
         <Action
@@ -72,15 +70,9 @@ export function DelegatedAccess({ config, artefact, audience, path, t }: AccessP
           label={messages(config).detail.save}
           variant="primary"
           path={path}
-          fields={{
-            artefactId: artefact.id,
-            presentation: audience.presentation,
-            shownVisibility: audience.visibility,
-            shownInternalAccess: audience.internalAccess,
-            grantRows: groups.length + offered.length,
-          }}
+          fields={{ artefactId: artefact.id, presentation: audience.presentation }}
         >
-          <AudienceFields config={config} artefact={artefact} t={t} />
+          <AudienceFields config={config} artefact={artefact} t={t} changesOnly />
           {groups.map((group) => (
             <label>
               <GroupName config={config} group={group} />
@@ -95,21 +87,21 @@ export function DelegatedAccess({ config, artefact, audience, path, t }: AccessP
               {!group.active && <span>{labels.archivedChoice}</span>}
             </label>
           ))}
-          {offered.map((group) => (
+          {offered && (
             <label>
               <span>
-                <Badge variant="ok">{labels.newGroup}</Badge> <GroupName config={config} group={group} />
+                <Badge variant="ok">{labels.newGroup}</Badge> <GroupName config={config} group={offered} />
               </span>
               {/* No level is preselected: opening an address with a choice never prepares a grant. */}
               <select name={grantField} required>
                 <option value="">{labels.chooseAccess}</option>
-                {levels(group).map((level) => (
-                  <option value={grantValue(group.reference, level)}>{copy.levels[level]}</option>
+                {levels(offered).map((level) => (
+                  <option value={grantValue(offered.reference, level)}>{copy.levels[level]}</option>
                 ))}
-                <option value={grantValue(group.reference, 'remove')}>{labels.doNotAdd}</option>
+                <option value={grantValue(offered.reference, 'remove')}>{labels.doNotAdd}</option>
               </select>
             </label>
-          ))}
+          )}
           {hiddenCount > 0 && (
             <>
               <label>

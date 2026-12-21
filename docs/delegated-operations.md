@@ -111,21 +111,22 @@ audience ([spec §6](spec.md#6-access-model)). Three kinds of operation use it
   triggers a group query.
 - **Changing.** The Manage access form and MCP `set_audience` change visibility, internal access and
   grants in one guarded batch, after one description of the stored and requested groups. Omitted MCP
-  values stay unchanged; the form always submits what it showed as well, and is refused as a conflict
-  if visibility, internal access or any grant is no longer that. Each visible grant is submitted with
-  its choice, so a form that lost a row is malformed and removes nothing. Hidden grants go only with
+  values stay unchanged. In the form, visibility and internal access are submitted only when the
+  Manager picks another value, so an old form never restores what someone else changed; a form whose
+  grants are no longer the ones shown is refused as a conflict. Each visible grant is submitted with
+  its choice: one that is neither kept nor explicitly removed refuses the save. Hidden grants go only with
   the collective checkbox or `removeHiddenGroups`, against the presentation that counted them.
 - **Finding groups.** MCP `list_groups` and the read-only Manage `/groups` page make one search each;
-  every page of results is a new operation. A group chosen there returns to the document's form in
-  the page address. That address is no authorization: the form's page describes the choice with the
+  every page of results is a new operation. A group chosen there, one at a time, returns to the
+  document's form in the page address. That address is no authorization: the form's page describes the choice with the
   stored groups, offers it only when it is discoverable and active, and preselects no level. A choice
   that cannot be offered gets one message, whether the group is hidden, archived, unknown or already
   holds a hidden grant.
 
 After a save, the operation's own facts choose the next page: the document, or the catalogue when the
 actor removed their own last access. That page is a new operation. If the acknowledgement of a write
-is lost, Forge neither retries nor reports success; the old form is then refused if the write did
-commit.
+is lost, Forge neither retries nor reports success; the reloaded page shows the current
+audience.
 
 ## Covers on delegated pages
 

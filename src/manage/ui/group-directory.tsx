@@ -4,7 +4,6 @@ import { messages } from '../../i18n'
 import { manageError } from '../access'
 import { nextPage, sessionOperation } from './admin-browser'
 import { slug } from './artefact-actions'
-import { choicesValue, groupChoices } from './delegated-access-form'
 import { delegatedAccessLabels } from './delegated-access-labels'
 import { groupKindLabel, groupLabels } from './group-labels'
 import { Badge, Fold, page, pageLink, Table } from './page'
@@ -12,10 +11,9 @@ import { Badge, Fold, page, pageLink, Table } from './page'
 const groupsPath = '/groups'
 const directoryQuery = z.strictObject({
   query: z.string().max(100).default(''),
-  cursor: z.string().min(1).max(4096).optional(),
-  // The document whose access form these groups are chosen for, and the groups already chosen.
+  cursor: z.string().min(1).optional(),
+  // The document whose access form a group is chosen for.
   artefact: slug.optional(),
-  add: groupChoices.default([]),
   'flash-id': z.string().optional(),
 })
 
@@ -25,7 +23,7 @@ export const groupDirectory = sessionOperation(async (c, session, admin, run) =>
   const { config } = c.env
   const parsed = directoryQuery.safeParse(Object.fromEntries(new URL(c.req.url).searchParams))
   if (!parsed.success) return manageError(config, 400, admin('malformed'), { home: '/artefacts' })
-  const { query, cursor, artefact, add } = parsed.data
+  const { query, cursor, artefact } = parsed.data
   return run(
     'manage.groups',
     async (context) => {
@@ -33,14 +31,10 @@ export const groupDirectory = sessionOperation(async (c, session, admin, run) =>
       const t = messages(config)
       const copy = groupLabels(config)
       const labels = delegatedAccessLabels(config)
-      const target = (choices: readonly string[]) =>
-        `/artefacts/${artefact}${choices.length ? `?${new URLSearchParams({ add: choicesValue(choices) })}` : ''}#access`
+      const detail = `/artefacts/${artefact}`
       const params = new URLSearchParams()
       if (query) params.set('query', query)
-      if (artefact) {
-        params.set('artefact', artefact)
-        if (add.length) params.set('add', choicesValue(add))
-      }
+      if (artefact) params.set('artefact', artefact)
       return page(
         c,
         session,
@@ -48,7 +42,6 @@ export const groupDirectory = sessionOperation(async (c, session, admin, run) =>
         <>
           <form method="get" action={groupsPath} class="forge-toolbar forge-form" aria-label={labels.search}>
             {artefact && <input type="hidden" name="artefact" value={artefact} />}
-            {artefact && add.length > 0 && <input type="hidden" name="add" value={choicesValue(add)} />}
             <label>
               {labels.search}
               <input type="search" name="query" value={query} maxlength={100} />
@@ -84,17 +77,15 @@ export const groupDirectory = sessionOperation(async (c, session, admin, run) =>
                     </td>
                     {artefact && (
                       <td>
-                        {add.includes(group.reference)
-                          ? labels.chosen
-                          : group.active && (
-                              <a
-                                class="forge-button"
-                                href={target([...add, group.reference])}
-                                aria-label={`${labels.add} ${group.label}`}
-                              >
-                                {labels.add}
-                              </a>
-                            )}
+                        {group.active && (
+                          <a
+                            class="forge-button"
+                            href={`${detail}?${new URLSearchParams({ add: group.reference })}#access`}
+                            aria-label={`${labels.add} ${group.label}`}
+                          >
+                            {labels.add}
+                          </a>
+                        )}
                       </td>
                     )}
                   </tr>
@@ -109,7 +100,7 @@ export const groupDirectory = sessionOperation(async (c, session, admin, run) =>
         {
           lead: labels.lead,
           actor: context.actor,
-          beforeTitle: artefact && pageLink(target(add), labels.back(artefact)),
+          beforeTitle: artefact && pageLink(`${detail}#access`, labels.back(artefact)),
         },
       )
     },

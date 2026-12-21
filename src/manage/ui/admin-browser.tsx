@@ -162,8 +162,9 @@ export async function readAction<S extends z.ZodType>(
   t: AdminTranslate,
   schema: S,
   repeatedField?: string,
+  limit?: number,
 ): Promise<z.output<S> | Response> {
-  const form = await readForm(c.req.raw, repeatedField)
+  const form = await readForm(c.req.raw, repeatedField, limit)
   const fields: Record<string, unknown> | null = form && Object.fromEntries(form)
   // Every value of the repeated field, only when the form names it.
   if (form && fields && repeatedField && form.has(repeatedField))

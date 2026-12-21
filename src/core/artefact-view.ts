@@ -4,7 +4,7 @@ import { type ArtefactDetails, getArtefactDetails } from './artefact-queries'
 import { delegatedAudience, type OfferedAudience } from './delegated-audience'
 import type { OperationContext } from './operation'
 
-type ViewOptions = { cursor?: string; ctx?: ExecutionContext; ui?: boolean; choices?: readonly string[] }
+type ViewOptions = { cursor?: string; ctx?: ExecutionContext; ui?: boolean; choice?: string }
 
 // The document detail of one operation. A delegated Manager also gets the audience they may edit, with
 // the operation's one group description; its visibility and internal access replace the detail's, so
@@ -13,11 +13,11 @@ export async function artefactView(
   runtime: Runtime,
   { actor, groups }: OperationContext,
   slug: string,
-  { cursor, ctx, ui, choices }: ViewOptions = {},
+  { cursor, ctx, ui, choice }: ViewOptions = {},
 ): Promise<{ artefact: ArtefactDetails; audience?: OfferedAudience }> {
   const artefact = await getArtefactDetails(runtime, actor, slug, cursor, ctx, ui)
   if (!isDelegated(actor) || artefact.access !== 'manager') return { artefact }
-  const audience = await delegatedAudience(runtime, actor, groups, slug, artefact.id, choices)
+  const audience = await delegatedAudience(runtime, actor, groups, slug, artefact.id, choice)
   const { visibility, internalAccess, preset: scope } = audience
   return { artefact: { ...artefact, visibility, internalAccess, scope }, audience }
 }

@@ -39,7 +39,7 @@ import { ArtefactDetail } from './artefact-detail'
 import { artefactLabels } from './artefact-labels'
 import { ownerQuery } from './artefact-owners'
 import { cataloguePath } from './catalogue-page'
-import { grantField, groupChoices } from './delegated-access-form'
+import { accessFormLimit, grantField, reference } from './delegated-access-form'
 import { page } from './page'
 
 const detailPath = (slug: string) => `${cataloguePath}/${slug}`
@@ -77,11 +77,11 @@ export function registerArtefactPages(app: Hono<{ Bindings: Runtime }>) {
         const fileCursor = c.req.query('files')
         const revisionCursor = c.req.query('revisions')
         const add = delegated ? c.req.query('add') : undefined
-        const chosen = add === undefined ? undefined : groupChoices.safeParse(add)
-        if (chosen && !chosen.success) throw new ArtefactError('invalid_input', 'Invalid group choices')
+        const chosen = add === undefined ? undefined : reference.safeParse(add)
+        if (chosen && !chosen.success) throw new ArtefactError('invalid_input', 'Invalid group choice')
         const { artefact, audience } = await artefactView(c.env, operation, currentSlug, {
           cursor: fileCursor,
-          choices: chosen?.data,
+          choice: chosen?.data,
         })
         const query = ownerQuery(c.req.query('ownerQuery'))
         const [history, previews, eligible, groupOptions] = await Promise.all([
@@ -154,7 +154,7 @@ export function registerArtefactPages(app: Hono<{ Bindings: Runtime }>) {
       const currentSlug = slugValue.data
       const copy = artefactLabels(c.env.config)
       const input = await (c.env.config.authority.mode === 'delegated'
-        ? readAction(c, t, delegatedAction, grantField)
+        ? readAction(c, t, delegatedAction, grantField, accessFormLimit)
         : readAction(c, t, artefactAction))
       if (input instanceof Response) return input
       return settleAction(

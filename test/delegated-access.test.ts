@@ -147,11 +147,18 @@ describe('delegated audience over MCP', () => {
       ['mcp.get_artefact', 'allowed'],
       ['mcp.set_audience', 'allowed'],
     ])
-    // The new presentation is usable; omitting groups preserves every grant.
+    // Omitting groups preserves every grant, and the returned presentation is usable.
     expect(await call(bearer, 'set_audience', { slug: 'doc', internalAccess: 'reader' })).toMatchObject({
       isError: false,
       value: { hiddenGroups: { active: 1, inactive: 1 }, groups: [{}, {}] },
     })
+    expect(
+      await call(bearer, 'set_audience', {
+        slug: 'doc',
+        groups: [keep],
+        presentation: changed.value.presentation,
+      }),
+    ).toMatchObject({ isError: false, value: { groups: [{ reference: 'grp-team' }] } })
   })
 
   it('refuses a stale, borrowed or missing presentation without writing', async () => {
@@ -351,7 +358,9 @@ const attribute = (tag: string, name: string) => {
 
 // The access form's fields as a browser submits them: hidden inputs and the selected options.
 function accessForm(html: string) {
-  const form = /<form class="forge-action"(?:(?!<\/form>)[\s\S])*name="grantRows"[\s\S]*?<\/form>/.exec(html)
+  const form = /<form class="forge-action"(?:(?!<\/form>)[\s\S])*name="presentation"[\s\S]*?<\/form>/.exec(
+    html,
+  )
   if (!form) throw new Error('Missing access form')
   const fields = new URLSearchParams({ action: 'access' })
   for (const [tag] of form[0].matchAll(/<input type="hidden"[^>]*>/g))
@@ -396,8 +405,7 @@ describe('delegated access form in Manage', () => {
   it('saves visibility, internal access and a chosen group from the page, in one write', async () => {
     const id = await shared()
     const session = await signedIn('ada', 'user-ada')
-    const add = JSON.stringify(['grp-guests', 'grp-team'])
-    const html = await open(session, `/artefacts/doc?${new URLSearchParams({ add })}`)
+    const html = await open(session, '/artefacts/doc?add=grp-guests')
     expect(html).toContain('Team label')
     expect(html).toContain('2 grants to groups you cannot see (1 active, 1 inactive).')
     expect(html).not.toMatch(hiddenText)
@@ -442,18 +450,37 @@ describe('delegated access form in Manage', () => {
     expect((await stored(id)).grants).toEqual(['grp-design:reader', 'grp-team:manager'])
   })
 
+  it('saves a document at the 50-grant cap with the longest encoded references', async () => {
+    const id = await document('doc')
+    const many: Record<string, DirectoryEntry> = { ...entries }
+    await grantReference(id, 'grp-team', 'manager')
+    for (let at = 10; at < 59; at++) {
+      const reference = `${'界'.repeat(254)}${at}`
+      many[reference] = { label: `Label ${at}` }
+      await grantReference(id, reference, 'reader')
+    }
+    application.answer = directory(manager, many)
+    const session = await signedIn('ada', 'user-ada')
+    const fields = accessForm(await open(session, '/artefacts/doc?add=grp-design'))
+    expect(fields.toString().length).toBeGreaterThan(100_000)
+    choose(fields, 'grp-design', 'remove')
+    fields.set('visibility', 'public')
+    expect((await submit(session, fields)).status).toBe(303)
+    expect(await stored(id)).toMatchObject({ visibility: 'public', changes: ['artefact.visibility'] })
+    expect((await stored(id)).grants).toHaveLength(50)
+  })
+
   it('describes each choice again and never says why one is lost', async () => {
     await shared()
     const session = await signedIn('ada', 'user-ada')
-    const page = (ref: string) =>
-      open(session, `/artefacts/doc?${new URLSearchParams({ add: JSON.stringify([ref]) })}`)
+    const page = (ref: string) => open(session, `/artefacts/doc?add=${ref}`)
     for (const ref of ['grp-board', 'grp-archived', 'grp-nowhere']) {
       const html = await page(ref)
-      expect(html).toContain('A group you chose can no longer be added.')
+      expect(html).toContain('The group you chose cannot be added.')
       expect(html).not.toContain(ref)
       expect(accessForm(html).getAll('grant')).toHaveLength(2)
     }
-    expect((await visit(session, '/artefacts/doc?add=grp-board')).status).toBe(400)
+    expect((await visit(session, '/artefacts/doc?add=')).status).toBe(400)
 
     // A choice offered by the page and hidden before the save grants nothing.
     const fields = accessForm(await page('grp-guests'))
@@ -470,10 +497,15 @@ describe('delegated access form in Manage', () => {
       const response = await submit(session, fields)
       expect((await shownNext(session, response)).html).toContain('conflicts with the current state')
     }
-    // Someone else closed internal access: the old form must not restore it.
-    await db.prepare("UPDATE artefacts SET internal_access = 'none' WHERE id = ?").bind(id).run()
-    await conflict()
-    expect((await stored(id)).internal).toBe('none')
+    // Someone else closed both: saving the old form restores neither, since it names no change to them.
+    await db.prepare("UPDATE artefacts SET visibility = 'public' WHERE id = ?").bind(id).run()
+    const older = accessForm(await open(session))
+    await db
+      .prepare("UPDATE artefacts SET visibility = 'private', internal_access = 'none' WHERE id = ?")
+      .bind(id)
+      .run()
+    expect((await submit(session, older)).status).toBe(303)
+    expect(await stored(id)).toMatchObject({ visibility: 'private', internal: 'none', changes: [] })
     await db.prepare("UPDATE artefacts SET internal_access = 'reader' WHERE id = ?").bind(id).run()
     await db
       .prepare("UPDATE artefact_grants SET access = 'editor' WHERE delegated_group = 'grp-design'")
@@ -483,12 +515,18 @@ describe('delegated access form in Manage', () => {
       .prepare("UPDATE artefact_grants SET access = 'reader' WHERE delegated_group = 'grp-design'")
       .run()
 
+    // A grant whose row is missing stays, even when another row is submitted twice.
+    const [design, team] = fields.getAll('grant')
+    for (const rows of [[], [team], [team, JSON.stringify(['grp-team', 'remove'])], [team, team]]) {
+      const lossy = new URLSearchParams(fields)
+      lossy.delete('grant')
+      for (const row of rows) lossy.append('grant', row)
+      const response = await submit(session, lossy)
+      expect((await shownNext(session, response)).html).toContain('invalid values')
+    }
+    expect(JSON.parse(design)[0]).toBe('grp-design')
+    expect((await stored(id)).changes).toEqual([])
     reset()
-    const truncated = new URLSearchParams(fields)
-    truncated.delete('grant')
-    expect((await submit(session, truncated)).status).toBe(400)
-    truncated.append('grant', fields.getAll('grant')[0])
-    expect((await submit(session, truncated)).status).toBe(400)
     const standalone = new URLSearchParams({
       action: 'access',
       visibility: 'public',
@@ -564,8 +602,8 @@ describe('delegated access form in Manage', () => {
     expect(writes).toBe(1)
     expect(lookups()).toHaveLength(1)
     expect((await outcomes()).at(-1)).toEqual(['manage.artefact_action', 'failed'])
-    // Submitting the old form again is refused rather than applied twice.
-    expect((await shownNext(session, await submit(session, fields))).html).toContain('conflicts with')
+    // Submitting the form again by hand is a new operation that finds nothing left to change.
+    expect((await submit(session, fields)).status).toBe(303)
     expect((await stored(id)).changes).toEqual(['artefact.visibility'])
 
     const fresh = accessForm(await open(session))
@@ -580,21 +618,32 @@ describe('delegated group directory in Manage', () => {
   it('searches read-only and carries the choice to the document’s form', async () => {
     await shared()
     const session = await signedIn('ada', 'user-ada')
-    const params = new URLSearchParams({ query: 'label', artefact: 'doc', add: '["grp-design"]' })
+    const params = new URLSearchParams({ query: 'label', artefact: 'doc' })
     const html = await open(session, `/groups?${params}`)
     expect(lookups()).toHaveLength(1)
     expect(groupQueries().map(({ body }) => body.describe)).toEqual([undefined])
     const links = [...html.matchAll(/href="([^"]*)"/g)].map(([, href]) => decode(href))
-    const chosen = `/artefacts/doc?${new URLSearchParams({ add: '["grp-design","grp-team"]' })}#access`
-    expect(links).toContain(chosen)
+    expect(links).toContain('/artefacts/doc?add=grp-team#access')
     expect(links.find((href) => href.includes('cursor=2'))).toContain('artefact=doc')
     expect(html).not.toContain('value="create"')
+    // The provider's cursor is opaque, whatever its length.
+    const cursor = 'c'.repeat(5000)
+    application.answer = (current) => {
+      const answer = directory(manager, entries)(current)
+      if (answer !== 'fail' && current.body.search && !current.body.search.cursor)
+        Object.assign(answer.body as object, { next_cursor: cursor })
+      return answer
+    }
+    const long = decode(/href="(\/groups\?[^"]*cursor=c+)"/.exec(await open(session, '/groups'))?.[1] ?? '')
+    expect((await visit(session, long)).status).toBe(200)
+    expect(groupQueries().at(-1)?.body.search?.cursor).toBe(cursor)
+    application.answer = directory(manager, entries)
     const plain = await open(session, '/groups?query=archived')
     expect(plain).toContain('Archived label')
     expect(plain).not.toContain('/artefacts/undefined')
 
     reset()
-    expect((await visit(session, '/groups?add=nope')).status).toBe(400)
+    expect((await visit(session, '/groups?artefact=No')).status).toBe(400)
     expect(application.calls).toEqual([])
     application.answer = directory({ affiliation: 'external' }, entries)
     expect((await visit(session, '/groups')).status).toBe(403)

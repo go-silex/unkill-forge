@@ -88,19 +88,35 @@ test('a delegated Manager finds a group and saves the audience with the keyboard
   await expect(notice).toBeVisible()
   await expect(removal).toHaveCount(0)
 
-  // A form left open elsewhere is refused and the current audience shows again.
+  // A form left open elsewhere restores no value it did not change, and is refused once grants changed.
   const stale = await page.context().newPage()
   await stale.goto(guide)
+  const staleNotice = stale.locator('.forge-notice[role="status"]')
+  const submitStale = async () => {
+    await stale.locator('.forge-detail__access summary').click()
+    await stale.locator('.forge-detail__access button[value="access"]').click()
+  }
   await summary.click()
   await pick(page, access.locator('select[name="internalAccess"]'), french ? 'Aucun' : 'None')
   await save.press('Enter')
   await expect(notice).toBeVisible()
-  await stale.locator('.forge-detail__access summary').click()
-  await stale.locator('.forge-detail__access button[value="access"]').click()
-  await expect(stale.locator('.forge-notice[role="status"]')).toContainText(
+  await submitStale()
+  await expect(staleNotice).toHaveText(french ? 'Accès mis à jour.' : 'Access updated.')
+  await expect(stale.locator('select[name="internalAccess"] option:checked')).toHaveText(
+    french ? 'Aucun' : 'None',
+  )
+  await summary.click()
+  await pick(
+    page,
+    access.locator('label', { hasText: 'Partner reviewers' }).locator('select'),
+    french ? /^Retirer/ : /^Remove/,
+  )
+  await save.press('Enter')
+  await expect(page.locator('.forge-group-grants > li')).toHaveCount(3)
+  await submitStale()
+  await expect(staleNotice).toContainText(
     french ? 'incompatible avec l’état actuel' : 'conflicts with the current state',
   )
-  await expect(stale.locator('select[name="internalAccess"]')).toHaveValue('none')
   await stale.close()
 
   // Removing the actor's own last grant lands in the catalogue, which no longer lists the document.

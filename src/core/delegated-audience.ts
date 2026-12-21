@@ -58,19 +58,16 @@ export type DelegatedAudience = {
   // Pass it back with a change of grants; it confirms what this view showed, hidden grants included.
   presentation: string
 }
-// Groups chosen for this audience but not granted yet, as the application describes them now. A choice
-// is no authorization: only discoverable active groups are offered, and any other choice is reported
-// without saying which one or why, since it may hold a hidden grant.
+// A group chosen for this audience but not granted yet, as the application describes it now. A choice is
+// no authorization: only a discoverable active group is offered, and any other choice is reported
+// without saying why, since it may hold a hidden grant.
 export type OfferedAudience = DelegatedAudience & {
-  offered: Omit<VisibleGrant, 'access' | 'active'>[]
+  offered?: Omit<VisibleGrant, 'access' | 'active'>
   choiceLost: boolean
 }
 export type DelegatedAudienceChange = RequestedChange & {
   internalAccess?: InternalAccess
   visibility?: Visibility
-  // What a form that always submits both values showed. A change decided on other values is refused, so
-  // a stale form never restores what someone else changed; omit it to set only the named values.
-  shown?: { internalAccess: InternalAccess; visibility: Visibility }
 }
 
 type Row = {
@@ -189,22 +186,20 @@ export async function delegatedAudience(
   describer: GroupDescriber | null,
   slug: string,
   expectedId?: string,
-  choices: readonly string[] = [],
+  choice?: string,
 ): Promise<OfferedAudience> {
   const current = await readState(runtime.env.DB, actor, slug, expectedId)
-  const refs = [...new Set([...current.stored.map(({ reference }) => reference), ...choices])]
-  const described = await descriptors(describer, refs)
+  const refs = new Set(current.stored.map(({ reference }) => reference))
+  if (choice !== undefined) refs.add(choice)
+  const described = await descriptors(describer, [...refs])
   const audience = await present(runtime, actor, current, described)
-  const granted = new Set(audience.groups.map(({ reference }) => reference))
-  const pending = [...new Set(choices)].filter((ref) => !granted.has(ref))
-  const offered = pending.flatMap((reference) => {
-    const group = described.get(reference) as Descriptor
-    // A stored grant that is not visible is hidden, so it is never offered either.
-    if (!group.discoverable || !group.active) return []
-    const { label, kind, affiliation } = group
-    return [{ reference, label, kind, affiliation }]
-  })
-  return { ...audience, offered, choiceLost: offered.length < pending.length }
+  if (choice === undefined || audience.groups.some(({ reference }) => reference === choice))
+    return { ...audience, choiceLost: false }
+  // A stored grant that is not visible is hidden, so it is never offered either.
+  const group = described.get(choice) as Descriptor
+  if (!group.discoverable || !group.active) return { ...audience, choiceLost: true }
+  const { label, kind, affiliation } = group
+  return { ...audience, offered: { reference: choice, label, kind, affiliation }, choiceLost: false }
 }
 
 export async function setDelegatedAudience(
@@ -224,9 +219,6 @@ export async function setDelegatedAudience(
   if (change.groups)
     prepareDelegatedGrants(change.groups.map((grant) => ({ ...grant, affiliation: 'internal' })))
   const current = await readState(db, actor, slug, expectedId)
-  const { shown } = change
-  if (shown && (shown.internalAccess !== current.internalAccess || shown.visibility !== current.visibility))
-    throw new ArtefactError('conflict', 'The audience changed. Review it again.')
   const requested = (change.groups ?? []).map(({ reference }) => reference)
   const refs = [...new Set([...current.stored.map(({ reference }) => reference), ...requested])]
   const described = await descriptors(describer, refs)
