@@ -7,8 +7,8 @@ const revisionPage = 64
 const revisionsPerRun = 2
 const deletedPage = 8
 const d1CallCeiling = 45
-// Ten expiry statements plus two calls each for revision and deleted-artefact sweeps.
-const sweepD1Calls = 14
+// Eleven expiry statements plus two calls each for revision and deleted-artefact sweeps.
+const sweepD1Calls = 15
 // One queue claim plus up to nine calls in the registered purge step, including lease release.
 const purgeD1Calls = 10
 const sessionCleanupGraceMs = 86_400_000
@@ -139,6 +139,7 @@ export async function maintain(runtime: Runtime, now: number) {
   await task('handoffs', () => expire(db, 'handoffs', sessionCutoff))
   await task('OAuth consents', () => expire(db, 'oauth_consents', sessionCutoff))
   await task('UI flashes', () => expire(db, 'ui_flashes', sessionCutoff))
+  await task('page previews', () => expire(db, 'page_previews', now))
   await task('sessions', () =>
     expire(
       db,

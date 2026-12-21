@@ -4,7 +4,7 @@ import type { Runtime } from '../config'
 import { isArtefactTag } from '../core/artefact-tags'
 import { canonicalRead, shareRead } from '../core/artefacts'
 import { publicArtefacts } from '../core/catalogue'
-import { galleryPreviewSlugs } from '../core/gallery-previews'
+import { galleryPreviewSlugs, previewPrefix } from '../core/gallery-previews'
 import { galleryQueryLimit, gallerySearch } from '../core/gallery-search'
 import { readBoundSession } from '../core/handoffs'
 import { artefactPath, publicHome, sharePath } from '../core/read-path'
@@ -153,7 +153,7 @@ async function home(runtime: Runtime, url: URL, head: boolean, ctx: ExecutionCon
                 items={matches.map(({ url, title, slug, updatedAt, tags }) => ({
                   href: url,
                   title,
-                  preview: previews.has(slug) ? slug : undefined,
+                  preview: previews.has(slug) ? `${previewPrefix}${slug}` : undefined,
                   detail: tags.length > 0 ? <TagChips tags={tags} /> : undefined,
                   meta: (
                     <>
