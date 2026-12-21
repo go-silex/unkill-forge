@@ -1,6 +1,6 @@
 import { ArtefactError } from './artefact-error'
 import type { Grant } from './index'
-import { grantBindings, liveGrantSource } from './oauth-grants'
+import { grantBindings, grantCredentialSource, liveGrantSource } from './oauth-grants'
 
 type TokenAuthority = { memberId: string; generation: number; tokenId: string }
 type McpAuthority = TokenAuthority | (Grant & { grantId: string })
@@ -13,13 +13,18 @@ export class McpCredentialRevoked extends ArtefactError {
   }
 }
 
-function guard(db: D1Database, authority: McpAuthority) {
+// Standalone, the guard also requires the local member's status and affiliation. For a delegated
+// actor it keeps credential validity only (generation and revocation): the operation's facts replace
+// the local business facts in the projected guards.
+function guard(db: D1Database, authority: McpAuthority, delegated: boolean) {
   const apiToken = 'tokenId' in authority
+  const tokenSource = `FROM members m JOIN api_tokens t ON t.member_id = m.id
+      WHERE m.id = ? AND m.generation = ? AND t.id = ? AND t.revoked_at IS NULL`
   const source = apiToken
-    ? `FROM members m JOIN api_tokens t ON t.member_id = m.id
-      WHERE m.id = ? AND m.generation = ? AND t.id = ? AND t.revoked_at IS NULL
-        AND m.status = 'active' AND m.affiliation = 'internal'`
-    : liveGrantSource
+    ? tokenSource.concat(delegated ? '' : " AND m.status = 'active' AND m.affiliation = 'internal'")
+    : delegated
+      ? grantCredentialSource
+      : liveGrantSource
   // D1 stops and rolls back a batch on a statement error. A valid credential never evaluates the bad path.
   return db
     .prepare(`SELECT CASE WHEN NOT EXISTS (SELECT 1 ${source}) THEN json_extract('{}', '${denied}') END`)
@@ -35,8 +40,8 @@ function unsupported(): never {
   throw new Error('Unsupported MCP database operation')
 }
 
-export function mcpDatabase(db: D1Database, authority: McpAuthority): D1Database {
-  const authorize = guard(db, authority)
+export function mcpDatabase(db: D1Database, authority: McpAuthority, delegated = false): D1Database {
+  const authorize = guard(db, authority, delegated)
   const statements = new WeakMap<D1PreparedStatement, D1PreparedStatement>()
 
   async function execute<T>(queries: D1PreparedStatement[]): Promise<D1Result<T>[]> {

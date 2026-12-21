@@ -47,7 +47,7 @@ const orderedCandidates = (
       : `FROM artefacts a INDEXED BY artefacts_catalogue_${title ? 'title_seek' : 'recent'} WHERE`,
     catalogueEligibleSql(facts),
     'AND',
-    catalogueFilterSql('?1', '?5', delegated ? 10 : 9, tagCount),
+    catalogueFilterSql('?1', '?5', delegated ? 10 : 9, tagCount, facts),
     title ? 'AND (a.display_title_key, a.id) > (?3, ?4)' : 'AND (updated_at, id) < (?3, ?4)',
   ].join(' ')
   const order = title ? 'ORDER BY titleKey, id LIMIT ?6' : 'ORDER BY updatedAt DESC, id DESC LIMIT ?6'

@@ -5,11 +5,25 @@ import { visibleGroupSql } from './group-access'
 
 // Both queries use a for live, readable artefacts. Bind tags last, one indexed lookup per tag
 // rather than walking a JSON table for every candidate. Only parameter numbers enter the SQL.
-export function catalogueFilterSql(member: string, group: string, firstTag: number, tagCount: number) {
-  let sql = `(${group} IS NULL OR EXISTS (
+// With a delegated actor's `facts`, the group is a reference of their instance: internal actors may
+// filter by any of them, like local groups; external ones, who manage no group here, by none.
+export function catalogueFilterSql(
+  member: string,
+  group: string,
+  firstTag: number,
+  tagCount: number,
+  facts?: string,
+) {
+  let sql =
+    facts === undefined
+      ? `(${group} IS NULL OR EXISTS (
     SELECT 1 FROM artefact_grants ag WHERE ag.artefact_id = a.id
     AND ag.group_id = (SELECT g.id FROM groups g WHERE g.slug = ${group} AND g.status = 'active' AND ${visibleGroupSql('g', member)})
   ))`
+      : `(${group} IS NULL OR (json_extract(${facts}, '$.affiliation') = 'internal' AND EXISTS (
+    SELECT 1 FROM artefact_grants ag WHERE ag.artefact_id = a.id AND ag.group_id IS NULL
+    AND ag.delegated_instance = json_extract(${facts}, '$.instance') AND ag.delegated_group = ${group}
+  )))`
   for (let i = 0; i < tagCount; i++) {
     sql += ` AND EXISTS (SELECT 1 FROM artefact_tags t WHERE t.artefact_id = a.id AND t.tag = ?${firstTag + i})`
   }

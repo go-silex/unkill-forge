@@ -44,6 +44,7 @@ export function accessRankSql(artefact: string, memberId: string, facts?: string
     facts === undefined
       ? {
           admin: "access_member.role = 'admin'",
+          owner: `${artefact}.owner_id = access_member.id`,
           grants: `FROM artefact_grants ag
         CROSS JOIN group_members gm ON gm.group_id = ag.group_id AND gm.member_id = access_member.id
         JOIN groups g ON g.id = ag.group_id AND g.affiliation = access_member.affiliation AND g.status = 'active'
@@ -52,6 +53,9 @@ export function accessRankSql(artefact: string, memberId: string, facts?: string
         }
       : {
           admin: 'access_member.admin',
+          // Only the delegated reference row owns for the actor, never a local row with an equal ID.
+          owner: `${artefact}.owner_id = access_member.id AND EXISTS (SELECT 1 FROM members owner_reference
+        WHERE owner_reference.id = access_member.id AND owner_reference.kind = 'delegated')`,
           grants: `FROM artefact_grants ag WHERE ag.artefact_id = ${artefact}.id AND ag.group_id IS NULL
         AND ag.delegated_instance = access_member.instance AND ag.delegated_affiliation = access_member.affiliation
         AND ag.delegated_group IN (SELECT value FROM json_each(${facts}, '$.groups'))`,
@@ -60,7 +64,7 @@ export function accessRankSql(artefact: string, memberId: string, facts?: string
         }
   return `COALESCE((SELECT CASE
     WHEN access_member.affiliation = 'internal'
-      AND (${source.admin} OR ${artefact}.owner_id = access_member.id
+      AND (${source.admin} OR (${source.owner})
         OR ${artefact}.internal_access = 'manager') THEN 3
     ELSE max(
       CASE WHEN ${artefact}.visibility = 'public' THEN 1 ELSE 0 END,

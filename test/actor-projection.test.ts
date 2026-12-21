@@ -32,7 +32,7 @@ type Example = {
   owner?: true
   internal?: string
   visibility?: string
-  grants?: { access: ArtefactAccess; member: boolean; affiliation?: Affiliation }[]
+  grants?: { access: ArtefactAccess; member: boolean; affiliation?: Affiliation; archived?: true }[]
   expected: number
 }
 // The same situation stated once and built in each source: D1 rows standalone, facts and references
@@ -49,6 +49,12 @@ const examples: Example[] = [
       { access: 'manager', member: true },
     ],
     expected: 3,
+  },
+  {
+    name: 'archived group, other sources kept',
+    internal: 'reader',
+    grants: [{ access: 'manager', member: true, archived: true }],
+    expected: 1,
   },
   { name: 'public', visibility: 'public', expected: 1 },
   { name: 'external and internal access', affiliation: 'external', internal: 'editor', expected: 0 },
@@ -72,7 +78,8 @@ describe('one actor projection for the document rank', () => {
     const remote = await delegated('user-1', {
       affiliation,
       administration: { global: example.admin === true, scopes: [] },
-      groups: groups.filter((_, index) => grants[index]?.member),
+      // The provider lists active groups only; an archived local group keeps its rows.
+      groups: groups.filter((_, index) => grants[index]?.member && !grants[index]?.archived),
     })
     const documents = []
     for (const actor of [local, remote]) {
@@ -86,7 +93,12 @@ describe('one actor projection for the document rank', () => {
         const recipient = grant.affiliation ?? 'internal'
         if (actor === local) {
           if (!(await db.prepare('SELECT 1 FROM groups WHERE id = ?').bind(group).first()))
-            await localGroup(group, grant.member ? [local.id] : [], recipient)
+            await localGroup(
+              group,
+              grant.member ? [local.id] : [],
+              recipient,
+              grant.archived ? 'archived' : 'active',
+            )
           await grantLocal(id, group, grant.access)
         } else await grantReference(id, group, grant.access, recipient)
       }
@@ -124,6 +136,17 @@ describe('one actor projection for the document rank', () => {
     await grantReference(other, 'grp-2', 'manager')
     expect(await rank(scoped, other)).toBe(0)
     expect(await rank(external, other)).toBe(0)
+  })
+
+  it('never takes ownership from a local row occupying the reference ID', async () => {
+    await seedFounder()
+    const person = bound('user-1')
+    const actor = await projectDelegatedActor(db, person, confirmation(person))
+    if (!actor) throw new Error('Expected an actor')
+    await localMember(actor.id)
+    const id = await artefact({ owner: actor.id })
+    expect(await rank(actor, id)).toBe(0)
+    await expect(actor.delegated.ensure.run()).rejects.toThrow()
   })
 
   it('lets current facts decide when the local row is inactive or stale', async () => {

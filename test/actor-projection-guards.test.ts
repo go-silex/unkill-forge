@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { configuration } from '../src/config'
 import { type Actor, projectDelegatedActor } from '../src/core/actor-projection'
-import { createOwnToken, revokeOwnToken, useApiToken } from '../src/core/admin'
+import { createOwnToken, useApiToken } from '../src/core/admin'
 import { catalogueCounts, searchArtefacts } from '../src/core/catalogue'
 import { McpCredentialRevoked, mcpDatabase } from '../src/core/mcp-authority'
 import { commitRevision, revisionCommitConflict } from '../src/core/revision-commit'
@@ -63,6 +63,13 @@ describe('catalogue from the page facts', () => {
     ])
     expect(await catalogueCounts(core(), actor)).toMatchObject({ all: 3, groups: 1, internal: 2 })
     expect(slugs(await searchArtefacts(core(), member, new URLSearchParams(), 'groups'))).toEqual(['local'])
+    // The group filter follows the same source: references of the instance, or local groups.
+    const filtered = async (reader: Actor, group: string) =>
+      slugs(await searchArtefacts(core(), reader, new URLSearchParams({ group })))
+    expect(await filtered(actor, 'grp-1')).toEqual(['by-reference'])
+    expect(await filtered(actor, 'grp-local')).toEqual([])
+    expect(await filtered(member, 'grp-local')).toEqual(['local'])
+    expect(await filtered(member, 'grp-1')).toEqual([])
     expect(await catalogueCounts(core(), member)).toMatchObject({ all: 2, groups: 1, internal: 1 })
   })
 
@@ -142,24 +149,37 @@ describe('publication guards from the operation facts', () => {
     expect(await count('SELECT COUNT(*) AS n FROM revisions')).toBe(1)
   })
 
-  it('keeps local credential revocation in the same transaction', async () => {
+  it('keeps local credential revocation, not a stale local status, behind a live credential', async () => {
     await seedFounder()
     const holder = await localMember('holder')
     const now = Date.now()
     const token = await createOwnToken(db, { id: holder.id, generation: 1 }, 'Assistant', now)
     const credential = token && (await useApiToken(db, token, now))
     if (!credential) throw new Error('Expected a live token')
-    const guarded = mcpDatabase(db, credential)
     const id = await artefact({ slug: 'kept', internal: 'editor' })
+    await db.prepare("UPDATE members SET status = 'pending' WHERE id = ?").bind(holder.id).run()
     const person = bound('user-1')
-    const actor = await projectDelegatedActor(guarded, person, confirmation(person))
+    const standalone = mcpDatabase(db, credential)
+    const actor = await projectDelegatedActor(standalone, person, confirmation(person))
     if (!actor) throw new Error('Expected an actor')
-    expect(await revokeOwnToken(db, holder.id, credential.tokenId, now + 1)).toBe(true)
-    await expect(commitRevision(core(guarded), actor, publication(id, 'kept', 1))).rejects.toBeInstanceOf(
+    await expect(commitRevision(core(standalone), actor, publication(id, 'kept', 1))).rejects.toBeInstanceOf(
       McpCredentialRevoked,
     )
-    expect(await count('SELECT COUNT(*) AS n FROM revisions')).toBe(0)
-    expect(await count("SELECT COUNT(*) AS n FROM members WHERE kind = 'delegated'")).toBe(0)
+    const delegatedDb = mcpDatabase(db, credential, true)
+    const confirmed = await projectDelegatedActor(delegatedDb, person, confirmation(person))
+    if (!confirmed) throw new Error('Expected an actor')
+    expect(await commitRevision(core(delegatedDb), confirmed, publication(id, 'kept', 1))).toMatchObject({
+      revision: 2,
+    })
+    // Revocation still fences the delegated guard.
+    await db
+      .prepare('UPDATE api_tokens SET revoked_at = ? WHERE id = ?')
+      .bind(now + 1, credential.tokenId)
+      .run()
+    await expect(
+      commitRevision(core(delegatedDb), confirmed, publication(id, 'kept', 2)),
+    ).rejects.toBeInstanceOf(McpCredentialRevoked)
+    expect(await count('SELECT COUNT(*) AS n FROM revisions')).toBe(1)
   })
 })
 

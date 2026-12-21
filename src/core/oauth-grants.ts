@@ -1,12 +1,15 @@
 import type { Grant, Member } from './index'
 
-export const liveGrantSource = `FROM members m
-    JOIN identities i ON m.id = i.member_id WHERE m.id = ? AND i.provider = ? AND i.subject = ? AND m.status = 'active'
+// Credential validity alone: identity, generation and revocations. Delegated mode stops here; the
+// operation's facts, not the local status, decide what the actor may do.
+export const grantCredentialSource = `FROM members m
+    JOIN identities i ON m.id = i.member_id WHERE m.id = ? AND i.provider = ? AND i.subject = ?
     AND m.generation = ?
     AND NOT EXISTS (SELECT 1 FROM identity_revocations r WHERE r.provider = i.provider AND r.received_at >= ?
       AND ((r.sid IS NULL AND r.subject = i.subject) OR (r.sid = ? AND (r.subject IS NULL OR r.subject = i.subject))))
     AND NOT EXISTS (SELECT 1 FROM oauth_code_replays WHERE grant_id = ?)
     AND NOT EXISTS (SELECT 1 FROM oauth_grant_revocations WHERE grant_id = ?)`
+export const liveGrantSource = grantCredentialSource.concat(" AND m.status = 'active'")
 
 export function grantBindings(grant: Grant, grantId: string) {
   return [
