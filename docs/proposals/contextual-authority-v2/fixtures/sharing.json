@@ -4699,7 +4699,7 @@
         ]
       },
       "operation": {
-        "surface": "manage",
+        "surface": "mcp",
         "name": "artefact.set_audience",
         "actor": {
           "kind": "human",
