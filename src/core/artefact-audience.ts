@@ -1,4 +1,5 @@
 import type { Runtime } from '../config'
+import { type Actor, actorFacts, isDelegated } from './actor-projection'
 import { accessRankSql, activeInternalSql, requireArtefactAccess, requireMember } from './artefact-access'
 import { ArtefactError } from './artefact-error'
 import {
@@ -28,6 +29,7 @@ import {
   artefactOwnerColumns,
   type OwnerColumns,
 } from './artefact-queries'
+import { auditGuarded, refusedChange } from './audit'
 import { auditChange, type Member } from './index'
 import { trimLookahead } from './pagination'
 
@@ -94,15 +96,49 @@ export async function setAudience(
   throw new ArtefactError('conflict', 'Artefact changed')
 }
 
+// Visibility alone, independent of the audience and of share links. Its guarded update re-checks the
+// artefact ID, slug, liveness and the Manager rank under the same actor facts; an unchanged
+// visibility writes nothing, so a delegated reference is never created for it.
 export async function setVisibility(
-  runtime: Runtime,
-  member: Member,
+  { env: { DB: db } }: Runtime,
+  actor: Actor,
   slug: string,
   visibility: Visibility,
   expectedId?: string,
 ) {
-  const result = await setAudience(runtime, member, slug, { visibility }, expectedId)
-  return { visibility: result.visibility }
+  prepareAudience({ visibility })
+  const { id } = await liveHead(db, actor, slug, 'manager', expectedId)
+  const facts = actorFacts(actor)
+  const now = Date.now()
+  try {
+    await db.batch([
+      ...(isDelegated(actor) ? [actor.delegated.ensure] : []),
+      db
+        .prepare(
+          `UPDATE artefacts AS a SET visibility = CASE WHEN a.slug = ?3 AND a.deleted_at IS NULL AND `.concat(
+            accessRankSql('a', '?5', facts === undefined ? undefined : '?6'),
+            ' = 3 THEN ?1 END, updated_at = MAX(?2, a.updated_at) WHERE a.id = ?4 AND a.visibility <> ?1',
+          ),
+        )
+        .bind(visibility, now, slug, id, actor.id, ...(facts === undefined ? [] : [facts])),
+      auditGuarded(db, now, actor.id, 'artefact.visibility', { visibility }, id),
+    ])
+    return { visibility }
+  } catch (error) {
+    // A refused rank aborts on the NOT NULL visibility; an unchanged one on the missing audit detail.
+    if (
+      !refusedChange(error) &&
+      !/NOT NULL constraint failed: artefacts\.visibility\b/.test(diagnostic(error))
+    )
+      throw error
+  }
+  await liveHead(db, actor, slug, 'manager', id)
+  const current = await db
+    .prepare('SELECT visibility FROM artefacts WHERE id = ? AND slug = ? AND deleted_at IS NULL')
+    .bind(id, slug)
+    .first<Visibility>('visibility')
+  if (current !== visibility) throw new ArtefactError('conflict', 'Artefact changed')
+  return { visibility }
 }
 
 export type EligibleOwner = { id: string; name: string }

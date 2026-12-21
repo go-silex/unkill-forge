@@ -120,6 +120,15 @@ export function head(db: D1Database, slug: string, actor: Actor) {
   ).first<ArtefactHead>()
 }
 
+// The document a slug named when a slug-only request arrived, before its lookup: passed as the
+// expected ID, a document that took the slug meanwhile is refused as a conflict. A slug that named
+// nothing pins an ID no document has. Discloses nothing: only the later decision answers.
+export async function arrivalId(db: D1Database, slug: string): Promise<string> {
+  return (
+    (await db.prepare('SELECT id FROM artefacts WHERE slug = ?').bind(slug).first<string>('id')) ?? 'none'
+  )
+}
+
 export function checkArtefactId(artefact: { id: string }, expectedId?: string) {
   if (expectedId !== undefined && artefact.id !== expectedId)
     throw new ArtefactError('conflict', 'The slug now belongs to a different artefact')

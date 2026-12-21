@@ -1,7 +1,7 @@
 import type { Runtime } from '../config'
 import { MAX_ARTEFACT_FILES } from '../settings'
 import { type Actor, actorFacts, isDelegated } from './actor-projection'
-import { accessRankSql, activeInternalSql, requireArtefactAccess, requireMember } from './artefact-access'
+import { activeInternalSql, requireArtefactAccess, requireMember } from './artefact-access'
 import { ArtefactError } from './artefact-error'
 import { type Audience, checkGrantWrite, prepareAudience } from './artefact-grants'
 import {
@@ -20,13 +20,11 @@ import {
   normaliseTags,
   tooLarge,
 } from './artefact-head'
-import { replaceArtefactTags } from './artefact-tags'
 import { blobText, contentType, MAX_TEXT_BYTES, storeBlobs } from './blobs'
 import { auditChange, type Member } from './index'
 import { trimLookahead } from './pagination'
 import { redirectPrefix } from './read-path'
 import { commitRevision, revisionCommitConflict } from './revision-commit'
-import { computeRevisionEntry, entryUrl, type RevisionEntry } from './revision-entry'
 import { normaliseNotes, type RevisionNotesInput } from './revision-notes'
 
 export {
@@ -49,6 +47,7 @@ export {
   listRevisions,
   readFile,
 } from './artefact-queries'
+export { deleteArtefact, renameArtefact, setArtefactTags } from './artefact-settings'
 export {
   AccessConfirmationError,
   createShareLink,
@@ -445,126 +444,6 @@ export async function editFile(
     ctx,
     artefact.id,
   )
-}
-
-export async function setArtefactTags(
-  { env: { DB: db } }: Runtime,
-  member: Member,
-  slug: string,
-  tags: string[],
-  expectedId?: string,
-) {
-  const normalised = normaliseTags(tags)
-  const { id } = await liveHead(db, member, slug, 'editor', expectedId)
-  const now = Date.now()
-  const [result] = await db.batch([
-    db
-      .prepare(
-        `UPDATE artefacts SET updated_at = MAX(?1, updated_at)
-      WHERE id = ?2 AND slug = ?3 AND deleted_at IS NULL AND `.concat(
-          accessRankSql('artefacts', '?4'),
-          ' >= 2',
-        ),
-      )
-      .bind(now, id, slug, member.id),
-    auditChange(db, now, member.id, 'artefact.tags', { tags: normalised }, id),
-    ...replaceArtefactTags(db, id, slug, normalised, member.id),
-  ])
-  if (result.meta.changes !== 1) {
-    await liveHead(db, member, slug, 'editor', id)
-    throw new ArtefactError('conflict', 'Artefact changed')
-  }
-  return { tags: normalised }
-}
-
-export async function renameArtefact(
-  { env: { DB: db }, config }: Runtime,
-  member: Member,
-  slug: string,
-  newSlug: string,
-  expectedId?: string,
-) {
-  checkSlug(newSlug)
-  const { id } = await liveHead(db, member, slug, 'manager', expectedId)
-  if (slug === newSlug) throw new ArtefactError('invalid_input', 'Choose a different slug')
-  const now = Date.now()
-  try {
-    const [rename, , , , entry] = await db.batch<RevisionEntry>([
-      db
-        .prepare(
-          `UPDATE artefacts SET slug = ?1, updated_at = MAX(?2, updated_at)
-          WHERE id = ?3 AND slug = ?4 AND deleted_at IS NULL AND `.concat(
-            accessRankSql('artefacts', '?5'),
-            ` = 3
-          AND NOT EXISTS (SELECT 1 FROM artefact_purges WHERE slug = ?1)
-          AND NOT EXISTS (
-            SELECT 1 FROM redirects WHERE source_slug = ?1 AND target_artefact_id <> ?3
-          )`,
-          ),
-        )
-        .bind(newSlug, now, id, slug, member.id),
-      auditChange(db, now, member.id, 'artefact.rename', { from: slug, to: newSlug }, id),
-      db
-        .prepare(`INSERT INTO redirects (from_prefix, source_slug, target_artefact_id, target_path, created_at, created_by)
-          SELECT value, ?2, ?3, '', ?4, ?5 FROM json_each(?1) WHERE changes() = 1
-          ON CONFLICT(from_prefix) DO UPDATE SET target_artefact_id = excluded.target_artefact_id,
-            target_path = excluded.target_path, created_at = excluded.created_at, created_by = excluded.created_by`)
-        .bind(JSON.stringify([`/a/${slug}/`, `/s/${slug}/`]), slug, id, now, member.id),
-      db
-        .prepare(
-          'DELETE FROM redirects WHERE from_prefix IN (?, ?) AND target_artefact_id = ? AND changes() = 2',
-        )
-        .bind(`/a/${newSlug}/`, `/s/${newSlug}/`, id),
-      computeRevisionEntry(db, id, null),
-    ])
-    if (rename.meta.changes !== 1) {
-      const current = await db
-        .prepare(
-          'SELECT '.concat(
-            accessRankSql('a', '?2'),
-            ' AS rank FROM artefacts a WHERE a.id = ?1 AND a.deleted_at IS NULL',
-          ),
-        )
-        .bind(id, member.id)
-        .first<number>('rank')
-      requireArtefactAccess(current ?? 0, 'manager')
-      throw new ArtefactError('conflict', 'Source slug changed or target slug is unavailable')
-    }
-    const path = entry.results[0]?.path
-    if (!path) throw new Error('Renamed artefact has no entry file')
-    return { url: entryUrl(config.readOrigin, newSlug, path) }
-  } catch (error) {
-    if (/UNIQUE constraint failed: artefacts\.slug\b/.test(diagnostic(error)))
-      throw new ArtefactError('conflict', 'Target slug is unavailable')
-    throw error
-  }
-}
-
-export async function deleteArtefact(
-  { env: { DB: db } }: Runtime,
-  member: Member,
-  slug: string,
-  expectedId?: string,
-) {
-  const { id } = await liveHead(db, member, slug, 'manager', expectedId)
-  const now = Date.now()
-  const [deleted] = await db.batch([
-    db
-      .prepare(
-        `UPDATE artefacts SET deleted_at = ?1, updated_at = MAX(?1, updated_at)
-        WHERE id = ?2 AND slug = ?3 AND deleted_at IS NULL AND `.concat(
-          accessRankSql('artefacts', '?4'),
-          ' = 3',
-        ),
-      )
-      .bind(now, id, slug, member.id),
-    auditChange(db, now, member.id, 'artefact.delete', {}, id),
-  ])
-  if (deleted.meta.changes !== 1) {
-    await liveHead(db, member, slug, 'manager', id)
-    throw new ArtefactError('conflict', 'Artefact changed')
-  }
-  return {}
 }
 
 export const deletedRetentionMs = 30 * 24 * 60 * 60 * 1_000

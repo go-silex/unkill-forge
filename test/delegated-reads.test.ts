@@ -120,7 +120,10 @@ describe('delegated document reads', () => {
     expect(page.status).toBe(200)
     const html = await page.text()
     expect(html).toContain(title)
-    expect(html).not.toContain('Advanced settings')
+    // Only controls backed by delegated operations show (#353): tags, rename and deletion.
+    expect(html).toContain('Advanced settings')
+    expect(html).toContain('value="rename"')
+    expect(html).not.toContain('value="access"')
     expect(html).not.toContain('Restore revision')
     expect(html).not.toContain('Create share link')
     expect(html).not.toContain('forge-detail__preview')

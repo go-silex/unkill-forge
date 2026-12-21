@@ -233,8 +233,9 @@ export async function page(
 ) {
   const { config, env } = c.env
   const t = messages(config)
-  // Delegated, the shell shows the operation's facts, not the local row. Flash notices, approvals and
-  // local group management decide with the local member, so they are not shown there.
+  // Delegated, the shell shows the operation's facts, not the local row. Approvals and local group
+  // management decide with the local member, so they are not shown there; a notice binds only the
+  // session (`putUiFlash`).
   const delegated = actor && isDelegated(actor) ? actor.delegated : null
   const member: Member = delegated
     ? {
@@ -245,7 +246,7 @@ export async function page(
       }
     : session.member
   const [notice, pendingMembers, hasManagedGroups] = delegated
-    ? [null, false, false]
+    ? [await navigationFlash(c, session), false, false]
     : await Promise.all([
         navigationFlash(c, session, flashArtefactId, flashGroupId),
         pendingBadge(env.DB, member),

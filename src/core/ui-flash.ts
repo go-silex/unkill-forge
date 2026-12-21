@@ -23,6 +23,19 @@ const takeFlashSql = `DELETE FROM ui_flashes
       )))))
   RETURNING message, secret_sealed AS sealed, role`
 
+// Delegated, a notice binds only the live session: no local status, role or affiliation decides it.
+// It carries no secret, which would need a decision of its own, and its role 'delegated' is never
+// taken in standalone, whose notices name a local role.
+const putDelegatedSql = `INSERT INTO ui_flashes (id, session_hash, path, role, message, expires_at)
+  SELECT ?3, ?1, ?4, 'delegated', ?5, ?2 + 120000 WHERE EXISTS (SELECT 1 FROM sessions s
+    JOIN members m ON m.id = s.member_id WHERE s.id_hash = ?1 AND s.expires_at > ?2
+    AND s.revoked_at IS NULL AND s.generation = m.generation)`
+const takeDelegatedSql = `DELETE FROM ui_flashes WHERE session_hash = ?1 AND expires_at > ?2 AND id = ?3
+  AND path = ?4 AND role = 'delegated' AND secret_sealed IS NULL AND EXISTS (SELECT 1 FROM sessions s
+    JOIN members m ON m.id = s.member_id WHERE s.id_hash = ?1 AND s.expires_at > ?2
+    AND s.revoked_at IS NULL AND s.generation = m.generation)
+  RETURNING message`
+
 function flashKey(config: Config) {
   let key = keys.get(config)
   if (!key) {
@@ -46,6 +59,12 @@ export async function putUiFlash(
   const id = crypto.randomUUID()
   const { affiliation } = session.member
   const now = Date.now()
+  if (config.authority.mode === 'delegated') {
+    if (secret !== undefined) throw new Error('A delegated notice carries no secret')
+    const stored = await db.prepare(putDelegatedSql).bind(session.idHash, now, id, path, message).run()
+    if (stored.meta.changes !== 1) throw new Error('Flash session is no longer active')
+    return id
+  }
   // Keep the live stored role for old Workers, including unmodified legacy internal viewers.
   const role = await db
     .prepare(`SELECT m.role FROM sessions s JOIN members m ON m.id = s.member_id
@@ -92,6 +111,13 @@ export async function takeUiFlash(
   artefactId?: string,
   groupId?: string,
 ) {
+  if (config.authority.mode === 'delegated') {
+    const notice = await db
+      .prepare(takeDelegatedSql)
+      .bind(session.idHash, Date.now(), id, path)
+      .first<{ message: string }>()
+    return notice && { message: notice.message, secret: undefined }
+  }
   if (session.member.status !== 'active') return null
   const { role, affiliation } = session.member
   const scope = artefactId ?? null

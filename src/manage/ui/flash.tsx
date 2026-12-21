@@ -1,4 +1,5 @@
 import type { BrowserSession } from '../../core'
+import type { Actor } from '../../core/actor-projection'
 import { putUiFlash } from '../../core/ui-flash'
 import { messages } from '../../i18n'
 import { Notice, page, pageLink, type UiContext } from './page'
@@ -11,6 +12,8 @@ type FlashOptions = {
   recorded?: boolean
   // The list a recorded action links to when its notice fails; defaults to `location`.
   list?: string
+  // The operation's actor: delegated, the fallback page shows its facts, never the local member's.
+  actor?: Actor
 }
 
 export async function flash(
@@ -18,7 +21,7 @@ export async function flash(
   session: BrowserSession,
   location: string,
   message: string,
-  { secret, artefactId, groupId, recorded = false, list }: FlashOptions = {},
+  { secret, artefactId, groupId, recorded = false, list, actor }: FlashOptions = {},
 ) {
   const { pathname, search, hash } = new URL(location, c.env.config.manageOrigin)
   const path = pathname + search
@@ -38,6 +41,7 @@ export async function flash(
         <p>{t.body}</p>
         {pageLink(list ?? path, t.list)}
       </Notice>,
+      { actor },
     )
   }
   return c.redirect(`${path}${search ? '&' : '?'}flash-id=${id}${hash}`, 303)
