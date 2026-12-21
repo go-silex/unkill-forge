@@ -297,3 +297,51 @@ describe('group search', () => {
     expect(await lookup.groups.search('design')).toEqual({ outcome: 'unavailable' })
   })
 })
+
+// The body completes at `elapsed` ms of the call while the deadline timer is still queued: the
+// fake clock moves, but no timer runs.
+describe('deadline at body completion', () => {
+  const completedAfter = (elapsed: number, reply: Reply) => (sent: Sent) => {
+    vi.setSystemTime(Date.now() + elapsed)
+    return reply(sent)
+  }
+  const at = (elapsed: number) => (elapsed > providerDeadlineMs ? 'unavailable' : 'confirmed')
+
+  it.each([1999, 2000, 2001, 2500])(
+    'decides a facts answer completed at %i ms by its elapsed time',
+    async (elapsed) => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+      const { provider, sent } = channel(completedAfter(elapsed, factsReply))
+      expect((await lookupActor(provider, agent)).outcome).toBe(at(elapsed))
+      expect(sent).toHaveLength(1)
+    },
+  )
+
+  it.each([1999, 2000, 2001, 2500])(
+    'decides a group answer completed at %i ms by its elapsed time',
+    async (elapsed) => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+      const describing = ok((call) => ({ groups: (call.body.describe as string[]).map(visible) }))
+      const { provider, sent } = channel(factsReply, completedAfter(elapsed, describing))
+      const lookup = confirmed(await lookupActor(provider, agent))
+      const result = await lookup.groups.describe(['grp-7c41'])
+      expect(result.outcome).toBe(elapsed > providerDeadlineMs ? 'unavailable' : 'described')
+      expect(sent).toHaveLength(2)
+    },
+  )
+
+  it('never turns a late refusal into a definitive mismatch', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    const mismatch = (sent: Sent) => json(403, { ...echoed(sent), error: { class: 'identity_mismatch' } })
+    const late = completedAfter(providerDeadlineMs + 1, mismatch)
+    expect(await lookupActor(channel(late).provider, agent)).toEqual({ outcome: 'unavailable' })
+    const { provider } = channel(factsReply, late)
+    const lookup = confirmed(await lookupActor(provider, agent))
+    expect(await lookup.groups.search('design')).toEqual({ outcome: 'unavailable' })
+    const onTime = completedAfter(providerDeadlineMs, mismatch)
+    expect(await lookupActor(channel(onTime).provider, agent)).toEqual({
+      outcome: 'refused',
+      reason: 'identity_mismatch',
+    })
+  })
+})
