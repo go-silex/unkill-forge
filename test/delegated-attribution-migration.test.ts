@@ -77,7 +77,10 @@ it('rebuilds members on a populated database without changing rows, references o
   const objects = await schemaObjects()
   expect(await db.prepare('PRAGMA foreign_keys').first()).toEqual({ foreign_keys: 1 })
 
-  await applyD1Migrations(db, TEST_MIGRATIONS)
+  await applyD1Migrations(
+    db,
+    TEST_MIGRATIONS.filter(({ name }) => name <= '0029_delegated_attribution.sql'),
+  )
   expect(await snapshot()).toEqual([
     members.map((row) => ({
       ...(row as object),

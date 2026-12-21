@@ -69,8 +69,9 @@ export function prepareAudience({
   return { internalAccess: internalAccess ?? null, groupsJson, visibility: visibility ?? null }
 }
 
+// Local group grants only, like the audience projection; application references are not local groups.
 export function hasGroupGrantsSql(artefact: string) {
-  return `EXISTS (SELECT 1 FROM artefact_grants WHERE artefact_id = ${artefact}.id)`
+  return `EXISTS (SELECT 1 FROM artefact_grants WHERE artefact_id = ${artefact}.id AND group_id IS NOT NULL)`
 }
 
 const boundGroupJoin = 'LEFT JOIN group_bindings b ON b.group_id = g.id'
@@ -193,8 +194,9 @@ INSERT INTO artefact_grants (artefact_id, group_id, access, granted_by, granted_
   WHERE artefact_grants.access <> excluded.access`,
 )
 
+// Local audience edits touch only local grants; application references keep their own operations.
 const pruneGroupGrantsSql =
-  'DELETE FROM artefact_grants WHERE artefact_id = ?1 AND group_id NOT IN (SELECT g.id '.concat(
+  'DELETE FROM artefact_grants WHERE artefact_id = ?1 AND group_id IS NOT NULL AND group_id NOT IN (SELECT g.id '.concat(
     resolveGroupGrantsSql('?2'),
     ')',
   )
