@@ -3,7 +3,6 @@ import { getOAuthApi } from '@cloudflare/workers-oauth-provider'
 import { createLocalJWKSet, errors, exportJWK, generateKeyPair, type JWTPayload, SignJWT } from 'jose'
 import { describe, expect, it } from 'vitest'
 import { validateConfiguration } from '../src/config'
-import { actorQuery, confirmActor } from '../src/core/actor-confirmation'
 import { createOwnToken, revokeOwnToken, useApiToken } from '../src/core/admin'
 import {
   type AuthenticatedCredential,
@@ -13,6 +12,7 @@ import {
   verifyServiceToken,
 } from '../src/core/delegated-identity'
 import { type Grant, hashSecret } from '../src/core/index'
+import { lookupActor } from '../src/core/provider-client'
 import { configuredEnv, manage, mcpCall, provider, runtime, setupStorage } from './http'
 import { authorize, tokens } from './oauth-flow'
 import { mockProvider, setupOidc } from './oidc'
@@ -96,12 +96,19 @@ describe('consented MCP connections', () => {
     expect([one.actor.subject, two.actor.subject]).not.toContain(three.actor.subject)
 
     // A definitive refusal is about one operation; it does not revoke the credential.
-    const query = actorQuery(two)
-    const mismatch = { ...query, error: { class: 'identity_mismatch' } }
-    expect(confirmActor(query, { status: 403, body: mismatch })).toEqual({
-      outcome: 'refused',
-      reason: 'identity_mismatch',
-    })
+    const sent: unknown[] = []
+    const application = {
+      application: 'https://app.example',
+      channel: {
+        async fetch(_: RequestInfo | URL, init?: RequestInit) {
+          const query = JSON.parse(String(init?.body))
+          sent.push(query)
+          return Response.json({ ...query, error: { class: 'identity_mismatch' } }, { status: 403 })
+        },
+      },
+    }
+    expect(await lookupActor(application, two)).toEqual({ outcome: 'refused', reason: 'identity_mismatch' })
+    expect(sent).toEqual([{ contract_version: '1', ...two, operation_id: expect.stringMatching(/^op-/) }])
     expect((await mcpCall(send, secondTokens.access_token)).status).not.toBe(401)
 
     expect((await second.revoke(secondTokens.refresh_token)).status).toBe(200)
