@@ -4,7 +4,7 @@ import { ArtefactError, HiddenArtefactError } from './artefact-error'
 import { checkArtefactId, checkSlug, head, noDocument } from './artefact-head'
 import { publish } from './artefacts'
 import { createArtefact, type NewDocument, prepareCreation } from './contextual-creation'
-import { type ContextChoice, checkStoredContext } from './creation-context'
+import { type ContextChoice, checkStoredContext, documentContext } from './creation-context'
 import type { ContextualOperation } from './operation'
 import { createUploads, type UploadRequest } from './uploads'
 
@@ -15,24 +15,30 @@ import { createUploads, type UploadRequest } from './uploads'
 
 type Publication = NewDocument & { mode?: 'merge' | 'replace'; delete?: string[]; expectedRevision?: number }
 
+const arrivedHeld = (expectedId: string | undefined) => expectedId !== undefined && expectedId !== noDocument
+
 // The stored context of the document to revise, `null` without one, or `undefined` when the slug names
 // nothing this actor can read. `expectedId` is the document the slug named on arrival (`arrivalId`).
 async function revised(
-  { env: { DB: db } }: Runtime,
+  runtime: Runtime,
   operation: ContextualOperation,
   slug: string,
   named: ContextChoice | undefined,
   expectedId: string | undefined,
 ): Promise<string | null | undefined> {
   checkSlug(slug)
+  const { DB: db } = runtime.env
   const artefact = await head(db, slug, operation.actor)
   if (artefact === null) {
     // Its slug was freed since the request arrived: the request meant that document, not a new one.
-    if (expectedId !== undefined && expectedId !== noDocument) throw new HiddenArtefactError()
+    if (arrivedHeld(expectedId)) throw new HiddenArtefactError()
     return undefined
   }
   if (artefact.deletedAt !== null || artefact.rank === 0) return undefined
   checkArtefactId(artefact, expectedId)
+  // The audit entry names the context of a document the actor can read, also when they may not edit it.
+  const stored = await documentContext(runtime, { id: artefact.id })
+  if (stored !== null) operation.bindContext(stored)
   requireArtefactAccess(artefact.rank, 'editor')
   return checkStoredContext(db, operation, artefact.id, named)
 }
@@ -50,7 +56,7 @@ export async function publishInContext(
     const { mode: _, delete: deleted, expectedRevision, ...document } = input
     if (deleted?.length) throw new ArtefactError('invalid_input', 'Cannot delete a path absent from the head')
     if (expectedRevision) throw new HiddenArtefactError()
-    return createArtefact(runtime, operation, document, ctx)
+    return createArtefact(runtime, operation, document, ctx, arrivedHeld(expectedId))
   }
   // Without a mode the caller means a new artefact, so an existing one is never revised by surprise.
   if (mode === undefined)
@@ -70,6 +76,6 @@ export async function prepareInContext(
 ) {
   const { slug, files, context: named } = input
   const context = await revised(runtime, operation, slug, named, expectedId)
-  if (context === undefined) return prepareCreation(runtime, operation, input)
-  return { context, ...(await createUploads(runtime, operation.actor, { slug, files })) }
+  if (context === undefined) return prepareCreation(runtime, operation, input, arrivedHeld(expectedId))
+  return { context, ...(await createUploads(runtime, operation.actor, { slug, files }, context)) }
 }

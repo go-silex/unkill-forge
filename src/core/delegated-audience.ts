@@ -220,8 +220,9 @@ export async function setDelegatedAudience(
   })
   if (change.groups) checkRequestedGrants(change.groups)
   const current = await readState(db, actor, slug, expectedId)
-  // #348 owns every change of explicit grants under contract version 2.
-  if (isContextual(actor) && (change.groups || change.removeHidden))
+  // #348 owns explicit grants under contract version 2. The Manage form always sends both lists.
+  const listed = change.removed ? change.groups?.length || change.removed.length : change.groups
+  if (isContextual(actor) && (listed || change.removeHidden))
     throw new ArtefactError('forbidden', 'Changing group grants is not available')
   const requested = (change.groups ?? []).map(({ reference }) => reference)
   const refs = [...new Set([...current.stored.map(({ reference }) => reference), ...requested])]

@@ -48,7 +48,8 @@ export type Opening = {
   // A restore from trash in this batch: every route the artefact still holds resumes, public
   // visibility, grants to external groups, active share links and the short links to them. A local
   // archived group opens nothing. An application group counts whatever its state, which Forge does not
-  // know without asking: the restore also covers the groups the actor cannot see.
+  // know without asking: the restore also covers the groups the actor cannot see. Under contract version 2
+  // internal access and grants to internal groups are routes like the others.
   restore?: true
 }
 
@@ -77,7 +78,7 @@ function predicates(actor: Actor, opening: Opening, bind: (value: unknown) => st
   if (opening.restore) {
     const external = isDelegated(actor)
       ? `FROM artefact_grants held WHERE held.artefact_id = a.id AND held.group_id IS NULL
-        AND held.delegated_instance = ${bind(actor.delegated.instance)} AND held.delegated_affiliation = 'external'`
+        AND held.delegated_instance = ${bind(actor.delegated.instance)}${isContextual(actor) ? '' : " AND held.delegated_affiliation = 'external'"}`
       : `FROM artefact_grants held JOIN groups g ON g.id = held.group_id
         WHERE held.artefact_id = a.id AND g.affiliation = 'external' AND g.status = 'active'`
     opened.push(`a.deleted_at IS NULL AND (a.visibility = 'public'${isContextual(actor) ? " OR a.internal_access <> 'none'" : ''}

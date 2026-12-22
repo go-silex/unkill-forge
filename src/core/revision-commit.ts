@@ -1,5 +1,5 @@
 import type { Config, Runtime } from '../config'
-import { type Actor, actorFacts, isDelegated } from './actor-projection'
+import { type Actor, actorFacts, isContextual, isDelegated } from './actor-projection'
 import { accessRankSql } from './artefact-access'
 import { ArtefactError } from './artefact-error'
 import {
@@ -53,6 +53,8 @@ type Commit = {
   | { action: 'artefact.notes'; notes: StoredNotes | null }
 )
 
+const storedContextSql = '(SELECT context_ref FROM artefacts WHERE id = ?6 AND context_instance = ?4)'
+
 function appendPublicationFiles(
   db: D1Database,
   statements: D1PreparedStatement[],
@@ -79,15 +81,21 @@ function appendPublicationFiles(
         .bind(id, revision, JSON.stringify(newFiles.slice(start, start + 256))),
     )
   }
-  const context = isCreator(member) ? member.context : null
+  // A creator settled the context; a revision under contract version 2 takes the one stored with its
+  // document, read here so that uploads prepared elsewhere for the same slug are refused.
+  const [context, bound] = isCreator(member)
+    ? ['?4', member.context]
+    : isDelegated(member) && isContextual(member)
+      ? [storedContextSql, member.delegated.instance]
+      : ['?4', null]
   for (const chunk of receiptChunks(uploaded)) {
     // Invalid receipts abort the entire revision, including earlier chunks.
     statements.push(
       db
         .prepare(`INSERT INTO files (artefact_id, revision, path, sha256, size, content_type)
           SELECT ?6, ?7, json_extract(entry.value, '$.path'), u.sha256, u.size, u.content_type
-          FROM json_each(?1) AS entry LEFT JOIN uploads AS u ON ${usableUploadSql}`)
-        .bind(chunk, slug, member.id, context, admittedAt ?? null, id, revision),
+          FROM json_each(?1) AS entry LEFT JOIN uploads AS u ON ${usableUploadSql(context)}`)
+        .bind(chunk, slug, member.id, bound, admittedAt ?? null, id, revision),
       db
         .prepare(`UPDATE uploads SET state = 'consumed'
           WHERE upload_id IN (SELECT json_extract(value, '$.uploadId') FROM json_each(?))`)

@@ -187,13 +187,16 @@ to and those whose internal audience they receive.
   no notes, no edits.
 - A document **without a stored context** has no effective owner and no internal audience.
 - **Audit.** The entry names the stored context of the document, also when the actor may not know the
-  document exists, and `null` for a catalogue page.
+  document exists, and `null` for a catalogue page. `publish` and `create_uploads` on a slug whose document
+  the actor cannot read are judged as creations: their entry names the context a creation settled, or `null`.
+- **Uploads** prepared for a revision keep the context of their document, and the commit accepts no other.
+  As for a creation, the limit on inline files counts every distinct file.
 - **No directory exchange.** Reads, openings and catalogue pages make one lookup only. A Manager sees that
   groups have access (`audience.hasGroups`), not which; no catalogue filter by group selects anything, and
   the account page only counts the groups.
 - **Still closed.** No change makes an existing document reachable by anyone new: public visibility,
-  higher internal access, group grants, share links, and a restore from trash that would bring back such
-  access are refused, whatever the powers held. Lowering, revoking and editing work. Ownership transfer is
+  higher internal access, group grants, share links, and a restore from trash that would bring back any
+  access other than the owner's are refused, whatever the powers held. Lowering, revoking and editing work. Ownership transfer is
   refused. Manage hides these controls and MCP has neither `list_groups` nor `create_share_link`.
 
 ## Document settings and favourites

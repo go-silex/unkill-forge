@@ -438,6 +438,11 @@ describe('guarded writes', () => {
     )
     await deleteArtefact(runtime, by, 'closed', kept)
     expect(await code(restoreDeletedArtefact(runtime, by, 'closed', kept))).toBe('allowed')
+    // It would also resume the explicit grants, whatever the affiliation of their groups.
+    const team = { reference: 'grp-team', affiliation: 'internal', access: 'reader' } as const
+    const granted = await contextualDocument({ slug: 'team', context: a, owner: 'owner', grants: [team] })
+    await deleteArtefact(runtime, by, 'team', granted)
+    expect(await code(restoreDeletedArtefact(runtime, by, 'team', granted))).toBe('forbidden')
   })
 
   it('show a Manager that groups hold access without naming or changing them', async () => {
@@ -532,9 +537,77 @@ describe('one publication by slug', () => {
     })
     const stored = await db.prepare('SELECT slug, context_ref FROM uploads ORDER BY slug').all()
     expect(stored.results).toEqual([
-      { slug: 'doc', context_ref: null },
+      { slug: 'doc', context_ref: b },
       { slug: 'new', context_ref: a },
     ])
+  })
+
+  it('commits an upload only in the context it was prepared for', async () => {
+    const actor = await contextualActor('owner', both)
+    const id = await contextualDocument({ slug: 'doc', context: b, owner: 'owner' })
+    const files = [{ path: 'x.txt', size: 1, sha256: '1'.repeat(64) }]
+    const prepare = async () => {
+      const { operation } = operating(actor)
+      const prepared = await prepareInContext(runtime, operation, { slug: 'doc', files })
+      await db.prepare("UPDATE uploads SET state = 'stored', expires_at = 9e15 WHERE state = 'pending'").run()
+      return prepared.files.map(({ path, uploadId }) => ({ path, uploadId }))
+    }
+    const revise = (uploads: { path: string; uploadId: string }[]) =>
+      publishInContext(runtime, operating(actor).operation, {
+        ...content,
+        files: uploads,
+        expectedRevision: 1,
+      })
+    const late = await prepare()
+    // The slug now names another document at the same revision, which the same person may edit.
+    await db.prepare("UPDATE artefacts SET slug = 'moved' WHERE id = ?").bind(id).run()
+    await contextualDocument({ slug: 'doc', context: a, owner: 'owner' })
+    const before = await state()
+    expect(await code(revise(late))).toBe('not_found')
+    expect(await state()).toEqual(before)
+    expect(await revise(await prepare())).toMatchObject({ revision: 2, context: a })
+  })
+
+  it('never turns a revision into a creation when the slug is freed during the call', async () => {
+    const id = await contextualDocument({ slug: 'doc', context: a, owner: 'owner' })
+    const { operation } = operating(
+      await contextualActor('owner', { contexts: [attached(b, { create: true })] }),
+    )
+    const freeing = {
+      prepare(sql: string) {
+        if (!sql.startsWith('SELECT id FROM artefacts WHERE slug = ?1')) return db.prepare(sql)
+        const bind = (slug: string) => ({
+          first: async () => {
+            await db.prepare("UPDATE artefacts SET slug = 'moved' WHERE id = ?").bind(id).run()
+            return db.prepare(sql).bind(slug).first()
+          },
+        })
+        return { bind }
+      },
+      batch: (statements: D1PreparedStatement[]) => db.batch(statements),
+    } as unknown as D1Database
+    const target = { ...runtime, env: { ...runtime.env, DB: freeing } }
+    expect(await code(publishInContext(target, operation, content, undefined, id))).toBe('conflict')
+    const slugs = await db.prepare('SELECT slug FROM artefacts').all()
+    expect(slugs.results).toEqual([{ slug: 'moved' }])
+  })
+
+  it('limits inline files alike whether or not a hidden document holds their bytes', async () => {
+    const secret = { path: 'index.html', content: 'held elsewhere' }
+    const other = operating(await contextualActor('someone', both)).operation
+    await publishInContext(runtime, other, { slug: 'hidden', context: a, files: [secret] })
+    await contextualDocument({ slug: 'doc', context: b, owner: 'owner' })
+    const { operation } = operating(await contextualActor('owner', { contexts: [attached(b)] }))
+    const config = { ...runtime.config, maxBlobWritesPerCall: 1 }
+    const attempt = (guess: string) => {
+      const files = [
+        { path: 'a.txt', content: guess },
+        { path: 'b.txt', content: 'mine' },
+      ]
+      return code(publishInContext({ ...runtime, config }, operation, { ...content, files }))
+    }
+    expect(await attempt('held elsewhere')).toBe('too_large')
+    expect(await attempt('held nowhere')).toBe('too_large')
   })
 
   it('answers alike for a hidden document and a free slug, and never writes to a replacement', async () => {

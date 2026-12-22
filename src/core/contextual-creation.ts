@@ -80,10 +80,11 @@ export async function prepareCreation(
   { env: { DB: db }, config }: Runtime,
   operation: ContextBinding,
   { slug, context, files }: { slug: string; context?: ContextChoice; files: UploadRequest[] },
+  arrivedHeld = false,
 ) {
   const { actor, bindContext } = operation
   checkSlug(slug)
-  const held = await slugHeld(db, operation, slug, context)
+  const held = (await slugHeld(db, operation, slug, context)) || arrivedHeld
   const { ref } = creationContext(actor, context)
   bindContext(ref)
   if (files.length === 0) throw new ArtefactError('invalid_input', 'Name at least one file to upload')
@@ -185,6 +186,8 @@ export async function createArtefact(
   operation: ContextBinding & Pick<ContextualOperation, 'groups'>,
   input: NewDocument,
   ctx?: ExecutionContext,
+  // The slug named a document when the request arrived: it creates none, even once that slug is free.
+  arrivedHeld = false,
 ) {
   const {
     env: { DB: db, BLOBS: blobs },
@@ -193,7 +196,7 @@ export async function createArtefact(
   const { actor, bindContext } = operation
   const { slug } = input
   checkSlug(slug)
-  const held = await slugHeld(db, operation, slug, input.context)
+  const held = (await slugHeld(db, operation, slug, input.context)) || arrivedHeld
   if (input.files.length > config.maxFilesPerArtefact)
     throw tooLarge('File count', config.maxFilesPerArtefact)
   if (input.files.length === 0)
@@ -217,7 +220,7 @@ export async function createArtefact(
   if (held) throw slugTaken()
   const grants = await initialGrants(operation.groups, facts, requested)
   const staged = pending.length
-    ? await stageFiles(db, blobs, pending, config.maxBlobWritesPerCall, {
+    ? await stageFiles(db, blobs, pending, config.maxBlobWritesPerCall, 'every', {
         memberId: actor.id,
         slug,
         context: ref,

@@ -194,7 +194,13 @@ export async function publish(
         localGroups: audience?.groupsJson,
         internalAccess: audience?.internalAccess,
       })
-      const staged = await stageFiles(db, blobs, pending, config.maxBlobWritesPerCall)
+      const staged = await stageFiles(
+        db,
+        blobs,
+        pending,
+        config.maxBlobWritesPerCall,
+        isContextual(actor) ? 'every' : 'new',
+      )
       epoch = staged.epoch
       newFiles.push(...staged.newFiles)
       pending.length = 0

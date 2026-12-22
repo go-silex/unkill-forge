@@ -58,13 +58,13 @@ const delegatedReadable = [
 const absentRank = (facts: string) => `CASE WHEN json_type(${facts}, '$.owns') IS NULL THEN 2 ELSE 0 END`
 const issueDelegated = [
   'INSERT INTO uploads (token_hash, upload_id, member_id, slug, path, sha256, size,',
-  'content_type, state, expires_at, created_at, member_generation)',
+  'content_type, state, expires_at, created_at, member_generation, context_ref)',
   'SELECT j.value ->> 0, j.value ->> 1, m.id, ?1, j.value ->> 2, j.value ->> 3, j.value ->> 4,',
   "j.value ->> 5, CASE WHEN j.value ->> 6 = 'stored' AND NOT EXISTS (",
   'SELECT 1 FROM files f JOIN artefacts a ON a.id = f.artefact_id',
   'WHERE f.sha256 = (j.value ->> 3) AND f.size = (j.value ->> 4)',
   retainedSource('?4', '?6', '?5'),
-  ') THEN NULL ELSE j.value ->> 6 END, j.value ->> 7, ?2, m.generation',
+  ') THEN NULL ELSE j.value ->> 6 END, j.value ->> 7, ?2, m.generation, ?7',
   "FROM members m CROSS JOIN json_each(?3) j WHERE m.id = ?4 AND m.kind = 'delegated' AND",
   activeInternalSql('?4', '?5'),
   'AND COALESCE((SELECT',
@@ -191,6 +191,8 @@ export async function createUploads(
   { env: { DB: db }, config }: Runtime,
   issuer: UploadIssuer,
   { slug, files }: { slug: string; files: UploadRequest[] },
+  // Under contract version 2, the context of the document to revise: the commit accepts no other.
+  context: string | null = null,
 ) {
   requireMember(issuer, 'internal')
   checkSlug(slug)
@@ -227,7 +229,7 @@ export async function createUploads(
       isDelegated(issuer)
         ? db
             .prepare(issueDelegated)
-            .bind(slug, now, chunk, issuer.id, issuer.delegated.facts, config.revisionRetention)
+            .bind(slug, now, chunk, issuer.id, issuer.delegated.facts, config.revisionRetention, context)
         : db
             .prepare(issueUploads)
             .bind(slug, now, chunk, issuer.id, issuer.generation, config.revisionRetention),

@@ -343,6 +343,27 @@ describe('Manage and the reading room', () => {
     const save = new URLSearchParams({ save: id })
     expect((await visit(session, '/artefacts', { method: 'POST', body: save }, target)).status).toBe(303)
     expect(await lastAudit()).toEqual(['manage.favourite', 'allowed', a, null])
+    // A form that asks for no group change lowers the audience as MCP does, and raises nothing.
+    const access = (fields: Record<string, string>) => {
+      const body = new URLSearchParams({
+        action: 'access',
+        artefactId: id,
+        presentation: 'none',
+        visibility: '',
+        ...fields,
+      })
+      return visit(session, '/artefacts/doc', { method: 'POST', body }, target)
+    }
+    const internal = () => db.prepare('SELECT internal_access FROM artefacts').first('internal_access')
+    await db.prepare("UPDATE artefacts SET internal_access = 'editor'").run()
+    // The page explains this refusal in a notice.
+    expect((await access({ internalAccess: 'manager' })).status).toBe(303)
+    expect((await lastAudit())[1]).toBe('denied')
+    expect((await access({ internalAccess: 'none', removeHidden: 'all' })).status).toBe(404)
+    expect(await internal()).toBe('editor')
+    expect((await access({ internalAccess: 'none' })).status).toBe(303)
+    expect(await internal()).toBe('none')
+    expect(await db.prepare('SELECT count(*) AS n FROM artefact_grants').first('n')).toBe(1)
     // Detached, the same form is about a document that does not exist.
     state.facts = { contexts: [attached(b)] }
     expect((await visit(session, '/artefacts/doc', { method: 'POST', body: tags }, target)).status).toBe(404)

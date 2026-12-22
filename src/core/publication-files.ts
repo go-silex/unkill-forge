@@ -72,9 +72,11 @@ export function receiptChunks(uploaded: Receipt[]): string[] {
 // The upload `u` named by an entry of ?1, sent for slug ?2 by ?3.
 export const receiptSql = `u.upload_id = json_extract(entry.value, '$.uploadId')
   AND u.path = json_extract(entry.value, '$.path') AND u.slug = ?2 AND u.member_id = ?3`
-// Whether it can be published in context ?4. The one hour to publish it is judged now, or at ?5, when
+// Whether it can be published in `context`, the one it was prepared in. The one hour to publish it is judged now, or at ?5, when
 // `stageFiles` admitted this attempt.
-export const usableUploadSql = `${receiptSql} AND u.context_ref IS ?4 AND u.state = 'stored'
+export const usableUploadSql = (
+  context = '?4',
+) => `${receiptSql} AND u.context_ref IS ${context} AND u.state = 'stored'
   AND u.member_generation = (SELECT generation FROM members WHERE id = u.member_id)
   AND u.expires_at > COALESCE(?5, unixepoch('subsec') * 1000)`
 
@@ -91,7 +93,7 @@ async function admit(db: D1Database, { memberId, slug, context, uploaded }: Admi
   )
   const receipts = receiptChunks(uploaded).map((chunk) =>
     db
-      .prepare(`SELECT 1 FROM json_each(?1) AS entry LEFT JOIN uploads AS u ON ${usableUploadSql}
+      .prepare(`SELECT 1 FROM json_each(?1) AS entry LEFT JOIN uploads AS u ON ${usableUploadSql()}
         WHERE u.upload_id IS NULL LIMIT 1`)
       .bind(chunk, slug, memberId, context, null),
   )
@@ -101,15 +103,16 @@ async function admit(db: D1Database, { memberId, slug, context, uploaded }: Admi
 }
 
 // Stores the inline files ahead of the publication's batch, which rechecks `epoch`. `limit` bounds the new
-// blobs. A contextual creation passes its receipts: all are admitted first, on D1's clock, or nothing is
+// blobs, or every distinct file with `counted`, when the author must not learn which ones Forge already
+// holds in a document they may not see. A contextual creation passes its receipts: all are admitted first, on D1's clock, or nothing is
 // stored. Its batch keeps that instant, so the hour ending while the files are stored refuses nothing, and
-// `epoch` still refuses once a purge may have taken a receipt's bytes. There, `limit` bounds every distinct
-// file, since the author must not learn which ones Forge already holds.
+// `epoch` still refuses once a purge may have taken a receipt's bytes.
 export async function stageFiles(
   db: D1Database,
   blobs: R2Bucket,
   pending: PendingFile[],
   limit: number,
+  counted: 'new' | 'every',
   admission?: Admission,
 ) {
   // Snapshot before storage: a claim that came and went since dedup still invalidates this write.
@@ -117,11 +120,11 @@ export async function stageFiles(
     ? await admit(db, admission)
     : await db.prepare('SELECT epoch FROM blob_purge_epoch WHERE singleton = 1').first<Attempt>()
   if (!attempt) throw new Error('Missing blob purge epoch')
-  const hashes = await storeBlobs(db, blobs, pending, limit, admission ? 'every' : 'new')
+  const hashes = await storeBlobs(db, blobs, pending, limit, counted)
   if (!hashes) {
     throw new ArtefactError(
       'too_large',
-      admission
+      counted === 'every'
         ? `More than ${limit} distinct inline files; send the others as uploads`
         : `More than ${limit} new blobs would be written; split into several merge publishes`,
     )
