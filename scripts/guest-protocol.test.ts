@@ -1888,19 +1888,16 @@ test('rejects unloaded and cross-artefact frames, then reports valid navigations
   expect(messages(room.parent, 'ready').at(-1)?.path).toBe('index.html')
 })
 
-test('follows a document across protected openings and reports the revision each one shows', async () => {
+test('follows a document across the addresses of its protected openings', async () => {
   const room = await mount(deckDocument([element('section', { id: 'intro' }, 'Intro')]))
   const shown = async (href: string) => {
     room.deck.location.href = `${readOrigin}${href}`
     await Promise.all(room.frame.dispatch('load'))
     return messages(room.parent, 'ready').at(-1)
   }
-  expect(await shown('/a~5.1.id.op-x.mac/deck/folder/page.html')).toMatchObject({
-    path: 'folder/page.html',
-    revision: 5,
-  })
+  expect(await shown('/a~1.first/deck/folder/page.html')).toMatchObject({ path: 'folder/page.html' })
   const count = messages(room.parent, 'ready').length
-  await shown('/a~6.1.id.op-x.mac/other/page.html')
+  await shown('/a~1.second/other/page.html')
   expect(messages(room.parent, 'ready')).toHaveLength(count)
 })
 

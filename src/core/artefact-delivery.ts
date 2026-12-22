@@ -61,14 +61,14 @@ export async function canonicalRead(
   session: () => Promise<ReadSession | null>,
 ) {
   let target = await canonicalTarget(db, slug, pathname)
+  // Delegated, no local member decides: the caller opens this document as one operation, at the
+  // address an alias leads to. A missing one takes the same way, so a refusal looks no different.
+  if (config.authority.mode === 'delegated' && target?.visibility !== 'public') {
+    const address = target && 'location' in target ? target.location : pathname
+    return { kind: 'protected', id: target?.id ?? null, pathname: address } as const
+  }
   if (!target) return { kind: 'not-found' } as const
   if (target.visibility !== 'public') {
-    // Delegated, no local member decides: the caller opens this document as one operation, at the
-    // address an alias leads to.
-    if (config.authority.mode === 'delegated') {
-      const address = 'location' in target ? target.location : pathname
-      return { kind: 'protected', id: target.id, pathname: address } as const
-    }
     const current = await session()
     if (!current) return { kind: 'sign-in' } as const
     const { member } = current.session

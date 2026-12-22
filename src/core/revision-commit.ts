@@ -109,6 +109,10 @@ function revisionBatch(db: D1Database, member: Actor, commit: Commit, revision: 
   const internalAccess = audience?.internalAccess ?? null
   const groupsJson = audience?.groupsJson ?? null
   const now = Date.now()
+  // A protected opening allowed while this batch waits must not outlive its revision, so delegated
+  // retention counts from the commit itself.
+  const createdAt =
+    config.authority.mode === 'delegated' ? "MAX(?7, CAST(unixepoch('subsec') * 1000 AS INTEGER))" : '?7'
   const facts = actorFacts(member)
   const statements = []
   if (isDelegated(member)) {
@@ -144,7 +148,9 @@ function revisionBatch(db: D1Database, member: Actor, commit: Commit, revision: 
           ` >= ?10
         ) AND (?4 IS NULL OR ?4 = (SELECT epoch FROM blob_purge_epoch WHERE singleton = 1))
         AND (?9 IS NULL OR EXISTS (SELECT 1 FROM revisions WHERE artefact_id = ?1 AND number = ?9))
-        THEN ?1 END, ?5, ?6, ?7, ?8)`,
+        THEN ?1 END, ?5, ?6, `,
+          createdAt,
+          ', ?8)',
         ),
       )
       .bind(

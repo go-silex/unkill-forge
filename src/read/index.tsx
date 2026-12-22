@@ -21,7 +21,7 @@ import { serveFile } from './file'
 import { guest } from './guest'
 import { completeHandoff, handoffCallback, readSessionCookie, startHandoff } from './handoff'
 import { readHeaders, readRedirect as redirect } from './headers'
-import { continueOpening, openProtected } from './opening'
+import { openProtected, pinnedRead } from './opening'
 import { documentResponse, handoffStatus, notFound, statusPage } from './pages'
 import { countShareVisit } from './share-visits'
 import { socialCard } from './social-card'
@@ -202,8 +202,8 @@ export async function read(
       return new Response(cover.body, { headers })
     }
     if (config.authority.mode === 'delegated') {
-      const continued = await continueOpening(request, url, runtime)
-      if (continued) return continued
+      const opened = await pinnedRead(request, url, runtime)
+      if (opened) return opened
     }
     let decision: Awaited<ReturnType<typeof canonicalRead> | ReturnType<typeof shareRead>> | undefined
     if (url.pathname.startsWith('/s/')) {

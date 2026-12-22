@@ -2,7 +2,7 @@ import { base64url } from 'jose'
 import type { Config } from '../config'
 
 // Every value the read origin signs for itself. The purpose keeps one from answering for another.
-type Purpose = 'read-session' | 'read-opening' | 'read-navigation'
+type Purpose = 'read-session' | 'read-opening'
 
 const encoder = new TextEncoder()
 const keys = new WeakMap<Config, Promise<CryptoKey>>()

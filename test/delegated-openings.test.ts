@@ -45,7 +45,7 @@ const send: Handle = async (path, init) => {
 }
 
 const editor = () => delegated('user-editor', { groups: ['grp-7'] })
-async function release(slug: string, revision: number, extra: { path: string; content: string }[] = []) {
+async function release(slug: string, revision: number) {
   const text = `r${revision}`
   await publish(kept, await editor(), {
     slug,
@@ -56,9 +56,10 @@ async function release(slug: string, revision: number, extra: { path: string; co
       { path: 'page/index.html', content: `<p>page ${text}</p>` },
       { path: 'style.css', content: text },
       { path: 'lazy.css', content: text },
-      ...extra,
     ],
   })
+  // The database stamps a revision with its own clock; these tests drive the time themselves.
+  await db.prepare('UPDATE revisions SET created_at = ? WHERE number = ?').bind(Date.now(), revision).run()
 }
 async function document(slug: string, visibility = 'private') {
   const id = await artefact({ slug, visibility })
@@ -127,7 +128,7 @@ describe('a protected opening', () => {
     const { browser } = await reader('/a/doc/')
     const page = await load(browser, '/a/doc/?view=1#part')
     expect(page).toMatchObject({ status: 200, text: '<p>r2</p>' })
-    expect(new URL(page.url).pathname).toMatch(/^\/a~2\.\d{13}\.[^/]+\/doc\/$/)
+    expect(new URL(page.url).pathname).toMatch(/^\/a~\d{13}\.[^/]{22}\/doc\/$/)
     expect(new URL(page.url).search).toBe('?view=1')
     expect(page.response.headers.get('cache-control')).toBe('private, no-store')
     expect(page.text).not.toContain('a~')
@@ -197,8 +198,11 @@ describe('a protected opening', () => {
     }
     await refused(`/${pin}/other/style.css`, resource(page.url))
     await refused('/a/other/style.css', resource(page.url))
-    await refused(`/${pin.replace('a~2.', 'a~1.')}/doc/style.css`, resource())
-    await refused(`/${pin.slice(0, -1)}${pin.endsWith('A') ? 'E' : 'A'}/doc/style.css`, resource())
+    await refused(`/${pin.slice(0, -1)}${pin.endsWith('A') ? 'E' : 'A'}/doc/style.css`, resource(page.url))
+    // The right address, asked for from anywhere but the opening itself.
+    for (const elsewhere of [`${read}/a/other/`, `${read}/`, page.url.replace(pin, `${pin.slice(0, -2)}AA`)])
+      await refused(css(page), resource(elsewhere))
+    await refused(css(page), resource())
     // No referrer, incomplete metadata, and a request another origin makes.
     await refused('/a/doc/style.css', resource())
     await refused(css(page), { Accept: '*/*' })
@@ -213,20 +217,79 @@ describe('a protected opening', () => {
     expect(lookups()).toHaveLength(before + 1)
   })
 
-  it('serves an unproven request at the head under its own decision', async () => {
+  it('decides each of two racing loads of one address', async () => {
     await document('doc')
     const { browser } = await reader('/a/doc/')
+    const address = new URL(location(await go(browser, '/a/doc/')).pathname, read)
+    expect(lookups()).toHaveLength(0)
+    // Both loads leave before either answer can set or clear anything in the browser.
+    const headers = { ...navigation, cookie: browser.cookieHeader() }
+    const first = await send(address, { headers })
+    expect([first.status, await first.text()]).toEqual([200, '<p>r2</p>'])
+    application.answer = confirm()
+    expect((await send(address, { headers })).status).toBe(404)
+    expect(lookups()).toHaveLength(2)
+
+    // An address never loaded stops being one after a minute.
+    application.answer = confirm({ groups: ['grp-7'] })
+    const unused = new URL(location(await go(browser, '/a/doc/')).pathname, read)
+    vi.setSystemTime(start + 60_001)
+    const late = await go(browser, unused)
+    expect([late.status, location(late).pathname]).toEqual([302, '/a/doc/'])
+  })
+
+  it('answers a refused document as a missing one', async () => {
+    await document('doc')
+    const { browser } = await reader('/a/doc/')
+    for (const [answer, status] of [
+      [confirm(), 404],
+      [() => 'fail' as const, 503],
+    ] as const) {
+      application.answer = answer
+      for (const headers of [navigation, resource()])
+        for (const slug of ['doc', 'missing'])
+          expect(await load(browser, `/a/${slug}/`, headers)).toMatchObject({
+            status,
+            url: expect.stringMatching(headers === navigation ? `/a~[^/]+/${slug}/$` : `/a/${slug}/$`),
+          })
+    }
+    expect((await load(new Browser(send), '/a/missing/')).status).toBe(404)
+  })
+
+  it('never answers an open page from another revision', async () => {
+    await document('doc')
+    const { browser } = await reader('/a/doc/')
+    vi.setSystemTime(start + 1000)
     const page = await load(browser, '/a/doc/')
+    // A page that hides its referrer gets its files while its revision is certain.
+    expect(await load(browser, css(page), resource())).toMatchObject({ status: 200, text: 'r2' })
+    vi.setSystemTime(start + 2000)
     await release('doc', 3)
-    expect(await load(browser, css(page), { Accept: '*/*' })).toMatchObject({ status: 200, text: 'r3' })
-    expect(await load(browser, '/a/doc/style.css', resource())).toMatchObject({ status: 200, text: 'r3' })
-    // An unproven directory address and its target are two requests, hence two decisions.
+    expect((await load(browser, css(page), resource())).status).toBe(409)
+    expect((await load(browser, '/a/doc/style.css', resource())).status).toBe(409)
+    expect((await load(browser, '/a/doc/style.css', { Accept: '*/*' })).status).toBe(409)
+    // Another document's page shows no revision of this one.
+    expect((await load(browser, '/a/doc/style.css', resource(`${read}/a/other/`))).status).toBe(409)
+    await document('other', 'public')
+    expect((await load(browser, '/a/doc/style.css', resource(`${read}/a/other/`))).text).toBe('r3')
+
+    // Past every opening of the replaced revision, only an address older than the head still tells.
+    vi.setSystemTime(start + 2001 + openingMs)
+    expect((await load(browser, '/a/doc/style.css', resource())).text).toBe('r3')
+    expect((await load(browser, css(page), resource(page.url))).status).toBe(409)
+  })
+
+  it('serves a page to a browser that sends no metadata under its own decision', async () => {
+    await document('doc')
+    const { browser } = await reader('/a/doc/')
+    await release('doc', 3)
+    // A directory address without its slash and its target are two loads, hence two decisions.
     expect(await load(browser, '/a/doc/page', { Accept: 'text/html' })).toMatchObject({
       url: `${read}/a/doc/page/`,
       text: '<p>page r3</p>',
     })
     expect(await load(browser, '/a/doc/page')).toMatchObject({ status: 200, text: '<p>page r3</p>' })
-    expect(lookups()).toHaveLength(6)
+    expect(lookups()).toHaveLength(4)
   })
 
   it('refuses requests whose answer could serve a later navigation', async () => {
@@ -264,7 +327,8 @@ describe('a protected opening', () => {
     expect((await load(browser, css(page), resource(page.url))).status).toBe(200)
     await db.prepare('UPDATE sessions SET revoked_at = 1').run()
     expect((await load(browser, css(page), resource(page.url))).status).toBe(401)
-    expect(lookups()).toHaveLength(1)
+    // The document's page and the refusal while it was deleted.
+    expect(lookups()).toHaveLength(2)
   })
 
   it('reports an unavailable application without a fallback', async () => {
@@ -287,7 +351,7 @@ describe('a protected opening', () => {
 })
 
 describe('the reading room', () => {
-  it('decides once for the page and once for the frame and its document', async () => {
+  it('decides once for each page it loads, and the framed document finishes its own', async () => {
     await document('doc')
     const { browser, host } = await reader('/a/doc/')
     // The round trip names no document state, so it makes no lookup.
@@ -303,18 +367,19 @@ describe('the reading room', () => {
     const guest = await load(browser, '/_forge/guest/doc/', frame)
     expect(guest.text).toContain('data-revision="2"')
     const src = /<iframe[^>]* src="([^"]+)"/.exec(guest.text)?.[1] ?? ''
+    const framed = await load(browser, src, frame)
+    expect(framed).toMatchObject({ status: 200, text: '<p>r2</p>' })
     await release('doc', 3)
     application.answer = confirm()
-    const framed = await load(browser, src, frame)
-    expect(framed).toMatchObject({ url: src, status: 200, text: '<p>r2</p>' })
     expect((await load(browser, css(framed), resource(framed.url))).text).toBe('r2')
-    expect(lookups()).toHaveLength(2)
+    expect(lookups()).toHaveLength(3)
     expect((await load(browser, src, frame)).status).toBe(404)
     expect((await load(browser, '/_forge/guest/doc/', frame)).status).toBe(404)
     expect((await host.request(roomPage, { headers: navigation })).status).toBe(404)
     expect(await outcomes()).toEqual([
       ['manage.room', 'allowed'],
       ['read.room', 'allowed'],
+      ['read.open', 'allowed'],
       ['read.open', 'denied'],
       ['read.room', 'denied'],
       ['manage.room', 'denied'],
@@ -355,6 +420,23 @@ describe('retention of one revision', () => {
       await maintain(kept, Date.now())
       expect(await numbers(id)).toEqual(left)
     }
+  })
+
+  it('counts from the commit, not from the preparation of its batch', async () => {
+    const id = await document('doc')
+    // The Worker's clock as it was when a slow publication prepared its batch.
+    vi.setSystemTime(start - 3_600_000)
+    await publish(kept, await editor(), {
+      slug: 'doc',
+      mode: 'merge',
+      expectedRevision: 2,
+      files: [{ path: 'style.css', content: 'r3' }],
+    })
+    const createdAt = await db
+      .prepare('SELECT created_at AS at FROM revisions WHERE artefact_id = ? AND number = 3')
+      .bind(id)
+      .first<number>('at')
+    expect(createdAt).toBeGreaterThanOrEqual(start)
   })
 
   it('uses the same threshold in the publication batch', async () => {
