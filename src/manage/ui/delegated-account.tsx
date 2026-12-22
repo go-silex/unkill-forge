@@ -150,6 +150,7 @@ function ConnectionRow({ c, connection }: { c: UiContext; connection: OwnConnect
             {client?.domain ? labels.domain : labels.claimed}
           </Badge>
         </div>
+        <small class="forge-admin-meta">{labels.recorded}</small>
         <Fold label={labels.destination}>{target}</Fold>
         <Fold label={labels.connected}>{connected}</Fold>
         <Fold label={labels.ends}>{ends}</Fold>
@@ -179,7 +180,8 @@ function ConnectionRow({ c, connection }: { c: UiContext; connection: OwnConnect
 }
 
 // Listing and revoking make no lookup: a person can withdraw a connection while the application is
-// unavailable or refuses them. The page therefore shows no right.
+// unavailable or refuses them. The page therefore shows no right. Nor does it claim that a connection
+// still works: the session that a back-channel logout ends is sealed in the grant.
 const connectionsPage = sessionOperation(async (c, session, t) => {
   const { config } = c.env
   const runtime = sessionRuntime(c.env, session)
@@ -224,6 +226,7 @@ const connectionsPage = sessionOperation(async (c, session, t) => {
       {nextPage(connectionsPath, nextCursor, t('next'))}
       <section class="forge-panel-card" aria-labelledby="connections-how">
         <h2 id="connections-how">{labels.howTitle}</h2>
+        <p>{labels.delay}</p>
         <p>{labels.refresh}</p>
         <p>{labels.reconsent}</p>
         <p>{labels.signedOut}</p>

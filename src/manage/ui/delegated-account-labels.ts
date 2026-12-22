@@ -27,34 +27,37 @@ const en = {
   change: (application: string) =>
     `Your identity, groups, administration and External sharing are managed in ${application}. Contact its administrators; a change applies from your next action in Forge. Access to an artefact is managed in Forge, on that artefact’s page.`,
   connectionsLead:
-    'Clients you authorized in the browser. They act for you with your current rights, checked at each use. Revoking one changes none of your rights.',
+    'Authorizations you gave to clients in the browser. A client acts for you with your current rights, checked at each use. Revoking one changes none of your rights.',
   tokensHint: 'API tokens you copied into a client yourself are listed separately:',
-  noConnections: 'You have no connections. A new one can take about a minute to appear.',
+  noConnections: 'No recorded authorization to show.',
+  delay:
+    'A new authorization may not appear at once, and can be revoked here only once it does. If one is missing, reload this page later.',
   client: 'Client',
   destination: 'Destination',
-  connected: 'Connected',
-  ends: 'Ends by',
+  connected: 'Authorized',
+  ends: 'Ends at the latest',
+  recorded: 'Recorded authorization. It may already have ended.',
   unfinished: 'The client has not finished connecting',
   domain: 'Identified by its domain',
   claimed: 'Unverified name',
   revoke: 'Revoke connection',
   revokeTitle: (client: string) => `Revoke the connection of “${client}”?`,
   revokeBody:
-    'This client loses access on its next request. Your other connections, your API tokens and your rights do not change.',
+    'If this authorization still works, the client loses access on its next request. Your other connections, your API tokens and your rights do not change.',
   revoked: 'Connection revoked.',
   howTitle: 'Refresh, reconnect, replace',
   refresh:
     'Refresh: a client renews its access by itself. It stays the same connection, for seven days at most; then the client asks you to authorize it again.',
   reconsent:
-    'Reconnect: authorizing a client again adds a connection and leaves the earlier one active. Revoke the one you no longer use.',
+    'Reconnect: authorizing a client again adds a connection and does not end the earlier one. Revoke the one you no longer use.',
   signedOut:
-    'If your identity provider signs you out, connections made in that session stop working even if they are still listed.',
+    'Forge cannot tell here whether a listed authorization still works. If your identity provider signs you out, those given in that session stop working but can stay listed until their end date. You can revoke them all the same.',
   replacement:
     'An API token does not refresh. To replace one, create a new token, put it in the client, then revoke the old one. A token acts with your current rights and gives you none.',
   connectionsHint: 'Clients you authorized in the browser are listed separately:',
   consentLead: 'The client will act on your behalf with the rights the application gives you at each use.',
   consentNote:
-    'Only authorize applications you launched yourself. You can revoke this connection at any time under Your connections.',
+    'Only authorize applications you launched yourself. You can revoke this connection under Your connections once it appears there.',
   denied:
     'You do not have permission to do this. This is a refusal, not an outage: trying again will not change it. The application manages your rights; contact its administrators if you need this.',
 }
@@ -88,35 +91,38 @@ const fr: typeof en = {
   change: (application) =>
     `Votre identité, vos groupes, votre administration et le partage externe se gèrent dans ${application}. Contactez ses administrateurs ; un changement s’applique dès votre prochaine action dans Forge. L’accès à un artefact se gère dans Forge, sur la page de cet artefact.`,
   connectionsLead:
-    'Clients que vous avez autorisés dans le navigateur. Ils agissent pour vous avec vos droits du moment, vérifiés à chaque utilisation. En révoquer un ne change aucun de vos droits.',
+    'Autorisations que vous avez données à des clients dans le navigateur. Un client agit pour vous avec vos droits du moment, vérifiés à chaque utilisation. En révoquer une ne change aucun de vos droits.',
   tokensHint: 'Les jetons API que vous avez copiés vous-même dans un client sont listés à part :',
-  noConnections: 'Vous n’avez aucune connexion. Une nouvelle peut mettre environ une minute à apparaître.',
+  noConnections: 'Aucune autorisation enregistrée à afficher.',
+  delay:
+    'Une nouvelle autorisation peut ne pas apparaître tout de suite, et ne peut être révoquée ici qu’une fois affichée. S’il en manque une, rechargez cette page plus tard.',
   client: 'Client',
   destination: 'Destination',
-  connected: 'Connecté le',
+  connected: 'Autorisé',
   ends: 'Fin au plus tard',
+  recorded: 'Autorisation enregistrée. Elle a peut-être déjà pris fin.',
   unfinished: 'Le client n’a pas terminé sa connexion',
   domain: 'Identifié par son domaine',
   claimed: 'Nom non vérifié',
   revoke: 'Révoquer la connexion',
   revokeTitle: (client) => `Révoquer la connexion de « ${client} » ?`,
   revokeBody:
-    'Ce client perd l’accès dès sa prochaine requête. Vos autres connexions, vos jetons API et vos droits ne changent pas.',
+    'Si cette autorisation fonctionne encore, le client perd l’accès dès sa prochaine requête. Vos autres connexions, vos jetons API et vos droits ne changent pas.',
   revoked: 'Connexion révoquée.',
   howTitle: 'Renouveler, reconnecter, remplacer',
   refresh:
     'Renouvellement : un client renouvelle lui-même son accès. La connexion reste la même, pendant sept jours au plus ; le client vous demande ensuite de l’autoriser à nouveau.',
   reconsent:
-    'Reconnexion : autoriser à nouveau un client ajoute une connexion et laisse la précédente active. Révoquez celle que vous n’utilisez plus.',
+    'Reconnexion : autoriser à nouveau un client ajoute une connexion et ne met pas fin à la précédente. Révoquez celle que vous n’utilisez plus.',
   signedOut:
-    'Si votre fournisseur d’identité vous déconnecte, les connexions créées dans cette session cessent de fonctionner même si elles restent listées.',
+    'Forge ne peut pas savoir ici si une autorisation listée fonctionne encore. Si votre fournisseur d’identité vous déconnecte, celles données dans cette session cessent de fonctionner mais peuvent rester listées jusqu’à leur date de fin. Vous pouvez tout de même les révoquer.',
   replacement:
     'Un jeton API ne se renouvelle pas. Pour en remplacer un, créez un nouveau jeton, placez-le dans le client, puis révoquez l’ancien. Un jeton agit avec vos droits du moment et ne vous en donne aucun.',
   connectionsHint: 'Les clients que vous avez autorisés dans le navigateur sont listés à part :',
   consentLead:
     'Le client agira en votre nom avec les droits que l’application vous donne à chaque utilisation.',
   consentNote:
-    'N’autorisez que les applications que vous avez lancées vous-même. Vous pouvez révoquer cette connexion à tout moment dans Vos connexions.',
+    'N’autorisez que les applications que vous avez lancées vous-même. Vous pouvez révoquer cette connexion dans Vos connexions une fois qu’elle y apparaît.',
   denied:
     'Vous n’avez pas l’autorisation d’effectuer cette action. C’est un refus, pas une panne : réessayer n’y changera rien. L’application gère vos droits ; contactez ses administrateurs si vous en avez besoin.',
 }

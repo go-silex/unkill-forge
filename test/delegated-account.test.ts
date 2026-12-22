@@ -162,7 +162,7 @@ describe('delegated own connections', () => {
 
     // Someone else's connection is not found, and stays.
     const other = await signedIn('other', 'user-other')
-    expect(await (await visit(other, '/connections')).text()).toContain('You have no connections.')
+    expect(await (await visit(other, '/connections')).text()).toContain('No recorded authorization')
     expect((await post(other, '/connections', { action: 'revoke', id: chosen })).status).toBe(303)
     expect(await db.prepare('SELECT count(*) AS n FROM oauth_grant_revocations').first('n')).toBe(0)
     const holder = await db
@@ -206,6 +206,41 @@ describe('delegated own connections', () => {
     warn.mockRestore()
     expect(await uses(held.access_token)).toBe(401)
     expect(await (await visit(session(person), '/connections')).text()).not.toContain(`value="${id}"`)
+  })
+
+  it('never presents a connection as working after a sign-out, and still revokes it', async () => {
+    const idp = mockProvider()
+    const connection = await authorize(send, await idp.signedIn(send, 'connected-person'), false)
+    const held = await tokens(await connection.exchange())
+    const id = grantId(connection.code)
+    expect((await idp.backchannel(send, 'sign-out', { sub: 'connected-person' })).status).toBe(200)
+    const person = session(await idp.signedIn(send, 'connected-person'))
+    expect(await uses(held.access_token)).toBe(401)
+    application.calls = []
+    application.answer = () => 'fail'
+    for (const [target, recorded, delay] of [
+      [runtime, 'Recorded authorization. It may already have ended.', 'may not appear at once'],
+      [french, 'Autorisation enregistrée. Elle a peut-être déjà pris fin.', 'peut ne pas apparaître'],
+    ] as const) {
+      const html = await (await visit(person, '/connections', {}, target)).text()
+      const row = html.slice(html.indexOf('<tbody>'), html.indexOf('</tbody>'))
+      expect(row).toContain(`value="${id}"`)
+      expect(row).toContain(recorded)
+      expect(html).toContain(delay)
+    }
+    expect((await post(person, '/connections', { action: 'revoke', id })).status).toBe(303)
+    expect(await (await visit(person, '/connections')).text()).not.toContain(`value="${id}"`)
+    expect(application.calls).toEqual([])
+  })
+
+  it('no longer lists a connection that its client revoked', async () => {
+    const person = await mockProvider().signedIn(send, 'connected-person')
+    const connection = await authorize(send, person, false)
+    const held = await tokens(await connection.exchange())
+    const listed = async () => (await visit(session(person), '/connections')).text()
+    expect(await listed()).toContain(`value="${grantId(connection.code)}"`)
+    expect((await connection.revoke(held.refresh_token)).status).toBe(200)
+    expect(await listed()).not.toContain(`value="${grantId(connection.code)}"`)
   })
 
   it('reports no revocation when the database cannot record it', async () => {

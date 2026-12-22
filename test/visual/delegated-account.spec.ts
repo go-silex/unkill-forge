@@ -38,6 +38,9 @@ test('a scoped administrator reads their rights, then revokes one connection wit
   await expect(rows).toHaveCount(2)
   await expect(page.locator('.forge-account__role')).toHaveCount(0)
   await noOverflow(page)
+  await expect(rows.first()).toContainText(
+    french ? 'Elle a peut-être déjà pris fin.' : 'It may already have ended.',
+  )
   await shot('connections')
   await focused(rows.first().getByRole('button').first(), page)
   await page.keyboard.press('Enter')

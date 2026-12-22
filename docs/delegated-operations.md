@@ -300,8 +300,10 @@ admission and claimed affiliation it receives.
 - **Own connections** (`/connections`): one line per OAuth consent. Listing and revoking make no lookup,
   like tokens. A revocation is recorded in D1 first, which alone ends the connection; if that fails,
   nothing is reported as revoked. Refresh keeps the connection, for seven days at most. A new consent
-  adds a connection and never replaces one. A connection that a back-channel logout ended can stay
-  listed until it expires; it no longer works.
+  adds a connection and never replaces one. Each line is a recorded authorization with its latest end
+  date, not a working state: one that a back-channel logout ended is refused at once but can stay listed
+  until that date, because the listing cannot read the session sealed in the grant. A new authorization
+  can be missing until KV shows it, and can be revoked here only from then on.
 - **Own API tokens** (`/tokens`): listing and revoking make no lookup, so a person can withdraw a
   credential while the application is unavailable or refuses them. A new token is an operation, for an
   internal person; the response shows it once, because no stored notice carries a secret.
