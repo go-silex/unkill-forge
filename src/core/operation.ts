@@ -22,6 +22,7 @@ import {
   lookupContextualOperation,
   lookupOperation,
   type Provider,
+  type RecipientQuery,
 } from './provider-client'
 
 // The trusted caller of one protected operation, as Forge's authentication accepted it. Standalone
@@ -33,9 +34,15 @@ export type OperationCaller = {
   member?: Member
   live?: () => boolean | Promise<boolean>
 }
-// What every document decision of the operation sees. `groups` is the operation's single group
-// query and `operationId` the ID of its lookup, both available only after a delegated confirmation.
-export type OperationContext = { actor: Actor; groups: GroupQuery | null; operationId?: string }
+// What every document decision of the operation sees. After a delegated confirmation only: `groups`
+// and `recipients`, of which one operation uses at most one, once, and `operationId`, the ID of its
+// lookup.
+export type OperationContext = {
+  actor: Actor
+  groups: GroupQuery | null
+  recipients?: RecipientQuery
+  operationId?: string
+}
 // `failed`: the operation ended after its decision for another reason, such as invalid input.
 type Outcome = 'allowed' | 'denied' | 'unavailable' | 'failed'
 // What the application said about the identity, whatever the facts then decide.
@@ -132,12 +139,16 @@ export async function runOperation<T>(
     const { bound, lookup, operationId, stillValid } = confirmed
     const actor = await projectDelegatedActor(runtime.env.DB, bound, lookup)
     if (!actor) throw new ArtefactError('forbidden', noAccess)
-    const query = lookup.groups
+    const { groups: query, recipients: people } = lookup
     const groups: GroupQuery = {
       describe: async (refs) => stillValid(await query.describe(refs)),
       search: async (text, cursor) => stillValid(await query.search(text, cursor)),
     }
-    return run({ actor, groups, operationId })
+    const recipients: RecipientQuery = {
+      search: async (text, cursor) => stillValid(await people.search(text, cursor)),
+      confirm: async (subject) => stillValid(await people.confirm(subject)),
+    }
+    return run({ actor, groups, recipients, operationId })
   })
 }
 

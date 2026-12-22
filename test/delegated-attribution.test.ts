@@ -2,9 +2,10 @@ import { env } from 'cloudflare:test'
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose'
 import { describe, expect, it } from 'vitest'
 import { actorQuery, type Confirmation, confirmActor } from '../src/core/actor-confirmation'
-import { createOwnToken, revokeOwnToken, useApiToken } from '../src/core/admin'
+import { useApiToken } from '../src/core/admin'
 import { attribution } from '../src/core/attribution'
 import { auditAttribution, type BoundActor, verifyServiceToken } from '../src/core/delegated-identity'
+import { createOwnToken, revokeOwnToken } from '../src/core/own-tokens'
 import { setupStorage } from './http'
 
 setupStorage()

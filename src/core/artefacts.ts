@@ -16,13 +16,12 @@ import {
   findFile,
   guardedActor,
   head,
-  liveAdminSql,
   liveHead,
   noDocument,
   normaliseTags,
   tooLarge,
 } from './artefact-head'
-import { refusedChange } from './audit'
+import { auditGuarded, refusedChange } from './audit'
 import { blobText, contentType, MAX_TEXT_BYTES, storeBlobs } from './blobs'
 import {
   ExternalSharingError,
@@ -30,7 +29,6 @@ import {
   refusedOpening,
   requireExternalOpening,
 } from './external-sharing'
-import { auditChange, type Member } from './index'
 import { trimLookahead } from './pagination'
 import { redirectPrefix } from './read-path'
 import { commitRevision, revisionCommitConflict } from './revision-commit'
@@ -462,28 +460,29 @@ export const deletedRetentionMs = 30 * 24 * 60 * 60 * 1_000
 
 export async function listDeletedArtefacts(
   { env: { DB: db } }: Runtime,
-  member: Member,
+  actor: Actor,
   after = '',
   now = Date.now(),
 ) {
-  requireMember(member, 'admin')
+  requireMember(actor, 'admin')
+  const guarded = guardedActor(actor, 'a', 3)
   const { results: artefacts } = await db
     .prepare(
       `SELECT a.id, a.slug, a.title, a.deleted_at AS deletedAt,
       p.artefact_id IS NOT NULL AS purging, p.artefact_id IS NULL AND a.deleted_at > ?2 AS restorable
     FROM artefacts a LEFT JOIN artefact_purges p ON p.artefact_id = a.id
     WHERE a.deleted_at IS NOT NULL AND a.slug > ?1 AND `.concat(
-        liveAdminSql('?3'),
+        guarded.admin,
         `
     UNION ALL
     SELECT p.artefact_id, p.slug, NULL, NULL, 1, 0 FROM artefact_purges p
     WHERE p.slug > ?1 AND NOT EXISTS (SELECT 1 FROM artefacts WHERE id = p.artefact_id)
       AND `,
-        liveAdminSql('?3'),
+        guarded.admin,
         ' ORDER BY slug LIMIT 51',
       ),
     )
-    .bind(after, now - deletedRetentionMs, member.id)
+    .bind(after, now - deletedRetentionMs, ...guarded.values)
     .all<{
       id: string
       slug: string
@@ -501,38 +500,40 @@ export async function listDeletedArtefacts(
 
 export async function restoreDeletedArtefact(
   { env: { DB: db }, config }: Runtime,
-  member: Member,
+  actor: Actor,
   slug: string,
   expectedId?: string,
 ) {
-  requireMember(member, 'admin')
+  requireMember(actor, 'admin')
   checkSlug(slug)
-  const artefact = await head(db, slug, member)
+  const artefact = await head(db, slug, actor)
   if (!artefact || artefact.deletedAt === null)
     throw new ArtefactError('not_found', 'Deleted artefact not found')
   checkArtefactId(artefact, expectedId)
   const now = Date.now()
   // After the restore and its entry, against the routes it resumes.
-  const opening = externalOpeningGuard(db, config, member, artefact.id, { restore: true })
-  const [restored] = await db
+  const opening = externalOpeningGuard(db, config, actor, artefact.id, { restore: true })
+  const guarded = guardedActor(actor, 'a', 6)
+  await db
     .batch([
+      ...guarded.first,
       db
         .prepare(
           `UPDATE artefacts SET deleted_at = NULL, updated_at = MAX(?1, updated_at)
         WHERE id = ?2 AND deleted_at = ?3 AND deleted_at > ?4 AND slug = ?5 AND `.concat(
-            liveAdminSql('?6'),
+            guarded.admin,
             `
         AND NOT EXISTS (SELECT 1 FROM artefact_purges WHERE artefact_id = ?2)`,
           ),
         )
-        .bind(now, artefact.id, artefact.deletedAt, now - deletedRetentionMs, slug, member.id),
-      auditChange(db, now, member.id, 'artefact.restore_deleted', {}, artefact.id),
+        .bind(now, artefact.id, artefact.deletedAt, now - deletedRetentionMs, slug, ...guarded.values),
+      auditGuarded(db, now, actor.id, 'artefact.restore_deleted', {}, artefact.id),
       ...(opening ? [opening] : []),
     ])
     .catch((error: unknown) => {
+      if (refusedChange(error)) throw new ArtefactError('conflict', 'The artefact is no longer restorable')
       throw refusedOpening(error) ? new ExternalSharingError() : error
     })
-  if (restored.meta.changes !== 1) throw new ArtefactError('conflict', 'The artefact is no longer restorable')
   return {}
 }
 

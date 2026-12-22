@@ -31,10 +31,14 @@ const navGroups = [
   ],
 ] as const
 
+// Local administration that the application owns instead in delegated mode.
+const localOnly = new Set<string>(['members', 'bots', 'owners'])
+
 export function ManageShell({
   config,
   title,
   member,
+  unconfirmed,
   path,
   pendingMembers,
   hasManagedGroups,
@@ -46,6 +50,8 @@ export function ManageShell({
   config: Config
   title: string
   member: Member
+  // Delegated, the page confirmed no rights: the shell names none.
+  unconfirmed: boolean
   path: string
   pendingMembers: boolean
   hasManagedGroups: boolean
@@ -65,7 +71,8 @@ export function ManageShell({
                 (minimum === 'internal' && member.affiliation === 'internal') ||
                 (minimum === 'group-access' && (member.affiliation === 'internal' || hasManagedGroups)) ||
                 (minimum === 'admin' && member.role === 'admin')) &&
-              (label !== 'short' || config.shortOrigin),
+              (label !== 'short' || config.shortOrigin) &&
+              (config.authority.mode !== 'delegated' || !localOnly.has(label)),
           )
           return (
             visible.length > 0 && (
@@ -123,14 +130,26 @@ export function ManageShell({
                 <summary class="forge-menu forge-button">{t.menu}</summary>
                 <div class="forge-drawer__panel">
                   {navigation}
-                  <AccountMenu config={config} member={member} path={path} place="drawer" />
+                  <AccountMenu
+                    config={config}
+                    member={member}
+                    unconfirmed={unconfirmed}
+                    path={path}
+                    place="drawer"
+                  />
                 </div>
               </details>
             </div>
             {!topbar && (
               <div class="forge-tray__sections">
                 {navigation}
-                <AccountMenu config={config} member={member} path={path} place="tray" />
+                <AccountMenu
+                  config={config}
+                  member={member}
+                  unconfirmed={unconfirmed}
+                  path={path}
+                  place="tray"
+                />
               </div>
             )}
           </header>

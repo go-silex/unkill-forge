@@ -197,6 +197,49 @@ export function describedGroups(
   return groups.every((group) => group !== undefined) ? { outcome: 'described', groups } : unavailable
 }
 
+// The third query (ADR-0002 §3): people who may receive a document's ownership. The application alone
+// decides that another person is an active internal human whom the actor may discover.
+const recipientPage = z.object({
+  recipients: z.array(z.strictObject({ subject: reference, label: z.string().min(1) })),
+  next_cursor: reference.nullable(),
+})
+const recipientVerdict = z.object({
+  recipient: z.strictObject({ subject: reference, eligible: z.boolean() }),
+})
+
+export type RecipientPage =
+  | { outcome: 'found'; recipients: z.output<typeof recipientPage>['recipients']; next: string | null }
+  | Mismatch
+  | Unavailable
+export type RecipientVerdict = { outcome: 'answered'; eligible: boolean } | Mismatch | Unavailable
+
+export function foundRecipients(query: ActorQuery, limit: number, answer: ProviderAnswer): RecipientPage {
+  const correlated = correlate(query, answer)
+  if ('outcome' in correlated) return correlated
+  const body = recipientPage.safeParse(correlated.body)
+  if (!body.success) return unavailable
+  const { recipients, next_cursor } = body.data
+  if (
+    recipients.length > limit ||
+    new Set(recipients.map(({ subject }) => subject)).size !== recipients.length
+  )
+    return unavailable
+  return { outcome: 'found', recipients, next: next_cursor }
+}
+
+// A verdict about any other person than the one asked about confirms nothing.
+export function confirmedRecipient(
+  query: ActorQuery,
+  subject: string,
+  answer: ProviderAnswer,
+): RecipientVerdict {
+  const correlated = correlate(query, answer)
+  if ('outcome' in correlated) return correlated
+  const body = recipientVerdict.safeParse(correlated.body)
+  if (!body.success || body.data.recipient.subject !== subject) return unavailable
+  return { outcome: 'answered', eligible: body.data.recipient.eligible }
+}
+
 // A search lists discoverable groups only: one hidden entry makes the page unavailable.
 export function foundGroups(query: ActorQuery, limit: number, answer: ProviderAnswer): SearchPage {
   const correlated = correlate(query, answer)

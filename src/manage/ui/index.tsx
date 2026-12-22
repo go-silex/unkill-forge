@@ -420,7 +420,7 @@ app.post(membersPath, async (c) => {
   const { data } = form
   const now = Date.now()
   if (data.action === 'create-invite') {
-    const token = await createInvite(db, actor, data.role, data.affiliation, now, groupIds.data)
+    const token = await createInvite(c.env, actor, data.role, data.affiliation, now, groupIds.data)
     if (!token) return flash(c, session, membersPath, text.inviteNotAllowed)
     const url = `${config.manageOrigin}/invite/${token}`
     return flash(c, session, membersPath, text.inviteCreated, { secret: url, recorded: true })
@@ -434,9 +434,9 @@ app.post(membersPath, async (c) => {
   }
   const changed =
     data.action === 'revoke-invite'
-      ? await revokeInvite(db, actor, data.id, now)
+      ? await revokeInvite(c.env, actor, data.id, now)
       : await changeMember(
-          db,
+          c.env,
           actor,
           data.id,
           data.action,
@@ -719,7 +719,7 @@ app.post(botsPath, async (c) => {
   const after = idSchema.safeParse(c.req.query('after')).data
   const now = Date.now()
   if (data.action === 'token') {
-    const issued = await createApiToken(db, session, data.id, data.name, now, {
+    const issued = await createApiToken(c.env, session, data.id, data.name, now, {
       role: data.role,
       generation: data.generation,
     })
@@ -735,17 +735,17 @@ app.post(botsPath, async (c) => {
       : flash(c, session, path, text.credentialNotAllowed)
   }
   if (data.action === 'create') {
-    const created = await createBot(db, actor, data.name, now)
+    const created = await createBot(c.env, actor, data.name, now)
     return flash(c, session, botsPath, created ? text.botCreated : text.botNotAllowed, { recorded: created })
   }
   if (data.action === 'role') {
-    const changed = await changeBotRole(db, session, data.id, data.role, now)
+    const changed = await changeBotRole(c.env, session, data.id, data.role, now)
     const path = withQuery(botsPath, { after, bot: data.id })
     return flash(c, session, path, changed ? robots.roleDone : robots.roleNotAllowed, { recorded: changed })
   }
   if (data.action !== 'revoke') {
     const changed = await changeBot(
-      db,
+      c.env,
       session,
       data.id,
       data.action,
@@ -755,7 +755,7 @@ app.post(botsPath, async (c) => {
     const path = withQuery(botsPath, { after, bot: data.id })
     return flash(c, session, path, changed ? robots[data.action] : text.botNotAllowed, { recorded: changed })
   }
-  const revoked = await revokeApiToken(db, actor, data.id, now)
+  const revoked = await revokeApiToken(c.env, actor, data.id, now)
   const bot = idSchema.safeParse(c.req.query('bot')).data
   const tokenAfter = idSchema.safeParse(c.req.query('tokenAfter')).data
   const path = withQuery(botsPath, { after, bot, tokenAfter })

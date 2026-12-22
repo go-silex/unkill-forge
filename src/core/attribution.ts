@@ -17,7 +17,16 @@ export async function attribution(
   confirmation: Confirmation | ContextualConfirmation,
 ): Promise<{ memberId: string; ensure: D1PreparedStatement } | null> {
   if (confirmation.outcome !== 'confirmed') return null
-  const { kind, subject } = actor.kind === 'agent' ? actor.represents : actor
+  return attributionReference(db, instance, actor.kind === 'agent' ? actor.represents : actor)
+}
+
+// The reference of a human or service that the application confirmed in this operation: the acting
+// identity, or the recipient of an ownership transfer.
+export async function attributionReference(
+  db: D1Database,
+  instance: string,
+  { kind, subject }: { kind: 'human' | 'service'; subject: string },
+): Promise<{ memberId: string; ensure: D1PreparedStatement }> {
   const memberId = `delegated:${await hashSecret(JSON.stringify(['forge-attribution', instance, kind, subject]))}`
   // The conflict target is the reference key alone: an ID already taken by any other row aborts
   // the batch instead of attributing the write to that row.

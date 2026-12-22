@@ -8,7 +8,7 @@ import {
   listDeletedArtefacts,
   publish,
 } from '../src/core/artefacts'
-import { purgeArtefact } from '../src/core/purge'
+import { purgeArtefact, resumeArtefactPurge } from '../src/core/purge'
 import { createGroup } from './groups-helpers'
 import {
   admin,
@@ -143,4 +143,35 @@ it('refuses cached deleted restore and purge forms on a deleted replacement', as
   })
   await expectConflict(owner, deleted, { action: 'purge', id, slug: formValue(purge, 'slug') })
   expect(await listDeletedArtefacts(core, member)).toEqual(replacement)
+})
+
+it('purges only under the slug a caller names, whether the purge is absent, underway or finished', async () => {
+  const { member, core } = await fixture()
+  const { DB: db } = core.env
+  await publish(core, member, edition('Purged document'))
+  const id = await db.prepare('SELECT id FROM artefacts WHERE slug = ?').bind(slug).first<string>('id')
+  if (!id) throw new Error('Expected a document')
+  const conflict = { code: 'conflict' }
+  const written = () =>
+    db.prepare("SELECT count(*) AS n FROM audit_log WHERE action LIKE 'artefact.purge%'").first('n')
+
+  // Live, then deleted under another slug.
+  await expect(purgeArtefact(core, member, id, slug)).rejects.toMatchObject(conflict)
+  await deleteArtefact(core, member, slug)
+  await expect(purgeArtefact(core, member, id, 'former')).rejects.toMatchObject(conflict)
+  expect(await db.prepare('SELECT 1 FROM artefact_purges').first()).toBeNull()
+
+  // Underway, before and after the document's removal.
+  await db.prepare('INSERT INTO artefact_purges (slug, artefact_id) VALUES (?, ?)').bind(slug, id).run()
+  await expect(purgeArtefact(core, member, id, 'former')).rejects.toMatchObject(conflict)
+  expect(await db.prepare('SELECT 1 FROM artefacts WHERE id = ?').bind(id).first()).not.toBeNull()
+  expect(await written()).toBe(0)
+  expect(await purgeArtefact(core, member, id, slug)).toEqual({ done: true })
+  await db.prepare('INSERT INTO artefact_purges (slug, artefact_id) VALUES (?, ?)').bind(slug, id).run()
+  await expect(purgeArtefact(core, member, id, 'former')).rejects.toMatchObject(conflict)
+  expect(await resumeArtefactPurge(core, id)).toEqual({ done: true })
+
+  // Finished: a named slug no longer matches anything; the ID alone reports the end.
+  await expect(purgeArtefact(core, member, id, slug)).rejects.toMatchObject(conflict)
+  expect(await purgeArtefact(core, member, id)).toEqual({ done: true })
 })

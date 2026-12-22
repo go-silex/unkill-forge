@@ -10,6 +10,7 @@ import {
   type Role,
   randomSecret,
 } from './index'
+import { type LocalRuntime, localAdministration } from './local-authority'
 import { applyMemberChange, type MemberChange } from './member-change'
 import { effectiveHumanAdminSession } from './member-credentials'
 import { adminCountLimit, adminPageSize, trimLookahead } from './pagination'
@@ -18,7 +19,7 @@ export function isAdmin(member: Member): boolean {
   return member.status === 'active' && member.role === 'admin' && member.affiliation === 'internal'
 }
 
-async function uiActor(db: D1Database, actor: string, minimum: MemberRequirement): Promise<Member> {
+export async function uiActor(db: D1Database, actor: string, minimum: MemberRequirement): Promise<Member> {
   const member = await activeMember(db, actor)
   if (!member) throw new ArtefactError('forbidden', 'An active member is required')
   requireMember(member, minimum)
@@ -73,7 +74,7 @@ export async function hasPendingMembers(db: D1Database): Promise<boolean> {
 }
 
 export async function changeMember(
-  db: D1Database,
+  runtime: LocalRuntime,
   actor: string,
   id: string,
   action: MemberChange,
@@ -84,10 +85,27 @@ export async function changeMember(
   githubProviders?: readonly string[],
 ): Promise<boolean> {
   const source = { kind: 'human' as const, actor }
-  return applyMemberChange(db, source, id, action, now, 'human', expected, role, affiliation, githubProviders)
+  return applyMemberChange(
+    runtime,
+    source,
+    id,
+    action,
+    now,
+    'human',
+    expected,
+    role,
+    affiliation,
+    githubProviders,
+  )
 }
 
-export async function createBot(db: D1Database, actor: string, name: string, now: number): Promise<boolean> {
+export async function createBot(
+  runtime: LocalRuntime,
+  actor: string,
+  name: string,
+  now: number,
+): Promise<boolean> {
+  const db = localAdministration(runtime)
   const id = crypto.randomUUID()
   const [result] = await db.batch([
     db
@@ -128,7 +146,7 @@ type TokenSummary = {
   revokedAt: number | null
   lastUsedAt: number | null
 }
-async function tokenPage(db: D1Database, memberId: string, after: string, limit: number) {
+export async function tokenPage(db: D1Database, memberId: string, after: string, limit: number) {
   const { results } = await db
     .prepare(`SELECT id, name, prefix, created_at AS createdAt, revoked_at AS revokedAt, last_used_at AS lastUsedAt
       FROM api_tokens WHERE member_id = ? AND id > ? ORDER BY id LIMIT ?`)
@@ -147,24 +165,24 @@ export type BotDetails = {
 }
 
 export async function changeBotRole(
-  db: D1Database,
+  runtime: LocalRuntime,
   actor: BrowserSession,
   id: string,
   role: Role,
   now: number,
 ): Promise<boolean> {
-  return applyMemberChange(db, { kind: 'bot', session: actor }, id, 'role', now, 'bot', 'active', role)
+  return applyMemberChange(runtime, { kind: 'bot', session: actor }, id, 'role', now, 'bot', 'active', role)
 }
 
 export async function changeBot(
-  db: D1Database,
+  runtime: LocalRuntime,
   actor: BrowserSession,
   id: string,
   action: 'remove' | 'reinstate',
   now: number,
   expected?: 'active',
 ) {
-  return applyMemberChange(db, { kind: 'bot', session: actor }, id, action, now, 'bot', expected)
+  return applyMemberChange(runtime, { kind: 'bot', session: actor }, id, action, now, 'bot', expected)
 }
 
 export async function getBotDetails(
@@ -184,54 +202,30 @@ export async function getBotDetails(
   return { bot, tokens, nextCursor: trimLookahead(tokens, adminPageSize)?.id }
 }
 
-export async function listOwnTokens(db: D1Database, actor: string, after = '') {
-  await uiActor(db, actor, 'internal')
-  const tokens = await tokenPage(db, actor, after, 51)
-  return { tokens, nextCursor: trimLookahead(tokens, 50)?.id }
-}
-
-type CredentialIssuer = { id: string; generation: number }
+// Fixed fragments and parameter slots only; every value is bound.
+const botCredentialSql = `INSERT INTO api_tokens (id, member_id, name, prefix, token_hash, created_at)
+  SELECT ?1, target.id, ?2, ?3, ?4, ?5 FROM members target JOIN members actor ON actor.id = ?6
+  WHERE target.id = ?7 AND target.status = 'active' AND target.affiliation = 'internal'
+  AND target.kind = 'bot' AND target.generation = ?9
+  AND CASE WHEN target.role = 'admin' THEN 'admin' ELSE 'member' END = ?10 AND (`.concat(
+  effectiveHumanAdminSession('?8', '?11'),
+  ') RETURNING (SELECT name FROM members WHERE id = ?7) AS ownerName',
+)
 
 export async function createApiToken(
-  db: D1Database,
-  actor: BrowserSession,
+  runtime: LocalRuntime,
+  { member: actor, generation, idHash }: BrowserSession,
   memberId: string,
   name: string,
   now: number,
   expected: { role: Role; generation: number },
 ): Promise<{ token: string; ownerName: string } | null> {
-  const issuer = { id: actor.member.id, generation: actor.generation }
-  const issued = await createToken(db, issuer, memberId, name, now, false, expected, actor.idHash)
-  return issued?.ownerName != null ? { token: issued.token, ownerName: issued.ownerName } : null
-}
-
-export async function createOwnToken(db: D1Database, actor: CredentialIssuer, name: string, now: number) {
-  return (await createToken(db, actor, actor.id, name, now, true))?.token ?? null
-}
-
-async function createToken(
-  db: D1Database,
-  actor: CredentialIssuer,
-  memberId: string,
-  name: string,
-  now: number,
-  own: boolean,
-  expected?: { role: Role; generation: number },
-  sessionHash?: string,
-) {
+  const db = localAdministration(runtime)
   const token = `fgt_${randomSecret()}`
   const id = crypto.randomUUID()
-  const [result] = await db.batch<{ ownerName: string | null }>([
+  const [result] = await db.batch<{ ownerName: string }>([
     db
-      .prepare(`INSERT INTO api_tokens (id, member_id, name, prefix, token_hash, created_at)
-      SELECT ?1, target.id, ?2, ?3, ?4, ?5 FROM members target JOIN members actor ON actor.id = ?6
-      WHERE target.id = ?7 AND target.status = 'active' AND actor.status = 'active'
-      AND target.affiliation = 'internal' AND actor.affiliation = 'internal'
-      AND actor.generation = ?9
-      AND (?8 = 1 AND target.id = actor.id OR ?8 = 0 AND target.kind = 'bot'
-        AND (${effectiveHumanAdminSession('?9', '?12')}) AND target.generation = ?10
-        AND CASE WHEN target.role = 'admin' THEN 'admin' ELSE 'member' END = ?11)
-      RETURNING CASE WHEN ?8 = 0 THEN (SELECT name FROM members WHERE id = ?7) END AS ownerName`)
+      .prepare(botCredentialSql)
       .bind(
         id,
         name,
@@ -240,11 +234,10 @@ async function createToken(
         now,
         actor.id,
         memberId,
-        Number(own),
-        actor.generation,
-        expected?.generation ?? null,
-        expected?.role ?? null,
-        sessionHash ?? null,
+        generation,
+        expected.generation,
+        expected.role,
+        idHash,
       ),
     auditChange(db, now, actor.id, 'token.create', { id, memberId }),
   ])
@@ -253,32 +246,23 @@ async function createToken(
 }
 
 export async function revokeApiToken(
-  db: D1Database,
+  runtime: LocalRuntime,
   actor: string,
   id: string,
   now: number,
 ): Promise<boolean> {
-  return revokeToken(db, actor, id, now, false)
-}
-
-export async function revokeOwnToken(db: D1Database, actor: string, id: string, now: number) {
-  return revokeToken(db, actor, id, now, true)
-}
-
-async function revokeToken(db: D1Database, actor: string, id: string, now: number, own: boolean) {
+  const db = localAdministration(runtime)
   const [result] = await db.batch([
     db
       .prepare(`UPDATE api_tokens SET revoked_at = ?1 WHERE id = ?2 AND revoked_at IS NULL
       AND EXISTS (SELECT 1 FROM members actor JOIN members target ON target.id = api_tokens.member_id
         WHERE actor.id = ?3 AND actor.status = 'active' AND actor.affiliation = 'internal'
-        AND target.affiliation = 'internal'
-        AND (?4 = 1 AND target.id = actor.id OR ?4 = 0 AND target.kind = 'bot' AND actor.role = 'admin'))`)
-      .bind(now, id, actor, Number(own)),
+        AND actor.role = 'admin' AND target.affiliation = 'internal' AND target.kind = 'bot')`)
+      .bind(now, id, actor),
     auditChange(db, now, actor, 'token.revoke', { id }),
   ])
   return result.meta.changes === 1
 }
-
 const tokenUse = 'UPDATE api_tokens SET last_used_at = ? WHERE token_hash = ? AND revoked_at IS NULL'
 const tokenHolder =
   " AND member_id IN (SELECT id FROM members WHERE status = 'active' AND affiliation = 'internal')"

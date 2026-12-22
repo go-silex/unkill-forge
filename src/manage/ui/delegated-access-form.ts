@@ -3,14 +3,14 @@ import { artefactAccessValues, internalAccessValues } from '../../core/artefact-
 import { maxGroupGrants } from '../../core/artefact-grants'
 
 // The wire format of the delegated access form (#354). References are opaque text: JSON keeps every
-// character, including line breaks that a form submission rewrites.
+// character, including line breaks that a form submission rewrites. The ownership form shares it.
 export const grantField = 'grant'
 const maxRows = maxGroupGrants + 1
 const removal = 'remove'
 export const reference = z.string().min(1).max(256)
 // Every grant and one new group must fit: a UTF-16 unit takes at most nine bytes once encoded.
 export const accessFormLimit = maxRows * (256 * 9 + 64) + 1024
-const decoded = z.string().transform((value, context): unknown => {
+export const decoded = z.string().transform((value, context): unknown => {
   try {
     return JSON.parse(value)
   } catch {
