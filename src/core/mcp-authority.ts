@@ -1,5 +1,6 @@
 import type { Runtime } from '../config'
 import { ArtefactError } from './artefact-error'
+import { arrivalId, noDocument } from './artefact-head'
 import type { BrowserSession, Grant } from './index'
 import { grantBindings, grantCredentialSource, liveGrantSource } from './oauth-grants'
 
@@ -7,6 +8,7 @@ type TokenAuthority = { memberId: string; generation: number; tokenId: string }
 type McpAuthority = TokenAuthority | (Grant & { grantId: string })
 
 const denied = 'forge_mcp_credential_revoked'
+const replaced = 'forge_document_replaced'
 
 export class McpCredentialRevoked extends ArtefactError {
   constructor() {
@@ -51,7 +53,40 @@ function unsupported(): never {
 }
 
 export function mcpDatabase(db: D1Database, authority: McpAuthority, delegated = false): D1Database {
-  return credentialDatabase(db, guard(db, authority, delegated))
+  return guardedDatabase(db, guard(db, authority, delegated), denied, () => new McpCredentialRevoked())
+}
+
+// The runtime of a delegated operation that names its document by slug alone, made before its lookup:
+// every statement refuses once the slug names a document other than the one it named on arrival. The
+// operation itself runs on it, so its actor's statements belong to the same database.
+// Standalone has no lookup to outlast.
+export async function documentRuntime(runtime: Runtime, slug: string): Promise<Runtime> {
+  if (runtime.config.authority.mode !== 'delegated') return runtime
+  return pinnedRuntime(runtime, slug, await arrivalId(runtime.env.DB, slug))
+}
+
+// `documentRuntime` for a publication, which may create its document: a slug that named nothing on
+// arrival requires revision 0, so a document that appears meanwhile receives no revision.
+export async function publicationRuntime(runtime: Runtime, slug: string, expectedRevision?: number) {
+  if (runtime.config.authority.mode !== 'delegated') return { on: runtime, expectedRevision }
+  const id = await arrivalId(runtime.env.DB, slug)
+  if (id === noDocument) return { on: runtime, expectedRevision: expectedRevision ?? 0 }
+  return { on: pinnedRuntime(runtime, slug, id), expectedRevision }
+}
+
+function pinnedRuntime(runtime: Runtime, slug: string, id: string): Runtime {
+  const db = runtime.env.DB
+  const same = db
+    .prepare(
+      'SELECT CASE WHEN EXISTS (SELECT 1 FROM artefacts WHERE slug = ? AND id <> ?) THEN '.concat(
+        "json_extract('{}', '",
+        replaced,
+        "') END",
+      ),
+    )
+    .bind(slug, id)
+  const DB = guardedDatabase(db, same, replaced, () => new ArtefactError('not_found', 'Artefact not found'))
+  return { ...runtime, env: { ...runtime.env, DB } }
 }
 
 // The runtime of a browser operation: delegated, its statements run behind the session's credential
@@ -66,7 +101,7 @@ export function sessionRuntime(runtime: Runtime, session: BrowserSession): Runti
 // operation's lookup commits nothing. Like the delegated MCP guard, it reads no local status, role or
 // affiliation.
 function sessionDatabase(db: D1Database, sessionHash: string): D1Database {
-  return credentialDatabase(
+  return guardedDatabase(
     db,
     db
       .prepare(
@@ -75,20 +110,26 @@ function sessionDatabase(db: D1Database, sessionHash: string): D1Database {
           AND s.generation = m.generation) THEN json_extract('{}', '`.concat(denied, "') END"),
       )
       .bind(sessionHash),
+    denied,
+    () => new McpCredentialRevoked(),
   )
 }
 
-// Runs every statement in one batch after `authorize`, which aborts it when the credential is gone.
-function credentialDatabase(db: D1Database, authorize: D1PreparedStatement): D1Database {
+// Runs every statement in one batch after `authorize`, which aborts it with `marker` in its diagnostic
+// when its condition no longer holds.
+function guardedDatabase(
+  db: D1Database,
+  authorize: D1PreparedStatement,
+  marker: string,
+  refusal: () => ArtefactError,
+): D1Database {
   const statements = new WeakMap<D1PreparedStatement, D1PreparedStatement>()
 
   async function execute<T>(queries: D1PreparedStatement[]): Promise<D1Result<T>[]> {
     try {
       return await db.batch<T>(queries)
     } catch (error) {
-      if (error instanceof Error && `${error.message} ${error.cause}`.includes(denied)) {
-        throw new McpCredentialRevoked()
-      }
+      if (error instanceof Error && `${error.message} ${error.cause}`.includes(marker)) throw refusal()
       throw error
     }
   }
@@ -132,6 +173,6 @@ function credentialDatabase(db: D1Database, authorize: D1PreparedStatement): D1D
     dump: unsupported,
     withSession: unsupported,
   }
-  guarded.set(database, db)
+  guarded.set(database, unguarded(db))
   return database
 }

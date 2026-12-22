@@ -291,6 +291,8 @@ describe('short-link changes between the decision and the commit', () => {
   const remove: Write = (on, actor) => deleteShortLink(on, actor, 'deck')
   const cases: [string, Write, string, string][] = [
     ['create, new share revoked', create, 'UPDATE share_links SET revoked_at = 1', 'not_found'],
+    ['create, share address replaced', create, "UPDATE artefacts SET slug = 'moved'", 'not_found'],
+    ['retarget, share address replaced', retarget, "UPDATE artefacts SET slug = 'moved'", 'not_found'],
     ['create, target access removed', create, 'DELETE FROM artefact_grants', 'forbidden'],
     ['create, target deleted', create, 'UPDATE artefacts SET deleted_at = 1', 'not_found'],
     ['create, code taken', create, "UPDATE short_links SET code = 'new' WHERE code = 'open'", 'conflict'],
@@ -399,9 +401,22 @@ describe('delegated redirects over MCP', () => {
     expect(await call(bearer, 'set_redirects', { add: fresh, remove: ['/a/old/'] })).toMatchObject({
       value: { error: 'conflict' },
     })
-    expect((await state()).redirects).toEqual([
-      { from_prefix: '/a/old/', target_artefact_id: id, target_path: '' },
-    ])
+    // An addition overwrites the redirect it found on arrival, not one replaced or created since.
+    for (const fromPrefix of ['/a/old/', '/a/other/']) {
+      duringLookup(() =>
+        db
+          .prepare(`INSERT INTO redirects (from_prefix, source_slug, target_artefact_id, target_path, created_at, created_by)
+            VALUES (?, 'old', ?, 'new/', 1, 'founder') ON CONFLICT(from_prefix) DO UPDATE SET target_path = 'new/'`)
+          .bind(fromPrefix, id)
+          .run(),
+      )
+      const again = [{ fromPrefix, toPrefix: '/a/doc/' }]
+      expect(await call(bearer, 'set_redirects', { add: again, remove: [] })).toMatchObject({
+        value: { error: 'conflict' },
+      })
+    }
+    expect((await state()).redirects.map(({ target_path }) => target_path)).toEqual(['new/', 'new/'])
+    await db.prepare("DELETE FROM redirects WHERE from_prefix = '/a/other/'").run()
     // The batch also refuses a target deleted since the lookup.
     const actor = await newcomer({ administration: { global: true, scopes: [] } })
     const current = await state()
@@ -579,6 +594,16 @@ describe('delegated short links and redirects in Manage', () => {
       ['/view/doc/comments', comment],
       ['/view/doc/notes?revision=1', inRoom],
     ]
+    // The group search waits a second time for the application.
+    const searching = await signedIn('ended-search', 'user-ended-search')
+    application.during = async ({ path }) => {
+      if (path.endsWith('/groups')) await db.prepare('UPDATE sessions SET revoked_at = 1').run()
+    }
+    const searched = await visit(searching, '/groups?query=team')
+    application.during = undefined
+    expect(searched.status).toBe(403)
+    expect(await searched.text()).not.toContain('Label')
+    application.calls.length = 0
     for (const [index, [path, init]] of requests.entries()) {
       const session = await signedIn(`ended-${index}`, `user-ended-${index}`)
       const made = lookups().length

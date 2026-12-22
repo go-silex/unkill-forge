@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import type { Runtime } from '../../config'
 import { editNotes } from '../../core/artefacts'
+import { documentRuntime } from '../../core/mcp-authority'
 import { type OperationCaller, runOperation } from '../../core/operation'
 import { getNotes } from '../../core/revision-notes'
 import { tool } from './tool'
@@ -38,8 +39,10 @@ export function notesTools(runtime: Runtime, caller: OperationCaller, ctx: Execu
         expectedRevision: z.int().positive(),
         message: z.string().max(1_000).optional(),
       }),
-      (input) =>
-        runOperation(runtime, 'mcp.edit_notes', caller, ({ actor }) => editNotes(runtime, actor, input, ctx)),
+      async (input) => {
+        const on = await documentRuntime(runtime, input.slug)
+        return runOperation(on, 'mcp.edit_notes', caller, ({ actor }) => editNotes(on, actor, input, ctx))
+      },
     ),
   ]
 }

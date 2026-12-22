@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type { Runtime } from '../../config'
+import type { Actor } from '../../core/actor-projection'
 import { isDelegated } from '../../core/actor-projection'
 import {
   checkPublishArrayLengths,
@@ -10,6 +11,7 @@ import {
   readFile,
   restoreRevision,
 } from '../../core/artefacts'
+import { documentRuntime, publicationRuntime } from '../../core/mcp-authority'
 import { type OperationContext, runOperation } from '../../core/operation'
 import { checkUploadCount, createUploads } from '../../core/uploads'
 import { MAX_ARTEFACT_FILES } from '../../settings'
@@ -32,8 +34,17 @@ import { tool } from './tool'
 // delegated mode, whose actor alone decides the call; no decision outlives it.
 export function revisionTools(runtime: Runtime, caller: McpCaller, ctx: ExecutionContext) {
   const { config } = runtime
-  const run = <T>(operation: string, decide: (context: OperationContext) => Promise<T>) =>
-    runOperation(runtime, `mcp.${operation}`, caller, decide)
+  const run = <T>(operation: string, decide: (context: OperationContext) => Promise<T>, on = runtime) =>
+    runOperation(on, `mcp.${operation}`, caller, decide)
+  // A revision goes only to the document its slug named on arrival.
+  const commit = async <T>(
+    operation: string,
+    slug: string,
+    decide: (on: Runtime, actor: Actor) => Promise<T>,
+  ) => {
+    const on = await documentRuntime(runtime, slug)
+    return run(operation, ({ actor }) => decide(on, actor), on)
+  }
   return [
     tool(
       'get_artefact',
@@ -74,7 +85,10 @@ export function revisionTools(runtime: Runtime, caller: McpCaller, ctx: Executio
         message: z.string().max(1_000).optional(),
         notes: notesInput.optional(),
       }),
-      (input) => run('publish', ({ actor }) => publish(runtime, actor, input, ctx)),
+      async (input) => {
+        const { on, expectedRevision } = await publicationRuntime(runtime, input.slug, input.expectedRevision)
+        return run('publish', ({ actor }) => publish(on, actor, { ...input, expectedRevision }, ctx), on)
+      },
       false,
       (args) => {
         if (typeof args === 'object' && args !== null) checkPublishArrayLengths(args)
@@ -110,7 +124,7 @@ export function revisionTools(runtime: Runtime, caller: McpCaller, ctx: Executio
         expectedRevision: revision,
         replaceAll: z.boolean().optional(),
       }),
-      (input) => run('edit_file', ({ actor }) => editFile(runtime, actor, input, ctx)),
+      (input) => commit('edit_file', input.slug, (on, actor) => editFile(on, actor, input, ctx)),
     ),
     tool(
       'list_revisions',
@@ -125,8 +139,8 @@ export function revisionTools(runtime: Runtime, caller: McpCaller, ctx: Executio
       'Publish the files and speaker notes from a retained revision as a new revision, keeping the artefact slug and visibility. Tell the user the new revision number.',
       z.strictObject({ slug: slug.max(64), revision }),
       (input) =>
-        run('restore_revision', ({ actor }) =>
-          restoreRevision(runtime, actor, input.slug, input.revision, ctx),
+        commit('restore_revision', input.slug, (on, actor) =>
+          restoreRevision(on, actor, input.slug, input.revision, ctx),
         ),
     ),
   ]

@@ -132,14 +132,14 @@ export function registerRedirectPages(app: Hono<{ Bindings: Runtime }>) {
         input.action === 'add'
           ? { add: [{ fromPrefix, toPrefix: input.toPrefix }], remove: [] }
           : { add: [], remove: [fromPrefix] }
-      const { targets } = await arrivalRedirects(c.env.env.DB, change)
-      const removed =
-        input.action === 'add' ? [] : [{ fromPrefix, targetId: input.targetId, targetPath: input.targetPath }]
+      const expected = await arrivalRedirects(c.env.env.DB, change)
+      if (input.action === 'remove')
+        expected.redirects = [{ fromPrefix, targetId: input.targetId, targetPath: input.targetPath }]
       return settleAction(c, session, redirectsPath, () =>
         run(
           'manage.redirect_action',
           async ({ actor }, runtime) => {
-            await setRedirects(runtime, actor, change, { removed, targets })
+            await setRedirects(runtime, actor, change, expected)
             return { message: input.action === 'add' ? 'redirectSaved' : 'redirectRemoved', actor }
           },
           'admin',

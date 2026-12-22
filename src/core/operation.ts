@@ -3,13 +3,18 @@ import { type Actor, projectDelegatedActor } from './actor-projection'
 import { ArtefactError, HiddenArtefactError } from './artefact-error'
 import { type AuthenticatedCredential, auditAttribution, bindIdentity } from './delegated-identity'
 import { type Member, randomSecret } from './index'
-import { unguarded } from './mcp-authority'
+import { McpCredentialRevoked, unguarded } from './mcp-authority'
 import { type GroupQuery, lookupOperation } from './provider-client'
 
 // The trusted caller of one protected operation, as Forge's authentication accepted it. Standalone
 // decides with the local member; delegated mode binds the credential and ignores the member's
-// status, role and affiliation. A service has no local member.
-export type OperationCaller = { credential: AuthenticatedCredential; member?: Member }
+// status, role and affiliation. A service has no local member. `live` answers whether a bearer token
+// that no database guard covers is still unexpired and unrevoked.
+export type OperationCaller = {
+  credential: AuthenticatedCredential
+  member?: Member
+  live?: () => boolean | Promise<boolean>
+}
 // What every document decision of the operation sees. `groups` is the operation's single group
 // query and `operationId` the ID of its lookup, both available only after a delegated confirmation.
 export type OperationContext = { actor: Actor; groups: GroupQuery | null; operationId?: string }
@@ -92,20 +97,32 @@ export async function runOperation<T>(
     await record(db, at, entry, operation, 'unavailable', 'unavailable')
     throw new AuthorityUnavailable()
   }
-  const actor = lookup.outcome === 'confirmed' ? await projectDelegatedActor(db, binding.bound, lookup) : null
-  if (lookup.outcome !== 'confirmed' || !actor) {
+  if (lookup.outcome !== 'confirmed') {
     // Only an identity mismatch refuses the identity; inactive or otherwise unusable facts were
     // confirmed and deny the operation.
     const mismatch = lookup.outcome === 'refused' && lookup.reason === 'identity_mismatch'
     await record(db, at, entry, operation, mismatch ? 'refused' : 'confirmed', 'denied')
     throw new ArtefactError('forbidden', noAccess)
   }
+  // After each answer of the application, a credential ended while Forge waited is refused before
+  // anything is read, shown or written. Any statement of a guarded database checks what it guards.
+  const { live } = caller
+  const query = lookup.groups
+  const stillValid = async <A>(answer: A): Promise<A> => {
+    await db.prepare('SELECT 1').first()
+    if (live && !(await live())) throw new McpCredentialRevoked()
+    return answer
+  }
+  const groups: GroupQuery = {
+    describe: async (refs) => stillValid(await query.describe(refs)),
+    search: async (text, cursor) => stillValid(await query.search(text, cursor)),
+  }
   let result: T
   try {
-    // Any statement of a guarded database refuses a credential ended during the lookup, so such an
-    // operation reads nothing, not even the application's groups, which no later statement covers.
-    await db.prepare('SELECT 1').first()
-    result = await run({ actor, groups: lookup.groups, operationId })
+    await stillValid(null)
+    const actor = await projectDelegatedActor(db, binding.bound, lookup)
+    if (!actor) throw new ArtefactError('forbidden', noAccess)
+    result = await run({ actor, groups, operationId })
   } catch (error) {
     await record(db, at, entry, operation, 'confirmed', outcomeOf(error))
     throw error

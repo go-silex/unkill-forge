@@ -78,7 +78,7 @@ export async function createShortLink(
   requireMember(actor, 'internal')
   if (input.code !== undefined) checkCode(input.code)
   const target = await resolveTarget(db, runtime.config, actor, input.target)
-  const guarded = guardedActor(actor, 'a', 6)
+  const guarded = guardedActor(actor, 'a', 7)
   for (let attempt = 0; attempt < 5; attempt++) {
     const code = input.code ?? generateCode()
     const now = Date.now()
@@ -90,14 +90,14 @@ export async function createShortLink(
           .prepare(
             [
               `INSERT INTO short_links (id, code, target_url, share_link_id, created_by, created_at, updated_by,
-            updated_at) SELECT ?1, ?2, ?3, ?4, ?6, ?5, ?6, ?5 WHERE`,
+            updated_at) SELECT ?1, ?2, ?3, ?4, ?7, ?5, ?7, ?5 WHERE`,
               guarded.internal,
               'AND',
-              manageableNewTarget(guarded),
+              manageableNewTarget(guarded, '?6'),
               'ON CONFLICT(code) DO NOTHING',
             ].join(' '),
           )
-          .bind(id, code, target.url, target.shareLinkId, now, ...guarded.values),
+          .bind(id, code, target.url, target.shareLinkId, now, target.slug, ...guarded.values),
         auditGuarded(db, now, actor.id, 'short.create', auditDetail(code, target), target.artefactId),
         db.prepare(['SELECT', linkColumns, 'WHERE l.id = ?'].join(' ')).bind(id),
       ])
@@ -129,7 +129,7 @@ export async function updateShortLink(
   const link = await requireUnchangedShortLink(db, actor, input.code, expected)
   const target = await resolveTarget(db, runtime.config, actor, input.target)
   const now = Date.now()
-  const guarded = guardedActor(actor, 'a', 8)
+  const guarded = guardedActor(actor, 'a', 9)
   try {
     // The final read returns the row as this batch left it, before any later write.
     const updated = await db.batch<LinkRow>([
@@ -137,11 +137,11 @@ export async function updateShortLink(
       db
         .prepare(
           [
-            `UPDATE short_links AS l SET target_url = ?3, share_link_id = ?4, updated_by = ?8, updated_at = ?5
+            `UPDATE short_links AS l SET target_url = ?3, share_link_id = ?4, updated_by = ?9, updated_at = ?5
           WHERE code = ?2 AND id = ?1 AND target_url IS ?6 AND share_link_id IS ?7 AND`,
             accessibleShortLinkSql(guarded),
             'AND',
-            manageableNewTarget(guarded),
+            manageableNewTarget(guarded, '?8'),
           ].join(' '),
         )
         .bind(
@@ -152,6 +152,7 @@ export async function updateShortLink(
           now,
           link.targetUrl,
           link.shareLinkId,
+          target.slug,
           ...guarded.values,
         ),
       auditGuarded(db, now, actor.id, 'short.update', auditDetail(input.code, target), target.artefactId),

@@ -20,7 +20,7 @@ import {
   setCommentStatus,
 } from '../../core/comment-writes'
 import { listComments, missingCommentPaths } from '../../core/comments'
-import { sessionRuntime } from '../../core/mcp-authority'
+import { documentRuntime, sessionRuntime } from '../../core/mcp-authority'
 import { AuthorityUnavailable, runOperation } from '../../core/operation'
 import { formBodyLimit, readBoundedBody } from '../../http'
 import { roomPath } from '../../reading-room/paths'
@@ -127,7 +127,8 @@ roomComments.on(['GET', 'POST'], '/view/:slug/comments', async (c) => {
   if (c.req.method === 'POST') {
     const action = await readAction(c.req.raw)
     if (action instanceof Response) return action
-    return operate(runtime, session, (actor) => commit(db, actor, slug, action))
+    const on = await documentRuntime(runtime, slug)
+    return operate(on, session, (actor) => commit(on.env.DB, actor, slug, action))
   }
   const input = listInput(url, slug)
   if (!input) return failure('invalid_input')

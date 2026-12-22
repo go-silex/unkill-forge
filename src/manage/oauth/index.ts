@@ -102,7 +102,8 @@ export async function oauthFetch(
       },
       apiHandler: {
         async fetch(req, bindings, auth) {
-          const caller = await mcpCaller(bindings, auth.props, delegated)
+          const bearer = req.headers.get('Authorization')?.replace(/^Bearer\s+/i, '') ?? ''
+          const caller = await mcpCaller(bindings, auth.props, delegated, bearer)
           if (!caller) {
             const metadata = `${config.manageOrigin}/.well-known/oauth-protected-resource/mcp`
             return new Response(null, {

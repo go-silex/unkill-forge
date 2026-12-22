@@ -182,6 +182,44 @@ it('records an unavailable lookup and writes nothing', async () => {
   expect(await outcomes()).toEqual([['mcp.publish', 'unavailable']])
 })
 
+it('writes nothing to a document that took the slug during the lookup', async () => {
+  const bearer = await session('user-slug')
+  expect(await call(bearer, 'publish', publish('draft'))).toMatchObject({ isError: false })
+  const total = () => count('SELECT (SELECT count(*) FROM revisions) + (SELECT count(*) FROM comments) AS n')
+  const calls: [string, object][] = [
+    ['publish', publish('draft')],
+    ['publish', publish('draft', { expectedRevision: 1 })],
+    [
+      'edit_file',
+      { slug: 'draft', path: 'index.html', oldText: 'hello', newText: 'world', expectedRevision: 1 },
+    ],
+    ['restore_revision', { slug: 'draft', revision: 1 }],
+    ['edit_notes', { slug: 'draft', notes: { global: 'Speak' }, expectedRevision: 1 }],
+    ['add_comment', { slug: 'draft', body: 'Late' }],
+  ]
+  for (const [index, [name, args]] of calls.entries()) {
+    expect(await call(bearer, 'publish', publish(`other-${index}`))).toMatchObject({ isError: false })
+    const before = await total()
+    application.during = async () => {
+      application.during = undefined
+      await db.batch([
+        db.prepare("UPDATE artefacts SET slug = ? WHERE slug = 'draft'").bind(`moved-${index}`),
+        db.prepare("UPDATE artefacts SET slug = 'draft' WHERE slug = ?").bind(`other-${index}`),
+      ])
+    }
+    expect([name, await call(bearer, name, args)]).toMatchObject([name, { value: { error: 'not_found' } }])
+    expect([name, await total()]).toEqual([name, before])
+  }
+  // A slug free on arrival takes a first revision only, and an ordinary call still succeeds.
+  expect(await call(bearer, 'publish', publish('later'))).toMatchObject({ value: { revision: 1 } })
+  application.during = async () => {
+    application.during = undefined
+    await db.prepare("UPDATE artefacts SET slug = 'fresh' WHERE slug = 'later'").run()
+  }
+  expect(await call(bearer, 'publish', publish('fresh'))).toMatchObject({ value: { error: 'conflict' } })
+  expect(await call(bearer, 'publish', publish('fresh'))).toMatchObject({ value: { revision: 2 } })
+})
+
 it('reports a revision conflict without writing', async () => {
   const bearer = await session('author')
   expect(await call(bearer, 'publish', publish('draft'))).toMatchObject({ value: { revision: 1 } })

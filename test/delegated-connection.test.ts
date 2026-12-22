@@ -19,6 +19,25 @@ setupStorage()
 setupOidc()
 setupDelegatedOperations()
 
+it('refuses an access token revoked alone during the lookup, while its grant stays valid', async () => {
+  const send = standalone({ ALLOW_DCR: 'true' })
+  const person = await mockProvider().signedIn(send, 'connected-person')
+  const connection = await authorize(send, person, false)
+  const { access_token: bearer, refresh_token: refresh } = await tokens(await connection.exchange())
+  application.during = async () => {
+    application.during = undefined
+    expect((await connection.revoke(bearer)).status).toBe(200)
+  }
+  const args = { code: 'Promo', target: 'https://example.com/landing' }
+  expect(await toolResult(await mcp(bearer, 'create_short_link', args))).toMatchObject({
+    value: { error: 'forbidden' },
+  })
+  expect(await db.prepare('SELECT COUNT(*) AS n FROM short_links').first('n')).toBe(0)
+  expect((await audits()).map(({ detail }) => detail.outcome)).toEqual(['denied'])
+  const { access_token: next } = await tokens(await connection.refresh(refresh))
+  expect((await toolResult(await mcp(next, 'create_short_link', args))).isError).toBe(false)
+})
+
 it('runs a consented connection as an agent, one lookup per call, until its grant is revoked', async () => {
   const send = standalone({ ALLOW_DCR: 'true' })
   const person = await mockProvider().signedIn(send, 'connected-person')

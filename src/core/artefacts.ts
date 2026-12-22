@@ -549,7 +549,7 @@ type RedirectChange = { add: { fromPrefix: string; toPrefix: string }[]; remove:
 // The redirects a removal saw, with null for a prefix that had none, and the artefact ID each target slug
 // named, when the request arrived. A change is refused as a conflict once either was replaced.
 type RedirectState = {
-  removed: { fromPrefix: string; targetId: string | null; targetPath: string | null }[]
+  redirects: { fromPrefix: string; targetId: string | null; targetPath: string | null }[]
   targets: Map<string, string>
 }
 
@@ -559,17 +559,17 @@ export async function arrivalRedirects(
   { add, remove }: RedirectChange,
 ): Promise<RedirectState> {
   const slugs = add.map(({ toPrefix }) => redirectPrefix(toPrefix)?.slug ?? null)
-  const [removed, targets] = await db.batch([
+  const [redirects, targets] = await db.batch([
     db
       .prepare(`SELECT p.value AS fromPrefix, r.target_artefact_id AS targetId, r.target_path AS targetPath
         FROM json_each(?) p LEFT JOIN redirects r ON r.from_prefix = p.value`)
-      .bind(JSON.stringify(remove)),
+      .bind(JSON.stringify([...remove, ...add.map(({ fromPrefix }) => fromPrefix)])),
     db
       .prepare('SELECT slug, id FROM artefacts WHERE slug IN (SELECT value FROM json_each(?))')
       .bind(JSON.stringify(slugs)),
   ])
   return {
-    removed: removed.results as RedirectState['removed'],
+    redirects: redirects.results as RedirectState['redirects'],
     targets: new Map((targets.results as { slug: string; id: string }[]).map(({ slug, id }) => [slug, id])),
   }
 }
@@ -605,7 +605,7 @@ export async function setRedirects(
   try {
     await db.batch([
       ...guarded.first,
-      // Without administration, or when a redirect to remove was replaced, the entry has no detail and
+      // Without administration, or when a redirect to remove or overwrite was replaced, the entry has no detail and
       // aborts the whole batch before any change (`refusedChange`).
       db
         .prepare(
@@ -623,7 +623,7 @@ export async function setRedirects(
           now,
           actor.id,
           JSON.stringify({ add, remove }),
-          JSON.stringify(expected?.removed ?? []),
+          JSON.stringify(expected?.redirects ?? []),
           ...guarded.values,
         ),
       db

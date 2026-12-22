@@ -373,11 +373,25 @@ describe('an MCP tool call is one operation', () => {
       kind: 'service',
     })
 
+    // It reaches the other tools too, until its token expires, even while the application answers.
+    const short = { code: 'Promo', target: 'https://example.com/landing' }
+    expect((await toolResult(await mcp(bearer, 'create_short_link', short))).isError).toBe(false)
+    const clock = vi.spyOn(Date, 'now').mockReturnValue((now + 299) * 1000)
+    application.during = async () => {
+      application.during = undefined
+      clock.mockReturnValue((now + 300) * 1000)
+    }
+    const expired = await toolResult(await mcp(bearer, 'delete_short_link', { code: 'Promo' }))
+    vi.restoreAllMocks()
+    expect(expired).toMatchObject({ value: { error: 'forbidden' } })
+    expect(await db.prepare('SELECT COUNT(*) AS n FROM short_links').first('n')).toBe(1)
+    expect((await audits()).map(({ detail }) => detail.outcome)).toEqual(['allowed', 'allowed', 'denied'])
+
     // A service token that cannot be checked now is a temporary refusal, not a local decision.
     reachable = false
     const refused = await mcp(bearer, 'list_artefacts')
     expect(refused.status).toBe(503)
-    expect(lookups()).toHaveLength(1)
+    expect(lookups()).toHaveLength(3)
   })
 })
 
