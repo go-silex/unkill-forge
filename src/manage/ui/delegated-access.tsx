@@ -19,7 +19,13 @@ type AccessProps = {
 }
 type Group = NonNullable<OfferedAudience['offered']>
 
-function GroupName({ config, group }: { config: Config; group: Group }) {
+export function GroupName({
+  config,
+  group,
+}: {
+  config: Config
+  group: Pick<Group, 'label' | 'kind' | 'reference'>
+}) {
   return (
     <span>
       <strong dir="auto">{group.label}</strong> · {groupKindLabel(config, group.kind)} ·{' '}

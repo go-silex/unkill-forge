@@ -183,7 +183,7 @@ const targetGroup = visibleGroup
   .refine(({ active, eligible }) => active || !eligible)
 // `eligible` is present exactly in version 2: version 1 answers with it, and version 2 answers without
 // it, are unavailable.
-type GroupDescriptor = z.output<typeof hiddenGroup> | VisibleGroup
+export type GroupDescriptor = z.output<typeof hiddenGroup> | VisibleGroup
 type VisibleGroup = z.output<typeof visibleGroup> & { eligible?: boolean }
 const groupAnswers = (visible: typeof visibleGroup | typeof targetGroup) => ({
   described: z.object({ groups: z.array(z.discriminatedUnion('discoverable', [hiddenGroup, visible])) }),

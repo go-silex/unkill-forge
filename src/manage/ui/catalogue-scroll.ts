@@ -1,4 +1,4 @@
-export const catalogueScrollScriptSource = "'sha256-cvKmQLddZYU4ksDy+swiqYAUH8D3CZp1gQKccECulvM='"
+export const catalogueScrollScriptSource = "'sha256-2aHyq7QnbuJv9Xb0d9aoiltMXkEUEbk1F63GP6Qh32M='"
 
 // The Manage CSP test hashes the exact script emitted in a catalogue response.
 export const catalogueScrollScript = `(() => {
@@ -104,7 +104,9 @@ export const catalogueScrollScript = `(() => {
     const url = new URL(form.action, location.href);
     url.search = '';
     for (const [name, value] of new FormData(form)) {
-      if (typeof value === 'string' && value.trim()) url.searchParams.append(name, value.trim());
+      // A group is an opaque reference, whose spaces count.
+      const kept = name === 'group' ? value : value.trim();
+      if (kept) url.searchParams.append(name, kept);
     }
     return url;
   };
