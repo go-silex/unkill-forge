@@ -314,7 +314,7 @@ const refused: [name: string, config: object, problem: string][] = [
       ...delegatedConfig,
       vars: {
         ...delegatedConfig.vars,
-        AUTHORITY: delegatedConfig.vars.AUTHORITY.replace('{', '{"mode":"standalone",'),
+        AUTHORITY: `{"mode":"standalone",${delegatedConfig.vars.AUTHORITY.slice(1)}`,
       },
     },
     'vars.AUTHORITY: A key appears twice',

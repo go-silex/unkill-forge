@@ -33,11 +33,17 @@ function explicitKeys(raw: unknown): Set<string>[] {
 }
 
 // JSON.parse silently keeps the last of two equal keys, so one setting could name both modes. Compares
-// the keys written, which are the strings before a colon, with those it kept.
+// the keys written, one for each colon outside a string, with those it kept.
 function repeatsKey(raw: unknown): boolean {
   if (typeof raw !== 'string') return false
   let written = 0
-  for (const [, colon] of raw.matchAll(/"(?:[^"\\]|\\.)*"\s*(:)?/g)) if (colon) written++
+  let quoted = false
+  for (let at = 0; at < raw.length; at++) {
+    const char = raw[at]
+    if (char === '"') quoted = !quoted
+    else if (quoted && char === '\\') at++
+    else if (!quoted && char === ':') written++
+  }
   // The reviver also visits the root, under one key more.
   let kept = -1
   JSON.parse(raw, function (this: unknown, _key, value) {

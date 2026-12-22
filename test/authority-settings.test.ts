@@ -67,11 +67,11 @@ describe('authority mode', () => {
       'AUTHORITY',
       `{"m\\u006fde":"standalone",${JSON.stringify(delegated).slice(1)}`,
     ],
-    ['two instances', 'AUTHORITY', JSON.stringify(delegated).replace('{', '{"instance":"other", ')],
+    ['two instances', 'AUTHORITY', `{"instance":"other", ${JSON.stringify(delegated).slice(1)}`],
     [
       'two issuers',
       'AUTH_PROVIDERS',
-      JSON.stringify([source]).replace('{', '{"issuer" : "https://a.example",'),
+      `[{"issuer" : "https://a.example",${JSON.stringify([source]).slice(2)}`,
     ],
     ['two restrictions', 'EXTERNAL_SHARING', '{"restricted":true,"restricted":false}'],
   ])('rejects %s in one setting', (_, key, value) => {
@@ -79,8 +79,8 @@ describe('authority mode', () => {
   })
 
   it('reads a quoted key inside a value as text, and leaves standalone providers as they were', () => {
-    expect(errorsOf({}, { ...source, label: 'The "id": key' })).toEqual([])
-    const twice = JSON.stringify([provider]).replace('{', '{"label":"Old",')
+    expect(errorsOf({}, { ...source, label: 'The \\"id": key\\' })).toEqual([])
+    const twice = `[{"label":"Old",${JSON.stringify([provider]).slice(2)}`
     expect(instanceConfiguration(configuredEnv({ AUTH_PROVIDERS: twice }))?.default.authority).toEqual({
       mode: 'standalone',
     })
