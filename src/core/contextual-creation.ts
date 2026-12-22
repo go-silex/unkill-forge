@@ -155,6 +155,14 @@ function initialAudience(facts: ContextFacts, requested: Omit<InitialAudience, '
   return audience
 }
 
+// The context a choice settles and the audience a document created there would start with, for a person
+// preparing a creation. It writes nothing, and the creation decides again on its own facts.
+export function previewCreation({ actor, bindContext }: ContextBinding, context?: ContextChoice) {
+  const facts = creationContext(actor, context)
+  bindContext(facts.ref)
+  return { ref: facts.ref, kind: facts.kind, audience: initialAudience(facts, {}) }
+}
+
 // The explicit groups, on their one description in the bound context. Every visible external group needs the
 // power to open to it before the eligibility of any; a hidden one is only ever refused as not eligible.
 async function initialGrants(
@@ -198,7 +206,7 @@ export async function createArtefact(
     if (input.context !== undefined && input.context !== prepared)
       throw new ContextRefusal('context_not_single')
   }
-  const facts = creationContext(actor, prepared ?? input.context)
+  const facts = creationContext(actor, input.context, prepared)
   const { ref } = facts
   bindContext(ref)
   const { groups: requested = [], ...opening } = input.audience ?? {}
