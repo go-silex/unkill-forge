@@ -62,9 +62,10 @@ function loginError(runtime: Runtime, status: 400 | 401 | 403 | 404 | 503, lead:
 }
 
 export async function openInvite(runtime: Runtime, token: string): Promise<Response | null> {
+  if (runtime.config.authority.mode === 'delegated') return null
   const id = randomSecret()
   const browser = randomSecret()
-  if (!(await createInviteContext(runtime.env.DB, token, id, browser))) return null
+  if (!(await createInviteContext(runtime, token, id, browser))) return null
   return respond(303, null, `/login?invite=${id}`, writeCookie(inviteCookiePrefix + id, browser, 600))
 }
 
@@ -268,7 +269,7 @@ async function callback(
 
   const session = randomSecret()
   const cap = provider.sessionMaxHours * 3_600_000
-  const member = await startIdentitySession(db, {
+  const member = await startIdentitySession(runtime, {
     ...identity,
     directorySync: provider.type === 'oidc' && provider.directorySync,
     provider: provider.id,
@@ -337,7 +338,8 @@ export async function loginRoute(req: Request, runtime: Runtime): Promise<Respon
 
   try {
     if (req.method === 'GET' && !action) {
-      const context = url.searchParams.get('invite')
+      // Delegated, the application admits people: an invitation is neither read nor consumed.
+      const context = runtime.config.authority.mode === 'delegated' ? null : url.searchParams.get('invite')
       const path = returnPath(url.searchParams.get('return'), runtime.config.manageOrigin)
       return await start(
         req,
@@ -364,8 +366,8 @@ export async function loginRoute(req: Request, runtime: Runtime): Promise<Respon
   }
 }
 
-// For surfaces that decide with the local member. Delegated mode has not moved them onto an
-// operation yet, so they are not served: no route there may fall back to local membership.
+// For surfaces that decide with the local member. Delegated mode does not serve them: no route there
+// may fall back to local membership.
 export async function requireBrowserSession(
   req: Request,
   runtime: Runtime,

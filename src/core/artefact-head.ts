@@ -5,6 +5,7 @@ import {
   type ArtefactAccess,
   accessRankSql,
   activeInternalSql,
+  ownsSql,
   requireArtefactAccess,
   requireMember,
 } from './artefact-access'
@@ -94,8 +95,10 @@ export function liveAdminSql(memberId: string, facts?: string) {
     AND artefact_admin.status = 'active' AND artefact_admin.affiliation = 'internal' AND artefact_admin.role = 'admin')`
 }
 
-export function canTransferSql(artefact: string, memberId: string) {
-  return `((${artefact}.owner_id = ${memberId} AND ${activeInternalSql(memberId)}) OR ${liveAdminSql(memberId)})`
+// The active internal owner or a current admin; never another Manager, nor a group's administrator.
+export function canTransferSql(artefact: string, memberId: string, facts?: string) {
+  const owns = ownsSql(artefact, memberId, facts !== undefined)
+  return `((${owns} AND ${activeInternalSql(memberId, facts)}) OR ${liveAdminSql(memberId, facts)})`
 }
 
 // The actor in a guarded statement: its rank and administration, read from the member at parameter `at`
@@ -122,11 +125,12 @@ const standaloneHead = headColumns.concat(
   canTransferSql('a', '?2'),
   ' ELSE 0 END AS canTransfer FROM artefacts a WHERE slug = ?1',
 )
-// Delegated, the operation's facts decide the rank; deleted artefacts belong to local administration,
-// which delegated mode does not serve, so nobody may take one over.
+// Delegated, the operation's facts decide both.
 const delegatedHead = headColumns.concat(
   accessRankSql('a', '?2', '?3'),
-  ' ELSE 0 END AS rank, 0 AS canTransfer FROM artefacts a WHERE slug = ?1',
+  ' ELSE 0 END AS rank, CASE WHEN a.deleted_at IS NOT NULL THEN ',
+  canTransferSql('a', '?2', '?3'),
+  ' ELSE 0 END AS canTransfer FROM artefacts a WHERE slug = ?1',
 )
 
 // The head of a slug as the actor ranks it: standalone the local member, delegated the operation's facts.

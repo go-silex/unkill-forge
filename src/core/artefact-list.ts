@@ -107,7 +107,7 @@ export async function listArtefacts(
       tags: string[],
     ) => ({
       ...row,
-      owner: artefactOwner({ ownerId, ownerName, ownerActive }),
+      owner: artefactOwner({ ownerId, ownerName, ownerActive }, facts !== undefined),
       access: accessLevel(rank),
       tags,
     }),

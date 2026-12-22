@@ -3,18 +3,23 @@ import {
   actorQuery,
   type Confirmation,
   confirmActor,
+  confirmedRecipient,
   type Description,
   describedGroups,
   foundGroups,
+  foundRecipients,
   type ProviderAnswer,
+  type RecipientPage,
+  type RecipientVerdict,
   type SearchPage,
 } from './actor-confirmation'
 import { maxGroupGrants } from './artefact-grants'
 import type { BoundActor } from './delegated-identity'
 
-// The two fixed endpoints on the application origin (ADR-0002 §2, §3).
+// The fixed endpoints on the application origin (ADR-0002 §2, §3).
 export const actorFactsPath = '/forge-authority/v1/actor'
 export const groupsPath = '/forge-authority/v1/groups'
+const recipientsPath = '/forge-authority/v1/recipients'
 // One deadline per call, covering the response body.
 export const providerDeadlineMs = 2000
 export const searchPageSize = 20
@@ -31,9 +36,15 @@ export type GroupQuery = {
   describe(refs: readonly string[]): Promise<Description>
   search(text: string, cursor?: string): Promise<SearchPage>
 }
+// The recipient query of an ownership transfer: one search, or the confirmation of one person. It names
+// people who may receive the document; it never grants access or the right to transfer.
+export type RecipientQuery = {
+  search(text: string, cursor?: string): Promise<RecipientPage>
+  confirm(subject: string): Promise<RecipientVerdict>
+}
 export type ActorLookup =
   | Exclude<Confirmation, { outcome: 'confirmed' }>
-  | (Extract<Confirmation, { outcome: 'confirmed' }> & { groups: GroupQuery })
+  | (Extract<Confirmation, { outcome: 'confirmed' }> & { groups: GroupQuery; recipients: RecipientQuery })
 
 const failure = { failure: true } as const
 
@@ -72,13 +83,14 @@ async function post(
   }
 }
 
-function groupQuery(provider: Provider, query: ActorQuery): GroupQuery {
+// After its actor lookup, an operation makes at most one more call: a group query or a recipient query.
+function secondQueries(provider: Provider, query: ActorQuery) {
   let used = false
   const once = () => {
-    if (used) throw new Error('An operation makes at most one group query')
+    if (used) throw new Error('An operation makes at most one group or recipient query')
     used = true
   }
-  return {
+  const groups: GroupQuery = {
     async describe(requested) {
       const refs = [...new Set(requested)]
       if (!refs.length || refs.length > maxDescribedGroups)
@@ -92,10 +104,30 @@ function groupQuery(provider: Provider, query: ActorQuery): GroupQuery {
       return foundGroups(query, searchPageSize, await post(provider, groupsPath, { ...query, search }))
     },
   }
+  const recipients: RecipientQuery = {
+    async search(text, cursor) {
+      once()
+      const search = { text, limit: searchPageSize, ...(cursor !== undefined && { cursor }) }
+      return foundRecipients(
+        query,
+        searchPageSize,
+        await post(provider, recipientsPath, { ...query, search }),
+      )
+    },
+    async confirm(subject) {
+      once()
+      return confirmedRecipient(
+        query,
+        subject,
+        await post(provider, recipientsPath, { ...query, confirm: subject }),
+      )
+    },
+  }
+  return { groups, recipients }
 }
 
 // One actor lookup for one protected operation. Every call is a new operation with a new ID, so no
-// answer is ever reused; a group query is possible only once the actor is confirmed. The ID is
+// answer is ever reused; a second query is possible only once the actor is confirmed. The ID is
 // returned for the operation's audit entry.
 export async function lookupOperation(
   provider: Provider,
@@ -105,7 +137,7 @@ export async function lookupOperation(
   const confirmation = confirmActor(query, await post(provider, actorFactsPath, query))
   const lookup =
     confirmation.outcome === 'confirmed'
-      ? { ...confirmation, groups: groupQuery(provider, query) }
+      ? { ...confirmation, ...secondQueries(provider, query) }
       : confirmation
   return { operationId: query.operation_id, lookup }
 }
