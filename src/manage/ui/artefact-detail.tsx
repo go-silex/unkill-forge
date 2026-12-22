@@ -15,7 +15,7 @@ import { AccessSettings, ManagerSettings, ShareLinks, TagSettings } from './arte
 import { CopyField } from './copy'
 import { DelegatedAccess } from './delegated-access'
 import { groupKindLabel } from './group-labels'
-import { Action, AudienceBadges, Badge, pageLink, Table } from './page'
+import { Action, AudienceBadges, Badge, pageLink } from './page'
 import { SharingNote } from './sharing-notes'
 
 type DetailProps = {
