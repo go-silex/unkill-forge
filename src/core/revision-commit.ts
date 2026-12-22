@@ -1,6 +1,6 @@
 import type { Config, Runtime } from '../config'
 import { type Actor, actorFacts, isDelegated } from './actor-projection'
-import { accessRankSql, activeInternalSql } from './artefact-access'
+import { accessRankSql } from './artefact-access'
 import { ArtefactError } from './artefact-error'
 import {
   type AudienceState,
@@ -11,9 +11,11 @@ import {
   replaceGroupGrants,
 } from './artefact-grants'
 import { type ArtefactFile, diagnostic } from './artefact-head'
+import { type ContextualCreator, insertArtefact, isCreator } from './artefact-insert'
 import { replaceArtefactTags } from './artefact-tags'
 import { ExternalSharingError, externalOpeningGuard, refusedOpening } from './external-sharing'
 import { auditChange } from './index'
+import { type Receipt, receiptChunks, usableUploadSql } from './publication-files'
 import { cacheRevisionEntries, computeRevisionEntry, entryUrl, type RevisionEntry } from './revision-entry'
 import type { StoredNotes } from './revision-notes'
 
@@ -25,8 +27,10 @@ type Publication = {
   audience?: PreparedAudience
   carry: string[]
   newFiles: ArtefactFile[]
-  uploaded: { path: string; uploadId: string }[]
+  uploaded: Receipt[]
   epoch?: number
+  // When `stageFiles` admitted the receipts of this attempt; without it, they are judged at the commit.
+  admittedAt?: number
   notes?: StoredNotes | null
 }
 
@@ -44,9 +48,9 @@ type Commit = {
 function appendPublicationFiles(
   db: D1Database,
   statements: D1PreparedStatement[],
-  member: Actor,
+  member: Actor | ContextualCreator,
   revision: number,
-  { id, slug, current, carry, newFiles, uploaded }: Commit & Publication,
+  { id, slug, current, carry, newFiles, uploaded, admittedAt }: Commit & Publication,
 ) {
   // Keep the number of statements and size of each bound JSON value bounded.
   for (let start = 0; start < carry.length; start += 512) {
@@ -67,20 +71,15 @@ function appendPublicationFiles(
         .bind(id, revision, JSON.stringify(newFiles.slice(start, start + 256))),
     )
   }
-  for (let start = 0; start < uploaded.length; start += 256) {
-    const chunk = JSON.stringify(uploaded.slice(start, start + 256))
+  const context = isCreator(member) ? member.context : null
+  for (const chunk of receiptChunks(uploaded)) {
     // Invalid receipts abort the entire revision, including earlier chunks.
     statements.push(
       db
         .prepare(`INSERT INTO files (artefact_id, revision, path, sha256, size, content_type)
-          SELECT ?, ?, json_extract(entry.value, '$.path'), u.sha256, u.size, u.content_type
-          FROM json_each(?) AS entry LEFT JOIN uploads AS u
-          ON u.upload_id = json_extract(entry.value, '$.uploadId')
-          AND u.path = json_extract(entry.value, '$.path')
-          AND u.slug = ? AND u.member_id = ? AND u.state = 'stored'
-          AND u.member_generation = (SELECT generation FROM members WHERE id = u.member_id)
-          AND u.expires_at > unixepoch('subsec') * 1000`)
-        .bind(id, revision, chunk, slug, member.id),
+          SELECT ?6, ?7, json_extract(entry.value, '$.path'), u.sha256, u.size, u.content_type
+          FROM json_each(?1) AS entry LEFT JOIN uploads AS u ON ${usableUploadSql}`)
+        .bind(chunk, slug, member.id, context, admittedAt ?? null, id, revision),
       db
         .prepare(`UPDATE uploads SET state = 'consumed'
           WHERE upload_id IN (SELECT json_extract(value, '$.uploadId') FROM json_each(?))`)
@@ -91,8 +90,15 @@ function appendPublicationFiles(
 
 // Standalone, the guards read the member from D1 in this batch. Delegated, they evaluate the
 // publishing operation's facts (bound as ?11 and ?6); the batch first ensures the attribution
-// reference it writes. Either way a failed guard writes nothing.
-function revisionBatch(db: D1Database, member: Actor, commit: Commit, revision: number, config: Config) {
+// reference it writes. Either way a failed guard writes nothing. A contextual creator only creates: its
+// operation settled the context and audience, and the document row is its own, inserted by this batch.
+function revisionBatch(
+  db: D1Database,
+  member: Actor | ContextualCreator,
+  commit: Commit,
+  revision: number,
+  config: Config,
+) {
   const { id, slug, current, message, action } = commit
   const { title, tags, audience, epoch } = action === 'artefact.publish' ? commit : {}
   const source =
@@ -101,29 +107,17 @@ function revisionBatch(db: D1Database, member: Actor, commit: Commit, revision: 
   const internalAccess = audience?.internalAccess ?? null
   const groupsJson = audience?.groupsJson ?? null
   const now = Date.now()
-  const facts = actorFacts(member)
+  const creator = isCreator(member)
+  if (creator && current !== 0) throw new Error('A contextual creator only creates')
+  const facts = creator ? undefined : actorFacts(member)
   const statements = []
-  if (isDelegated(member)) {
+  if (creator) statements.push(member.ensure)
+  else if (isDelegated(member)) {
     // Delegated group grants have their own writes; local groups confer nothing in this mode.
     if (groupsJson !== null) throw new ArtefactError('invalid_input', 'Local group grants are unavailable')
     statements.push(member.delegated.ensure)
   }
-  if (current === 0) {
-    statements.push(
-      db
-        .prepare(
-          `INSERT INTO artefacts
-          (id, slug, title, visibility, current_revision, created_by, created_at, updated_at, owner_id)
-          VALUES (?1, CASE WHEN NOT EXISTS (
-            SELECT 1 FROM reserved_lifecycle_slugs WHERE slug = ?2
-          ) AND `.concat(
-            activeInternalSql('?4', facts === undefined ? undefined : '?6'),
-            ` THEN ?2 END, ?3, 'private', 0, ?4, ?5, ?5, ?4)`,
-          ),
-        )
-        .bind(id, slug, title ?? slug, member.id, now, ...(facts === undefined ? [] : [facts])),
-    )
-  }
+  if (current === 0) statements.push(...insertArtefact(db, member, { id, slug, title: title ?? slug, now }))
   // A failed guard aborts the entire batch via the NOT NULL constraint, before any files are inserted.
   statements.push(
     db
@@ -132,7 +126,7 @@ function revisionBatch(db: D1Database, member: Actor, commit: Commit, revision: 
         VALUES (CASE WHEN EXISTS (
           SELECT 1 FROM artefacts a WHERE a.id = ?1 AND a.slug = ?2 AND a.current_revision = ?3
             AND a.deleted_at IS NULL AND `.concat(
-          accessRankSql('a', '?6', facts === undefined ? undefined : '?11'),
+          creator ? '3' : accessRankSql('a', '?6', facts === undefined ? undefined : '?11'),
           ` >= ?10
         ) AND (?4 IS NULL OR ?4 = (SELECT epoch FROM blob_purge_epoch WHERE singleton = 1))
         AND (?9 IS NULL OR EXISTS (SELECT 1 FROM revisions WHERE artefact_id = ?1 AND number = ?9))
@@ -154,7 +148,7 @@ function revisionBatch(db: D1Database, member: Actor, commit: Commit, revision: 
       ),
   )
   // After the revision's own guard, so a conflict or missing rank is reported as such.
-  const opening = externalOpeningGuard(db, config, member, id, { localGroups: groupsJson })
+  const opening = creator ? null : externalOpeningGuard(db, config, member, id, { localGroups: groupsJson })
   if (opening) statements.push(opening)
   if (action === 'artefact.publish') {
     appendPublicationFiles(db, statements, member, revision, commit)
@@ -209,7 +203,7 @@ function revisionBatch(db: D1Database, member: Actor, commit: Commit, revision: 
             JSON.stringify(
               action === 'artefact.restore_revision'
                 ? { revision, source }
-                : { revision, mode: commit.mode, tags },
+                : { revision, mode: commit.mode, tags, ...(creator && { context: member.context }) },
             ),
             id,
             revision,
@@ -227,7 +221,7 @@ function revisionBatch(db: D1Database, member: Actor, commit: Commit, revision: 
 
 export async function commitRevision(
   { env: { DB: db }, config, onRevisionCommitted }: Runtime,
-  member: Actor,
+  member: Actor | ContextualCreator,
   commit: Commit,
   ctx?: ExecutionContext,
 ) {
@@ -250,6 +244,7 @@ export async function commitRevision(
   const state = results[entryIndex + 1]?.results[0]
   if (!state || !('groupsJson' in state)) throw new Error('Committed revision has no audience')
   // Local grants confer nothing on a delegated actor and are never shown to one (as `get_artefact`).
+  if (isCreator(member)) throw new Error('A contextual creator has its own audience')
   if (isDelegated(member)) return { ...result, audience: { internalAccess: state.internalAccess } }
   return {
     ...result,

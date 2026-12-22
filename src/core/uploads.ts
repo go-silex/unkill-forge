@@ -1,4 +1,4 @@
-import type { Runtime } from '../config'
+import type { Config, Runtime } from '../config'
 import { type DelegatedProjection, isDelegated } from './actor-projection'
 import { accessRankSql, activeInternalSql, requireArtefactAccess, requireMember } from './artefact-access'
 import { ArtefactError } from './artefact-error'
@@ -16,7 +16,7 @@ const liveSlugRank = [
   'FROM artefacts a WHERE a.slug = ?1 AND a.deleted_at IS NULL)',
 ].join(' ')
 // A delegated issue that inserts nothing aborts its batch, so `ensure` leaves no reference behind.
-const refusedIssue = 'forge_upload_refused'
+export const refusedIssue = 'forge_upload_refused'
 // Keep the hash index probe ahead of the live artefact and audience checks.
 const retainedSource = (actor: string, retention: string, facts?: string) =>
   [
@@ -100,7 +100,7 @@ async function checkIssuer(db: D1Database, actor: UploadIssuer, slug: string) {
   requireArtefactAccess(rank, 'editor', true)
 }
 
-type UploadRequest = { path: string; size: number; sha256: string; contentType?: string }
+export type UploadRequest = { path: string; size: number; sha256: string; contentType?: string }
 type UploadReceipt = { path: string; uploadId: string } & ({ url: string } | { alreadyStored: true })
 
 export function checkUploadCount(args: { files?: unknown }, limit: number) {
@@ -109,13 +109,8 @@ export function checkUploadCount(args: { files?: unknown }, limit: number) {
   }
 }
 
-export async function createUploads(
-  { env: { DB: db }, config }: Runtime,
-  issuer: UploadIssuer,
-  { slug, files }: { slug: string; files: UploadRequest[] },
-) {
-  requireMember(issuer, 'internal')
-  checkSlug(slug)
+// The distinct hashes of the files an upload request names, once checked.
+export function checkUploadFiles(config: Config, files: UploadRequest[]) {
   checkUploadCount({ files }, config.maxBlobWritesPerCall)
   const paths = new Set<string>()
   const hashes = new Set<string>()
@@ -131,29 +126,16 @@ export async function createUploads(
     paths.add(file.path)
     hashes.add(file.sha256)
   }
-  await checkIssuer(db, issuer, slug)
-  const referenced = new Map<string, number>()
-  const digests = [...hashes]
-  const facts = isDelegated(issuer) ? issuer.delegated.facts : undefined
-  for (let start = 0; start < digests.length; start += 256) {
-    const { results } = await db
-      .prepare(facts === undefined ? readableSource : delegatedReadable)
-      .bind(
-        JSON.stringify(digests.slice(start, start + 256)),
-        issuer.id,
-        config.revisionRetention,
-        ...(facts === undefined ? [] : [facts]),
-      )
-      .all<{ sha256: string; size: number | null }>()
-    for (const { sha256, size } of results) if (size !== null) referenced.set(sha256, size)
-  }
-  for (const file of files) {
-    const size = referenced.get(file.sha256)
-    if (size !== undefined && size !== file.size)
-      throw new ArtefactError('invalid_input', 'Size does not match the referenced blob')
-  }
+  return hashes
+}
 
-  const now = Date.now()
+// The receipts for the caller and the rows to insert; only the hash of each token is stored.
+export async function uploadRows(
+  config: Config,
+  files: UploadRequest[],
+  now: number,
+  referenced: ReadonlyMap<string, number> = new Map(),
+) {
   const receipts: UploadReceipt[] = []
   const rows = await Promise.all(
     files.map(async (file) => {
@@ -178,6 +160,58 @@ export async function createUploads(
       ]
     }),
   )
+  return { receipts, rows }
+}
+
+// Right after an insert that may issue nothing: aborts the batch.
+export function refuseEmptyIssue(db: D1Database) {
+  return db.prepare("SELECT CASE WHEN changes() = 0 THEN json_extract('{}', '".concat(refusedIssue, "') END"))
+}
+
+export function auditIssue(
+  db: D1Database,
+  { now, actorId, slug, chunk }: { now: number; actorId: string; slug: string; chunk: string },
+) {
+  return db
+    .prepare(`INSERT INTO audit_log (id, at, member_id, action, detail_json)
+        SELECT value ->> 8, ?1, ?2, 'upload.issue',
+          json_object('slug', ?3, 'path', value ->> 2, 'sha256', value ->> 3, 'size', value ->> 4)
+        FROM json_each(?4) WHERE changes() > 0`)
+    .bind(now, actorId, slug, chunk)
+}
+
+export async function createUploads(
+  { env: { DB: db }, config }: Runtime,
+  issuer: UploadIssuer,
+  { slug, files }: { slug: string; files: UploadRequest[] },
+) {
+  requireMember(issuer, 'internal')
+  checkSlug(slug)
+  const hashes = checkUploadFiles(config, files)
+  await checkIssuer(db, issuer, slug)
+  const referenced = new Map<string, number>()
+  const digests = [...hashes]
+  const facts = isDelegated(issuer) ? issuer.delegated.facts : undefined
+  for (let start = 0; start < digests.length; start += 256) {
+    const { results } = await db
+      .prepare(facts === undefined ? readableSource : delegatedReadable)
+      .bind(
+        JSON.stringify(digests.slice(start, start + 256)),
+        issuer.id,
+        config.revisionRetention,
+        ...(facts === undefined ? [] : [facts]),
+      )
+      .all<{ sha256: string; size: number | null }>()
+    for (const { sha256, size } of results) if (size !== null) referenced.set(sha256, size)
+  }
+  for (const file of files) {
+    const size = referenced.get(file.sha256)
+    if (size !== undefined && size !== file.size)
+      throw new ArtefactError('invalid_input', 'Size does not match the referenced blob')
+  }
+
+  const now = Date.now()
+  const { receipts, rows } = await uploadRows(config, files, now, referenced)
   const statements = []
   if (isDelegated(issuer) && rows.length > 0) statements.push(issuer.delegated.ensure)
   for (let start = 0; start < rows.length; start += 24) {
@@ -191,18 +225,8 @@ export async function createUploads(
             .prepare(issueUploads)
             .bind(slug, now, chunk, issuer.id, issuer.generation, config.revisionRetention),
     )
-    if (isDelegated(issuer))
-      statements.push(
-        db.prepare("SELECT CASE WHEN changes() = 0 THEN json_extract('{}', '".concat(refusedIssue, "') END")),
-      )
-    statements.push(
-      db
-        .prepare(`INSERT INTO audit_log (id, at, member_id, action, detail_json)
-        SELECT value ->> 8, ?1, ?2, 'upload.issue',
-          json_object('slug', ?3, 'path', value ->> 2, 'sha256', value ->> 3, 'size', value ->> 4)
-        FROM json_each(?4) WHERE changes() > 0`)
-        .bind(now, issuer.id, slug, chunk),
-    )
+    if (isDelegated(issuer)) statements.push(refuseEmptyIssue(db))
+    statements.push(auditIssue(db, { now, actorId: issuer.id, slug, chunk }))
   }
   if (statements.length === 0) return { files: receipts }
   try {

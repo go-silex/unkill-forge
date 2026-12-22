@@ -124,8 +124,26 @@ one audit entry. It sends version 2 only and treats an answer in version 1 as un
 
 - The callback receives every context the actor is attached to. `contextFacts` returns the facts of one
   context, or nothing when the actor is not attached to it.
-- These facts are not an `Actor`, so the version 1 document rules cannot read them. Document rules by
-  context, opening powers, the ownership directory and startup settings are still to come.
+- These facts are not an `Actor`, so the version 1 document rules cannot read them. Rules by context for
+  existing documents, the ownership directory and startup settings are still to come.
+- [`creation-context.ts`](../src/core/creation-context.ts) alone chooses the context of a new document:
+  the explicit choice if it may be used, otherwise the sole unit where the person may create. Several
+  units, or an aggregate, need an explicit choice.
+- [`contextual-creation.ts`](../src/core/contextual-creation.ts) prepares the uploads of a new document and
+  publishes its first revision; both only create. The uploads keep the context chosen at preparation.
+  Publication checks it against new facts and refuses if it can no longer be used, even when another
+  unit remains. Every file is sent again, since saying that Forge holds one could reveal a document;
+  the limit on inline files counts every distinct file for the same reason.
+- A creation with both uploads and inline files is one attempt: before storing anything, it checks every
+  upload on D1's clock, and its batch judges their one hour at that instant. The expiry never changes, and
+  the batch still checks everything else, so a purge, a cleanup or a competing publication refuses it.
+- The document, its context, first revision and initial audience are written in one batch. The default is
+  private, with internal Editor only when the person has both `receive_internal` and `target_internal`.
+  Each explicit opening needs its own power in that context: `target_internal` for internal access,
+  `open_anonymous` for public visibility and `open_identified` for an external group. Groups are described
+  once; the power is checked on every visible external group before any eligibility.
+- The stored context names its instance and cannot change: the database refuses any later write to it.
+  Documents created outside this contract have none and never receive one.
 
 ## Document settings and favourites
 
