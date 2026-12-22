@@ -83,6 +83,7 @@ it('filters by every facet and visible group, without exposing hidden or deleted
   expect(html).toContain('client-acme')
   expect(html).toContain('type-report')
   expect(html).toContain('Partner team')
+  expect(html).not.toContain('formaction="/groups"')
   expect(html).not.toMatch(/client-secret|type-secret|client-deleted|type-deleted|Secret team/)
   const viewReturn = /name="return" value="([^"]+)"/.exec(html)?.[1]?.replaceAll('&amp;', '&')
   if (!viewReturn) throw new Error('Expected view-switch return URL')

@@ -585,6 +585,13 @@ describe('delegated share links in Manage', () => {
     expect(await copy.text()).not.toContain('/s/')
     expect(await state(replacement)).toEqual(before)
 
+    // Manage tells an outage from that refusal by this status.
+    const answer = application.answer
+    application.answer = () => 'fail'
+    const outage = await post(session, `/artefacts/gone/share-links/${link}/copy`, { artefactId: id })
+    expect(outage.status).toBe(503)
+    expect(await outage.text()).not.toContain('/s/')
+    application.answer = answer
     duringLookup(() => db.prepare('UPDATE sessions SET revoked_at = 1').run())
     const ended = await post(session, '/artefacts/gone/share-links/'.concat(link, '/copy'), {
       artefactId: id,

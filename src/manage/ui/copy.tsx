@@ -1,6 +1,14 @@
 import type { CopyLabels } from '../../i18n'
 
-type ShareSource = { path: string; artefactId: string; unavailable: string }
+// `refused` and `outage` name what the server answered; `unavailable` covers everything else, such as a
+// lost network or an ended session, and stands in for either when absent.
+type ShareSource = {
+  path: string
+  artefactId: string
+  unavailable: string
+  refused?: string
+  outage?: string
+}
 
 function CopyButton({ labels, share }: { labels: CopyLabels; share?: ShareSource }) {
   return (
@@ -13,6 +21,8 @@ function CopyButton({ labels, share }: { labels: CopyLabels; share?: ShareSource
       data-copy-share={share?.path}
       data-artefact-id={share?.artefactId}
       data-unavailable={share?.unavailable}
+      data-refused={share?.refused}
+      data-outage={share?.outage}
       hidden
     >
       {labels.copy}
@@ -94,19 +104,21 @@ export const copyScript = `(() => {
         body: new URLSearchParams({ artefactId: button.dataset.artefactId }),
         signal
       });
-      if (!response.ok) return null;
+      if (response.status === 403 || response.status === 404) return { problem: button.dataset.refused };
+      if (response.status === 503) return { problem: button.dataset.outage };
+      if (!response.ok) return {};
       const { url } = await response.json();
-      return typeof url === "string" && url ? url : null;
+      return typeof url === "string" && url ? { url } : {};
     } catch {
-      return null;
+      return {};
     }
   }
 
   async function copyPending(pending, signal) {
     if (!navigator.clipboard?.write || typeof ClipboardItem !== "function") return false;
     const mime = "text/plain";
-    const data = pending.then((url) => {
-      if (signal.aborted || url === null) throw new Error("Share link unavailable");
+    const data = pending.then(({ url }) => {
+      if (signal.aborted || !url) throw new Error("Share link unavailable");
       return new Blob([url], { type: mime });
     });
     // The browser may reject the write without consuming the promised representation.
@@ -135,9 +147,9 @@ export const copyScript = `(() => {
     signal.addEventListener("abort", () => button.removeAttribute("aria-disabled"), { once: true });
     const pending = fetchShare(button, signal);
     const copied = await copyPending(pending, signal);
-    const url = await pending;
+    const { url, problem } = await pending;
     if (signal.aborted) return;
-    if (url === null) status.textContent = button.dataset.unavailable;
+    if (!url) status.textContent = problem || button.dataset.unavailable;
     else if (copied) status.textContent = button.dataset.copied;
     else {
       source.textContent = url;
@@ -172,4 +184,4 @@ export const copyScript = `(() => {
   });
   document.querySelectorAll("button[data-copy]").forEach((button) => { button.hidden = false; });
 })();`
-export const copyScriptSource = "'sha256-SkYJNqY49dO0OPVm7mxWv80WBuP/8WlLp9zv6Quf7Uo='"
+export const copyScriptSource = "'sha256-O8oqkJSE+w1lKwcHcxejPy+COlSCSbxiJ5Dwm1imtwA='"

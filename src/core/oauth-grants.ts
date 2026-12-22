@@ -48,6 +48,17 @@ export async function recordGrantRevocation(db: D1Database, grantId: string, now
     .run()
 }
 
+// Those of these grants that the database refuses, whatever the provider's KV records still say.
+export async function endedGrants(db: D1Database, grantIds: readonly string[]): Promise<Set<string>> {
+  const { results } = await db
+    .prepare(`SELECT value AS id FROM json_each(?)
+      WHERE value IN (SELECT grant_id FROM oauth_grant_revocations)
+        OR value IN (SELECT grant_id FROM oauth_code_replays)`)
+    .bind(JSON.stringify(grantIds))
+    .all<{ id: string }>()
+  return new Set(results.map(({ id }) => id))
+}
+
 function codeReplayStatement(db: D1Database, grantId: string): D1PreparedStatement {
   return db
     .prepare(`INSERT OR IGNORE INTO oauth_code_replays (grant_id)

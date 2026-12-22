@@ -14,6 +14,7 @@ import { messages } from '../../i18n'
 import { manageAccessResponse, manageError, PendingAccess } from '../access'
 import { authenticateBrowser } from '../login'
 import { manageHeaders } from '../origin'
+import { delegatedAccountLabels } from '../ui/delegated-account-labels'
 import { Badge } from '../ui/page'
 import { isLocalClient, parseAuthorizationRequest } from './origins'
 
@@ -78,6 +79,7 @@ export async function authorize(
       const consent = await helpers.describeConsent(authRequest)
       const local = isLocalClient(authRequest.clientId, config)
       const redirect = new URL(authRequest.redirectUri)
+      const delegated = config.authority.mode === 'delegated' && delegatedAccountLabels(config)
       const token = randomSecret()
       if (!(await putConsent(DB, await hashSecret(token), session, request.url, Date.now())))
         return manageError(config, 503, text.capacity, { home: '/artefacts' })
@@ -86,8 +88,8 @@ export async function authorize(
           config={config}
           variant="consent"
           title={text.title(config.name)}
-          lead={text.lead}
-          note={text.note}
+          lead={delegated ? delegated.consentLead : text.lead}
+          note={delegated ? delegated.consentNote : text.note}
           homeLink
           languageReturn={{ consentToken: token }}
           facts={[
@@ -111,7 +113,7 @@ export async function authorize(
             ],
             [
               text.actingAs,
-              config.authority.mode === 'delegated'
+              delegated
                 ? session.member.name
                 : `${session.member.name} (${common.roles[session.member.role]})`,
             ],

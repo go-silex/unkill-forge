@@ -15,6 +15,7 @@ import { type AdminMessage, type AdminTranslate, adminMessages, messages } from 
 import { manageError } from '../access'
 import { authenticateBrowser, requireBrowserSession } from '../login'
 import { artefactLabels } from './artefact-labels'
+import { delegatedAccountLabels } from './delegated-account-labels'
 import { flash } from './flash'
 import { pageLink, type UiContext } from './page'
 
@@ -51,8 +52,13 @@ export type ActionResult = ({ message: AdminMessage } | { notice: string }) & {
 
 function refusal(c: UiContext, t: AdminTranslate, error: unknown, hideForbidden: boolean) {
   const { config } = c.env
+  // Delegated, a person the application refuses or cannot confirm can still withdraw their credentials.
+  const credentials = config.authority.mode === 'delegated'
   if (error instanceof AuthorityUnavailable) {
-    const response = manageError(config, 503, messages(config).sharing.unavailable, { retry: true })
+    const response = manageError(config, 503, messages(config).sharing.unavailable, {
+      retry: true,
+      credentials,
+    })
     response.headers.set('Retry-After', '5')
     return response
   }
@@ -70,6 +76,11 @@ function refusal(c: UiContext, t: AdminTranslate, error: unknown, hideForbidden:
         : error.code === 'conflict'
           ? 409
           : 400
+  if (status === 403 && credentials)
+    return manageError(config, 403, delegatedAccountLabels(config).denied, {
+      home: '/artefacts',
+      credentials,
+    })
   return manageError(config, status, t(status === 404 ? 'not_found' : error.code), { home: '/artefacts' })
 }
 
