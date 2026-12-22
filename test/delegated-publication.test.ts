@@ -1,5 +1,4 @@
 import { expect, it } from 'vitest'
-import { manageUpload } from '../src/manage/upload'
 import { artefact, db } from './actor-projection-helpers'
 import {
   application,
@@ -7,8 +6,9 @@ import {
   confirm,
   lookups,
   mcp,
-  runtime,
+  putUpload,
   setupDelegatedOperations,
+  sha256,
   token,
   toolResult,
 } from './delegated-operation-harness'
@@ -31,25 +31,11 @@ const publish = (slug: string, extra: object = {}) => ({
   ...extra,
 })
 
-async function sha256(text: string) {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
-  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
-}
-
 async function call(bearer: string, name: string, args: object = {}) {
   const before = lookups().length
   const result = await toolResult(await mcp(bearer, name, args))
   expect(lookups()).toHaveLength(before + 1)
   return result
-}
-
-async function putUpload(url: string, body: string) {
-  const response = await manageUpload(
-    new Request(url, { method: 'PUT', body, headers: { 'content-length': String(body.length) } }),
-    new URL(url).pathname,
-    runtime,
-  )
-  return response.status
 }
 
 function count(sql: string, ...values: string[]) {

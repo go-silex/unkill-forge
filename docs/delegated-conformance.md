@@ -1,0 +1,93 @@
+# Delegated conformance evidence
+
+This page maps the scenarios of [ADR-0002 §10](adr/0002-delegated-authorization-contract.md#10-conformance)
+to the tests that observe them, and says what they do not show. They cover contract version 1 on
+synthetic data. They qualify no installation and no provider, and delegated mode still cannot start
+(go-silex/unkill-forge#312).
+
+Run them with:
+
+```sh
+bunx vitest run test/delegated-conformance.test.ts test/delegated-conformance-identity.test.ts
+bun run test:visual
+```
+
+## The fixture
+
+[`conformance-fixture.ts`](../test/conformance-fixture.ts) extends the
+[delegated operation harness](../test/delegated-operation-harness.ts) with a synthetic application that
+owns people, services and a team, division and organization. Its changes are transactions: only committed
+state is ever answered. One person then acts through three clients:
+
+- **browser:** a session signed in through the synthetic identity source, on Manage pages and forms;
+- **connection:** an MCP connection the person consented to;
+- **token:** a personal API token created in Manage, on the same MCP transport.
+
+Forge has no management HTTP API, so "API" means that third client. The tests run Forge's own request
+handlers, database and storage in the Workers runtime, with a delegated configuration passed to them
+directly: the startup refusal stays in place. Concurrent cases are ordered by signals, and deadlines by
+a controlled clock. After every test of the two conformance suites, each lookup must have exactly one audit entry with the fields of
+§7 and no group, label, administration fact or credential.
+
+## Scenarios
+
+"Channels" names the clients that observe the scenario. Refusals of a write are also checked against the
+stored rows and objects, which must not change.
+
+| #   | Scenario                   | Observed on Forge                                                                                                                                                                                                          | Channels                                       | Tests                                                                                             |
+| --- | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| 1   | Committed withdrawal       | A lost team, division or organization membership ends the next operation; a second grant still works                                                                                                                       | All three                                      | [`delegated-conformance`][c]                                                                      |
+| 2   | Rollback                   | Access is unchanged during and after the transaction                                                                                                                                                                       | All three                                      | [`delegated-conformance`][c]                                                                      |
+| 3   | In flight                  | A write held at its commit finishes after the withdrawal; its retry and the next read are refused under new operation IDs                                                                                                  | All three                                      | [`delegated-conformance`][c]                                                                      |
+| 4   | Preparation vs publication | The publication is refused, and changes no row, stored object or upload                                                                                                                                                    | Connection, token: Manage does not publish     | [`delegated-conformance`][c], [`delegated-publication`][p]                                        |
+| 5   | Protected reading          | An opening finishes at its revision for less than 300 seconds, through a withdrawal and a publication; a reload, another document, revision or session decides again; a deletion ends it, even if the document is restored | Read origin and reading room, also in Chromium | [`delegated-openings`][o], [`delegated-openings.spec`][ov]                                        |
+| 6   | Independent rights         | An owner without groups stays Manager; internal access still applies; an inactive or external owner is refused and keeps the ownership                                                                                     | All three                                      | [`delegated-conformance`][c], [`delegated-transfer`][t]                                           |
+| 7   | Provider unavailable       | Five failures give a temporary refusal after one attempt, with no write, fallback or local right; recovery decides afresh                                                                                                  | All three                                      | [`delegated-conformance`][c], [`provider-client`][pc]                                             |
+| 8   | Forge unavailable          | The first operation after recovery sees what was committed meanwhile                                                                                                                                                       | All three                                      | [`delegated-conformance`][c]; the provider's own proof is [below](#what-the-provider-must-prove)  |
+| 9   | Identity mismatch          | An unknown person, a person sent as a service and a service administrator are refused for good, without revoking the credential                                                                                            | All three; service token                       | [`delegated-conformance-identity`][i]                                                             |
+| 10  | Late answer                | A replayed, crossed or late answer authorizes nothing; after a lost acknowledgement, a retry gets the same conflict whoever wrote the revision                                                                             | All three; publication by token                | [`delegated-conformance`][c], [`provider-client`][pc]                                             |
+| 11  | Agent binding              | One agent per consent and token, kept by refresh; revoking one leaves the others; withdrawing the person stops them all; a service stays one subject across keys; a robot is refused                                       | Connection, token, service token               | [`delegated-conformance-identity`][i], [`delegated-identity`][id]                                 |
+| 12  | Group description          | See the linked tests                                                                                                                                                                                                       | Manage, MCP                                    | [`provider-client`][pc], [`delegated-audience`][a]                                                |
+| 13  | Transfer recipient         | See the linked tests                                                                                                                                                                                                       | Manage                                         | [`delegated-transfer`][t]                                                                         |
+| C1  | Standalone                 | No lookup and no lookup entry; the last administrator stays protected                                                                                                                                                      | Manage, core                                   | [`operation-context`][oc], [`last-admin`][la]                                                     |
+| C2  | Last global administrator  | The loss takes effect without a veto; only the application restores it                                                                                                                                                     | Browser, token                                 | [`delegated-conformance-identity`][i]                                                             |
+| C3  | Scoped administration      | No global page, and no rank on the group's documents                                                                                                                                                                       | All three                                      | [`delegated-conformance-identity`][i]                                                             |
+| C4  | Catalogue page             | One actor query for a page of several rows                                                                                                                                                                                 | All three                                      | [`delegated-conformance-identity`][i], [`operation-context`][oc]                                  |
+| C5  | Audit                      | The agreed fields only, one entry per lookup                                                                                                                                                                               | Both conformance suites                        | `expectAgreedAudit` in the fixture                                                                |
+| C6  | Startup gate               | A complete delegated configuration is refused                                                                                                                                                                              | Worker, deploy check                           | [`authority-settings`](../test/authority-settings.test.ts), [`deploy`](../scripts/deploy.test.ts) |
+
+[a]: ../test/delegated-audience.test.ts
+[c]: ../test/delegated-conformance.test.ts
+[i]: ../test/delegated-conformance-identity.test.ts
+[id]: ../test/delegated-identity.test.ts
+[la]: ../test/last-admin.test.ts
+[o]: ../test/delegated-openings.test.ts
+[oc]: ../test/operation-context.test.ts
+[ov]: ../test/visual/delegated-openings.spec.ts
+[p]: ../test/delegated-publication.test.ts
+[pc]: ../test/provider-client.test.ts
+[t]: ../test/delegated-transfer.test.ts
+
+## What the provider must prove
+
+The fixture obeys the contract by construction, so it cannot show that a real application does. Each
+provider shows with its own tests, before activation:
+
+- it answers from committed state only: a change is invisible before its commit and after a rollback,
+  and visible to the first query after the commit, whatever its caches and replicas;
+- it commits a withdrawal while Forge is stopped or unreachable, without waiting for it or queueing on
+  it, and its first answer after that reflects the change;
+- it flattens its own hierarchy into `groups`, echoes every identity field and gives no administration to
+  a service;
+- it answers `identity_mismatch` for unknown subjects and inconsistent kinds, and allows the loss and the
+  recovery of its last global administrator.
+
+## Limits
+
+- The channel is a synthetic binding. Mutual TLS, network timing and the real two-second deadline are
+  not exercised here.
+- After a lost acknowledgement, a retry does not show which request committed. That a read does not either
+  follows from §6 and is not a scenario here.
+- An audit entry that cannot be stored is logged, not recovered; interrupted requests are tracked in
+  go-silex/unkill-forge#335.
+- Contract version 2 and its contexts have their own evidence.
