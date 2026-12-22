@@ -19,10 +19,12 @@ export function SharingNote({ config, capable }: Capability) {
   )
 }
 
-export function LinkSharingNote({ config, capable, short }: Capability & { short?: true }) {
-  if (capable !== false) return null
-  const t = messages(config).sharing
-  return <p>{short ? t.missingShortLink : t.missingLink}</p>
+export function LinkSharingNote({
+  config,
+  capable,
+  reason,
+}: Capability & { reason: 'missingLink' | 'missingShortLink' | 'missingRetarget' }) {
+  return capable === false ? <p>{messages(config).sharing[reason]}</p> : null
 }
 
 // Why a designated group enables nobody, or null when its members hold the capability.

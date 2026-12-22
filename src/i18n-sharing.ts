@@ -6,15 +6,17 @@ export const enSharing = {
     'You can still edit and publish within your access. Managers can also change internal access, reduce or revoke external access, and copy or forward active share links.',
   held: 'External sharing is restricted, and you have the External sharing capability: you can open new external access to artefacts you manage.',
   missing:
-    'External sharing is restricted. Without the External sharing capability, you can’t make an artefact public, add an external group, create a share link or point a short link at one.',
+    'External sharing is restricted. Without the External sharing capability, you can’t open new external access: make an artefact public, add an external group, create a share link, or create or move a short link to one.',
   reach: 'A new revision reaches everyone who already has access, including through active share links.',
   missingLink: 'Creating a share link needs the External sharing capability, which you don’t have.',
   missingShortLink:
     'Pointing a short link at a share link needs the External sharing capability, which you don’t have. Other targets don’t need it.',
+  missingRetarget:
+    'Moving this short link to another share link needs the External sharing capability, which you don’t have. Keeping its current target or choosing a target that isn’t a share link doesn’t need it.',
   refused:
-    'This would open new external access, which needs the External sharing capability. Nothing was changed.',
+    'This would open new external access, which needs the External sharing capability. No artefact, access or link was changed.',
   unavailable:
-    'Forge couldn’t confirm your access because the service that provides it is unavailable. This is not a refusal. Nothing was changed; try again shortly.',
+    'Forge couldn’t confirm your access because the service that provides it is unavailable. This is not a refusal. No artefact, access or link was changed; try again shortly.',
   unrestricted:
     'External sharing is not restricted on this instance. Managers can open external access to the artefacts they manage.',
   noGroup:
@@ -29,10 +31,11 @@ export const enSharing = {
   designated:
     'This is the designated External sharing group. Its active internal members can open new external access to artefacts they manage. Owners and admins need to be members too.',
   designatedChange:
-    'Adding or removing someone applies from their next action. Existing access, links and ownership stay unchanged.',
-  deleteBody: 'Nobody will be able to open new external access. Existing access and links stay unchanged.',
+    'Adding or removing someone applies from their next action. External access that is already open stays open. If artefacts give this group access, that access is gained or lost with membership.',
+  deleteBody:
+    'Nobody will be able to open new external access. External access that is already open stays open, but any access artefacts give to this group ends.',
   removeBody:
-    'They will no longer be able to open new external access, from their next action. Existing access and links stay unchanged.',
+    'They will no longer be able to open new external access, from their next action, and will lose any access artefacts give to this group. External access that is already open stays open.',
 }
 
 export const frSharing: typeof enSharing = {
@@ -41,16 +44,18 @@ export const frSharing: typeof enSharing = {
     'Vous pouvez toujours modifier et publier selon vos droits. Les Gestionnaires peuvent aussi changer l’accès interne, réduire ou révoquer l’accès externe, et copier ou transmettre les liens de partage actifs.',
   held: 'Le partage externe est restreint et vous avez l’autorisation de partage externe : vous pouvez ouvrir de nouveaux accès externes aux artefacts que vous gérez.',
   missing:
-    'Le partage externe est restreint. Sans l’autorisation de partage externe, vous ne pouvez pas rendre un artefact public, ajouter un groupe externe, créer un lien de partage ni faire pointer un lien court vers un lien de partage.',
+    'Le partage externe est restreint. Sans l’autorisation de partage externe, vous ne pouvez pas ouvrir de nouvel accès externe : rendre un artefact public, ajouter un groupe externe, créer un lien de partage, ou créer ou déplacer un lien court vers un lien de partage.',
   reach:
     'Une nouvelle version est visible par toutes les personnes qui ont déjà accès, y compris par un lien de partage actif.',
   missingLink: 'Créer un lien de partage nécessite l’autorisation de partage externe, que vous n’avez pas.',
   missingShortLink:
     'Faire pointer un lien court vers un lien de partage nécessite l’autorisation de partage externe, que vous n’avez pas. Les autres cibles ne la demandent pas.',
+  missingRetarget:
+    'Déplacer ce lien court vers un autre lien de partage nécessite l’autorisation de partage externe, que vous n’avez pas. Conserver sa cible actuelle ou choisir une cible qui n’est pas un lien de partage ne la demande pas.',
   refused:
-    'Cette action ouvrirait un nouvel accès externe, ce qui nécessite l’autorisation de partage externe. Rien n’a été modifié.',
+    'Cette action ouvrirait un nouvel accès externe, ce qui nécessite l’autorisation de partage externe. Aucun artefact, accès ou lien n’a été modifié.',
   unavailable:
-    'Forge n’a pas pu confirmer vos droits, car le service qui les fournit est indisponible. Ce n’est pas un refus. Rien n’a été modifié ; réessayez dans un instant.',
+    'Forge n’a pas pu confirmer vos droits, car le service qui les fournit est indisponible. Ce n’est pas un refus. Aucun artefact, accès ou lien n’a été modifié ; réessayez dans un instant.',
   unrestricted:
     'Le partage externe n’est pas restreint sur cette instance. Les Gestionnaires peuvent ouvrir un accès externe aux artefacts qu’ils gèrent.',
   noGroup:
@@ -65,11 +70,11 @@ export const frSharing: typeof enSharing = {
   designated:
     'Ce groupe est le groupe désigné pour le partage externe. Ses membres internes actifs peuvent ouvrir de nouveaux accès externes aux artefacts qu’ils gèrent. Les propriétaires et les administrateurs doivent aussi en être membres.',
   designatedChange:
-    'Un ajout ou un retrait s’applique dès la prochaine action de la personne. Les accès, les liens et les propriétaires existants ne changent pas.',
+    'Un ajout ou un retrait s’applique dès la prochaine action de la personne. Les accès externes déjà ouverts le restent. Si des artefacts donnent accès à ce groupe, cet accès s’obtient et se perd avec l’appartenance au groupe.',
   deleteBody:
-    'Plus personne ne pourra ouvrir de nouvel accès externe. Les accès et les liens existants ne changent pas.',
+    'Plus personne ne pourra ouvrir de nouvel accès externe. Les accès externes déjà ouverts le restent, mais tout accès donné à ce groupe par des artefacts prend fin.',
   removeBody:
-    'Cette personne ne pourra plus ouvrir de nouvel accès externe, dès sa prochaine action. Les accès et les liens existants ne changent pas.',
+    'Cette personne ne pourra plus ouvrir de nouvel accès externe, dès sa prochaine action, et perdra tout accès donné à ce groupe par des artefacts. Les accès externes déjà ouverts le restent.',
 }
 
 // A decision explained in both languages, for a client that answers in its user's own.

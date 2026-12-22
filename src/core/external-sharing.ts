@@ -135,7 +135,7 @@ export class ExternalSharingError extends ArtefactError {
   constructor() {
     super(
       'forbidden',
-      'Opening new external access needs the External sharing capability. Nothing was changed; retry without new public visibility, external groups, share links or short links to share links.',
+      'Opening new external access needs the External sharing capability. No artefact, access or link was changed; retry without new public visibility, external groups, share links or short links to share links.',
     )
   }
 }

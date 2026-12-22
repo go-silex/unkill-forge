@@ -17,12 +17,13 @@ const refused = 'This would open new external access'
 async function instance() {
   let current: Handle
   const send: Handle = (path, init) => current(path, init)
-  const configure = (policy?: object, locale = 'en') => {
+  const configure = (policy?: object, locale = 'en', overrides: object = {}) => {
     current = runtime({
       ADMIN_EMAILS: identity(admin).userinfo.email,
       AUTH_PROVIDERS: JSON.stringify([{ ...provider, hostedDomains: ['example.com'], autoJoin: false }]),
       LOCALE: locale,
       ...(policy && { EXTERNAL_SHARING: JSON.stringify(policy) }),
+      ...overrides,
     } as Parameters<typeof runtime>[0])
   }
   configure()
@@ -186,4 +187,54 @@ it('explains and applies a grant and a withdrawal in the same session and MCP co
   expect(entries.results.map(({ action }) => action)).toEqual(['group.member.add', 'group.member.remove'])
   for (const { detail_json } of entries.results)
     expect(JSON.parse(detail_json)).toMatchObject({ id: group.groupId, memberId: manager.id })
+})
+
+it('states that a designated group also carries the access artefacts give it', async () => {
+  const fixture = await instance()
+  const { owner, send, configure } = fixture
+  const reader = await addMember(fixture, 'reader', 'internal')
+  const group = await createGroup(owner, 'sharing', 'Sharing group', 'internal')
+  await groupChange(owner, group, 'add-member', { memberId: reader.id })
+  const call = forgeTools(send, await apiAccess(owner))
+  const files = [{ path: 'index.html', content: '<h1>Plan</h1>' }]
+  const audience = { internalAccess: 'none', groups: [{ group: 'sharing', access: 'reader' }] }
+  await call('publish', { slug: 'plan', title: 'Plan', mode: 'replace', files, audience })
+  configure({ restricted: true, group: group.groupId })
+  const html = await page(owner, group.path)
+  expect(html).toContain('will lose any access artefacts give to this group')
+  expect(html).toContain('any access artefacts give to this group ends')
+
+  await page(reader.browser, detail)
+  await groupChange(owner, group, 'remove-member', { memberId: reader.id })
+  expect((await reader.browser.request(detail)).status).toBe(404)
+  await groupChange(owner, group, 'add-member', { memberId: reader.id })
+  await page(reader.browser, detail)
+  expect((await owner.post(group.path, { action: 'delete', groupId: group.groupId })).status).toBe(303)
+  expect((await reader.browser.request(detail)).status).toBe(404)
+  expect(await page(owner, groupsPath)).toContain('no designated group exists')
+})
+
+it('keeps a short link on its share link without the capability and refuses to move it to another', async () => {
+  const { owner, send, configure } = await instance()
+  const call = forgeTools(send, await apiAccess(owner))
+  const files = [{ path: 'index.html', content: '<h1>Plan</h1>' }]
+  await call('publish', { slug: 'plan', title: 'Plan', mode: 'replace', files })
+  const { url: first } = await call('create_share_link', { slug: 'plan' })
+  const { url: second } = await call('create_share_link', { slug: 'plan' })
+  const short = { SHORT_ORIGIN: 'https://short.forge.example' }
+  configure(undefined, 'en', short)
+  expect(await page(owner, '/links')).not.toContain('External sharing')
+  expect((await owner.post('/links', { action: 'create', code: 'go', target: first })).status).toBe(303)
+
+  configure({ restricted: true }, 'en', short)
+  expect(await page(owner, '/links')).toContain('Pointing a short link at a share link needs')
+  const html = await page(owner, '/links/go')
+  expect(html).toContain('Keeping its current target')
+  const retarget = (target: string) =>
+    owner.post('/links/go', { action: 'retarget', id: formValue(html, 'id'), target })
+  expect((await retarget(first)).status).toBe(303)
+  const refusal = await retarget(second)
+  expect(refusal.status).toBe(403)
+  expect(await refusal.text()).toContain(refused)
+  expect((await retarget('https://example.com/')).status).toBe(303)
 })

@@ -112,7 +112,7 @@ export function ShareLinks(props: SettingsProps & { customKeys: boolean; capable
       {shareLinks && (
         <details class="forge-detail__disclosure">
           <summary>{labels.addLink}</summary>
-          <LinkSharingNote config={config} capable={capable} />
+          <LinkSharingNote config={config} capable={capable} reason="missingLink" />
           <Action
             action="create-share"
             label={t('createShare')}

@@ -95,7 +95,7 @@ The artefact must be readable by you, carry **every** requested tag and have a d
 
 ### Refused external sharing
 
-When the instance restricts external sharing, a call that would open new external access without the External sharing capability returns `forbidden` with `"reason": "external_sharing"` and changes nothing. A `forbidden` without this reason is about other access rules. `unavailable` with `"retryable": true` is not a refusal: the access could not be confirmed. Both carry an `explanation` in English (`en`) and French (`fr`) to show the user.
+When the instance restricts external sharing, a call that would open new external access without the External sharing capability returns `forbidden` with `"reason": "external_sharing"` and changes no artefact, access or link. If the capability is withdrawn while a `publish` is running, file bytes already sent can stay in storage without being part of any revision ([known limit](security.md#storage-and-purge)). A `forbidden` without this reason is about other access rules. `unavailable` with `"retryable": true` is not a refusal: the access could not be confirmed. Both carry an `explanation` in English (`en`) and French (`fr`) to show the user.
 
 Without the capability, Editors can still publish to the existing audience, and Managers can change internal access, reduce or revoke external access and retrieve an active link with `get_share_link`. A new revision reaches existing readers, and a Manager may forward an active link.
 

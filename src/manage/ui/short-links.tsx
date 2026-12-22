@@ -90,7 +90,7 @@ shortLinkPages.get(
           </div>
           <section class="forge-admin-panel" aria-labelledby="new-short-link">
             <h2 id="new-short-link">{labels.newLink}</h2>
-            <LinkSharingNote config={c.env.config} capable={capable} short />
+            <LinkSharingNote config={c.env.config} capable={capable} reason="missingShortLink" />
             <Action action="create" path={linksPath} variant="primary" label={labels.create}>
               <TargetField labels={labels} />
               <label>
@@ -192,7 +192,7 @@ shortLinkPages.get(
                   <Target target={link.target} labels={labels} />
                 </dd>
               </dl>
-              <LinkSharingNote config={c.env.config} capable={capable} short />
+              <LinkSharingNote config={c.env.config} capable={capable} reason="missingRetarget" />
               <div class="forge-toolbar">
                 <Action
                   action="retarget"
