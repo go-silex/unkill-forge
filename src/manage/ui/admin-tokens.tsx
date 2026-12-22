@@ -10,7 +10,7 @@ import { time } from '../../dates'
 import { type AdminTranslate, messages } from '../../i18n'
 import { browser, nextPage, readAction, runAction, sessionOperation, settleAction } from './admin-browser'
 import { CopyField } from './copy'
-import { Action, Badge, Fold, page, Table, type UiContext } from './page'
+import { Action, Badge, Fold, page, pageLink, Table, type UiContext } from './page'
 
 const tokensPath = '/tokens'
 const connectPath = '/connect'
@@ -21,15 +21,31 @@ const tokenAction = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('revoke'), id }),
 ])
 
-// `created`: a delegated token just issued. No stored notice may carry its secret there, so the response
-// to the form shows it, once.
-async function tokenPage(
+// A delegated token just issued. No stored notice may carry its secret there, so the response to the form
+// shows it, once. Nothing is read after the token is written: no later failure may lose its secret.
+function createdToken(
   c: UiContext,
   session: BrowserSession,
   t: AdminTranslate,
-  db: D1Database,
-  created?: { secret: string; actor: Actor },
+  { secret, actor }: { secret: string; actor: Actor },
 ) {
+  const labels = messages(c.env.config)
+  return page(
+    c,
+    session,
+    t('tokens'),
+    <>
+      <aside class="forge-notice" role="status" aria-label={labels.notice} data-secret-flash="">
+        <p>{t('ownCredentialCreated')}</p>
+        <CopyField value={secret} labels={labels} flash />
+      </aside>
+      {pageLink(tokensPath, t('tokens'))}
+    </>,
+    { actor, lead: t('ownCredentialHelp') },
+  )
+}
+
+async function tokenPage(c: UiContext, session: BrowserSession, t: AdminTranslate, db: D1Database) {
   const cursor = c.req.query('cursor')
   const actionPath = cursor ? `${tokensPath}?${new URLSearchParams({ cursor })}` : tokensPath
   const delegated = c.env.config.authority.mode === 'delegated'
@@ -40,17 +56,6 @@ async function tokenPage(
     session,
     t('tokens'),
     <>
-      {created && (
-        <aside
-          class="forge-notice"
-          role="status"
-          aria-label={messages(c.env.config).notice}
-          data-secret-flash=""
-        >
-          <p>{t('ownCredentialCreated')}</p>
-          <CopyField value={created.secret} labels={messages(c.env.config)} flash />
-        </aside>
-      )}
       <p class="forge-admin-meta">
         {t('connectHint')} <a href={connectPath}>{t('connect')}</a>
       </p>
@@ -122,7 +127,6 @@ async function tokenPage(
       {nextPage(tokensPath, nextCursor, t('next'))}
     </>,
     {
-      actor: created?.actor,
       lead: t('ownCredentialHelp'),
       actions: (
         <Action
@@ -170,7 +174,7 @@ const delegatedTokens = sessionOperation(async (c, session, t, run) => {
     },
     'internal',
   )
-  return tokenPage(c, session, t, db, created)
+  return createdToken(c, session, t, created)
 })
 
 const localTokens = browser('internal', async (c, session, actor, t) => {

@@ -10,6 +10,7 @@ import {
   revokeApiToken,
 } from '../src/core/admin'
 import { startIdentitySession } from '../src/core/admission'
+import { listEligibleOwners, listInactiveOwners, transferArtefact } from '../src/core/artefact-audience'
 import {
   replaceDirectoryGroupMembers,
   replaceDirectoryMemberGroups,
@@ -125,6 +126,9 @@ describe('delegated local administration', () => {
       ['directory group', () => upsertDirectoryGroup(runtime, key, { name: 'One' } as never, 1)],
       ['directory members', () => replaceDirectoryGroupMembers(runtime, key, [], 1)],
       ['directory groups', () => replaceDirectoryMemberGroups(runtime, 'team', 'sub', [], 1)],
+      ['ownership', () => transferArtefact(runtime, actor, 'owned', 'target', actor.id, crypto.randomUUID())],
+      ['owner candidates', () => listEligibleOwners(runtime, actor, 'owned')],
+      ['inactive owners', () => listInactiveOwners(runtime, actor)],
     ]
     for (const [name, change] of changes)
       await expect(Promise.resolve().then(change), name).rejects.toMatchObject({ code: 'forbidden' })
@@ -272,6 +276,18 @@ describe('delegated own credentials', () => {
     expect(created.status).toBe(200)
     expect(await created.text()).toMatch(/fgt_[A-Za-z0-9_-]{43}/)
     expect(await db.prepare('SELECT count(*) AS n FROM ui_flashes').first('n')).toBe(0)
+    // The secret of a written token is shown even when the session ends right after it.
+    await db.exec(
+      "CREATE TRIGGER end_session AFTER INSERT ON audit_log WHEN NEW.action = 'token.create' BEGIN UPDATE sessions SET revoked_at = 1; END",
+    )
+    const last = await post(session, '/tokens', { action: 'create', name: 'Second' })
+    await db.exec('DROP TRIGGER end_session')
+    expect(last.status).toBe(200)
+    expect(await last.text()).toMatch(/fgt_[A-Za-z0-9_-]{43}/)
+    await db.batch([
+      db.prepare('UPDATE sessions SET revoked_at = NULL'),
+      db.prepare("DELETE FROM api_tokens WHERE name = 'Second'"),
+    ])
 
     application.calls = []
     application.answer = () => 'fail'
@@ -334,7 +350,10 @@ describe('delegated own credentials', () => {
   it('shows the connection page on current facts', async () => {
     const session = await signedIn('holder', 'user-holder')
     application.answer = confirm()
-    expect((await visit(session, '/connect')).status).toBe(200)
+    const connect = await visit(session, '/connect')
+    expect(connect.status).toBe(200)
+    // Hermes needs a local robot, which only a standalone administrator can create.
+    expect(await connect.text()).not.toContain('Hermes')
     application.answer = confirm({ status: 'inactive' })
     expect((await visit(session, '/connect')).status).toBe(403)
     expect(lookups()).toHaveLength(2)

@@ -32,6 +32,7 @@ import {
 import { auditGuarded, refusedChange } from './audit'
 import { ExternalSharingError, externalOpeningGuard, refusedOpening } from './external-sharing'
 import { auditChange, type Member } from './index'
+import { localAdministration } from './local-authority'
 import { trimLookahead } from './pagination'
 
 type AudienceChange = Audience & { visibility?: Visibility; grantSnapshot?: string }
@@ -196,14 +197,17 @@ const transferSql = `UPDATE artefacts AS a SET owner_id = ?1, updated_at = MAX(?
   canTransferSql('a', '?6'),
 )
 
+// Standalone only, as the two lists below: delegated, only the application says who may own a document
+// (`delegated-transfer.ts`).
 export async function transferArtefact(
-  { env: { DB: db } }: Runtime,
+  runtime: Runtime,
   member: Member,
   slug: string,
   newOwnerId: string,
   expectedOwnerId: string,
   expectedId: string,
 ) {
+  const db = localAdministration(runtime)
   const { id, ownerId } = await transferTarget(db, member, slug, expectedId)
   if (ownerId !== expectedOwnerId) throw new ArtefactError('conflict', 'The artefact owner changed')
   if (newOwnerId === ownerId) throw new ArtefactError('invalid_input', 'Choose a different owner')
@@ -234,12 +238,13 @@ const eligibleOwnersSql = `SELECT m.id, m.name FROM members m
 )
 
 export async function listEligibleOwners(
-  { env: { DB: db } }: Runtime,
+  runtime: Runtime,
   member: Member,
   slug: string,
   expectedId?: string,
   query = '',
 ) {
+  const db = localAdministration(runtime)
   const { id } = await transferTarget(db, member, slug, expectedId)
   const { results: owners } = await db
     .prepare(eligibleOwnersSql)
@@ -257,7 +262,8 @@ const inactiveOwnersSql = `SELECT a.id, a.slug, a.title, a.updated_at AS updated
   ' ORDER BY a.slug LIMIT 51',
 )
 
-export async function listInactiveOwners({ env: { DB: db } }: Runtime, member: Member, cursor = '') {
+export async function listInactiveOwners(runtime: Runtime, member: Member, cursor = '') {
+  const db = localAdministration(runtime)
   requireMember(member, 'admin')
   const { results } = await db
     .prepare(inactiveOwnersSql)

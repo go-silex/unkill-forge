@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest'
-import type { Runtime } from '../src/config'
 import { artefact, db, delegated, grantReference, localMember } from './actor-projection-helpers'
 import {
   type Answer,
@@ -8,8 +7,6 @@ import {
   type Call,
   confirm,
   lookups,
-  racing,
-  runtime,
   setupDelegatedOperations,
   signedIn,
   visit,
@@ -60,22 +57,15 @@ const transfers = async (id: string) =>
       .all<{ member_id: string; detail_json: string }>()
   ).results.map((row) => ({ by: row.member_id, ...JSON.parse(row.detail_json) }))
 
-function post(
-  session: { cookie: string },
-  slug: string,
-  fields: Record<string, string>,
-  target: Runtime = runtime,
-) {
-  return visit(
-    session,
-    `/artefacts/${slug}/owner`,
-    {
-      method: 'POST',
-      headers: { 'content-type': 'application/x-www-form-urlencoded', origin: manage },
-      body: new URLSearchParams(fields).toString(),
-    },
-    target,
-  )
+function post(session: { cookie: string }, slug: string, { recipient, ...fields }: Record<string, string>) {
+  // The form carries the opaque subject as JSON.
+  const body = new URLSearchParams(fields)
+  if (recipient !== undefined) body.set('recipient', JSON.stringify(recipient))
+  return visit(session, `/artefacts/${slug}/owner`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded', origin: manage },
+    body: body.toString(),
+  })
 }
 
 // A live document with one revision, so its detail page can be shown.
@@ -283,6 +273,23 @@ describe('delegated ownership transfer', () => {
     expect(await ownerOf(id)).toBe(await referenceOf('user-next'))
   })
 
+  it('transfers to the person selected, whatever line breaks a browser rewrites in the form', async () => {
+    const { id, session, transfer } = await owned('exact')
+    application.answer = people({}, ['person\n1', 'person\r\n1'])
+    const page = await (await visit(session, '/artefacts/exact/owner')).text()
+    const [first] = [...page.matchAll(/name="recipient" value="([^"]*)"/g)]
+    const submitted = first[1].replaceAll('&quot;', '"').replace(/\r?\n/g, '\r\n')
+    const { recipient: _, ...fields } = transfer
+    const response = await visit(session, '/artefacts/exact/owner', {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', origin: manage },
+      body: new URLSearchParams({ ...fields, recipient: submitted }).toString(),
+    })
+    expect(response.status).toBe(303)
+    expect(await ownerOf(id)).toBe(await referenceOf('person\n1'))
+    expect(await referenceOf('person\r\n1')).toBeNull()
+  })
+
   it('commits nothing when the owner, document or session changes concurrently', async () => {
     const { id, owner, session, transfer } = await owned('raced')
     const rival = await delegated('user-rival')
@@ -290,15 +297,23 @@ describe('delegated ownership transfer', () => {
     const to = (value: string) =>
       db.prepare('UPDATE artefacts SET owner_id = ? WHERE id = ?').bind(value, id).run()
 
-    // Between the check and the write.
-    const raced = await post(
-      session,
-      'raced',
-      transfer,
-      racing(() => to(rival.id)),
-    )
-    expect(raced.status).toBe(404)
+    // Between the check and the write, for the owner and for an administrator who keeps the right.
+    const during = () => {
+      application.during = async ({ path }) => path.endsWith('/recipients') && to(rival.id)
+    }
+    during()
+    expect((await post(session, 'raced', transfer)).status).toBe(404)
     expect(await ownerOf(id)).toBe(rival.id)
+    await to(owner.id)
+    application.answer = people(admin, ['user-next'])
+    during()
+    const conflicting = await post(session, 'raced', transfer)
+    application.during = undefined
+    expect(conflicting.headers.get('location')).toContain('/artefacts/raced/owner?flash-id=')
+    expect(recipientQueries()).toHaveLength(2)
+    expect(await ownerOf(id)).toBe(rival.id)
+    expect(await referenceOf('user-next')).toBeNull()
+    expect(await transfers(id)).toEqual([])
     // Before the check, from a form that shows the previous owner.
     application.answer = people(admin, ['user-next'])
     const stale = await post(session, 'raced', transfer)

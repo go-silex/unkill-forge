@@ -9,7 +9,7 @@ import { type ActionResult, nextPage, readAction, sessionOperation, settleAction
 import { id, slug } from './artefact-actions'
 import { artefactLabels } from './artefact-labels'
 import { cataloguePath } from './catalogue-page'
-import { reference } from './delegated-access-form'
+import { decoded, reference } from './delegated-access-form'
 import { delegatedOwnerLabels } from './delegated-owner-labels'
 import { Action, page, pageLink, Table } from './page'
 
@@ -22,7 +22,7 @@ const search = z.strictObject({
 // The owner a form was shown: a delegated reference, or a local owner from before.
 const shown = { artefactId: id, expectedOwnerId: z.string().min(1).max(256) }
 const ownerAction = z.discriminatedUnion('action', [
-  z.strictObject({ action: z.literal('transfer'), ...shown, recipient: reference }),
+  z.strictObject({ action: z.literal('transfer'), ...shown, recipient: decoded.pipe(reference) }),
   z.strictObject({ action: z.literal('recover'), ...shown }),
 ])
 
@@ -89,7 +89,7 @@ export function registerDelegatedOwnerPage(app: Hono<{ Bindings: Runtime }>) {
                         path={path}
                         action="transfer"
                         label={labels.choose}
-                        fields={{ ...fields, recipient: subject }}
+                        fields={{ ...fields, recipient: JSON.stringify(subject) }}
                         confirm={{
                           title: labels.confirmTitle(label),
                           body: labels.confirmBody,

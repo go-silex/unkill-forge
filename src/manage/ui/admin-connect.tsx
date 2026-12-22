@@ -114,19 +114,22 @@ export function registerConnectPage(app: Hono<{ Bindings: Runtime }>) {
                 [t('ompAuthorize')],
               ]}
             />
-            <ConnectClient
-              labels={labels}
-              name="Hermes"
-              kind={t('clientRobot')}
-              steps={[
-                [t('hermesCredentials')],
-                [t('hermesEnv'), `${variable}=…`],
-                [
-                  t('hermesConfig'),
-                  `mcp_servers:\n  forge:\n    url: ${JSON.stringify(url)}\n    headers:\n      Authorization: "Bearer \${${variable}}"`,
-                ],
-              ]}
-            />
+            {/* A robot is a local account: delegated, the application registers its own services. */}
+            {!isDelegated(actor) && (
+              <ConnectClient
+                labels={labels}
+                name="Hermes"
+                kind={t('clientRobot')}
+                steps={[
+                  [t('hermesCredentials')],
+                  [t('hermesEnv'), `${variable}=…`],
+                  [
+                    t('hermesConfig'),
+                    `mcp_servers:\n  forge:\n    url: ${JSON.stringify(url)}\n    headers:\n      Authorization: "Bearer \${${variable}}"`,
+                  ],
+                ]}
+              />
+            )}
           </section>
           <Notice config={c.env.config} tone="info" title={t('verifyConnection')}>
             <p>{t('verifyAgent')}</p>
