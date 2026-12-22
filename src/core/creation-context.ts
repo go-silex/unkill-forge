@@ -46,17 +46,27 @@ export function creationContext(actor: ContextualProjection, named?: ContextChoi
   throw new ContextRefusal(creatable.length ? 'context_required' : 'no_creation_context')
 }
 
-// The context stored with a document, or `null` when it has none in this instance: an earlier document,
-// or one of another instance. Only the operation's own rules by context may show it.
-export async function storedContext(db: D1Database, instance: string, id: string): Promise<string | null> {
-  return db
-    .prepare('SELECT context_ref AS ref FROM artefacts WHERE id = ? AND context_instance = ?')
-    .bind(id, instance)
-    .first<string>('ref')
-}
+// What a contextual operation gives (`runContextualOperation`). `bindContext` names its one context for the
+// audit; it checks no power.
+export type ContextBinding = { actor: ContextualProjection; bindContext: (ref: string) => void }
 
-// A write to an existing document may repeat its context, never name another. Check after the actor's
-// access to the document: the answer reveals its context.
-export function requireStoredContext(stored: string | null, named: ContextChoice | undefined) {
+// A write that names a context for the existing document `id`: refused unless it is the stored one. Returns
+// whether the actor is the effective owner (§6.2: recorded owner, internal, attached to that context), the
+// only person this answers; the power to create plays no part. It authorizes nothing: for anyone else, and
+// for a document without a context in this instance, it says nothing and leaves the refusal to the caller.
+export async function checkOwnedContext(
+  db: D1Database,
+  { actor, bindContext }: ContextBinding,
+  id: string,
+  named: ContextChoice | undefined,
+): Promise<boolean> {
+  const stored = await db
+    .prepare(`SELECT context_ref AS ref FROM artefacts
+      WHERE id = ? AND owner_id = ? AND context_instance = ? AND deleted_at IS NULL`)
+    .bind(id, actor.id, actor.instance)
+    .first<string>('ref')
+  if (stored === null || actor.affiliation !== 'internal' || !contextFacts(actor, stored)) return false
+  bindContext(stored)
   if (named !== undefined && single(named) !== stored) throw new ContextRefusal('context_change_refused')
+  return true
 }

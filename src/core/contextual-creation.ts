@@ -1,11 +1,17 @@
 import type { Runtime } from '../config'
 import type { ContextFacts } from './actor-confirmation'
-import { type ContextualProjection, contextFacts } from './actor-projection'
+import type { ContextualProjection } from './actor-projection'
 import type { InternalAccess } from './artefact-access'
 import { ArtefactError } from './artefact-error'
 import { prepareAudience } from './artefact-grants'
 import { checkSlug, conflict, diagnostic, normaliseTags, tooLarge, type Visibility } from './artefact-head'
-import { type ContextChoice, ContextRefusal, creationContext, requireStoredContext } from './creation-context'
+import {
+  type ContextBinding,
+  type ContextChoice,
+  ContextRefusal,
+  checkOwnedContext,
+  creationContext,
+} from './creation-context'
 import { type PublicationFile, readFiles, stageFiles } from './publication-files'
 import { commitRevision, revisionCommitConflict } from './revision-commit'
 import { normaliseNotes, type RevisionNotesInput } from './revision-notes'
@@ -23,10 +29,6 @@ import {
 // stays as it is. Its effective owner, who knows it, learns that its context cannot change; anyone else
 // gets the same answer whether or not they may see it.
 
-// What the operation gives (`runContextualOperation`). `bindContext` records its settled context for the
-// audit; it checks no power.
-export type CreationOperation = { actor: ContextualProjection; bindContext: (ref: string) => void }
-
 export type InitialAudience = { internalAccess?: InternalAccess; visibility?: Visibility }
 type NewDocument = {
   slug: string
@@ -41,34 +43,25 @@ type NewDocument = {
 }
 
 const slugTaken = () => new ArtefactError('conflict', 'The slug is unavailable')
-const takenSql = `SELECT 1 FROM artefacts WHERE slug = ?1
-  UNION ALL SELECT 1 FROM reserved_lifecycle_slugs WHERE slug = ?1`
+const takenSql = `SELECT id FROM artefacts WHERE slug = ?1
+  UNION ALL SELECT NULL FROM reserved_lifecycle_slugs WHERE slug = ?1`
 
-// Whether the slug is taken, to answer only once the actor may create. The effective owner of the live
-// document that holds it is refused here, in that document's context: the recorded owner, internal and
-// attached to it (§6.2). This grants nothing, so it stands in for no other rank.
+// Whether the slug is taken, to answer only once the actor may create. The effective owner of the document
+// that holds it is answered here, in that document's context.
 async function slugHeld(
   db: D1Database,
-  { actor, bindContext }: CreationOperation,
+  operation: ContextBinding,
   slug: string,
   named: ContextChoice | undefined,
 ): Promise<boolean> {
-  const owned = await db
-    .prepare(`SELECT context_ref AS ref FROM artefacts
-      WHERE slug = ? AND owner_id = ? AND context_instance = ? AND deleted_at IS NULL`)
-    .bind(slug, actor.id, actor.instance)
-    .first<string>('ref')
-  if (owned !== null && actor.affiliation === 'internal' && contextFacts(actor, owned)) {
-    bindContext(owned)
-    requireStoredContext(owned, named)
-    throw slugTaken()
-  }
-  return (await db.prepare(takenSql.concat(' LIMIT 1')).bind(slug).first()) !== null
+  const holder = await db.prepare(takenSql).bind(slug).first<{ id: string | null }>()
+  if (holder?.id && (await checkOwnedContext(db, operation, holder.id, named))) throw slugTaken()
+  return holder !== null
 }
 
 export async function prepareCreation(
   { env: { DB: db }, config }: Runtime,
-  operation: CreationOperation,
+  operation: ContextBinding,
   { slug, context, files }: { slug: string; context?: ContextChoice; files: UploadRequest[] },
 ) {
   const { actor, bindContext } = operation
@@ -146,7 +139,7 @@ function initialAudience(facts: ContextFacts, requested: InitialAudience = {}) {
 
 export async function createArtefact(
   runtime: Runtime,
-  operation: CreationOperation,
+  operation: ContextBinding,
   input: NewDocument,
   ctx?: ExecutionContext,
 ) {

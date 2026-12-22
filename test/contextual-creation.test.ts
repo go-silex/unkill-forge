@@ -9,13 +9,8 @@ import {
   restoreDeletedArtefact,
   restoreRevision,
 } from '../src/core/artefacts'
-import {
-  type CreationOperation,
-  createArtefact,
-  type InitialAudience,
-  prepareCreation,
-} from '../src/core/contextual-creation'
-import { type ContextRefusal, requireStoredContext, storedContext } from '../src/core/creation-context'
+import { createArtefact, type InitialAudience, prepareCreation } from '../src/core/contextual-creation'
+import { type ContextBinding, type ContextRefusal, checkOwnedContext } from '../src/core/creation-context'
 import type { BoundActor, DelegatedActor } from '../src/core/delegated-identity'
 import { receiveUpload } from '../src/core/upload-receive'
 import { db, delegated } from './actor-projection-helpers'
@@ -103,7 +98,7 @@ async function operation(actor: DelegatedActor, facts: object) {
 }
 const human = (...contexts: ContextFacts[]) => operation({ kind: 'human', subject: 'user-1' }, { contexts })
 const page = { path: 'index.html', content: '<p>Synthetic</p>' }
-const create = (by: CreationOperation, slug: string, more: object = {}, target = runtime) =>
+const create = (by: ContextBinding, slug: string, more: object = {}, target = runtime) =>
   createArtefact(target, by, { slug, files: [page], ...more })
 const reason = (attempt: Promise<unknown>) =>
   attempt.then(
@@ -132,7 +127,7 @@ async function file(path = 'index.html') {
   return { path, size: bytes.length, sha256 }
 }
 // Prepares and stores one upload, and returns it as a file to publish.
-async function prepared(by: CreationOperation, slug: string, choice?: string, path = 'index.html') {
+async function prepared(by: ContextBinding, slug: string, choice?: string, path = 'index.html') {
   const ready = await prepareCreation(runtime, by, { slug, context: choice, files: [await file(path)] })
   const [receipt] = ready.files
   if (!('url' in receipt)) throw new Error('Expected an upload URL')
@@ -347,8 +342,8 @@ describe('a slug that is taken', () => {
     const before = await state()
     const { facts } = wire[0].response.body
     const attempts = [
-      (by: CreationOperation) => create(by, 'doc', { context: input.context }),
-      async (by: CreationOperation) =>
+      (by: ContextBinding) => create(by, 'doc', { context: input.context }),
+      async (by: ContextBinding) =>
         prepareCreation(runtime, by, { slug: 'doc', context: input.context, files: [await file()] }),
     ]
     for (const attempt of attempts) {
@@ -389,7 +384,10 @@ describe('the stored context', () => {
     await create(await human(A), 'doc')
     const { id } = (await document('doc')) as { id: string }
     const actor = await delegated('user-1')
-    const kept = async () => expect(await storedContext(db, instance, id)).toBe(A.ref)
+    const kept = async () =>
+      expect(
+        await db.prepare('SELECT context_instance, context_ref FROM artefacts WHERE id = ?').bind(id).first(),
+      ).toEqual({ context_instance: instance, context_ref: A.ref })
     const edit = { slug: 'doc', files: [{ ...page, content: 'Edited' }], mode: 'replace' as const }
     await publish(runtime, actor, edit)
     await kept()
@@ -404,18 +402,36 @@ describe('the stored context', () => {
     await kept()
     await db.prepare('UPDATE artefacts SET owner_id = ? WHERE id = ?').bind(admin.id, id).run()
     await kept()
-    expect(await storedContext(db, 'forge-other', id)).toBeNull()
+  })
+
+  it('CTX-C14: is checked on an existing document, whatever the power to create', async () => {
+    await create(await human(A), 'doc')
+    const { id } = (await document('doc')) as { id: string }
+    const before = await state()
+    const check = async (by: ContextBinding, named?: string | string[]) =>
+      checkOwnedContext(db, by, id, named).catch((error: ContextRefusal) => error.reason)
+    for (const held of [[A, B], [context(A.ref), B], [context(A.ref)]]) {
+      const by = await human(...held)
+      expect(await check(by, B.ref)).toBe('context_change_refused')
+      expect(await check(by, [A.ref, B.ref])).toBe('context_not_single')
+      for (const named of [undefined, A.ref]) expect(await check(by, named)).toBe(true)
+      expect([...by.settled]).toEqual([A.ref])
+    }
+    // Anyone else learns nothing: a stranger, a global administrator or the owner once detached.
+    const administration = { global: true, scopes: [] }
+    for (const by of [
+      await operation({ kind: 'human', subject: 'user-2' }, { contexts: [A, B] }),
+      await operation({ kind: 'human', subject: 'user-2' }, { administration, contexts: [A, B] }),
+      await human(B),
+    ]) {
+      expect(await check(by, B.ref)).toBe(false)
+      expect([...by.settled]).toEqual([])
+    }
+    expect(await state()).toEqual(before)
   })
 
   it('is never replaced, removed or given afterwards', async () => {
     await create(await human(A), 'doc')
-    const { id } = (await document('doc')) as { id: string }
-    const stored = await storedContext(db, instance, id)
-    const attempt = async (named?: string | string[]) => requireStoredContext(stored, named)
-    expect(await reason(attempt(B.ref))).toBe(scenario('CTX-C14').expected.reason)
-    expect(await reason(attempt([A.ref, B.ref]))).toBe('context_not_single')
-    for (const named of [undefined, A.ref]) expect(await reason(attempt(named))).toBe('allowed')
-
     await publish(runtime, await delegated('user-1'), { slug: 'unbound', files: [page], mode: 'merge' })
     expect(await document('unbound')).toMatchObject({ context_ref: null, internal_access: 'editor' })
     for (const [slug, at, ref] of [
