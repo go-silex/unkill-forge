@@ -5,7 +5,9 @@ import {
   deleteArtefact,
   publish,
   renameArtefact,
+  restoreDeletedArtefact,
   restoreRevision,
+  setRedirects,
   setVisibility,
 } from '../src/core/artefacts'
 import { hashSecret } from '../src/core/index'
@@ -52,6 +54,7 @@ const send: Handle = async (path, init) => {
 }
 
 const editor = () => delegated('user-editor', { groups: ['grp-7'] })
+const administrator = () => delegated('user-admin', { administration: { global: true, scopes: [] } })
 async function release(slug: string, revision: number) {
   const text = `r${revision}`
   await publish(kept, await editor(), {
@@ -127,8 +130,7 @@ function signedHost(cookie: string) {
 }
 
 // A browser of its own on the read origin, for whoever is signed in on Manage.
-async function arrive(host: Browser, path: string) {
-  const browser = new Browser(send)
+async function arrive(host: Browser, path: string, browser = new Browser(send)) {
   const handoff = location(await go(browser, path))
   expect(handoff.pathname).toBe('/auth/handoff')
   const form = await (await host.request(handoff, { headers: navigation })).text()
@@ -620,19 +622,171 @@ describe('a protected opening', () => {
     expect(lookups()).toHaveLength(2)
   })
 
-  it('ends with its session and with its document', async () => {
-    const id = await document('doc')
+  it('ends with its session', async () => {
+    await document('doc')
     const { browser } = await reader('/a/doc/')
     const page = await load(browser, '/a/doc/')
-    await deleteArtefact(kept, await editor(), 'doc', id)
-    expect((await load(browser, css(page), resource(page.url))).status).toBe(404)
-    await db.prepare('UPDATE artefacts SET deleted_at = NULL WHERE id = ?').bind(id).run()
     expect((await load(browser, css(page), resource(page.url))).status).toBe(200)
     await db.prepare('UPDATE sessions SET revoked_at = 1').run()
     expect((await load(browser, css(page), resource(page.url))).status).toBe(401)
-    // The document's page and the refusal while it was deleted.
+    expect(lookups()).toHaveLength(1)
+  })
+
+  // The clock stands still: the opening, the deletion and the restore share one instant.
+  it('ends for good with its document, which a restore brings back without it', async () => {
+    const id = await document('doc')
+    await document('other')
+    const { browser } = await reader('/a/doc/')
+    const opened = start + 1000
+    vi.setSystemTime(opened)
+    const page = await load(browser, '/a/doc/')
+    const other = await load(browser, '/a/other/')
+    const style = (from: { url: string }) => load(browser, css(from), resource(from.url))
+    await deleteArtefact(kept, await editor(), 'doc', id)
+    expect((await style(page)).status).toBe(404)
+    await restoreDeletedArtefact(kept, await administrator(), 'doc', id)
+    expect(lookups()).toHaveLength(3)
+
+    // Withdrawn, the reader gets nothing more; still allowed, the file is a decision of its own.
+    application.answer = confirm()
+    expect((await style(page)).status).toBe(404)
+    expect(lookups()).toHaveLength(4)
+    expect(await style(other)).toMatchObject({ status: 200, text: 'r2' })
+    expect(lookups()).toHaveLength(4)
+    application.answer = confirm({ groups: ['grp-7'] })
+    expect(await style(page)).toMatchObject({ status: 200, text: 'r2' })
+    expect(lookups()).toHaveLength(5)
+
+    // A new opening of the restored document is an ordinary one.
+    const again = await load(browser, '/a/doc/')
+    expect(again.status).toBe(200)
+    expect(lookups()).toHaveLength(6)
+    application.answer = confirm()
+    await release('doc', 3)
+    await renameArtefact(kept, await editor(), 'doc', 'renamed')
+    await renameArtefact(kept, await editor(), 'renamed', 'doc')
+    vi.setSystemTime(opened + openingMs - 1)
+    expect(await style(again)).toMatchObject({ status: 200, text: 'r2' })
+    expect(await style(other)).toMatchObject({ status: 200, text: 'r2' })
+    expect(lookups()).toHaveLength(6)
+
+    // Each deletion ends the openings before it.
+    await deleteArtefact(kept, await editor(), 'doc', id)
+    await restoreDeletedArtefact(kept, await administrator(), 'doc', id)
+    expect((await style(again)).status).toBe(404)
+    expect(lookups()).toHaveLength(7)
+  })
+
+  it('does not outlast a deletion made during its decision', async () => {
+    const id = await document('doc')
+    const { browser } = await reader('/a/doc/')
+    application.during = async () => {
+      application.during = undefined
+      await deleteArtefact(kept, await editor(), 'doc', id)
+      await restoreDeletedArtefact(kept, await administrator(), 'doc', id)
+    }
+    const page = await load(browser, '/a/doc/')
+    expect(page.status).toBe(200)
+    application.answer = confirm()
+    expect((await load(browser, css(page), resource(page.url))).status).toBe(404)
     expect(lookups()).toHaveLength(2)
   })
+
+  it.each([
+    ['withdrawn', confirm(), 404],
+    ['still allowed', confirm({ groups: ['grp-7'] }), 200],
+  ])(
+    'decides again when a deletion lands while it looks for a file: reader %s',
+    async (_, answer, status) => {
+      const id = await document('doc')
+      vi.setSystemTime(start + 1000)
+      const { browser } = await reader('/a/doc/')
+      const page = await load(browser, '/a/doc/')
+      application.answer = answer
+      const prepare = db.prepare.bind(db)
+      let raced = false
+      const spy = vi.spyOn(db, 'prepare').mockImplementation((sql) => {
+        const statement = prepare(sql)
+        if (raced || !/FROM files\s+WHERE artefact_id = \?1 AND revision = \?2/.test(sql)) return statement
+        raced = true
+        const first = async (values: unknown[]) => {
+          await deleteArtefact(kept, await editor(), 'doc', id)
+          await restoreDeletedArtefact(kept, await administrator(), 'doc', id)
+          return statement.bind(...values).first()
+        }
+        return { bind: (...values: unknown[]) => ({ first: () => first(values) }) } as never
+      })
+      const style = await load(browser, css(page), resource(page.url)).finally(() => spy.mockRestore())
+      expect(raced).toBe(true)
+      expect(style.status).toBe(status)
+      expect(lookups()).toHaveLength(2)
+    },
+  )
+
+  it('knows its own document after another one takes its address', async () => {
+    const id = await document('doc')
+    await alias('/a/sheets/', id)
+    vi.setSystemTime(start + 1000)
+    const { browser } = await reader('/a/doc/')
+    const page = await load(browser, '/a/doc/')
+    const sheet = () => load(browser, '/a/sheets/main.css', resource(page.url))
+    expect((await sheet()).text).toBe('main r2')
+    await deleteArtefact(kept, await editor(), 'doc', id)
+    await restoreDeletedArtefact(kept, await administrator(), 'doc', id)
+    // Allowed again by a new decision, while its revision is still the head.
+    expect(await sheet()).toMatchObject({ status: 200, text: 'main r2' })
+    vi.setSystemTime(start + 2000)
+    await release('doc', 3)
+    await renameArtefact(kept, await editor(), 'doc', 'moved')
+    await setRedirects(kept, await administrator(), { add: [], remove: ['/a/doc/'] })
+    await document('doc')
+    expect(await sheet()).toMatchObject({ status: 409, text: '' })
+    // The address names its new holder too: published since, it may have a page of its own there.
+    expect(await load(browser, '/a/doc/style.css', resource(page.url))).toMatchObject({ status: 409 })
+    expect(await load(browser, '/a/doc/')).toMatchObject({ status: 200, text: '<p>r2</p>' })
+    expect(await load(browser, '/a/moved/')).toMatchObject({ status: 200, text: '<p>r3</p>' })
+    application.answer = confirm()
+    expect((await sheet()).status).toBe(404)
+  })
+
+  it.each(['private', 'public'] as const)(
+    'keeps a page to its revision once another session opens a neighbour there: %s',
+    async (visibility) => {
+      const id = await document('doc')
+      await alias('/a/sheets/', id)
+      await document('other')
+      await document('aside')
+      vi.setSystemTime(start + 1000)
+      const { browser } = await reader('/a/doc/')
+      const page = await load(browser, '/a/doc/')
+      await db.prepare("UPDATE sessions SET revoked_at = 1 WHERE member_id = 'ada'").run()
+      const { cookie } = await signedIn('bea', 'user-bea')
+      await arrive(signedHost(cookie), '/a/other/', browser)
+      vi.setSystemTime(start + 2000)
+      const other = await load(browser, css(page, '../other/'))
+      expect(other).toMatchObject({ status: 200, url: css(page, '../other/').href })
+      if (visibility === 'public') await setVisibility(kept, await editor(), 'doc', 'public', id)
+      vi.setSystemTime(start + 3000)
+      for (const slug of ['doc', 'other', 'aside']) await release(slug, 3)
+
+      const sheets = [css(page), css(page, '../sheets/main.css')]
+      for (const sheet of sheets)
+        expect(await load(browser, sheet, resource(page.url))).toMatchObject({ status: 409, text: '' })
+      // Each neighbour keeps its own rule: the opened one its revision, the other its own decision.
+      expect((await load(browser, css(other), resource(other.url))).text).toBe('r2')
+      expect(await load(browser, css(page, '../aside/style.css'), resource(page.url))).toMatchObject({
+        status: 200,
+        text: 'r3',
+      })
+      // The address allows nothing: a withdrawn reader finishes only what this session opened.
+      application.answer = confirm()
+      for (const sheet of sheets)
+        expect((await load(browser, sheet, resource(page.url))).status).toBe(
+          visibility === 'public' ? 409 : 404,
+        )
+      expect((await load(browser, css(other), resource(other.url))).text).toBe('r2')
+    },
+  )
 
   it('reports an unavailable application without a fallback', async () => {
     await document('doc')
