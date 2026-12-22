@@ -14,6 +14,7 @@ const visualSpec =
           'layouts.spec.ts',
           'bindings.spec.ts',
           'delegated-access.spec.ts',
+          'delegated-openings.spec.ts',
           'page-anchors.spec.ts',
         ]
 

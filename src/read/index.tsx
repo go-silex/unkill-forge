@@ -21,6 +21,7 @@ import { serveFile } from './file'
 import { guest } from './guest'
 import { completeHandoff, handoffCallback, readSessionCookie, startHandoff } from './handoff'
 import { readHeaders, readRedirect as redirect } from './headers'
+import { continueOpening, openProtected } from './opening'
 import { documentResponse, handoffStatus, notFound, statusPage } from './pages'
 import { countShareVisit } from './share-visits'
 import { socialCard } from './social-card'
@@ -200,6 +201,10 @@ export async function read(
       headers.set('Content-Length', String(cover.size))
       return new Response(cover.body, { headers })
     }
+    if (config.authority.mode === 'delegated') {
+      const continued = await continueOpening(request, url, runtime)
+      if (continued) return continued
+    }
     let decision: Awaited<ReturnType<typeof canonicalRead> | ReturnType<typeof shareRead>> | undefined
     if (url.pathname.startsWith('/s/')) {
       const target = sharePath(url.pathname)
@@ -222,6 +227,8 @@ export async function read(
       return await startHandoff(request, url, runtime)
     }
     switch (decision?.kind) {
+      case 'protected':
+        return await openProtected(request, url, runtime, decision)
       case 'serve': {
         const isPublic = 'public' in decision && decision.public === true
         const shareId = 'shareId' in decision ? decision.shareId : undefined

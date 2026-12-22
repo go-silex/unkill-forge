@@ -1,6 +1,7 @@
 import type { Runtime } from '../config'
 import { deletedRetentionMs } from './artefacts'
 import { registerPurge, resumeArtefactPurge } from './purge'
+import { expiredRevisionSql, supersededBefore } from './revision-expiry'
 
 const expiryPage = 128
 const revisionPage = 64
@@ -36,30 +37,37 @@ function cursor(db: D1Database, task: string, id: string, position = 0) {
     .bind(task, id, position)
 }
 
-async function pruneRevisions({ env: { DB: db }, config: { revisionRetention } }: Runtime) {
+const expiredPageSql = [
+  `WITH page AS MATERIALIZED (
+    SELECT id, current_revision, deleted_at FROM artefacts
+    WHERE id > COALESCE((SELECT id FROM maintenance_cursors WHERE task = 'revisions'), '')
+    ORDER BY id LIMIT ?1
+  ) SELECT id, CASE WHEN deleted_at IS NULL THEN (
+    SELECT r.number FROM revisions r WHERE r.artefact_id = page.id AND`,
+  expiredRevisionSql('r', 'page.current_revision', '?2', '?3'),
+  'ORDER BY r.number LIMIT 1) END AS number FROM page ORDER BY id',
+].join(' ')
+const pruneExpired = [
+  `DELETE FROM revisions WHERE artefact_id = ?1 AND number = ?2 AND EXISTS (
+    SELECT 1 FROM artefacts a JOIN revisions r ON r.artefact_id = a.id AND r.number = ?2
+    WHERE a.id = ?1 AND a.deleted_at IS NULL AND`,
+  expiredRevisionSql('r', 'a.current_revision', '?3', '?4'),
+  ')',
+].join(' ')
+
+async function pruneRevisions({ env: { DB: db }, config }: Runtime, now: number) {
+  const { revisionRetention } = config
+  const before = supersededBefore(config, now)
   // A keyset sweep bounds lookups even when most artefacts have nothing to prune.
   const { results: page } = await db
-    .prepare(`WITH page AS MATERIALIZED (
-      SELECT id, current_revision, deleted_at FROM artefacts
-      WHERE id > COALESCE((SELECT id FROM maintenance_cursors WHERE task = 'revisions'), '')
-      ORDER BY id LIMIT ?1
-    ) SELECT id, CASE WHEN deleted_at IS NULL THEN (
-      SELECT number FROM revisions WHERE artefact_id = page.id AND number <= current_revision - ?2
-      ORDER BY number LIMIT 1
-    ) END AS number FROM page ORDER BY id`)
-    .bind(revisionPage, revisionRetention)
+    .prepare(expiredPageSql)
+    .bind(revisionPage, revisionRetention, before)
     .all<{ id: string; number: number | null }>()
   const statements: D1PreparedStatement[] = []
   let after = ''
   for (const { id, number } of page) {
     if (number === null) continue
-    statements.push(
-      db
-        .prepare(`DELETE FROM revisions WHERE artefact_id = ?1 AND number = ?2 AND EXISTS (
-          SELECT 1 FROM artefacts WHERE id = ?1 AND deleted_at IS NULL AND ?2 <= current_revision - ?3
-        )`)
-        .bind(id, number, revisionRetention),
-    )
+    statements.push(db.prepare(pruneExpired).bind(id, number, revisionRetention, before))
     if (statements.length === revisionsPerRun) {
       after = id
       break
@@ -170,7 +178,7 @@ export async function maintain(runtime: Runtime, now: number) {
   await task('OAuth grant revocations', () =>
     expire(db, 'oauth_grant_revocations', now - revocationRetentionMs, 'revoked_at'),
   )
-  await task('revisions', () => pruneRevisions(runtime))
+  await task('revisions', () => pruneRevisions(runtime, now))
   await task('deleted artefacts', () => queueDeleted(db, now - deletedRetentionMs))
   await task('purges', () => drainPurges(runtime))
   if (failed.length) throw new AggregateError(failed, 'Forge scheduled maintenance failed; see Workers Logs')

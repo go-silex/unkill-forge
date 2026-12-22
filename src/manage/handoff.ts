@@ -7,7 +7,7 @@ import { decodeReadReturnPath } from '../core/read-path'
 import { DocumentHead } from '../head'
 import { messages } from '../i18n'
 import { roomSessionPrefix } from '../reading-room/paths'
-import { requireBrowserSession } from './login'
+import { authenticateBrowser } from './login'
 
 const submitForm = 'document.getElementById("handoff").submit()'
 // SHA-256 of submitForm. Keep the exact script bytes in sync with this policy.
@@ -32,7 +32,7 @@ export async function manageHandoff(request: Request, url: URL, runtime: Runtime
   if (!validHandoffState(state) || !validHandoffState(nonce) || !path) {
     return new Response(notFound, { status: 404 })
   }
-  const session = await requireBrowserSession(request, runtime)
+  const session = await authenticateBrowser(request, runtime)
   if (session instanceof Response) return session
   // Pending identities can complete the handoff, but cannot read private content.
   const code = await issueHandoff(runtime.env.DB, session, state, path)

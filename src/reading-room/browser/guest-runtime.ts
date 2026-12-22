@@ -53,6 +53,7 @@ export function startGuest(
     room.doc = doc
     room.highlights = new Map()
     room.shown = shownPath(win, room) || room.entryPath
+    room.revision = pinnedRevision(win) || room.revision
     const model = detect(doc, win, room.classes)
     if (model.reveal) model.drivable = true
     else if (!model.deck && model.slides.length) {
@@ -196,21 +197,32 @@ export function startGuest(
   })
   root.replaceChildren(frame)
 }
+// A protected opening adds its reference, which starts with the revision, to the first segment:
+// `/a~<revision>.…/<slug>/`. A link followed in the frame opens another one of the same document.
+const pin = /^\/a~([1-9]\d*)\.[^/]*\//
+function canonicalUrl(href: string) {
+  const url = new URL(href)
+  url.pathname = url.pathname.replace(pin, '/a/')
+  return url
+}
+function pinnedRevision(win: Window) {
+  return Number(pin.exec(new URL(win.location.href).pathname)?.[1])
+}
 function artefactPrefix(src: string) {
-  const url = new URL(src)
+  const url = canonicalUrl(src)
   const match = url.pathname.match(/^\/a\/[^/]+\//)
   return match ? url.origin + match[0] : ''
 }
 function inArtefact(win: Window, prefix: string) {
   try {
-    return Boolean(prefix) && win.location.href.split('#')[0].indexOf(prefix) === 0
+    return Boolean(prefix) && canonicalUrl(win.location.href).href.split('#')[0].indexOf(prefix) === 0
   } catch {
     return false
   }
 }
 function shownPath(win: Window, state: Room) {
-  const url = new URL(win.location.href)
-  const entry = new URL(state.frame.src)
+  const url = canonicalUrl(win.location.href)
+  const entry = canonicalUrl(state.frame.src)
   if (url.origin !== entry.origin) return ''
   if (url.pathname === entry.pathname) return state.entryPath
   if (!state.prefix || url.href.split('#')[0].indexOf(state.prefix) !== 0) return ''

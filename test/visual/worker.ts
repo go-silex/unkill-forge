@@ -58,7 +58,7 @@ it('serves the browser journey', async () => {
     const result = await forge.request(mode, new URL(url), { method, headers, body })
     const outgoing = Object.fromEntries(result.headers)
     // The test Browser jars, not Chromium, carry the two origins' synthetic cookies.
-    delete outgoing['set-cookie']
+    if (mode !== 'delegated') delete outgoing['set-cookie']
     reply = {
       status: result.status,
       headers: outgoing,

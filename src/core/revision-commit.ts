@@ -15,6 +15,7 @@ import { replaceArtefactTags } from './artefact-tags'
 import { ExternalSharingError, externalOpeningGuard, refusedOpening } from './external-sharing'
 import { auditChange } from './index'
 import { cacheRevisionEntries, computeRevisionEntry, entryUrl, type RevisionEntry } from './revision-entry'
+import { expiredRevisionSql, supersededBefore } from './revision-expiry'
 import type { StoredNotes } from './revision-notes'
 
 type Publication = {
@@ -29,6 +30,13 @@ type Publication = {
   epoch?: number
   notes?: StoredNotes | null
 }
+
+const pruneExpired = [
+  'DELETE FROM revisions WHERE artefact_id = ?1 AND number IN (',
+  'SELECT r.number FROM revisions r WHERE r.artefact_id = ?1 AND',
+  expiredRevisionSql('r', '?2', '?3', '?4'),
+  'ORDER BY r.number LIMIT 2)',
+].join(' ')
 
 type Commit = {
   id: string
@@ -215,11 +223,7 @@ function revisionBatch(db: D1Database, member: Actor, commit: Commit, revision: 
             revision,
           ),
     ...(tags === undefined ? [] : replaceArtefactTags(db, id, slug, tags)),
-    db
-      .prepare(`DELETE FROM revisions WHERE artefact_id = ?1 AND number IN (
-        SELECT number FROM revisions WHERE artefact_id = ?1 AND number <= ?2 ORDER BY number LIMIT 2
-      )`)
-      .bind(id, revision - config.revisionRetention),
+    db.prepare(pruneExpired).bind(id, revision, config.revisionRetention, supersededBefore(config, now)),
     computeRevisionEntry(db, id, revision),
   )
   return statements

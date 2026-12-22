@@ -29,6 +29,7 @@ export type Command =
         | 'bindings'
         | 'delegated'
         | 'delegated-admin'
+        | 'delegated-opening'
     }
   | { op: 'first-use'; identity: 'publisher' | 'reader' }
   | { op: 'confirm-first-publish' }

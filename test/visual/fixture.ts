@@ -12,7 +12,15 @@ export const read = 'https://read.forge.example'
 type Forge = {
   seed(options?: { longTitle?: boolean }): Promise<void>
   demo(
-    sample: 'demo' | 'showcase' | 'facets' | 'paginated' | 'bindings' | 'delegated' | 'delegated-admin',
+    sample:
+      | 'demo'
+      | 'showcase'
+      | 'facets'
+      | 'paginated'
+      | 'bindings'
+      | 'delegated'
+      | 'delegated-admin'
+      | 'delegated-opening',
   ): Promise<void>
   firstUse(identity: 'publisher' | 'reader'): Promise<void>
   confirmFirstPublish(): Promise<void>
@@ -95,7 +103,8 @@ export const test = base.extend<{ forge: Forge }>({
     const server = createHttpsServer({ key: pem, cert: pem }, async (request, response) => {
       const headers: Record<string, string> = {}
       for (const [name, value] of Object.entries(request.headers)) {
-        if (typeof value === 'string' && name !== 'cookie') headers[name] = value
+        // Delegated openings depend on what Chromium itself stores and sends.
+        if (typeof value === 'string' && (name !== 'cookie' || mode === 'delegated')) headers[name] = value
       }
       const origin = `https://${headers.host}`
       if (origin !== manage && origin !== read) {

@@ -67,7 +67,7 @@ function refusal(c: UiContext, t: AdminTranslate, error: unknown, hideForbidden:
   return manageError(config, status, t(status === 404 ? 'not_found' : error.code), { home: '/artefacts' })
 }
 
-function browserRoute(minimum: MemberRequirement, handler: BrowserHandler, hideForbidden: boolean) {
+export function browser(minimum: 'member' | 'internal' | 'admin', handler: BrowserHandler) {
   return async (c: UiContext) => {
     const t = adminMessages(c.env.config.locale)
     const session = await requireBrowserSession(c.req.raw, c.env)
@@ -78,7 +78,7 @@ function browserRoute(minimum: MemberRequirement, handler: BrowserHandler, hideF
       requireMember(session.member, minimum)
       return await handler(c, session, session.member, t)
     } catch (error) {
-      return refusal(c, t, error, hideForbidden)
+      return refusal(c, t, error, false)
     }
   }
 }
@@ -133,14 +133,6 @@ export function operationBrowser(
       run(operation, (context, runtime) => handler(c, session, context, t, runtime), minimum),
     hideForbidden,
   )
-}
-
-export function browser(minimum: 'member' | 'internal' | 'admin', handler: BrowserHandler) {
-  return browserRoute(minimum, handler, false)
-}
-
-export function artefactBrowser(handler: BrowserHandler) {
-  return browserRoute('member', handler, true)
 }
 
 export async function runAction<S extends z.ZodType>(

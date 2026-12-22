@@ -237,6 +237,39 @@ continuation. An image is part of that page's response, never a new operation:
 Standalone, the member's browser still asks for each cover with its session and the address
 carries no continuation. Public gallery covers are unchanged.
 
+## Protected openings
+
+A navigation to a private document on the read origin, top-level or framed, is one operation
+([`openings.ts`](../src/core/openings.ts), go-silex/unkill-forge#310). It makes one lookup, reads the
+head R and answers with a redirect to `/a~<reference>/<slug>/…`, as deep as the canonical address so
+that relative URLs keep their meaning. Forge stores nothing for an opening.
+
+- **Bound to** the read session and its identity, the document, its slug at the opening, R, the
+  operation ID and the expiry, all signed. The reference is not a credential: without that session it
+  opens nothing, and it can appear in an address or a log. Published pages are never rewritten.
+- **Lifetime:** at most **300 seconds** after the decision, never renewed.
+- **Resources** of the opening are served at R without a lookup, even after a withdrawal. The browser
+  must prove one with complete Fetch Metadata from the read origin. An absolute URL, or an alias of the
+  same document, is redirected to the opening named by the page or stylesheet that asks (`Referer`).
+- **Navigations** always decide again: a reload, history, a copied address, another tab, a link within
+  the document or a nested frame. The redirect of a decision carries a signed, `HttpOnly` cookie for
+  that address alone, which its first load removes; without it, a pinned address returns to the
+  canonical one and starts over at the head.
+- **Anything unproven**, such as missing metadata, a page that suppresses its referrer or an expired
+  reference, makes its own lookup and gets the current head, never an earlier revision. A page that
+  asks for a file in one of these ways after a publication can therefore receive it from the new head.
+- **Prefetches and service workers** are refused: their stored answer would serve later navigations
+  without a decision.
+- **End:** an ended or stale session and a deleted document stop the opening at once. A rename does not.
+- **Reading room.** The Manage page is one operation, after a round trip for the read session that makes
+  no lookup. The guest page and the first load of the document it frames are one opening at one
+  revision. The console frames two guest pages, hence two openings.
+- **Retention.** The publication batch, the scheduled sweep and these reads share one definition of an
+  expired revision ([`revision-expiry.ts`](../src/core/revision-expiry.ts)): beyond the count and
+  superseded for longer than 300 seconds. Listing, restore, MCP reads and upload reuse keep the count.
+
+Standalone, the read origin and retention are unchanged.
+
 ## External sharing
 
 With `EXTERNAL_SHARING` restricted ([spec §6](spec.md#6-access-model), go-silex/unkill-forge#302),
@@ -259,11 +292,10 @@ same single lookup: no second lookup, group query or local group.
 ## Inventory
 
 Every ordinary document and link operation is served through the operation context, including the
-external sharing rule (go-silex/unkill-forge#302). Two subjects remain, each with its own issue:
-revision-bound openings (go-silex/unkill-forge#310) and retirement of local administration
-(go-silex/unkill-forge#311). Until they land, browser routes still on the local member go through
-`requireBrowserSession`, which answers 404 in delegated mode; MCP offers only operation tools; the
-read origin treats every visitor as anonymous.
+external sharing rule (go-silex/unkill-forge#302), and so are revision-bound openings
+(go-silex/unkill-forge#310). Retirement of local administration remains (go-silex/unkill-forge#311).
+Until it lands, browser routes still on the local member go through `requireBrowserSession`, which
+answers 404 in delegated mode; MCP offers only operation tools.
 
 | Surface                                                                                                                                                 | Operations                                                                            | Caller                                     | Lookup boundary                                                        | Decision owner                                                    | Delegated slice                                                                       |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- | ------------------------------------------ | ---------------------------------------------------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
@@ -284,7 +316,7 @@ read origin treats every visitor as anonymous.
 | Short links: MCP short-link tools; Manage `/links`                                                                                                      | Create, update, delete, list, statistics, visits                                      | Grant, token, service, session             | One per call or page                                                   | `short-links.ts`, `short-targets.ts`, `short-link-access.ts`      | **#356, served** (external opening policy: #302)                                      |
 | Redirects: MCP `set_redirects`; Manage `/admin/redirects`                                                                                               | Administrator redirects                                                               | Grant, token, session (never a service)    | One per call or page                                                   | `artefacts.ts`                                                    | **#356, served**                                                                      |
 | MCP `list_groups`, Manage `/groups`                                                                                                                     | Group discovery and management                                                        | Grant, token, service, session             | One per call or page; discovery through the group query                | `group-query.ts`; standalone `groups.ts`                          | **#354, served**: read-only discovery (local group administration: #311)              |
-| Opening: reading room `GET /view/:slug`, private read-origin documents, framed resources, read handoff                                                  | Open a private artefact and its resources at one revision                             | Session (read cookie)                      | One per opening, bound to the revision                                 | `artefact-delivery.ts`, `read/`                                   | #310; until then a read session, even one issued under standalone, reads as anonymous |
+| Opening: reading room `GET /view/:slug`, private read-origin documents, framed resources, read handoff                                                  | Open a private artefact and its resources at one revision                             | Session (read cookie)                      | One per opening, bound to the revision                                 | `artefact-delivery.ts`, `read/`                                   | **#310, served**: up to 300 seconds at one revision, see [above](#protected-openings) |
 | Local administration: approvals, `/admin/members`, `/admin/bots`, `/admin/owners`, `/admin/deleted`, `/connect`, `/tokens`, MCP `whoami`                | Admission, roles, robots, tokens, transfers, recovery                                 | Session, grant, token                      | None: removed from delegated mode                                      | `admin.ts`, `admission.ts`, `member-change.ts`, `purge.ts`        | #311                                                                                  |
 | OAuth consent `/authorize`, token `/token`                                                                                                              | Grant a connection, refresh                                                           | Session, client                            | Credential lifecycle, no lookup                                        | `manage/oauth/`                                                   | Consent page: #311; refresh keeps credential checks only                              |
 | OAuth client registration `/register`, discovery `/.well-known/oauth-*`                                                                                 | Register a client, publish metadata                                                   | Anonymous client                           | No lookup; no document                                                 | `manage/oauth/`                                                   | Exempt                                                                                |
