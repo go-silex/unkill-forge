@@ -2,7 +2,9 @@ import {
   type ActorQuery,
   actorQuery,
   type Confirmation,
+  type ContextualConfirmation,
   confirmActor,
+  confirmContextualActor,
   type Description,
   describedGroups,
   foundGroups,
@@ -15,6 +17,8 @@ import type { BoundActor } from './delegated-identity'
 // The two fixed endpoints on the application origin (ADR-0002 §2, §3).
 export const actorFactsPath = '/forge-authority/v1/actor'
 export const groupsPath = '/forge-authority/v1/groups'
+// Contract version 2 (docs/proposals/contextual-authority-v2 §5).
+const contextualActorPath = '/forge-authority/v2/actor'
 // One deadline per call, covering the response body.
 export const providerDeadlineMs = 2000
 export const searchPageSize = 20
@@ -107,6 +111,16 @@ export async function lookupOperation(
     confirmation.outcome === 'confirmed'
       ? { ...confirmation, groups: groupQuery(provider, query) }
       : confirmation
+  return { operationId: query.operation_id, lookup }
+}
+
+// The same single lookup under contract version 2, whose answer covers every context at once.
+export async function lookupContextualOperation(
+  provider: Provider,
+  bound: BoundActor,
+): Promise<{ operationId: string; lookup: ContextualConfirmation }> {
+  const query = actorQuery(bound, '2')
+  const lookup = confirmContextualActor(query, await post(provider, contextualActorPath, query))
   return { operationId: query.operation_id, lookup }
 }
 

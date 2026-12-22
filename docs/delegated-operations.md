@@ -90,6 +90,18 @@ inactive group selects nothing, so a filter never tells which documents carry it
   tags, rename, deletion and, for a Manager, the access form and the share links below. It shows no
   local grants, revision restore or owner transfer; owner transfer belongs to #311.
 
+## Contract version 2
+
+No surface above uses the [contextual contract](proposals/contextual-authority-v2/README.md) yet, and
+no deployment can start it. `runContextualOperation` in [`operation.ts`](../src/core/operation.ts) runs
+an operation under it with the lifecycle of `runOperation`: the same credential checks, one lookup and
+one audit entry. It sends version 2 only and treats an answer in version 1 as unavailable.
+
+- The callback receives every context the actor is attached to. `contextFacts` returns the facts of one
+  context, or nothing when the actor is not attached to it.
+- These facts are not an `Actor`, so the version 1 document rules cannot read them. Document rules by
+  context, directory queries and startup settings are still to come.
+
 ## Document settings and favourites
 
 Each of these is one operation, from the MCP tool call or from the submitted Manage form

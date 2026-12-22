@@ -1,4 +1,4 @@
-import type { Confirmation } from './actor-confirmation'
+import type { Confirmation, ContextualConfirmation } from './actor-confirmation'
 import type { BoundActor } from './delegated-identity'
 import { hashSecret } from './index'
 
@@ -14,7 +14,7 @@ import { hashSecret } from './index'
 export async function attribution(
   db: D1Database,
   { instance, actor }: BoundActor,
-  confirmation: Confirmation,
+  confirmation: Confirmation | ContextualConfirmation,
 ): Promise<{ memberId: string; ensure: D1PreparedStatement } | null> {
   if (confirmation.outcome !== 'confirmed') return null
   const { kind, subject } = actor.kind === 'agent' ? actor.represents : actor
