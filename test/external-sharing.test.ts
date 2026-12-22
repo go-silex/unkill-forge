@@ -1,220 +1,331 @@
-import { describe, expect, it } from 'vitest'
-import type { Actor } from '../src/core/actor-projection'
-import { prepareAudience } from '../src/core/artefact-grants'
-import { prepareDelegatedGrants } from '../src/core/delegated-grants'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { configuration, type Runtime } from '../src/config'
+import { deleteArtefact } from '../src/core/artefact-settings'
 import {
-  checkExternalOpening,
-  type ExternalRoute,
-  externalOpeningGuard,
-  opens,
-  restoredRoutes,
-} from '../src/core/external-sharing'
-import type { ExternalSharing } from '../src/settings'
-import {
-  artefact,
-  db,
-  delegated,
-  grantLocal,
-  grantReference,
-  localGroup,
-  localMember,
-  seedFounder,
-} from './actor-projection-helpers'
-import { setupStorage } from './http'
+  createShareLink,
+  getShareLink,
+  publish,
+  restoreDeletedArtefact,
+  restoreRevision,
+  revokeShareLink,
+  setAudience,
+  setVisibility,
+} from '../src/core/artefacts'
+import type { Member } from '../src/core/index'
+import { createShortLink, updateShortLink } from '../src/core/short-links'
+import { db, localGroup, localMember, seedFounder } from './actor-projection-helpers'
+import { configuredEnv, setupStorage } from './http'
 
 setupStorage()
 
-const restricted: ExternalSharing = { restricted: true, group: 'sharing' }
-
-// Runs the guard with a write that stands for the operation, as a mutation batch does.
-async function attempt(
-  actor: Actor,
-  id: string,
-  routes: Partial<Record<ExternalRoute, string>>,
-  params: unknown[] = [],
-  policy: ExternalSharing = restricted,
-) {
-  const guard = externalOpeningGuard(db, { externalSharing: policy }, actor, 10, id, routes, params)
-  const write = db.prepare("UPDATE artefacts SET title = 'changed' WHERE id = ?").bind(id)
-  try {
-    await db.batch(guard ? [guard, write] : [write])
-  } catch (error) {
-    checkExternalOpening(error)
-    throw error
-  }
-  return db
-    .prepare(
-      "SELECT json_extract(detail_json, '$.routes') AS routes FROM audit_log WHERE artefact_id = ? AND action = 'artefact.external_open'",
-    )
-    .bind(id)
-    .all<{ routes: string }>()
-    .then(({ results }) => results.map(({ routes }) => JSON.parse(routes) as ExternalRoute[]))
+// Synthetic standalone instances: the restriction on, with designated group `sharing`, and off.
+const shortOrigin = 'https://short.forge.example'
+function core(externalSharing?: object): Runtime {
+  const env = configuredEnv({
+    SHORT_ORIGIN: shortOrigin,
+    ...(externalSharing && { EXTERNAL_SHARING: JSON.stringify(externalSharing) }),
+  })
+  const config = configuration(env)
+  if (!config) throw new Error('Expected a valid configuration')
+  return { env, config }
 }
+const restricted = core({ restricted: true, group: 'sharing' })
+const unrestricted = core()
 
-const title = (id: string) => db.prepare('SELECT title FROM artefacts WHERE id = ?').bind(id).first('title')
-const groups = (...entries: [string, string][]) =>
-  prepareAudience({ groups: entries.map(([group, access]) => ({ group, access: access as 'reader' })) })
-    .groupsJson
-
-async function people() {
+let owner: Member
+let sharer: Member
+let admin: Member
+let outsider: Member
+beforeEach(async () => {
   await seedFounder()
-  const sharer = await localMember('sharer')
-  const owner = await localMember('owner')
-  const admin = await localMember('admin', { role: 'admin' })
-  await localGroup('sharing', [sharer.id])
+  owner = await localMember('owner')
+  sharer = await localMember('sharer')
+  admin = await localMember('admin', { role: 'admin' })
+  outsider = await localMember('outsider')
+  // The capability group; `sharer` and the admin `capable` hold it, nobody else.
+  await localMember('capable', { role: 'admin' })
+  await localGroup('sharing', ['sharer', 'capable'])
   await localGroup('client-a', [], 'external')
   await localGroup('client-b', [], 'external')
-  await localGroup('team', [])
-  return { sharer, owner, admin }
+  await localGroup('team', ['sharer'])
+})
+
+const page = (content = '<p>Synthetic</p>') => [{ path: 'index.html', content }]
+const reader = (group: string) => ({ group, access: 'reader' as const })
+
+// A document of `owner`, published off the restriction, where `sharer` is a Manager through `team`.
+async function document(slug = 'doc', groups = [reader('client-a')]) {
+  await publish(unrestricted, owner, {
+    slug,
+    mode: 'replace',
+    files: page(),
+    audience: { internalAccess: 'none', groups: [{ group: 'team', access: 'manager' }, ...groups] },
+  })
+  const id = await db.prepare('SELECT id FROM artefacts WHERE slug = ?').bind(slug).first<string>('id')
+  if (!id) throw new Error('Expected a document')
+  return id
 }
 
-describe('external route decision', () => {
-  it('adds nothing when the restriction is off', async () => {
-    const { owner } = await people()
-    const id = await artefact({ owner: owner.id })
-    expect(
-      externalOpeningGuard(db, { externalSharing: { restricted: false } }, owner, 1, id, {
-        public: opens.visibility("'public'"),
-      }),
-    ).toBeNull()
-    expect(
-      await attempt(owner, id, { public: opens.visibility("'public'") }, [], { restricted: false }),
-    ).toEqual([])
-    expect(await title(id)).toBe('changed')
-  })
+// Everything an operation may write about a document.
+async function snapshot(id: string) {
+  const rows = await db.batch([
+    db
+      .prepare('SELECT visibility, internal_access, current_revision, deleted_at FROM artefacts WHERE id = ?')
+      .bind(id),
+    db
+      .prepare('SELECT group_id, access FROM artefact_grants WHERE artefact_id = ? ORDER BY group_id')
+      .bind(id),
+    db.prepare('SELECT id, revoked_at FROM share_links WHERE artefact_id = ? ORDER BY id').bind(id),
+    db.prepare('SELECT action FROM audit_log WHERE artefact_id = ? ORDER BY rowid').bind(id),
+    db.prepare('SELECT code, share_link_id FROM short_links ORDER BY code'),
+  ])
+  return rows.map(({ results }) => results)
+}
 
-  it('refuses a new route as a whole without the capability, owners and admins included', async () => {
-    const { owner, admin } = await people()
-    const id = await artefact({ owner: owner.id })
-    for (const actor of [owner, admin])
-      await expect(attempt(actor, id, { public: opens.visibility("'public'") })).rejects.toMatchObject({
-        code: 'forbidden',
-      })
-    expect(await title(id)).not.toBe('changed')
-    // Nothing opens: the same actors write without the capability.
-    expect(await attempt(owner, id, { public: opens.visibility("'private'") })).toEqual([])
-    expect(await title(id)).toBe('changed')
+async function refused(id: string, operation: () => Promise<unknown>) {
+  const before = await snapshot(id)
+  await expect(operation()).rejects.toMatchObject({
+    code: 'forbidden',
+    message: expect.stringMatching(/External sharing capability/),
   })
+  expect(await snapshot(id)).toEqual(before)
+}
 
-  it('records the channels a capable actor opens, without group data', async () => {
-    const { sharer } = await people()
-    const id = await artefact()
-    const requested = groups(['client-a', 'reader'], ['team', 'editor'])
-    expect(
-      await attempt(sharer, id, { public: opens.visibility('?6'), group: opens.localGroups('?7') }, [
-        'public',
-        requested,
-      ]),
-    ).toEqual([['public', 'group']])
-    const detail = await db
-      .prepare('SELECT detail_json FROM audit_log WHERE artefact_id = ?')
-      .bind(id)
-      .first('detail_json')
-    expect(detail).not.toMatch(/client|team/)
-  })
-
-  it('checks each external group on its own, not a count or the existing exposure', async () => {
-    const { owner } = await people()
-    const id = await artefact({ owner: owner.id, visibility: 'public' })
-    await grantLocal(id, 'client-a', 'reader')
-    const route = { group: opens.localGroups('?6') }
-    // Replacing A with B keeps the count but opens B, even on a public artefact.
-    await expect(attempt(owner, id, route, [groups(['client-b', 'reader'])])).rejects.toMatchObject({
-      code: 'forbidden',
-    })
-    // Keeping A, changing internal grants and saving the same public visibility open nothing.
-    expect(
-      await attempt(owner, id, { ...route, public: opens.visibility('?7') }, [
-        groups(['client-a', 'reader'], ['team', 'manager']),
-        'public',
-      ]),
-    ).toEqual([])
-  })
-
-  it('keeps an archived external grant without a check', async () => {
-    const { owner } = await people()
-    await localGroup('client-old', [], 'external', 'archived')
-    const id = await artefact({ owner: owner.id })
-    await grantLocal(id, 'client-old', 'reader')
-    expect(
-      await attempt(owner, id, { group: opens.localGroups('?6') }, [groups(['client-old', 'reader'])]),
-    ).toEqual([])
-  })
-
-  it('treats a missing or archived designated group as nobody', async () => {
-    const { sharer } = await people()
-    const id = await artefact()
-    const route = { public: opens.visibility("'public'") }
-    await expect(attempt(sharer, id, route, [], { restricted: true })).rejects.toMatchObject({
-      code: 'forbidden',
-    })
-    await expect(
-      attempt(sharer, id, route, [], { restricted: true, group: 'missing' }),
-    ).rejects.toMatchObject({
-      code: 'forbidden',
-    })
-    await db.prepare("UPDATE groups SET status = 'archived' WHERE id = 'sharing'").run()
-    await expect(attempt(sharer, id, route)).rejects.toMatchObject({ code: 'forbidden' })
-  })
-
-  it('tells a new share link or short link target from an existing one', async () => {
-    const { owner, sharer } = await people()
-    const id = await artefact({ owner: owner.id, visibility: 'public' })
-    await db.batch([
-      db
-        .prepare(`INSERT INTO share_links (id, artefact_id, label, key_hash, key_sealed, created_by, created_at)
-        VALUES ('share-1', ?1, NULL, 'h1', 's1', 'owner', 1), ('share-2', ?1, NULL, 'h2', 's2', 'owner', 1)`)
-        .bind(id),
-      db.prepare(`INSERT INTO short_links (id, code, target_url, share_link_id, created_by, created_at, updated_by, updated_at)
-        VALUES ('short-1', 'go', NULL, 'share-1', 'owner', 1, 'owner', 1)`),
-    ])
-    const short = (target: string) => ({ short_link: opens.shortLink("'short-1'", target) })
-    expect(await attempt(owner, id, short("'share-1'"))).toEqual([])
-    expect(await attempt(owner, id, short('NULL'))).toEqual([])
-    await expect(attempt(owner, id, short("'share-2'"))).rejects.toMatchObject({ code: 'forbidden' })
-    await expect(attempt(owner, id, { share_link: opens.shareLink("'share-2'") })).rejects.toMatchObject({
-      code: 'forbidden',
-    })
-    expect(await attempt(sharer, id, { share_link: opens.shareLink("'share-2'") })).toEqual([['share_link']])
-  })
-
-  it('counts every route a restored artefact would resume', async () => {
-    const { owner, admin } = await people()
-    const internal = await artefact({ owner: owner.id, internal: 'reader' })
-    await grantLocal(internal, 'team', 'reader')
-    await localGroup('client-old', [], 'external', 'archived')
-    await grantLocal(internal, 'client-old', 'reader')
-    expect(await attempt(admin, internal, restoredRoutes)).toEqual([])
-    const exposed = await artefact({ owner: owner.id })
-    await grantLocal(exposed, 'client-a', 'reader')
-    await expect(attempt(admin, exposed, restoredRoutes)).rejects.toMatchObject({ code: 'forbidden' })
+describe('with the restriction off', () => {
+  it('keeps the existing checks for every channel', async () => {
+    const id = await document()
+    await setAudience(unrestricted, owner, 'doc', { groups: [reader('client-b')] }, id)
+    await setVisibility(unrestricted, owner, 'doc', 'public', id)
+    const link = await createShareLink(unrestricted, owner, { slug: 'doc' }, id)
+    await createShortLink(unrestricted, owner, { target: link.url, code: 'go' })
+    const [[head], grants, , , shorts] = await snapshot(id)
+    expect(head).toMatchObject({ visibility: 'public' })
+    expect(grants).toEqual([{ group_id: 'client-b', access: 'reader' }])
+    expect(shorts).toEqual([{ code: 'go', share_link_id: link.id }])
   })
 })
 
-describe('delegated external route decision', () => {
-  const instance = "'forge-example'"
-  const writes = (...entries: [string, 'internal' | 'external'][]) =>
-    prepareDelegatedGrants(
-      entries.map(([reference, affiliation]) => ({ reference, affiliation, access: 'reader' })),
-    )
+describe('opening a new external route', () => {
+  it('needs the capability for each channel, owners and admins included', async () => {
+    const id = await document()
+    for (const actor of [owner, admin]) {
+      await refused(id, () => setVisibility(restricted, actor, 'doc', 'public', id))
+      await refused(id, () => setAudience(restricted, actor, 'doc', { visibility: 'public' }, id))
+      await refused(id, () => createShareLink(restricted, actor, { slug: 'doc' }, id))
+    }
+    await setVisibility(restricted, sharer, 'doc', 'public', id)
+    expect((await snapshot(id))[0]).toMatchObject([{ visibility: 'public' }])
+  })
 
-  it('takes the capability from the operation facts only', async () => {
-    await seedFounder()
-    const id = await artefact()
-    await grantReference(id, 'ref-a', 'reader', 'external')
-    const route = { group: opens.delegatedGroups('?6', instance) }
-    const policy: ExternalSharing = { restricted: true }
-    const without = await delegated('user-1', { groups: ['sharing'] })
-    const service = await delegated('robot-1', {}, 'service')
-    for (const actor of [without, service])
-      await expect(attempt(actor, id, route, [writes(['ref-b', 'external'])], policy)).rejects.toMatchObject({
-        code: 'forbidden',
-      })
-    // An existing external reference and a new internal one open nothing.
-    expect(
-      await attempt(without, id, route, [writes(['ref-a', 'external'], ['ref-c', 'internal'])], policy),
-    ).toEqual([])
-    const capable = await delegated('user-2', { external_sharing: true })
-    expect(await attempt(capable, id, route, [writes(['ref-b', 'external'])], policy)).toEqual([['group']])
+  it('treats replacing group A with group B as a new route, even on a public document', async () => {
+    const id = await document()
+    await setVisibility(restricted, sharer, 'doc', 'public', id)
+    const groups = [{ group: 'team', access: 'manager' as const }]
+    await refused(id, () =>
+      setAudience(restricted, owner, 'doc', { groups: [...groups, reader('client-b')] }, id),
+    )
+    // A public document authorizes no share link either.
+    await refused(id, () => createShareLink(restricted, owner, { slug: 'doc' }, id))
+    await setAudience(restricted, sharer, 'doc', { groups: [...groups, reader('client-b')] }, id)
+    expect((await snapshot(id))[1]).toEqual([
+      { group_id: 'client-b', access: 'reader' },
+      { group_id: 'team', access: 'manager' },
+    ])
+  })
+
+  it('refuses a combined form as a whole, keeping A when B is refused', async () => {
+    const id = await document()
+    await refused(id, () =>
+      setAudience(
+        restricted,
+        owner,
+        'doc',
+        { internalAccess: 'reader', groups: [{ group: 'team', access: 'editor' }, reader('client-b')] },
+        id,
+      ),
+    )
+  })
+
+  it('refuses an initial publication or a publication that adds an external group, without a revision', async () => {
+    const audience = { groups: [reader('client-a')] }
+    await expect(
+      publish(restricted, owner, { slug: 'new', mode: 'replace', files: page(), audience }),
+    ).rejects.toMatchObject({ code: 'forbidden' })
+    expect(await db.prepare("SELECT 1 FROM artefacts WHERE slug = 'new'").first()).toBeNull()
+    const id = await document('doc', [])
+    await refused(id, () =>
+      publish(restricted, owner, {
+        slug: 'doc',
+        mode: 'replace',
+        files: page('<p>Changed</p>'),
+        audience: { groups: [{ group: 'team', access: 'manager' }, reader('client-a')] },
+      }),
+    )
+    await publish(restricted, sharer, { slug: 'new', mode: 'replace', files: page(), audience })
+  })
+
+  it('checks capability and document rights together', async () => {
+    const id = await document()
+    // The capability without Manager access answers as the ordinary check does.
+    await localGroup('outsiders', ['outsider'])
+    await db
+      .prepare(
+        "INSERT INTO group_members (group_id, member_id, added_by, added_at) VALUES ('sharing', 'outsider', NULL, 1)",
+      )
+      .run()
+    await expect(createShareLink(restricted, outsider, { slug: 'doc' }, id)).rejects.toMatchObject({
+      code: 'not_found',
+    })
+  })
+
+  it('treats a missing or archived designated group as nobody holding the capability', async () => {
+    const id = await document()
+    for (const runtime of [core({ restricted: true }), core({ restricted: true, group: 'missing' })])
+      await refused(id, () => createShareLink(runtime, sharer, { slug: 'doc' }, id))
+    await db.prepare("UPDATE groups SET status = 'archived' WHERE id = 'sharing'").run()
+    await refused(id, () => createShareLink(restricted, sharer, { slug: 'doc' }, id))
+  })
+
+  it('applies a withdrawal to the next operation, keeping the routes already open', async () => {
+    const id = await document()
+    const first = await createShareLink(restricted, sharer, { slug: 'doc' }, id)
+    await db.prepare("DELETE FROM group_members WHERE group_id = 'sharing' AND member_id = 'sharer'").run()
+    await refused(id, () => createShareLink(restricted, sharer, { slug: 'doc' }, id))
+    expect(await getShareLink(restricted, sharer, first.id)).toEqual({ url: first.url })
+  })
+
+  it('reads the capability at the write, not when the operation read the document', async () => {
+    const id = await document()
+    // The membership ends between the operation's reads and its batch.
+    const inner = restricted.env.DB
+    let raced = false
+    const DB = new Proxy(inner, {
+      get(target, property) {
+        if (property !== 'batch') {
+          const value = Reflect.get(target, property)
+          return typeof value === 'function' ? value.bind(target) : value
+        }
+        return async (statements: D1PreparedStatement[]) => {
+          if (!raced) {
+            raced = true
+            await inner.prepare("DELETE FROM group_members WHERE group_id = 'sharing'").run()
+          }
+          return inner.batch(statements)
+        }
+      },
+    })
+    await refused(id, () =>
+      setVisibility({ ...restricted, env: { ...restricted.env, DB } }, sharer, 'doc', 'public', id),
+    )
+  })
+
+  it('creates or moves a short link to a share link only with the capability', async () => {
+    const id = await document()
+    const first = await createShareLink(restricted, sharer, { slug: 'doc' }, id)
+    const second = await createShareLink(restricted, sharer, { slug: 'doc' }, id)
+    await refused(id, () => createShortLink(restricted, owner, { target: first.url, code: 'go' }))
+    // Any other URL opens nothing.
+    await createShortLink(restricted, owner, { target: 'https://example.test/page', code: 'web' })
+    await createShortLink(restricted, sharer, { target: first.url, code: 'go' })
+    const link = await db
+      .prepare(
+        "SELECT id, target_url AS targetUrl, share_link_id AS shareLinkId FROM short_links WHERE code = 'go'",
+      )
+      .first<{ id: string; targetUrl: null; shareLinkId: string }>()
+    if (!link) throw new Error('Expected a short link')
+    // Keeping the share target opens nothing; moving to another share link does.
+    await updateShortLink(restricted, owner, { code: 'go', target: first.url }, link)
+    await refused(id, () => updateShortLink(restricted, owner, { code: 'go', target: second.url }, link))
+    await updateShortLink(restricted, sharer, { code: 'go', target: second.url }, link)
+  })
+})
+
+describe('changing what is already exposed', () => {
+  it('lets an Editor or Manager keep, edit, restore and reduce without the capability', async () => {
+    const id = await document()
+    await setVisibility(restricted, sharer, 'doc', 'public', id)
+    const link = await createShareLink(restricted, sharer, { slug: 'doc' }, id)
+    await publish(restricted, owner, { slug: 'doc', mode: 'replace', files: page('<p>Two</p>') })
+    await restoreRevision(restricted, owner, 'doc', 1)
+    // The same audience, internal grants and a kept external grant open nothing.
+    await setAudience(
+      restricted,
+      owner,
+      'doc',
+      {
+        visibility: 'public',
+        internalAccess: 'reader',
+        groups: [{ group: 'team', access: 'editor' }, reader('client-a')],
+      },
+      id,
+    )
+    await publish(restricted, owner, {
+      slug: 'doc',
+      mode: 'merge',
+      files: [],
+      audience: { groups: [{ group: 'team', access: 'manager' }, reader('client-a')] },
+    })
+    expect(await getShareLink(restricted, owner, link.id)).toEqual({ url: link.url })
+    await revokeShareLink(restricted, owner, link.id)
+    await setVisibility(restricted, owner, 'doc', 'private', id)
+    await setAudience(restricted, owner, 'doc', { groups: [{ group: 'team', access: 'manager' }] }, id)
+    const [[head], grants] = await snapshot(id)
+    expect(head).toMatchObject({ visibility: 'private', current_revision: 4 })
+    expect(grants).toMatchObject([{ group_id: 'team' }])
+  })
+
+  it('keeps an archived recipient grant without a check, unlike the capability group', async () => {
+    await localGroup('client-old', [], 'external')
+    const id = await document('doc', [reader('client-old')])
+    await db.prepare("UPDATE groups SET status = 'archived' WHERE id = 'client-old'").run()
+    await setAudience(
+      restricted,
+      owner,
+      'doc',
+      { groups: [{ group: 'team', access: 'editor' }, reader('client-old')] },
+      id,
+    )
+    expect((await snapshot(id))[1]).toEqual([
+      { group_id: 'client-old', access: 'reader' },
+      { group_id: 'team', access: 'editor' },
+    ])
+  })
+})
+
+describe('restoring from trash', () => {
+  const capable = {
+    id: 'capable',
+    kind: 'human',
+    name: 'capable',
+    email: null,
+    role: 'admin',
+    affiliation: 'internal',
+    status: 'active',
+  } as Member
+
+  it('needs the capability when an external route would resume, and leaves the document deleted otherwise', async () => {
+    const id = await document()
+    await deleteArtefact(restricted, owner, 'doc', id)
+    await refused(id, () => restoreDeletedArtefact(restricted, admin, 'doc', id))
+    await restoreDeletedArtefact(restricted, capable, 'doc', id)
+    expect((await snapshot(id))[0]).toMatchObject([{ deleted_at: null }])
+  })
+
+  it('resumes a share link or public visibility only with the capability', async () => {
+    const id = await document('doc', [])
+    await createShareLink(restricted, sharer, { slug: 'doc' }, id)
+    await deleteArtefact(restricted, owner, 'doc', id)
+    await refused(id, () => restoreDeletedArtefact(restricted, admin, 'doc', id))
+  })
+
+  it('restores an internal document, or one whose external group is archived, without it', async () => {
+    const internal = await document('internal', [])
+    await deleteArtefact(restricted, owner, 'internal', internal)
+    await restoreDeletedArtefact(restricted, admin, 'internal', internal)
+    await localGroup('client-old', [], 'external')
+    const archived = await document('archived', [reader('client-old')])
+    await db.prepare("UPDATE groups SET status = 'archived' WHERE id = 'client-old'").run()
+    await deleteArtefact(restricted, owner, 'archived', archived)
+    await restoreDeletedArtefact(restricted, admin, 'archived', archived)
   })
 })

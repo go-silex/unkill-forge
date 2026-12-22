@@ -1,11 +1,11 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
 import type { Runtime } from '../../config'
+import { isShortCode } from '../../core/short-codes'
 import { arrivalShortLink } from '../../core/short-link-access'
 import {
   createShortLink,
   deleteShortLink,
-  isShortCode,
   listShortLinks,
   maxShortLinkQuery,
   shortLinkStats,
