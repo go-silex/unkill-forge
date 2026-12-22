@@ -26,6 +26,7 @@ import {
   uploadFile,
   uploadRequest,
 } from './schemas'
+import { documentOperation } from './settings'
 import { tool } from './tool'
 
 // Revision operations and ordinary reads (#336). Each call is one operation: a fresh lookup in
@@ -34,13 +35,15 @@ export function revisionTools(runtime: Runtime, caller: McpCaller, ctx: Executio
   const { config } = runtime
   const run = <T>(operation: string, decide: (context: OperationContext) => Promise<T>) =>
     runOperation(runtime, `mcp.${operation}`, caller, decide)
+  // A new revision goes only to the document, or the vacancy, its slug named on arrival.
+  const commit = documentOperation(runtime, caller)
   return [
     tool(
       'get_artefact',
       'Inspect the head, owner, your access, tags, files and entry URL. Internal members also see whether the head has speaker notes. Managers see internal access, group grants (including status and bindings) and keyless share-link metadata. Keep the revision for conditional writes.',
       z.strictObject({ slug, cursor }),
       (input) =>
-        run('get_artefact', ({ actor }) => getArtefact(runtime, actor, input.slug, input.cursor, ctx)),
+        run('get_artefact', (context) => getArtefact(runtime, context, input.slug, input.cursor, ctx)),
       true,
     ),
     tool(
@@ -74,7 +77,7 @@ export function revisionTools(runtime: Runtime, caller: McpCaller, ctx: Executio
         message: z.string().max(1_000).optional(),
         notes: notesInput.optional(),
       }),
-      (input) => run('publish', ({ actor }) => publish(runtime, actor, input, ctx)),
+      (input) => commit('publish', input.slug, ({ actor }, id) => publish(runtime, actor, input, ctx, id)),
       false,
       (args) => {
         if (typeof args === 'object' && args !== null) checkPublishArrayLengths(args)
@@ -110,7 +113,7 @@ export function revisionTools(runtime: Runtime, caller: McpCaller, ctx: Executio
         expectedRevision: revision,
         replaceAll: z.boolean().optional(),
       }),
-      (input) => run('edit_file', ({ actor }) => editFile(runtime, actor, input, ctx)),
+      (input) => commit('edit_file', input.slug, ({ actor }, id) => editFile(runtime, actor, input, ctx, id)),
     ),
     tool(
       'list_revisions',
@@ -125,8 +128,8 @@ export function revisionTools(runtime: Runtime, caller: McpCaller, ctx: Executio
       'Publish the files and speaker notes from a retained revision as a new revision, keeping the artefact slug and visibility. Tell the user the new revision number.',
       z.strictObject({ slug: slug.max(64), revision }),
       (input) =>
-        run('restore_revision', ({ actor }) =>
-          restoreRevision(runtime, actor, input.slug, input.revision, ctx),
+        commit('restore_revision', input.slug, ({ actor }, id) =>
+          restoreRevision(runtime, actor, input.slug, input.revision, ctx, id),
         ),
     ),
   ]

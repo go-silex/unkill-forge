@@ -1,13 +1,14 @@
 import { raw } from 'hono/html'
 import { z } from 'zod'
+import type { Runtime } from '../../config'
 import { isDelegated } from '../../core/actor-projection'
 import { ArtefactError } from '../../core/artefact-error'
 import { catalogueCounts, searchArtefacts } from '../../core/catalogue'
 import { catalogueFacets } from '../../core/catalogue-facets'
 import { hasReadableFavourites } from '../../core/favourites'
-import { galleryPreviewSlugs } from '../../core/gallery-previews'
 import type { BrowserSession } from '../../core/index'
 import type { OperationContext } from '../../core/operation'
+import { pagePreviews } from '../../core/page-previews'
 import type { AdminTranslate } from '../../i18n'
 import { CatalogueControls } from './catalogue-controls'
 import { catalogueLabels } from './catalogue-labels'
@@ -19,7 +20,6 @@ import { Notice, page, pageLink, type UiContext } from './page'
 export const cataloguePath = '/artefacts'
 const access = z.enum(['private', 'internal', 'groups', 'shared', 'public'])
 const url = (params: URLSearchParams) => (params.size ? `${cataloguePath}?${params}` : cataloguePath)
-const noPreviews: ReadonlySet<string> = new Set()
 
 // One catalogue page is one operation: its single actor decides every row, count, facet and the
 // continuation digest.
@@ -28,6 +28,7 @@ export async function cataloguePage(
   session: BrowserSession,
   operation: OperationContext,
   t: AdminTranslate,
+  runtime: Runtime,
 ) {
   const { actor } = operation
   const { config } = c.env
@@ -41,27 +42,19 @@ export async function cataloguePage(
   const view = catalogueView(c.req.raw, explicitView)
   // Delegated, the facets' group description also says whether the selected group selects anything.
   const selectedGroup = isDelegated(actor) ? searchParams.get('group') || undefined : undefined
-  const facetsRequest = catalogueFacets(c.env, operation, selectedGroup)
+  const facetsRequest = catalogueFacets(runtime, operation, selectedGroup)
   const hiddenGroup = selectedGroup !== undefined && !(await facetsRequest).selectable
   const [
     { artefacts, query: q, tag, facets, group, favourites, sort, continued, nextCursor, changed },
     counts,
     options,
   ] = await Promise.all([
-    searchArtefacts(c.env, actor, searchParams, selected, cursor, hiddenGroup),
-    catalogueCounts(c.env, actor),
+    searchArtefacts(runtime, actor, searchParams, selected, cursor, hiddenGroup),
+    catalogueCounts(runtime, actor),
     facetsRequest,
   ])
-  // A preview is its own request; delegated mode serves none until previews are bound to the page's
-  // operation (go-silex/unkill-forge#337), never one lookup per image.
-  const previews =
-    artefacts.length && !isDelegated(actor)
-      ? await galleryPreviewSlugs(
-          c.env,
-          artefacts.map(({ slug }) => slug),
-          actor,
-        )
-      : noPreviews
+  // Every cover of the page comes from this decision, never from one lookup per image.
+  const previews = await pagePreviews(runtime, session, operation, artefacts)
   const params = new URLSearchParams()
   if (sort === 'title' || searchParams.get('sort') === 'recent') params.set('sort', sort)
   const unfiltered = new URLSearchParams(params)
@@ -90,7 +83,7 @@ export async function cataloguePage(
   if (!changed && !artefacts.length) {
     if (nextCursor) empty = t('noNewMatches')
     else if (continued) empty = t('noMoreResults')
-    else if (favourites && (!narrowed || !(await hasReadableFavourites(c.env, actor))))
+    else if (favourites && (!narrowed || !(await hasReadableFavourites(runtime, actor))))
       empty = catalogueLabels(config).noFavourites
     else if (filtered) empty = t('noResults')
     else empty = t(internal ? 'catalogueEmpty' : 'catalogueNothingShared')

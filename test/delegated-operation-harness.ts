@@ -5,7 +5,7 @@ import { createOwnToken } from '../src/core/admin'
 import { hashSecret } from '../src/core/index'
 import { lookupAuditAction } from '../src/core/operation'
 import { oauthFetch } from '../src/manage/oauth'
-import { adminPages } from '../src/manage/ui/admin-pages'
+import { manageUi } from '../src/manage/ui'
 import { db, localMember, seedFounder } from './actor-projection-helpers'
 import { clientId, configuredEnv, manage, navigation, provider } from './http'
 
@@ -22,7 +22,12 @@ const source = {
 }
 export type Call = {
   path: string
-  body: Record<string, unknown> & { operation_id: string; actor: { subject: string }; describe?: string[] }
+  body: Record<string, unknown> & {
+    operation_id: string
+    actor: { subject: string }
+    describe?: string[]
+    search?: { text: string; limit: number; cursor?: string }
+  }
 }
 export type Answer = { status: number; body: unknown } | 'fail'
 const facts = (overrides: object = {}) => ({
@@ -55,7 +60,38 @@ export const confirm =
     }
     return { status: 200, body: { ...body, facts: facts(overrides) } }
   }
-export const application: { calls: Call[]; answer: (call: Call) => Answer } = {
+// A synthetic application directory: an entry with a label is discoverable, one without is hidden, and
+// an unknown reference is hidden and inactive. A search page holds two groups, in directory order.
+export type DirectoryEntry = { label?: string; active?: boolean; affiliation?: 'internal' | 'external' }
+export const directory =
+  (overrides: object, entries: Record<string, DirectoryEntry>) =>
+  (call: Call): Answer => {
+    const { path, body } = call
+    if (!path.endsWith('/groups')) return confirm(overrides)(call)
+    const descriptor = (ref: string) => {
+      const { label, active = !!entries[ref], affiliation = 'internal' } = entries[ref] ?? {}
+      return label
+        ? { ref, discoverable: true, active, label, kind: 'team', affiliation }
+        : { ref, discoverable: false, active }
+    }
+    if (!body.search) return { status: 200, body: { ...body, groups: (body.describe ?? []).map(descriptor) } }
+    const { text, cursor = '0' } = body.search
+    const start = Number(cursor)
+    const found = Object.keys(entries).filter((ref) =>
+      entries[ref].label?.toLowerCase().includes(text.toLowerCase()),
+    )
+    const next_cursor = start + 2 < found.length ? String(start + 2) : null
+    return {
+      status: 200,
+      body: { ...body, groups: found.slice(start, start + 2).map(descriptor), next_cursor },
+    }
+  }
+// `during` runs while a call is in flight, before the application answers it.
+export const application: {
+  calls: Call[]
+  answer: (call: Call) => Answer
+  during?: (call: Call) => Promise<unknown>
+} = {
   calls: [],
   answer: confirm(),
 }
@@ -63,15 +99,20 @@ const channel = {
   async fetch(input: RequestInfo | URL, init?: RequestInit) {
     const call = { path: new URL(String(input)).pathname, body: JSON.parse(String(init?.body)) }
     application.calls.push(call)
+    await application.during?.(call)
     const reply = application.answer(call)
     if (reply === 'fail') throw new Error('Unreachable application')
     return new Response(JSON.stringify(reply.body), { status: reply.status })
   },
 }
+export const groupQueries = () =>
+  application.calls.filter(({ path }) => path === '/forge-authority/v1/groups')
 export const lookups = () => application.calls.filter(({ path }) => path === '/forge-authority/v1/actor')
 
+export const shortOrigin = 'https://short.forge.example'
 const environment = configuredEnv({
   ADMIN_EMAILS: '',
+  SHORT_ORIGIN: shortOrigin,
   AUTH_PROVIDERS: JSON.stringify([source]),
   AUTHORITY: JSON.stringify({
     mode: 'delegated',
@@ -84,6 +125,27 @@ const environment = configuredEnv({
 const validated = validateConfiguration(environment)
 if (!('config' in validated)) throw new Error(`Expected a delegated configuration: ${validated.errors}`)
 export const runtime: Runtime = { config: validated.config, env: { ...environment, DB: db } }
+
+// Runs `change` right before the operation's write batch reaches the database.
+export function racing(change: () => Promise<unknown>): Runtime {
+  let raced = false
+  const DB = new Proxy(db, {
+    get(inner, property) {
+      if (property !== 'batch') {
+        const value = Reflect.get(inner, property)
+        return typeof value === 'function' ? value.bind(inner) : value
+      }
+      return async (statements: D1PreparedStatement[]) => {
+        if (!raced) {
+          raced = true
+          await change()
+        }
+        return inner.batch(statements)
+      }
+    },
+  })
+  return { ...runtime, env: { ...runtime.env, DB } }
+}
 
 export async function audits() {
   const { results } = await db
@@ -111,11 +173,11 @@ export async function signedIn(id: string, subject: string) {
   return { cookie: `__Host-forge-session=${cookie}` }
 }
 
-export function visit(session: { cookie: string }, path: string, init: RequestInit = {}) {
-  return adminPages.request(
+export function visit(session: { cookie: string }, path: string, init: RequestInit = {}, target = runtime) {
+  return manageUi.request(
     new Request(new URL(path, manage), { ...init, headers: { ...navigation, ...session, ...init.headers } }),
     undefined,
-    runtime,
+    target,
   )
 }
 
@@ -165,6 +227,7 @@ export function setupDelegatedOperations() {
   beforeEach(async () => {
     application.calls = []
     application.answer = confirm()
+    application.during = undefined
     await seedFounder()
   })
 }

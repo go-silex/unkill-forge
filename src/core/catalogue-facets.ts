@@ -3,7 +3,8 @@ import { actorFacts } from './actor-projection'
 import { accessRankSql, requireMember } from './artefact-access'
 import { ArtefactError } from './artefact-error'
 import { visibleGroupSql } from './group-access'
-import { AuthorityUnavailable, type OperationContext } from './operation'
+import { describeGroups } from './group-query'
+import type { OperationContext } from './operation'
 import { type GroupQuery, maxDescribedGroups } from './provider-client'
 
 type Choice = { tag: string; count: number }
@@ -68,16 +69,6 @@ const delegatedChoices = `WITH readable AS MATERIALIZED (
       AND json_extract(?3, '$.affiliation') = 'internal'
     GROUP BY ag.delegated_group
   ORDER BY family, value`
-
-// The operation's single group query, in request order. An answer that cannot be used refuses the
-// operation as a whole.
-async function describeGroups(query: GroupQuery | null, refs: string[]) {
-  if (!query) throw new Error('A delegated operation has its group query')
-  const description = await query.describe(refs)
-  if (description.outcome === 'unavailable') throw new AuthorityUnavailable()
-  if (description.outcome === 'refused') throw new ArtefactError('forbidden', 'This identity has no access')
-  return description.groups
-}
 
 // Whether a delegated actor may filter by a group: like a choice, only a discoverable, active group
 // selects anything, so a filter never tells which documents carry a hidden group's grant.

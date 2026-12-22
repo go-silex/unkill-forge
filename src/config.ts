@@ -8,6 +8,7 @@ import {
   type Authority,
   type Brand,
   checkSettings,
+  type ExternalSharing,
   type ProviderSettings,
   providerSecretName,
   settings,
@@ -55,6 +56,7 @@ export type Env = Record<string, unknown> & {
 }
 export type Config = {
   authority: Authority
+  externalSharing: ExternalSharing
   name: string
   locale: Locale
   timeZone: string
@@ -149,6 +151,7 @@ export function validateConfiguration(env: Env): { config: Config } | { errors: 
   return {
     config: {
       authority: value.AUTHORITY,
+      externalSharing: value.EXTERNAL_SHARING,
       name: value.FORGE_NAME,
       locale: value.LOCALE,
       timeZone: value.TIMEZONE,

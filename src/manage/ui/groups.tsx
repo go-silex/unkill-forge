@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
 import type { Runtime } from '../../config'
+import { designatedSharingGroup } from '../../core/external-sharing'
 import {
   changeGroup,
   createGroup,
@@ -16,12 +17,14 @@ import { messages } from '../../i18n'
 import { manageError } from '../access'
 import { browser, nextPage } from './admin-browser'
 import { flash } from './flash'
+import { groupDirectory } from './group-directory'
 import { groupKindLabel, groupLabels, groupSourceLabel } from './group-labels'
 import { groupBindingAction, runGroupBindingAction } from './groups-binding-actions'
 import { GroupFiltersForm, groupFilterQuery, groupFilters } from './groups-filters'
 import { GroupDetailsView, GroupNameField } from './groups-members'
 import { AffiliationSelect } from './member-actions'
 import { Action, Badge, Fold, page, pageLink, Table, type UiContext } from './page'
+import { SharingPolicy } from './sharing-notes'
 
 export const groupPages = new Hono<{ Bindings: Runtime }>({
   getPath: (request) => new URL(request.url).pathname,
@@ -57,6 +60,10 @@ function groupError(c: UiContext, status: 400 | 403 | 404) {
   return manageError(config, status, lead, { home: '/artefacts' })
 }
 
+// Delegated, `/groups` only searches the application's groups; local groups are not administered (#311).
+groupPages.get(groupsPath, (c, next) =>
+  c.env.config.authority.mode === 'delegated' ? groupDirectory(c) : next(),
+)
 groupPages.get(
   groupsPath,
   browser('member', async (c, session, actor, admin) => {
@@ -76,11 +83,15 @@ groupPages.get(
     )
     if (actor.affiliation === 'external' && !groups.length && !(await hasManagedGroups(db, actor.id)))
       return groupError(c, 403)
+    const { externalSharing: policy } = config
+    const designated =
+      canCreate && policy.restricted ? await designatedSharingGroup(db, policy.group, actor) : null
     return page(
       c,
       session,
       t.groups.title,
       <>
+        {canCreate && <SharingPolicy config={config} group={designated} />}
         <GroupFiltersForm config={config} path={groupsPath} kinds={kinds} filters={filters} />
         {groups.length ? (
           <Table

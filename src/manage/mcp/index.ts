@@ -2,23 +2,17 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprot
 import { z } from 'zod'
 import type { Runtime } from '../../config'
 import { activeMember, type Member } from '../../core'
-import {
-  deleteArtefact,
-  redirectBatchLimit,
-  renameArtefact,
-  setArtefactTags,
-  setAudience,
-  setRedirects,
-  setVisibility,
-} from '../../core/artefacts'
+import { setAudience } from '../../core/artefacts'
 import { McpCredentialRevoked } from '../../core/mcp-authority'
 import type { OperationCaller } from '../../core/operation'
-import { maxRedirectPrefix } from '../../core/read-path'
+import { delegatedAudienceTools } from './audience'
 import { listArtefactsTool, listGroupsTool } from './catalogue'
 import { commentTools } from './comments'
 import { notesTools } from './notes'
+import { redirectsTool } from './redirects'
 import { revisionTools } from './revisions'
-import { audienceFields, cursor, slug, tag, tags } from './schemas'
+import { audienceFields, cursor, slug, tag } from './schemas'
+import { settingsTools } from './settings'
 import { shareLinkTools } from './share-links'
 import { shortLinkTools } from './short-links'
 import { result, tool } from './tool'
@@ -60,13 +54,19 @@ export async function handleMcp(
   return serveMcp(request, prepared)
 }
 
-// Tools whose every call is one operation, in both modes.
+// The tools of delegated mode: every call is one operation. Standalone shares all but the audience
+// tools, whose references and presentations only an application's groups have.
 function operationTools(runtime: Runtime, caller: McpCaller, ctx: ExecutionContext) {
   return [
     listArtefactsTool(runtime, caller, cursor, tag),
     ...commentTools(runtime, caller),
     ...revisionTools(runtime, caller, ctx),
     ...notesTools(runtime, caller, ctx),
+    ...settingsTools(runtime, caller),
+    ...shareLinkTools(runtime, caller),
+    ...delegatedAudienceTools(runtime, caller),
+    redirectsTool(runtime, caller),
+    ...(runtime.config.shortOrigin ? shortLinkTools(runtime, caller) : []),
   ]
 }
 
@@ -79,6 +79,7 @@ function memberTools(
   const { config } = runtime
   const comments = commentTools(runtime, caller)
   const commentNames = new Set(comments.map((entry) => entry.definition.name))
+  const [visibilityTool, tagsTool, renameTool, deleteTool] = settingsTools(runtime, caller)
   const tools = [
     tool(
       'whoami',
@@ -101,12 +102,7 @@ function memberTools(
     ...comments,
     ...revisionTools(runtime, caller, ctx),
     ...notesTools(runtime, caller, ctx),
-    tool(
-      'set_visibility',
-      'Change canonical visibility without publishing a revision. Private uses the artefact audience; public lets everyone read. This does not change the audience or share links. Report the resulting visibility.',
-      z.strictObject({ slug, visibility: z.enum(['private', 'public']) }),
-      (input) => setVisibility(runtime, member, input.slug, input.visibility),
-    ),
+    visibilityTool,
     tool(
       'set_audience',
       'Change internal access or replace group grants without publishing a revision. Requires Manager access. Omitted values are unchanged. Share links and visibility are unchanged. Returns the resulting internal access and grants.',
@@ -116,42 +112,12 @@ function memberTools(
         return { internalAccess: audience.internalAccess, groups: audience.groups }
       },
     ),
-    tool(
-      'set_artefact_tags',
-      'Replace the tags of a live artefact without creating a file revision. Requires Editor access. An empty array clears tags. Tags on public artefacts are visible in the public gallery.',
-      z.strictObject({ slug, tags }),
-      (input) => setArtefactTags(runtime, member, input.slug, input.tags),
-    ),
-    ...shareLinkTools(runtime, member),
-    tool(
-      'rename_artefact',
-      'Move an artefact to an available slug. Old canonical and share links redirect to the new slug. Tell the user the new URL.',
-      z.strictObject({ slug: slug.max(64), newSlug: slug.max(64) }),
-      (input) => renameArtefact(runtime, member, input.slug, input.newSlug),
-    ),
-    tool(
-      'delete_artefact',
-      'Hide an artefact immediately from canonical and share URLs. Its slug stays reserved and an administrator can restore it for 30 days.',
-      z.strictObject({ slug: slug.max(64) }),
-      (input) => deleteArtefact(runtime, member, input.slug),
-    ),
-    tool(
-      'set_redirects',
-      'Add or remove path-prefix redirects as an administrator. Targets must be live artefacts in the same namespace. Use URL-encoded canonical paths. Share prefixes only move slugs, never keys.',
-      z.strictObject({
-        add: z
-          .array(
-            z.strictObject({
-              fromPrefix: z.string().max(maxRedirectPrefix),
-              toPrefix: z.string().max(maxRedirectPrefix),
-            }),
-          )
-          .max(redirectBatchLimit),
-        remove: z.array(z.string().max(maxRedirectPrefix)).max(redirectBatchLimit),
-      }),
-      (input) => setRedirects(runtime, member, input),
-    ),
-    ...(config.shortOrigin ? shortLinkTools(runtime, member) : []),
+    tagsTool,
+    ...shareLinkTools(runtime, caller),
+    renameTool,
+    deleteTool,
+    redirectsTool(runtime, caller),
+    ...(config.shortOrigin ? shortLinkTools(runtime, caller) : []),
   ]
   const external = member.affiliation === 'external'
   return {

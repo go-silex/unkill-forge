@@ -113,6 +113,9 @@ const style = `
   .forge-gallery__card { display: block; border-radius: var(--forge-radius); text-decoration: none }
   .forge-gallery__card:focus-visible { outline: 2px solid var(--forge-focus); outline-offset: 2px }
   .forge-gallery__preview { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: contain; background: var(--forge-page); border-radius: var(--forge-radius) var(--forge-radius) 0 0 }
+  /* Only a cover that did not load, such as an expired page continuation, renders this: it keeps its empty frame instead of a broken-image icon. */
+  .forge-gallery__preview, .forge-detail__preview { position: relative }
+  .forge-gallery__preview::after, .forge-detail__preview::after { content: ""; position: absolute; inset: 0; background: inherit; border-radius: inherit }
   .forge-gallery__caption { display: block; padding: calc(2 * var(--forge-space)); min-height: var(--forge-control-height) }
   .forge-gallery__title { color: var(--forge-ink); font-weight: 600 }
   :where(.forge-gallery__card:is(:hover, :focus-visible)) .forge-gallery__title { text-decoration: underline }

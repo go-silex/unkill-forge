@@ -29,9 +29,27 @@ the credential), `refused` (identity mismatch), `unavailable`, or `confirmed`, e
 then deny, such as an inactive status. The outcome is the operation's own result: `allowed`,
 `denied` (the facts or the document policy refused it, including a slug answered as unavailable
 because the caller cannot see its artefact), `unavailable`, or `failed` (it ended after the decision
-for another reason, such as invalid input or a revision conflict). The entry bypasses the MCP
+for another reason, such as invalid input or a revision conflict). If the entry of a completed
+operation cannot be stored, Forge logs its operation ID and still returns the result: a committed write
+is never reported as a failure to repeat. The entry bypasses the MCP
 credential guard: a credential revoked after the operation's writes committed neither loses the
 entry nor turns the committed write into a refusal.
+
+After each answer of the application, the lookup and the group query alike, `runOperation` checks the
+credential again, on every page and tool: a session, personal token, grant or access token that expired
+or was revoked while Forge waited reads and writes nothing. Database guards then cover sessions,
+personal tokens and grants up to the commit. The expiry of an access token, or its own revocation, is
+known only at that check.
+
+Comment, notes, publication, edit and restoration operations, in the reading room as over MCP, apply
+only to the document their slug named when the request arrived, or to its absence. `runOperation`
+checks the caller only; `openDocumentOperation` reads the ID as soon as the slug is known and the
+caller admitted, before a request body is awaited, and hands it to the core, which decides
+with it wherever it resolves the slug, next to the caller's rights, as the settings operations do. If
+the slug was freed or taken by another document meanwhile, they read and write nothing. A caller who
+cannot see the document gets the same answer whether or not it moved; one who may edit its successor
+gets a `conflict` for a revision. Only a first revision may fill a slug that named nothing on arrival,
+and it never adds to a document that appeared since.
 
 Standalone, `runOperation` runs as the authenticated local member: it makes no lookup and records
 no lookup entry.
@@ -68,37 +86,208 @@ inactive group selects nothing, so a filter never tells which documents carry it
 - Reads, notes, the Manage document detail and comments decide with the request's or call's facts.
   The reading room's comment and notes endpoints make one lookup per request. Public and share-link
   delivery stay independent.
-- Delegated, the Manage document detail is read-only, and it shows no local grants, share links
-  or owner transfer. These belong to #332.
+- Delegated, the Manage document detail shows only controls backed by operations on its facts:
+  tags, rename, deletion and, for a Manager, the access form and the share links below. It shows no
+  local grants, revision restore or owner transfer; owner transfer belongs to #311.
+
+## Document settings and favourites
+
+Each of these is one operation, from the MCP tool call or from the submitted Manage form
+(go-silex/unkill-forge#353):
+
+- **Visibility alone** (MCP `set_visibility`), **tags** (`set_artefact_tags`, detail form),
+  **rename** (`rename_artefact`, detail form) and **deletion** (`delete_artefact`, detail form).
+  The decision reads the head with the operation's facts. The guarded write checks again, in its
+  own statement and with the same facts, the artefact ID, slug, liveness and the required rank
+  (Editor for tags, Manager otherwise). A refusal aborts the whole batch, so neither the change,
+  its audit entry, the rename's redirects nor the actor's attribution reference is written; Forge
+  then reads the decision again to report it. An unchanged visibility writes nothing. An MCP call
+  names its document by slug: it targets the document that slug named when the call arrived, so a
+  document that took the slug during the lookup is refused as a conflict.
+- **Favourites** (`POST /artefacts`) belong to the actor's attribution reference. Saving checks
+  readability with the facts in the same transaction; an unreadable document aborts it.
+- **Forms.** The form is read and validated before the lookup, so a malformed form, or one for an
+  action that delegated mode does not serve yet (such as transferring ownership), is refused with 400
+  and makes no lookup. A form rendered for a document whose slug now names another one is refused as a conflict and changes neither. A form submitted after the
+  application withdrew the access, on the same session, is refused by the new lookup. Delegated,
+  every statement of a submitted form runs behind the session's credential guard, like MCP writes:
+  a session ended or revoked during the lookup commits nothing.
+- **Notices.** Delegated, the notice after an action binds only the live session, without local
+  status, role or affiliation, and never stores a secret. That of a new share link has the further
+  conditions described [below](#share-links). The page that shows it is a new
+  operation: an unavailable lookup there answers 503 for a reload, never a request to submit
+  the form again.
+
+## Audience and group selection
+
+[`delegated-audience.ts`](../src/core/delegated-audience.ts) alone reads and changes a delegated
+audience ([spec §6](spec.md#6-access-model)). Three kinds of operation use it
+(go-silex/unkill-forge#354):
+
+- **Reading.** A Manager's document detail (Manage) and `get_artefact` (MCP) describe the stored
+  groups once and return the visible grants, the count of hidden ones and the presentation. When
+  the application cannot confirm the groups, the whole operation is unavailable. Nobody else
+  triggers a group query.
+- **Changing.** The Manage access form and MCP `set_audience` change visibility, internal access and
+  grants in one guarded batch, after one description of the stored and requested groups. Omitted MCP
+  values stay unchanged. In the form, visibility and internal access are submitted only when the
+  Manager picks another value, so an old form never restores what someone else changed; a form whose
+  grants are no longer the ones shown is refused as a conflict. Each visible grant is submitted with
+  its choice: one that is neither kept nor explicitly removed refuses the save. Hidden grants go only with
+  the collective checkbox or `removeHiddenGroups`, against the presentation that counted them.
+- **Finding groups.** MCP `list_groups` and the read-only Manage `/groups` page make one search each;
+  every page of results is a new operation. A group chosen there, one at a time, returns to the
+  document's form in the page address. That address is no authorization: the form's page describes the choice with the
+  stored groups, offers it only when it is discoverable and active, and preselects no level. A choice
+  that cannot be offered gets one message, whether the group is hidden, archived, unknown or already
+  holds a hidden grant.
+
+After a save, the operation's own facts choose the next page: the document, or the catalogue when the
+actor removed their own last access. That page is a new operation. If the acknowledgement of a write
+is lost, Forge neither retries nor reports success; the reloaded page shows the current
+audience.
+
+## Share links
+
+[`share-management.ts`](../src/core/share-management.ts) alone creates, lists, reveals and revokes
+share links, and [`share-link-stats.ts`](../src/core/share-link-stats.ts) reads their visits
+(go-silex/unkill-forge#355). Every operation requires Manager access under its own facts:
+
+- **Operations.** Each MCP call, submitted form, copy request and statistics page makes one lookup,
+  and none makes a group query. A Manager's document detail and `get_artefact` list the links, without
+  keys, on the lookup of that page or call. In delegated mode, nobody else sees the links or their
+  number there.
+- **Target.** A call that names a slug targets the document the slug named on arrival. A call that
+  carries only a link ID targets that link's document, whatever its current slug: a link never moves to
+  another document. Forms and copy requests carry the document ID, and the link must belong to it.
+- **Writes.** The guarded write checks the document ID, slug when given, liveness, Manager rank and the
+  active link or links again, with the same facts. A refusal aborts the batch: no link, revocation,
+  audit entry or attribution reference is written. **Revoke all** also compares the confirmed number
+  with the current one in the write itself; the notice of a stale number does not repeat it. Only an
+  administrator in the facts may supply a key.
+- **One delivery of a new URL.** MCP returns it once, in the result. Manage redirects after the
+  creation, so a reload never creates a second link. The notice names the link, not its URL, and is bound
+  to the session, address, document, acting identity and instance. The detail page that shows it is a
+  new operation: one statement takes the notice and reads the sealed URL, only while the session is live,
+  the link is active and its own facts give Manager access. Otherwise the notice waits, for at most two minutes. A missed notice loses
+  nothing: a Manager can copy the link.
+- **Refusals.** Without Manager access, a call with a link ID answers `not_found`, whether the link is
+  active, revoked or unknown.
+- **Ended sessions.** The page reads of a document's detail and of the statistics run behind the
+  session's credential guard, like writes: a session revoked during the lookup reads nothing.
+- **Audit.** Lookup entries never name a link, label, key, URL or document. The `share.create`,
+  `share.revoke` and `share.revoke_all` entries hold only the link ID or the count.
+- **Delivery by key** stays anonymous, public documents included: no lookup, and no effect from a
+  withdrawal until the link is revoked.
+
+## Short links and redirects
+
+[`short-link-access.ts`](../src/core/short-link-access.ts) decides who manages a short link,
+[`short-targets.ts`](../src/core/short-targets.ts) decides who may use a target, and `setRedirects`
+in [`artefacts.ts`](../src/core/artefacts.ts) decides redirects (go-silex/unkill-forge#356). None
+makes a group query.
+
+- **Operations.** Each MCP call, submitted form and page makes one lookup. Retargeting decides both
+  the visibility of the current link and the authority over the new target with that one actor.
+- **Current link.** The code names the link it held when the call or form arrived: a code freed and
+  taken again during the lookup answers `not_found`, and a link retargeted meanwhile refuses the
+  update or deletion as a conflict. Forms also carry the link ID their page showed. A link to a share
+  that the actor does not manage answers exactly like an unknown code.
+- **Writes.** The guarded write checks the link ID, its destination, the actor's rank on both
+  destinations, the active share and the submitted address again, with the same facts. A refusal
+  aborts the batch: no link, audit entry or attribution reference is written.
+- **Redirects** require the global administration fact. A local administrator row, a scoped
+  administration or a Manager grant gives nothing. A call or form targets the documents its prefixes
+  named on arrival, and a removal form carries the destination its page showed. A target slug taken by
+  another document, or a redirect replaced or created since, refuses the whole change as a conflict; a
+  redirect already gone counts as removed.
+- **Delivery** of short codes and redirects stays anonymous, without a lookup.
+
+## Covers on delegated pages
+
+A delegated Manage catalogue page or document detail decides its covers with the page's single
+lookup (`pagePreviews` in [`page-previews.ts`](../src/core/page-previews.ts)). Each shown head with
+a publisher-supplied or generated cover gets an image address carrying a random, single-use
+continuation. An image is part of that page's response, never a new operation:
+
+- **Bound to** the page's operation ID, its browser session, the artefact ID, the revision the page
+  showed and the cover sources that existed at the decision. Forge stores only a hash of the
+  continuation, the session's stored hash, the operation ID, the artefact, the revision, whether the
+  generated cover was part of the decision, and the expiry: no bearer value and no application fact.
+- **Lifetime:** one use, at most **60 seconds** after the decision, never renewed. At exactly 60
+  seconds the continuation is refused. Several simultaneous requests get it at most once.
+- **Delivery** makes no lookup. It requires a same-origin image request (`Sec-Fetch-Site:
+  same-origin`, `Sec-Fetch-Dest: image`) and the same live, fresh session; another session, an
+  ended session, a non-image request or the address alone gets 404 without using it. A use that
+  completes at or after the cutoff is refused, even when the request arrived before it. Once
+  used, the artefact must still be live at that revision under the slug the address names: a
+  deletion, a new revision or a rename away from that slug refuses it. The answer is the cover of
+  that revision only, in the catalogue cover order with raster validation, as a non-cacheable
+  attachment. A generated cover captured after the decision is never added.
+- **Withdrawal** after the page was authorized does not interrupt an image of that page within
+  its limit. A reload, a new catalogue page, including one loaded by infinite scroll, or a new
+  detail page is a new operation and a new decision.
+- **Expired or used:** a lazily loaded image scrolled into view after 60 seconds gets 404 and
+  keeps its empty cover frame, without a broken-image icon (a style that only an unloaded image
+  renders); the rest of the page and the document stay usable. Refresh the page for a new decision.
+- **Storage:** one bounded batch per page (at most 200 rows); each issue and the scheduled
+  maintenance purge expired rows in bounded pages. Expiry is enforced on use, independently of
+  cleanup.
+
+Standalone, the member's browser still asks for each cover with its session and the address
+carries no continuation. Public gallery covers are unchanged.
+
+## External sharing
+
+With `EXTERNAL_SHARING` restricted ([spec §6](spec.md#6-access-model), go-silex/unkill-forge#302),
+[`external-sharing.ts`](../src/core/external-sharing.ts) alone decides whether an operation opens a
+new external route. Delegated, the capability is the operation's `external_sharing` fact, from the
+same single lookup: no second lookup, group query or local group.
+
+- **Where.** The guard is one statement of the operation's own batch, so it reads the live artefact
+  and, standalone, the live designated group. It covers `set_visibility`, `set_audience` and the
+  Manage access form, `publish` with an audience, share-link creation, short-link creation or a
+  move to another share link, and restoring from trash.
+- **Order.** The ordinary checks of the operation keep their answers: a lost rank answers
+  `not_found` or `forbidden`, and a revision or link that changed answers as a conflict, before the
+  capability is reported.
+- **Refusal.** Without the capability, the whole batch aborts: no revision, grant, visibility,
+  link, audit entry or attribution reference. The operation answers `forbidden`, and its lookup
+  entry records `denied`. The guard writes no entry of its own; an allowed operation keeps the
+  entries it already writes.
 
 ## Inventory
 
-Until a surface's slice lands, delegated mode does not serve it: browser routes still on the local
-member go through `requireBrowserSession`, which answers 404 there; MCP offers only operation tools;
-the read origin treats every visitor as anonymous.
+Every ordinary document and link operation is served through the operation context, including the
+external sharing rule (go-silex/unkill-forge#302). Two subjects remain, each with its own issue:
+revision-bound openings (go-silex/unkill-forge#310) and retirement of local administration
+(go-silex/unkill-forge#311). Until they land, browser routes still on the local member go through
+`requireBrowserSession`, which answers 404 in delegated mode; MCP offers only operation tools; the
+read origin treats every visitor as anonymous.
 
-| Surface                                                                                                                                                | Operations                                                                            | Caller                          | Lookup boundary                                                        | Decision owner                                                                      | Delegated slice                                                                       |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------- | ------------------------------- | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| Manage catalogue `GET /artefacts`                                                                                                                      | List, counts, filters, tag and group facets, pagination, infinite scroll (same route) | Session                         | One per page                                                           | `catalogue.ts`, `catalogue-consistency.ts`, `catalogue-facets.ts`                   | **#330, served**                                                                      |
-| MCP `list_artefacts`                                                                                                                                   | Search, tag and group filters, pagination                                             | Grant, token, service           | One per tool call                                                      | `artefact-list.ts`                                                                  | **#330, served**                                                                      |
-| Catalogue previews `GET /_forge/preview/…` (member)                                                                                                    | Preview and generated cover per row                                                   | Session                         | Must not be one per image                                              | `gallery-previews.ts`                                                               | #337; not shown on delegated pages yet                                                |
-| Catalogue favourite `POST /artefacts`                                                                                                                  | Save or remove a favourite                                                            | Session                         | One per action                                                         | `favourites.ts`                                                                     | #332                                                                                  |
-| Catalogue view preference `/_forge/catalogue-view`                                                                                                     | Remember list or grid                                                                 | Browser cookie                  | No lookup; no document                                                 | `catalogue-view.ts`                                                                 | Exempt                                                                                |
-| Upload preparation: MCP `create_uploads`                                                                                                               | Prepare upload capabilities                                                           | Grant, token                    | One per call                                                           | `uploads.ts`                                                                        | **#336, served**                                                                      |
-| Upload `PUT /upload/…`                                                                                                                                 | Stream prepared bytes                                                                 | Capability from the preparation | No lookup; uses the prepared capability                                | `upload-storage.ts`                                                                 | **#336, served**: only in the issuing mode and instance; publication decides again    |
-| Publication: MCP `publish`, `edit_file`, `restore_revision`                                                                                            | Commit one revision batch                                                             | Grant, token                    | One per call, checked again at commit                                  | `artefacts.ts`, `revision-commit.ts`                                                | **#336, served**                                                                      |
-| Revision notes: MCP `get_notes`, `edit_notes`, presenter notes `GET /view/:slug/notes`                                                                 | Read and write speaker notes                                                          | Grant, token, session           | One per call or request                                                | `revision-notes.ts`                                                                 | **#336, served**                                                                      |
-| Ordinary reads: MCP `get_artefact`, `read_file`, `list_revisions`; Manage `GET /artefacts/:slug`                                                       | Head, files, revisions, detail                                                        | Grant, token, session           | One per call or page                                                   | `artefact-queries.ts`, `artefact-head.ts`, `artefacts.ts`                           | **#336, served**                                                                      |
-| Comments: MCP comment tools, reading-room comment endpoint                                                                                             | List, add, reply, edit, set status, delete                                            | Grant, token, session           | One per call or request; long-lived rooms check again on every request | `comments.ts`, `comment-writes.ts`, `comment-rows.ts`                               | **#336, served**                                                                      |
-| Audience and settings: MCP `set_visibility`, `set_audience`, `set_artefact_tags`, `rename_artefact`, `delete_artefact`; Manage `POST /artefacts/:slug` | Visibility, internal access, grants, tags, slug, deletion                             | Grant, token, session           | One per call or saved form                                             | `artefact-audience.ts`, `delegated-audience.ts`, `artefact-tags.ts`, `artefacts.ts` | #332 (external sharing rule: #302)                                                    |
-| Share links: MCP share-link tools; Manage share-link copy and visits                                                                                   | Create, revoke, list, statistics                                                      | Grant, token, session           | One per call or page                                                   | `share-management.ts`, `share-link-stats.ts`                                        | #332 (#302)                                                                           |
-| Short links: MCP short-link tools; Manage `/links`                                                                                                     | Create, update, delete, list                                                          | Grant, token, session           | One per call or page                                                   | `short-links.ts`, `short-targets.ts`, `short-link-access.ts`                        | #332 (#302)                                                                           |
-| Redirects: MCP `set_redirects`; Manage `/admin/redirects`                                                                                              | Administrator redirects                                                               | Grant, token, session           | One per call or page                                                   | `artefacts.ts`                                                                      | #332                                                                                  |
-| MCP `list_groups`, Manage `/groups`                                                                                                                    | Group discovery and management                                                        | Grant, token, session           | One per call or page; discovery through the group query                | `groups.ts`                                                                         | #332 (local group administration: #311)                                               |
-| Opening: reading room `GET /view/:slug`, private read-origin documents, framed resources, read handoff                                                 | Open a private artefact and its resources at one revision                             | Session (read cookie)           | One per opening, bound to the revision                                 | `artefact-delivery.ts`, `read/`                                                     | #310; until then a read session, even one issued under standalone, reads as anonymous |
-| Local administration: approvals, `/admin/members`, `/admin/bots`, `/admin/owners`, `/admin/deleted`, `/connect`, `/tokens`, MCP `whoami`               | Admission, roles, robots, tokens, transfers, recovery                                 | Session, grant, token           | None: removed from delegated mode                                      | `admin.ts`, `admission.ts`, `member-change.ts`, `purge.ts`                          | #311                                                                                  |
-| OAuth consent `/authorize`, token `/token`                                                                                                             | Grant a connection, refresh                                                           | Session, client                 | Credential lifecycle, no lookup                                        | `manage/oauth/`                                                                     | Consent page: #311; refresh keeps credential checks only                              |
-| OAuth client registration `/register`, discovery `/.well-known/oauth-*`                                                                                | Register a client, publish metadata                                                   | Anonymous client                | No lookup; no document                                                 | `manage/oauth/`                                                                     | Exempt                                                                                |
-| Sign-in `/login/…`, `/logout`, back-channel logout, Manage home `/`                                                                                    | Prove identity, route to the catalogue                                                | Identity source, session        | No lookup                                                              | `manage/login/`, `manage/ui/index.tsx`                                              | Retained without local admission                                                      |
-| Public and share-link delivery: read origin, `/s/…`, public gallery, public previews, short redirects                                                  | Anonymous delivery                                                                    | None                            | No actor, no lookup                                                    | `artefact-delivery.ts`, `short-redirect.ts`                                         | Exempt                                                                                |
-| Directory Sync API                                                                                                                                     | Provisioning                                                                          | Directory token                 | None                                                                   | `manage/directory/`                                                                 | Refused by delegated configuration                                                    |
+| Surface                                                                                                                                                 | Operations                                                                            | Caller                                     | Lookup boundary                                                        | Decision owner                                                    | Delegated slice                                                                       |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- | ------------------------------------------ | ---------------------------------------------------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| Manage catalogue `GET /artefacts`                                                                                                                       | List, counts, filters, tag and group facets, pagination, infinite scroll (same route) | Session                                    | One per page                                                           | `catalogue.ts`, `catalogue-consistency.ts`, `catalogue-facets.ts` | **#330, served**                                                                      |
+| MCP `list_artefacts`                                                                                                                                    | Search, tag and group filters, pagination                                             | Grant, token, service                      | One per tool call                                                      | `artefact-list.ts`                                                | **#330, served**                                                                      |
+| Catalogue previews `GET /_forge/preview/…?use=` (member)                                                                                                | Cover of a row or detail that the page decided                                        | Session of the page (one-use continuation) | None: continues the page’s operation                                   | `page-previews.ts`, `gallery-previews.ts`                         | **#337, served**: one use within 60 s, see below                                      |
+| Catalogue favourite `POST /artefacts`                                                                                                                   | Save or remove a favourite                                                            | Session                                    | One per action                                                         | `favourites.ts`                                                   | **#353, served**                                                                      |
+| Document settings: MCP `set_visibility`, `set_artefact_tags`, `rename_artefact`, `delete_artefact`; Manage `POST /artefacts/:slug` tags, rename, delete | Visibility alone, tags, slug, deletion                                                | Grant, token, service, session             | One per call or submitted form                                         | `artefact-audience.ts`, `artefacts.ts`, `artefact-tags.ts`        | **#353, served**                                                                      |
+| Catalogue view preference `/_forge/catalogue-view`                                                                                                      | Remember list or grid                                                                 | Browser cookie                             | No lookup; no document                                                 | `catalogue-view.ts`                                               | Exempt                                                                                |
+| Upload preparation: MCP `create_uploads`                                                                                                                | Prepare upload capabilities                                                           | Grant, token, service                      | One per call                                                           | `uploads.ts`                                                      | **#336, served**                                                                      |
+| Upload `PUT /upload/…`                                                                                                                                  | Stream prepared bytes                                                                 | Capability from the preparation            | No lookup; uses the prepared capability                                | `upload-storage.ts`                                               | **#336, served**: only in the issuing mode and instance; publication decides again    |
+| Publication: MCP `publish`, `edit_file`, `restore_revision`                                                                                             | Commit one revision batch                                                             | Grant, token, service                      | One per call, checked again at commit                                  | `artefacts.ts`, `revision-commit.ts`                              | **#336, served**                                                                      |
+| Revision notes: MCP `get_notes`, `edit_notes`, presenter notes `GET /view/:slug/notes`                                                                  | Read and write speaker notes                                                          | Grant, token, service, session             | One per call or request                                                | `revision-notes.ts`                                               | **#336, served**                                                                      |
+| Ordinary reads: MCP `get_artefact`, `read_file`, `list_revisions`; Manage `GET /artefacts/:slug`                                                        | Head, files, revisions, detail                                                        | Grant, token, service, session             | One per call or page                                                   | `artefact-queries.ts`, `artefact-head.ts`, `artefacts.ts`         | **#336, served**                                                                      |
+| Comments: MCP comment tools, reading-room comment endpoint                                                                                              | List, add, reply, edit, set status, delete                                            | Grant, token, service, session             | One per call or request; long-lived rooms check again on every request | `comments.ts`, `comment-writes.ts`, `comment-rows.ts`             | **#336, served**                                                                      |
+| Audience: MCP `set_audience`; Manage `POST /artefacts/:slug` combined access form                                                                       | Visibility with internal access and grants, as one write                              | Grant, token, service, session             | One per call or saved form                                             | `artefact-audience.ts`, `delegated-audience.ts`                   | **#354, served** (external sharing rule: #302)                                        |
+| Share links: MCP share-link tools; Manage `POST /artefacts/:slug` create, revoke, revoke all; share-link copy and visits                                | Create, list, reveal, revoke one or all, statistics                                   | Grant, token, service, session             | One per call, form, copy or page                                       | `share-management.ts`, `share-link-stats.ts`                      | **#355, served** (external sharing rule: #302)                                        |
+| Short links: MCP short-link tools; Manage `/links`                                                                                                      | Create, update, delete, list, statistics, visits                                      | Grant, token, service, session             | One per call or page                                                   | `short-links.ts`, `short-targets.ts`, `short-link-access.ts`      | **#356, served** (external opening policy: #302)                                      |
+| Redirects: MCP `set_redirects`; Manage `/admin/redirects`                                                                                               | Administrator redirects                                                               | Grant, token, session (never a service)    | One per call or page                                                   | `artefacts.ts`                                                    | **#356, served**                                                                      |
+| MCP `list_groups`, Manage `/groups`                                                                                                                     | Group discovery and management                                                        | Grant, token, service, session             | One per call or page; discovery through the group query                | `group-query.ts`; standalone `groups.ts`                          | **#354, served**: read-only discovery (local group administration: #311)              |
+| Opening: reading room `GET /view/:slug`, private read-origin documents, framed resources, read handoff                                                  | Open a private artefact and its resources at one revision                             | Session (read cookie)                      | One per opening, bound to the revision                                 | `artefact-delivery.ts`, `read/`                                   | #310; until then a read session, even one issued under standalone, reads as anonymous |
+| Local administration: approvals, `/admin/members`, `/admin/bots`, `/admin/owners`, `/admin/deleted`, `/connect`, `/tokens`, MCP `whoami`                | Admission, roles, robots, tokens, transfers, recovery                                 | Session, grant, token                      | None: removed from delegated mode                                      | `admin.ts`, `admission.ts`, `member-change.ts`, `purge.ts`        | #311                                                                                  |
+| OAuth consent `/authorize`, token `/token`                                                                                                              | Grant a connection, refresh                                                           | Session, client                            | Credential lifecycle, no lookup                                        | `manage/oauth/`                                                   | Consent page: #311; refresh keeps credential checks only                              |
+| OAuth client registration `/register`, discovery `/.well-known/oauth-*`                                                                                 | Register a client, publish metadata                                                   | Anonymous client                           | No lookup; no document                                                 | `manage/oauth/`                                                   | Exempt                                                                                |
+| Sign-in `/login/…`, `/logout`, back-channel logout, Manage home `/`                                                                                     | Prove identity, route to the catalogue                                                | Identity source, session                   | No lookup                                                              | `manage/login/`, `manage/ui/index.tsx`                            | Retained without local admission                                                      |
+| Public and share-link delivery: read origin, `/s/…`, public gallery, public previews, short redirects                                                   | Anonymous delivery                                                                    | None                                       | No actor, no lookup                                                    | `artefact-delivery.ts`, `short-redirect.ts`                       | Exempt                                                                                |
+| Directory Sync API                                                                                                                                      | Provisioning                                                                          | Directory token                            | None                                                                   | `manage/directory/`                                               | Refused by delegated configuration                                                    |

@@ -1,6 +1,6 @@
 import { base64url } from 'jose'
 import type { z } from 'zod'
-import { type Actor, actorFacts } from './actor-projection'
+import { type Actor, actorFacts, isDelegated } from './actor-projection'
 import {
   type ArtefactAccess,
   accessRankSql,
@@ -86,13 +86,32 @@ export function checkRevision(expected: number | undefined, current: number) {
 }
 
 // Expressions are fixed query aliases and parameter slots, never request input.
-export function liveAdminSql(memberId: string) {
+// With `facts`, the operation's facts replace the local row.
+export function liveAdminSql(memberId: string, facts?: string) {
+  if (facts !== undefined)
+    return `(${activeInternalSql(memberId, facts)} AND json_extract(${facts}, '$.admin'))`
   return `EXISTS (SELECT 1 FROM members artefact_admin WHERE artefact_admin.id = ${memberId}
     AND artefact_admin.status = 'active' AND artefact_admin.affiliation = 'internal' AND artefact_admin.role = 'admin')`
 }
 
 export function canTransferSql(artefact: string, memberId: string) {
   return `((${artefact}.owner_id = ${memberId} AND ${activeInternalSql(memberId)}) OR ${liveAdminSql(memberId)})`
+}
+
+// The actor in a guarded statement: its rank and administration, read from the member at parameter `at`
+// and, delegated, its facts at the next one; its internal affiliation; and its statements that must run
+// first in the batch.
+export function guardedActor(actor: Actor, artefact: string, at: number) {
+  const facts = actorFacts(actor)
+  const member = `?${at}`
+  const parameter = facts === undefined ? undefined : `?${at + 1}`
+  return {
+    rank: accessRankSql(artefact, member, parameter),
+    admin: liveAdminSql(member, parameter),
+    internal: activeInternalSql(member, parameter),
+    values: facts === undefined ? [actor.id] : [actor.id, facts],
+    first: isDelegated(actor) ? [actor.delegated.ensure] : [],
+  }
 }
 
 const headColumns =
@@ -118,6 +137,17 @@ export function head(db: D1Database, slug: string, actor: Actor) {
       ? db.prepare(standaloneHead).bind(slug, actor.id)
       : db.prepare(delegatedHead).bind(slug, actor.id, facts)
   ).first<ArtefactHead>()
+}
+
+export const noDocument = 'none'
+
+// The document a slug named when a slug-only request arrived, before its lookup: passed as the
+// expected ID, a document that took the slug meanwhile is refused as a conflict. A slug that named
+// nothing pins an ID no document has. Discloses nothing: only the later decision answers.
+export async function arrivalId(db: D1Database, slug: string): Promise<string> {
+  return (
+    (await db.prepare('SELECT id FROM artefacts WHERE slug = ?').bind(slug).first<string>('id')) ?? noDocument
+  )
 }
 
 export function checkArtefactId(artefact: { id: string }, expectedId?: string) {

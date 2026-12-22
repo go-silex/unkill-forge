@@ -20,10 +20,12 @@ Workflow:
 5. Right before an update, recheck head, visibility, internal access, group grants and active link IDs. Stop if anything differs from the approved baseline or group membership has changed who can read. expectedRevision guards only the head.
 6. With get_artefact, verify head, entry URL, visibility, internal access and group grants against the approved result. A new slug must have no links; an existing slug must retain the approved link IDs. Report a mismatch as a verification failure, not a publication. Otherwise report the entry URL and revision. If uncertain, check get_artefact or list_revisions before retrying.`
 
-const shortLinkRule = `- Short links are public: anyone with the code follows it, and a short link to a share URL exposes that share link. create_short_link, update_short_link and delete_short_link need the user's explicit approval.`
+const shortLinkRule = `- Short links are public, even to a share URL: create, update or delete one only with explicit approval.`
 
-export function mcpInstructions(shortLinks: boolean) {
-  return shortLinks
-    ? MCP_INSTRUCTIONS.replace('\n\nWorkflow:', `\n${shortLinkRule}\n\nWorkflow:`)
-    : MCP_INSTRUCTIONS
+const applicationGroupRule = `- set_audience replaces visible group grants: pass every group to keep, by reference, with audience.presentation from get_artefact. hiddenGroups counts grants you cannot see: they stay unless removeHiddenGroups removes them all, which needs explicit approval of that count.`
+
+// Both rules together stay within the limit above.
+export function mcpInstructions(shortLinks: boolean, delegated: boolean) {
+  const rules = [...(delegated ? [applicationGroupRule] : []), ...(shortLinks ? [shortLinkRule] : [])]
+  return MCP_INSTRUCTIONS.replace('\n\nWorkflow:', ['', ...rules].join('\n').concat('\n\nWorkflow:'))
 }

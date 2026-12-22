@@ -3,18 +3,20 @@ import type { Config } from '../../config'
 import type { ArtefactGroupOption } from '../../core/artefact-group-options'
 import type { RevisionSummary } from '../../core/artefact-queries'
 import type { ArtefactDetails, EligibleOwner } from '../../core/artefacts'
-import { previewPrefix } from '../../core/gallery-previews'
-import { encodeFilePath } from '../../core/revision-entry'
+import type { OfferedAudience } from '../../core/delegated-audience'
 import { time } from '../../dates'
-import { type AdminTranslate, type DetailLabels, messages } from '../../i18n'
+import { type AdminTranslate, messages } from '../../i18n'
 import { roomPath } from '../../reading-room/paths'
 import { TagChips } from '../../tag-chips'
 import { artefactLabels } from './artefact-labels'
 import { OwnerTransfer } from './artefact-owners'
+import { RevisionFiles, RevisionMessage } from './artefact-revisions'
 import { AccessSettings, ManagerSettings, ShareLinks, TagSettings } from './artefact-settings'
 import { CopyField } from './copy'
+import { DelegatedAccess } from './delegated-access'
 import { groupKindLabel } from './group-labels'
 import { Action, AudienceBadges, Badge, Table } from './page'
+import { SharingNote } from './sharing-notes'
 
 type DetailProps = {
   config: Config
@@ -22,11 +24,16 @@ type DetailProps = {
   path: string
   t: AdminTranslate
   groupOptions: ArtefactGroupOption[]
-  readonly?: boolean
+  // Delegated, only controls backed by operations on its facts show (#353, #354, #355).
+  delegated?: boolean
+  // Whether a Manager may open external access; null when nothing restricts it.
+  capable: boolean | null
+  // The audience a delegated Manager may edit.
+  audience?: OfferedAudience
 }
 
 function EffectiveAudience(props: DetailProps) {
-  const { config, artefact, readonly } = props
+  const { config, artefact, delegated, audience, capable } = props
   const { detail: labels } = messages(config)
   const copy = artefactLabels(config)
   const grants = (
@@ -48,7 +55,7 @@ function EffectiveAudience(props: DetailProps) {
         <dt>{copy.accessLevel}</dt>
         <dd>{copy.levels[artefact.access]}</dd>
       </dl>
-      {!readonly &&
+      {!delegated &&
         (artefact.groups.length === 0 ? (
           <p>{copy.noGroupGrants}</p>
         ) : artefact.groups.length <= 3 ? (
@@ -62,60 +69,10 @@ function EffectiveAudience(props: DetailProps) {
             {grants}
           </details>
         ))}
-      {!readonly && <AccessSettings {...props} />}
+      <SharingNote config={config} capable={capable} />
+      {!delegated && <AccessSettings {...props} />}
+      {audience && <DelegatedAccess {...props} audience={audience} />}
     </section>
-  )
-}
-
-function RevisionMessage({ message, label }: { message: string; label: string }) {
-  return message.length > 160 ? (
-    <>
-      <p>{message.slice(0, 160).toWellFormed()}…</p>
-      <details>
-        <summary>{label}</summary>
-        <p>{message}</p>
-      </details>
-    </>
-  ) : (
-    <p>{message}</p>
-  )
-}
-
-function RevisionFiles({
-  artefact,
-  readBase,
-  labels,
-  t,
-}: {
-  artefact: ArtefactDetails
-  readBase: string
-  labels: DetailLabels
-  t: AdminTranslate
-}) {
-  return artefact.files.length > 0 ? (
-    <Table columns={[t('file'), { secondary: t('type') }, t('size')]}>
-      {artefact.files.map((file) => (
-        <tr>
-          <td title={file.path}>
-            <a href={readBase + encodeFilePath(file.path)}>
-              <code>{file.path}</code>
-            </a>
-            {file.path === artefact.entryPath && (
-              <>
-                {' '}
-                <Badge variant="entry">{labels.entryPage}</Badge>
-              </>
-            )}
-          </td>
-          <td class="forge-col--secondary" title={file.type}>
-            {file.type}
-          </td>
-          <td>{file.size}</td>
-        </tr>
-      ))}
-    </Table>
-  ) : (
-    <p class="forge-empty">{t('noResults')}</p>
   )
 }
 
@@ -125,7 +82,7 @@ function RevisionHistory({
   config,
   t,
   path,
-  readonly,
+  delegated,
 }: DetailProps & { revisions: RevisionSummary[] }) {
   const { detail: labels } = messages(config)
   return revisions.length > 0 ? (
@@ -140,7 +97,7 @@ function RevisionHistory({
               {time(config, entry.createdAt)} · {entry.author}
             </p>
           </div>
-          {!readonly && artefact.access !== 'reader' && (
+          {!delegated && artefact.access !== 'reader' && (
             <Action
               action="restore-revision"
               label={t('restoreRevision')}
@@ -170,9 +127,12 @@ export function ArtefactDetail({
   query,
   customKeys,
   groupOptions,
-  readonly,
+  delegated,
+  capable,
+  audience: grantable,
 }: DetailProps & {
-  preview: boolean
+  // The cover's address, as the page's decision issued it.
+  preview?: string
   revisions: RevisionSummary[]
   filesNext: Child
   revisionsNext: Child
@@ -184,7 +144,7 @@ export function ArtefactDetail({
   const copy = messages(config)
   const { detail: labels } = copy
   const audience = artefactLabels(config)
-  const settings = { config, artefact, path, t, groupOptions }
+  const settings = { config, artefact, path, t, groupOptions, capable }
   const readBase = `${config.readOrigin}/a/${artefact.slug}/`
   const { revisionMeta } = artefact
   const fileCount =
@@ -225,7 +185,7 @@ export function ArtefactDetail({
           <a class="forge-detail__cover" href={roomPath(artefact.slug)} aria-label={labels.readAndComment}>
             <img
               class="forge-detail__preview"
-              src={`${previewPrefix}${artefact.slug}`}
+              src={preview}
               alt=""
               width="1600"
               height="900"
@@ -249,7 +209,7 @@ export function ArtefactDetail({
           <summary>{t('revisions')}</summary>
           <RevisionHistory
             {...settings}
-            readonly={readonly}
+            delegated={delegated}
             revisions={revisions.filter(({ number }) => number < artefact.revision)}
           />
           {revisionsNext}
@@ -259,7 +219,7 @@ export function ArtefactDetail({
           <RevisionFiles {...{ artefact, readBase, labels, t }} />
           {filesNext}
         </details>
-        {!readonly && artefact.access !== 'reader' && (
+        {artefact.access !== 'reader' && (
           <details class="forge-detail__disclosure" open={!!query}>
             <summary>{labels.settings}</summary>
             <div class="forge-detail__aside">
@@ -276,13 +236,15 @@ export function ArtefactDetail({
         )}
       </div>
       <div class="forge-detail__overview">
-        <EffectiveAudience {...settings} readonly={readonly} />
+        <EffectiveAudience {...settings} delegated={delegated} audience={grantable} />
         <section class="forge-panel-card">
           <h2>{labels.canonicalAddress}</h2>
           <p>{artefact.visibility === 'public' ? labels.canonicalPublic : labels.canonicalRestricted}</p>
           <CopyField value={artefact.url} labels={{ ...copy, copy: labels.copyAddress }} />
         </section>
-        {!readonly && <ShareLinks {...settings} customKeys={customKeys} />}
+        {(!delegated || artefact.access === 'manager') && (
+          <ShareLinks {...settings} customKeys={customKeys} />
+        )}
       </div>
     </div>
   )

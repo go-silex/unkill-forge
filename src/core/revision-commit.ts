@@ -1,4 +1,4 @@
-import type { Runtime } from '../config'
+import type { Config, Runtime } from '../config'
 import { type Actor, actorFacts, isDelegated } from './actor-projection'
 import { accessRankSql, activeInternalSql } from './artefact-access'
 import { ArtefactError } from './artefact-error'
@@ -12,6 +12,7 @@ import {
 } from './artefact-grants'
 import { type ArtefactFile, diagnostic } from './artefact-head'
 import { replaceArtefactTags } from './artefact-tags'
+import { ExternalSharingError, externalOpeningGuard, refusedOpening } from './external-sharing'
 import { auditChange } from './index'
 import { cacheRevisionEntries, computeRevisionEntry, entryUrl, type RevisionEntry } from './revision-entry'
 import type { StoredNotes } from './revision-notes'
@@ -91,7 +92,7 @@ function appendPublicationFiles(
 // Standalone, the guards read the member from D1 in this batch. Delegated, they evaluate the
 // publishing operation's facts (bound as ?11 and ?6); the batch first ensures the attribution
 // reference it writes. Either way a failed guard writes nothing.
-function revisionBatch(db: D1Database, member: Actor, commit: Commit, revision: number, retention: number) {
+function revisionBatch(db: D1Database, member: Actor, commit: Commit, revision: number, config: Config) {
   const { id, slug, current, message, action } = commit
   const { title, tags, audience, epoch } = action === 'artefact.publish' ? commit : {}
   const source =
@@ -152,6 +153,9 @@ function revisionBatch(db: D1Database, member: Actor, commit: Commit, revision: 
         ...(facts === undefined ? [] : [facts]),
       ),
   )
+  // After the revision's own guard, so a conflict or missing rank is reported as such.
+  const opening = externalOpeningGuard(db, config, member, id, { localGroups: groupsJson })
+  if (opening) statements.push(opening)
   if (action === 'artefact.publish') {
     appendPublicationFiles(db, statements, member, revision, commit)
   } else {
@@ -215,7 +219,7 @@ function revisionBatch(db: D1Database, member: Actor, commit: Commit, revision: 
       .prepare(`DELETE FROM revisions WHERE artefact_id = ?1 AND number IN (
         SELECT number FROM revisions WHERE artefact_id = ?1 AND number <= ?2 ORDER BY number LIMIT 2
       )`)
-      .bind(id, revision - retention),
+      .bind(id, revision - config.revisionRetention),
     computeRevisionEntry(db, id, revision),
   )
   return statements
@@ -229,11 +233,13 @@ export async function commitRevision(
 ) {
   const { id, slug, current } = commit
   const revision = current + 1
-  const statements = revisionBatch(db, member, commit, revision, config.revisionRetention)
+  const statements = revisionBatch(db, member, commit, revision, config)
   const returnAudience = commit.action === 'artefact.publish' && commit.audience !== undefined
   const entryIndex = statements.length - 1
   if (returnAudience) statements.push(db.prepare(audienceStateSql).bind(id))
-  const results = await db.batch<RevisionEntry | AudienceState>(statements)
+  const results = await db.batch<RevisionEntry | AudienceState>(statements).catch((error: unknown) => {
+    throw refusedOpening(error) ? new ExternalSharingError() : error
+  })
   const entry = results[entryIndex]?.results[0]
   if (!entry || !('path' in entry) || !entry.path) throw new Error('Committed revision has no entry file')
   const { path } = entry

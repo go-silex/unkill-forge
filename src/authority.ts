@@ -10,6 +10,7 @@ type Inputs = Pick<
   | 'READ_ORIGIN'
   | 'MANAGE_ORIGIN'
   | 'SHORT_ORIGIN'
+  | 'EXTERNAL_SHARING'
 >
 
 // Settings that make Forge a source of business rights. Delegated mode takes those rights from the
@@ -49,6 +50,9 @@ export function checkAuthority<T extends Inputs>(
   if ([value.READ_ORIGIN, value.MANAGE_ORIGIN, value.SHORT_ORIGIN].includes(authority.application))
     issue(['AUTHORITY', 'application'], 'The application must not be a Forge origin')
   if (value.ADMIN_EMAILS.length) issue(['ADMIN_EMAILS'], 'Must be empty in delegated mode')
+  // The application owns the capability; a local group would be a second source of it.
+  if (value.EXTERNAL_SHARING.restricted && value.EXTERNAL_SHARING.group !== undefined)
+    issue(['EXTERNAL_SHARING', 'group'], 'Not allowed in delegated mode')
   if (value.ALLOW_MANUAL_GROUPS && raw.ALLOW_MANUAL_GROUPS !== undefined)
     issue(['ALLOW_MANUAL_GROUPS'], 'Must be omitted or false in delegated mode')
   const explicit = explicitKeys(raw.AUTH_PROVIDERS)

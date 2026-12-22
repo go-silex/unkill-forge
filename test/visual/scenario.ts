@@ -7,6 +7,7 @@ import { apiAccess, forgeTools } from '../audience-fixtures'
 import { createGroup } from '../groups-helpers'
 import { admin, Browser, type Handle, listedId, manage, provider, read, runtime } from '../http'
 import { mockProvider } from '../oidc'
+import { delegatedJourney } from './delegated-journey'
 import { internal, publications } from './demo-content'
 import horizonsHtml from './horizons.html?raw'
 import horizonsImage from './horizons.jpg?inline'
@@ -29,7 +30,11 @@ const image = (content: string) => ({
 export async function scenario() {
   const common = { FORGE_NAME: 'Forge', MAX_INLINE_BYTES: '500000' }
   const directoryToken = 'a'.repeat(32)
-  const transports = {
+  const delegated = delegatedJourney((path, init) => transports.default(path, init))
+  const transports: Record<Mode, Handle> = {
+    delegated: delegated.send,
+    // Restricted external sharing without a designated group, until the `sharing` sample names one.
+    sharing: runtime({ ...common, EXTERNAL_SHARING: JSON.stringify({ restricted: true }) }),
     bindings: runtime({
       ...common,
       AUTH_PROVIDERS: JSON.stringify([{ ...provider, directorySync: true }]),
@@ -82,6 +87,8 @@ export async function scenario() {
   let member = owner
 
   async function seed(sample: Extract<Command, { op: 'seed' }>['sample']) {
+    if (sample === 'delegated') return delegated.seed(false)
+    if (sample === 'delegated-admin') return delegated.seed(true)
     if (sample === 'bindings') {
       mode = 'bindings'
       await createGroup(owner, 'manual-team', 'Manual team', 'internal')
@@ -132,6 +139,16 @@ export async function scenario() {
       vi.setSystemTime(start + 120_000)
     }
 
+    if (sample === 'sharing') {
+      const { groupId } = await createGroup(owner, 'sharing', 'External sharing', 'internal')
+      transports.sharing = runtime({
+        ...common,
+        EXTERNAL_SHARING: JSON.stringify({ restricted: true, group: groupId }),
+      })
+      return publish('plan', 'Plan', 'strategy', [
+        { path: 'index.html', content: '<!doctype html><h1>Plan</h1>' },
+      ])
+    }
     if (sample === 'facets' || sample === 'paginated') {
       await createGroup(owner, 'review-team', 'Review team', 'internal')
       for (const [slug, title, tags, granted] of [

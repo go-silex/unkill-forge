@@ -1,7 +1,6 @@
 import type { Child } from 'hono/jsx'
 import type { Config } from '../../config'
 import type { CatalogueEntry } from '../../core/catalogue'
-import { previewPrefix } from '../../core/gallery-previews'
 import { time } from '../../dates'
 import { Gallery, type GalleryView } from '../../gallery'
 import { type AdminTranslate, messages } from '../../i18n'
@@ -24,7 +23,7 @@ export function CatalogueResults({
   clear,
 }: {
   artefacts: readonly CatalogueEntry[]
-  previews: ReadonlySet<string>
+  previews: ReadonlyMap<string, string>
   config: Config
   t: AdminTranslate
   view: GalleryView
@@ -39,7 +38,7 @@ export function CatalogueResults({
   const entries = artefacts.map((entry) => ({
     ...entry,
     href: roomPath(entry.slug),
-    preview: previews.has(entry.slug) ? `${previewPrefix}${entry.slug}` : undefined,
+    preview: previews.get(entry.slug),
     updated: time(config, entry.updatedAt),
     badge: <AudienceBadges config={config} scope={entry.visibility} shared={entry.shared} t={t} />,
     actions: (
@@ -143,7 +142,7 @@ export function CatalogueResults({
                 artefactId: id,
                 href,
                 title,
-                preview: preview ? slug : undefined,
+                preview,
                 detail: (
                   <>
                     <code class="forge-catalogue-slug">{slug}</code>

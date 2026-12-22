@@ -1,12 +1,11 @@
 import type { Runtime } from '../config'
-import { type Actor, actorFacts } from './actor-projection'
 import { accessRankSql } from './artefact-access'
 import type { Member } from './index'
 
 export const previewPrefix = '/_forge/preview/'
 export const maxCoverBytes = 1_048_576
 
-const maxPreviewSlugs = 200
+export const maxPreviewSlugs = 200
 type PreviewScope = 'public' | Member
 type PreviewFile = { sha256: string; size: number; type: string }
 
@@ -50,27 +49,27 @@ export async function openCover(
   return body.byteLength === length && hasRasterSignature(file.type, new Uint8Array(body)) ? body : null
 }
 
-const previewPaths = `preview_paths(path, type, priority) AS (
+export const previewPaths = `preview_paths(path, type, priority) AS (
   VALUES ('og.jpg', 'image/jpeg', 1), ('og.jpeg', 'image/jpeg', 2),
          ('og.png', 'image/png', 3), ('og.webp', 'image/webp', 4), ('index.og.png', 'image/png', 5)
 )`
 
 // Five indexed (artefact, revision, path) probes per head or exact revision.
-const publisherFiles = `
-  FROM preview_heads AS a
-  CROSS JOIN preview_paths AS p
+const publisherJoin = `
   CROSS JOIN files AS f ON f.artefact_id = a.id AND f.revision = a.current_revision AND f.path = p.path
   WHERE f.content_type = p.type AND f.size > 0 AND f.size <= ${maxCoverBytes}`
+const publisherFiles = `
+  FROM preview_heads AS a
+  CROSS JOIN preview_paths AS p ${publisherJoin}`
 
-// `?3` holds a delegated actor's facts: the page's operation decides which heads it may show.
-const audience = (facts?: '?3') =>
-  [
-    'a.deleted_at IS NULL AND a.current_revision > 0 AND CASE WHEN ?2 IS NULL',
-    "THEN a.visibility = 'public' ELSE",
-    accessRankSql('a', '?2', facts),
-    '>= 1 END',
-  ].join(' ')
-const liveAudience = audience()
+// Anonymous public delivery, or the standalone member. Delegated pages bind their covers instead
+// (`page-previews.ts`).
+const liveAudience = [
+  'a.deleted_at IS NULL AND a.current_revision > 0 AND CASE WHEN ?2 IS NULL',
+  "THEN a.visibility = 'public' ELSE",
+  accessRankSql('a', '?2'),
+  '>= 1 END',
+].join(' ')
 const slugHead = [
   'preview_heads AS (SELECT a.id, a.current_revision FROM artefacts AS a WHERE a.slug = ?1 AND',
   liveAudience,
@@ -78,37 +77,38 @@ const slugHead = [
 ].join(' ')
 const currentGeneratedCover = `c.artefact_id = a.id AND c.revision = a.current_revision AND c.jpeg IS NOT NULL`
 
-const selection = (facts?: '?3') =>
-  'WITH '.concat(
-    previewPaths,
-    ', preview_heads AS (SELECT a.id, a.current_revision, a.slug FROM artefacts AS a',
-    ' WHERE a.slug IN (SELECT value FROM json_each(?1)) AND ',
-    audience(facts),
-    ') SELECT a.slug ',
-    publisherFiles,
-    ' UNION SELECT a.slug FROM preview_heads AS a CROSS JOIN generated_covers AS c ON ',
-    currentGeneratedCover,
-  )
-const standaloneSelection = selection()
-const delegatedSelection = selection('?3')
+// Whether head `a` (id, current_revision) has a publisher cover candidate or a generated cover, by
+// the same rules as the selection below. Needs `previewPaths` in the statement's WITH clause.
+export const headCoverSql = {
+  publisher: `EXISTS (SELECT 1 FROM preview_paths AS p ${publisherJoin})`,
+  generated: `EXISTS (SELECT 1 FROM generated_covers AS c WHERE ${currentGeneratedCover})`,
+}
 
-// The heads with a cover that this audience may see: anonymous public delivery, or the actor of
-// the page's operation, whose facts decide delegated. Delegated covers are not served until each is
-// bound to its page (go-silex/unkill-forge#337).
+const selection = 'WITH '.concat(
+  previewPaths,
+  ', preview_heads AS (SELECT a.id, a.current_revision, a.slug FROM artefacts AS a',
+  ' WHERE a.slug IN (SELECT value FROM json_each(?1)) AND ',
+  liveAudience,
+  ') SELECT a.slug ',
+  publisherFiles,
+  ' UNION SELECT a.slug FROM preview_heads AS a CROSS JOIN generated_covers AS c ON ',
+  currentGeneratedCover,
+)
+
+// The heads with a cover that this audience may see: anonymous public delivery or the standalone
+// member, whose browser then asks for each cover with its session.
 export async function galleryPreviewSlugs(
   { env: { DB: db } }: Runtime,
   slugs: readonly string[],
-  scope: 'public' | Actor,
+  scope: PreviewScope,
 ): Promise<Set<string>> {
   const matches = new Set<string>()
   if (slugs.length === 0) return matches
-  const facts = scope === 'public' ? undefined : actorFacts(scope)
   const { results } = await db
-    .prepare(facts === undefined ? standaloneSelection : delegatedSelection)
+    .prepare(selection)
     .bind(
       JSON.stringify(slugs.length > maxPreviewSlugs ? slugs.slice(0, maxPreviewSlugs) : slugs),
       scope === 'public' ? null : scope.id,
-      ...(facts === undefined ? [] : [facts]),
     )
     .all<{ slug: string }>()
   for (const { slug } of results) matches.add(slug)
@@ -158,17 +158,20 @@ export async function galleryGeneratedCover(
 }
 
 // For an already authorized, exact revision. An image probe needs only the supplied
-// file signature or the length of the generated JPEG, not the full image.
+// file signature or the length of the generated JPEG, not the full image. `withGenerated: false`
+// keeps a generated cover that the decision did not include out of the answer.
 export async function revisionCover(
   { env: { DB: db, BLOBS: bucket } }: Runtime,
   id: string,
   revision: number,
   head: boolean,
+  withGenerated = true,
 ) {
   for (const file of await revisionCoverFiles(db, id, revision)) {
     const body = await openCover(bucket, file, head)
     if (body) return { type: file.type, size: file.size, body: head ? null : body }
   }
+  if (!withGenerated) return null
   const select = db
     .prepare(`SELECT CASE WHEN ?3 THEN length(jpeg) ELSE jpeg END AS cover FROM generated_covers
       WHERE artefact_id = ?1 AND revision = ?2 AND jpeg IS NOT NULL`)

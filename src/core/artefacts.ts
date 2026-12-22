@@ -1,8 +1,8 @@
 import type { Runtime } from '../config'
 import { MAX_ARTEFACT_FILES } from '../settings'
 import { type Actor, actorFacts, isDelegated } from './actor-projection'
-import { accessRankSql, activeInternalSql, requireArtefactAccess, requireMember } from './artefact-access'
-import { ArtefactError } from './artefact-error'
+import { activeInternalSql, requireArtefactAccess, requireMember } from './artefact-access'
+import { ArtefactError, HiddenArtefactError } from './artefact-error'
 import { type Audience, checkGrantWrite, prepareAudience } from './artefact-grants'
 import {
   type ArtefactHead,
@@ -14,19 +14,26 @@ import {
   diagnostic,
   type ArtefactFile as File,
   findFile,
+  guardedActor,
   head,
   liveAdminSql,
   liveHead,
+  noDocument,
   normaliseTags,
   tooLarge,
 } from './artefact-head'
-import { replaceArtefactTags } from './artefact-tags'
+import { refusedChange } from './audit'
 import { blobText, contentType, MAX_TEXT_BYTES, storeBlobs } from './blobs'
+import {
+  ExternalSharingError,
+  externalOpeningGuard,
+  refusedOpening,
+  requireExternalOpening,
+} from './external-sharing'
 import { auditChange, type Member } from './index'
 import { trimLookahead } from './pagination'
 import { redirectPrefix } from './read-path'
 import { commitRevision, revisionCommitConflict } from './revision-commit'
-import { computeRevisionEntry, entryUrl, type RevisionEntry } from './revision-entry'
 import { normaliseNotes, type RevisionNotesInput } from './revision-notes'
 
 export {
@@ -39,16 +46,16 @@ export {
   transferArtefact,
 } from './artefact-audience'
 export { canonicalRead, shareRead } from './artefact-delivery'
-export { checkPath, checkSlug, decodeCursor } from './artefact-head'
+export { checkPath, checkSlug } from './artefact-head'
 export { listArtefacts } from './artefact-list'
 export {
   type ArtefactDetails,
   canReadArtefact,
-  getArtefact,
-  getArtefactDetails,
   listRevisions,
   readFile,
 } from './artefact-queries'
+export { deleteArtefact, renameArtefact, setArtefactTags } from './artefact-settings'
+export { artefactView, getArtefact } from './artefact-view'
 export {
   AccessConfirmationError,
   createShareLink,
@@ -155,7 +162,7 @@ export async function publish(
   actor: Actor,
   input: Publish,
   ctx?: ExecutionContext,
-  expectedArtefactId?: string,
+  expectedId?: string,
 ) {
   requireMember(actor)
   const {
@@ -168,7 +175,7 @@ export async function publish(
   const audience = input.audience === undefined ? undefined : prepareAudience(input.audience)
   let artefact = await head(db, input.slug, actor)
   const minimum = audience === undefined ? 'editor' : 'manager'
-  checkPublishAccess(actor, artefact, minimum, expectedArtefactId)
+  checkPublishAccess(actor, artefact, minimum, expectedId)
   if (
     !artefact &&
     (await db
@@ -232,6 +239,8 @@ export async function publish(
     if (count > maxFiles) throw tooLarge('File count', maxFiles)
 
     if (pending.length > 0) {
+      // A refused batch cannot remove staged blobs, so a refused opening stops before them.
+      await requireExternalOpening(db, config, actor, id, { localGroups: audience?.groupsJson })
       // Snapshot before storage: a claim that came and went since dedup still invalidates this write.
       epoch =
         (await db.prepare('SELECT epoch FROM blob_purge_epoch WHERE singleton = 1').first<number>('epoch')) ??
@@ -294,7 +303,7 @@ export async function publish(
       }
       if (!revisionCommitConflict(error)) throw error
       const latest = await head(db, input.slug, actor)
-      checkPublishAccess(actor, latest, minimum, expectedArtefactId)
+      checkPublishAccess(actor, latest, minimum, expectedId)
       if (
         !artefact ||
         input.expectedRevision !== undefined ||
@@ -314,9 +323,9 @@ function checkPublishAccess(
   minimum: 'editor' | 'manager',
   expectedId?: string,
 ) {
-  if (expectedId !== undefined && (!artefact || artefact.deletedAt !== null))
-    throw new ArtefactError('not_found', 'Artefact not found')
   if (!artefact) {
+    // A slug freed since the request arrived answers like one a hidden document holds.
+    if (expectedId !== undefined && expectedId !== noDocument) throw new HiddenArtefactError()
     requireMember(actor, 'internal')
     return
   }
@@ -327,7 +336,7 @@ function checkPublishAccess(
       })
     throw new ArtefactError('conflict', 'The slug is unavailable')
   }
-  requireArtefactAccess(artefact.rank, minimum, expectedId === undefined)
+  requireArtefactAccess(artefact.rank, minimum, true)
   checkArtefactId(artefact, expectedId)
 }
 export async function editNotes(
@@ -335,9 +344,10 @@ export async function editNotes(
   actor: Actor,
   input: { slug: string; notes: RevisionNotesInput | null; expectedRevision: number; message?: string },
   ctx?: ExecutionContext,
+  expectedId?: string,
 ) {
   const db = runtime.env.DB
-  const artefact = await liveHead(db, actor, input.slug, 'editor')
+  const artefact = await liveHead(db, actor, input.slug, 'editor', expectedId)
   if (!Number.isSafeInteger(input.expectedRevision) || input.expectedRevision < 1)
     throw new ArtefactError('invalid_input', 'expectedRevision must be a positive integer')
   checkRevision(input.expectedRevision, artefact.revision)
@@ -378,10 +388,11 @@ export async function editFile(
     replaceAll?: boolean
   },
   ctx?: ExecutionContext,
+  expectedId?: string,
 ) {
   checkPath(input.path)
   const { DB: db, BLOBS: blobs } = runtime.env
-  const artefact = await liveHead(db, actor, input.slug, 'editor')
+  const artefact = await liveHead(db, actor, input.slug, 'editor', expectedId)
   checkRevision(input.expectedRevision, artefact.revision)
   if (!input.oldText.isWellFormed() || !input.newText.isWellFormed()) {
     throw new ArtefactError('invalid_input', 'oldText and newText must not contain lone surrogates')
@@ -447,126 +458,6 @@ export async function editFile(
   )
 }
 
-export async function setArtefactTags(
-  { env: { DB: db } }: Runtime,
-  member: Member,
-  slug: string,
-  tags: string[],
-  expectedId?: string,
-) {
-  const normalised = normaliseTags(tags)
-  const { id } = await liveHead(db, member, slug, 'editor', expectedId)
-  const now = Date.now()
-  const [result] = await db.batch([
-    db
-      .prepare(
-        `UPDATE artefacts SET updated_at = MAX(?1, updated_at)
-      WHERE id = ?2 AND slug = ?3 AND deleted_at IS NULL AND `.concat(
-          accessRankSql('artefacts', '?4'),
-          ' >= 2',
-        ),
-      )
-      .bind(now, id, slug, member.id),
-    auditChange(db, now, member.id, 'artefact.tags', { tags: normalised }, id),
-    ...replaceArtefactTags(db, id, slug, normalised, member.id),
-  ])
-  if (result.meta.changes !== 1) {
-    await liveHead(db, member, slug, 'editor', id)
-    throw new ArtefactError('conflict', 'Artefact changed')
-  }
-  return { tags: normalised }
-}
-
-export async function renameArtefact(
-  { env: { DB: db }, config }: Runtime,
-  member: Member,
-  slug: string,
-  newSlug: string,
-  expectedId?: string,
-) {
-  checkSlug(newSlug)
-  const { id } = await liveHead(db, member, slug, 'manager', expectedId)
-  if (slug === newSlug) throw new ArtefactError('invalid_input', 'Choose a different slug')
-  const now = Date.now()
-  try {
-    const [rename, , , , entry] = await db.batch<RevisionEntry>([
-      db
-        .prepare(
-          `UPDATE artefacts SET slug = ?1, updated_at = MAX(?2, updated_at)
-          WHERE id = ?3 AND slug = ?4 AND deleted_at IS NULL AND `.concat(
-            accessRankSql('artefacts', '?5'),
-            ` = 3
-          AND NOT EXISTS (SELECT 1 FROM artefact_purges WHERE slug = ?1)
-          AND NOT EXISTS (
-            SELECT 1 FROM redirects WHERE source_slug = ?1 AND target_artefact_id <> ?3
-          )`,
-          ),
-        )
-        .bind(newSlug, now, id, slug, member.id),
-      auditChange(db, now, member.id, 'artefact.rename', { from: slug, to: newSlug }, id),
-      db
-        .prepare(`INSERT INTO redirects (from_prefix, source_slug, target_artefact_id, target_path, created_at, created_by)
-          SELECT value, ?2, ?3, '', ?4, ?5 FROM json_each(?1) WHERE changes() = 1
-          ON CONFLICT(from_prefix) DO UPDATE SET target_artefact_id = excluded.target_artefact_id,
-            target_path = excluded.target_path, created_at = excluded.created_at, created_by = excluded.created_by`)
-        .bind(JSON.stringify([`/a/${slug}/`, `/s/${slug}/`]), slug, id, now, member.id),
-      db
-        .prepare(
-          'DELETE FROM redirects WHERE from_prefix IN (?, ?) AND target_artefact_id = ? AND changes() = 2',
-        )
-        .bind(`/a/${newSlug}/`, `/s/${newSlug}/`, id),
-      computeRevisionEntry(db, id, null),
-    ])
-    if (rename.meta.changes !== 1) {
-      const current = await db
-        .prepare(
-          'SELECT '.concat(
-            accessRankSql('a', '?2'),
-            ' AS rank FROM artefacts a WHERE a.id = ?1 AND a.deleted_at IS NULL',
-          ),
-        )
-        .bind(id, member.id)
-        .first<number>('rank')
-      requireArtefactAccess(current ?? 0, 'manager')
-      throw new ArtefactError('conflict', 'Source slug changed or target slug is unavailable')
-    }
-    const path = entry.results[0]?.path
-    if (!path) throw new Error('Renamed artefact has no entry file')
-    return { url: entryUrl(config.readOrigin, newSlug, path) }
-  } catch (error) {
-    if (/UNIQUE constraint failed: artefacts\.slug\b/.test(diagnostic(error)))
-      throw new ArtefactError('conflict', 'Target slug is unavailable')
-    throw error
-  }
-}
-
-export async function deleteArtefact(
-  { env: { DB: db } }: Runtime,
-  member: Member,
-  slug: string,
-  expectedId?: string,
-) {
-  const { id } = await liveHead(db, member, slug, 'manager', expectedId)
-  const now = Date.now()
-  const [deleted] = await db.batch([
-    db
-      .prepare(
-        `UPDATE artefacts SET deleted_at = ?1, updated_at = MAX(?1, updated_at)
-        WHERE id = ?2 AND slug = ?3 AND deleted_at IS NULL AND `.concat(
-          accessRankSql('artefacts', '?4'),
-          ' = 3',
-        ),
-      )
-      .bind(now, id, slug, member.id),
-    auditChange(db, now, member.id, 'artefact.delete', {}, id),
-  ])
-  if (deleted.meta.changes !== 1) {
-    await liveHead(db, member, slug, 'manager', id)
-    throw new ArtefactError('conflict', 'Artefact changed')
-  }
-  return {}
-}
-
 export const deletedRetentionMs = 30 * 24 * 60 * 60 * 1_000
 
 export async function listDeletedArtefacts(
@@ -609,7 +500,7 @@ export async function listDeletedArtefacts(
 }
 
 export async function restoreDeletedArtefact(
-  { env: { DB: db } }: Runtime,
+  { env: { DB: db }, config }: Runtime,
   member: Member,
   slug: string,
   expectedId?: string,
@@ -621,47 +512,93 @@ export async function restoreDeletedArtefact(
     throw new ArtefactError('not_found', 'Deleted artefact not found')
   checkArtefactId(artefact, expectedId)
   const now = Date.now()
-  const [restored] = await db.batch([
-    db
-      .prepare(
-        `UPDATE artefacts SET deleted_at = NULL, updated_at = MAX(?1, updated_at)
+  // After the restore and its entry, against the routes it resumes.
+  const opening = externalOpeningGuard(db, config, member, artefact.id, { restore: true })
+  const [restored] = await db
+    .batch([
+      db
+        .prepare(
+          `UPDATE artefacts SET deleted_at = NULL, updated_at = MAX(?1, updated_at)
         WHERE id = ?2 AND deleted_at = ?3 AND deleted_at > ?4 AND slug = ?5 AND `.concat(
-          liveAdminSql('?6'),
-          `
+            liveAdminSql('?6'),
+            `
         AND NOT EXISTS (SELECT 1 FROM artefact_purges WHERE artefact_id = ?2)`,
-        ),
-      )
-      .bind(now, artefact.id, artefact.deletedAt, now - deletedRetentionMs, slug, member.id),
-    auditChange(db, now, member.id, 'artefact.restore_deleted', {}, artefact.id),
-  ])
+          ),
+        )
+        .bind(now, artefact.id, artefact.deletedAt, now - deletedRetentionMs, slug, member.id),
+      auditChange(db, now, member.id, 'artefact.restore_deleted', {}, artefact.id),
+      ...(opening ? [opening] : []),
+    ])
+    .catch((error: unknown) => {
+      throw refusedOpening(error) ? new ExternalSharingError() : error
+    })
   if (restored.meta.changes !== 1) throw new ArtefactError('conflict', 'The artefact is no longer restorable')
   return {}
 }
 
 export const redirectBatchLimit = 50
 
-export async function listRedirects({ env: { DB: db } }: Runtime, member: Member, after = '') {
-  requireMember(member, 'admin')
+export async function listRedirects({ env: { DB: db } }: Runtime, actor: Actor, after = '') {
+  requireMember(actor, 'admin')
+  const guarded = guardedActor(actor, 'a', 2)
   const { results: redirects } = await db
     .prepare(
       `SELECT r.from_prefix AS fromPrefix,
       substr(r.from_prefix, 1, 3) || a.slug || '/' || r.target_path AS toPrefix,
+      r.target_artefact_id AS targetId, r.target_path AS targetPath,
       r.created_at AS createdAt, creator.name AS creatorName
     FROM redirects r JOIN artefacts a ON a.id = r.target_artefact_id
     LEFT JOIN members creator ON creator.id = r.created_by
-    WHERE r.from_prefix > ?1 AND `.concat(liveAdminSql('?2'), ' ORDER BY r.from_prefix LIMIT 51'),
+    WHERE r.from_prefix > ?1 AND `.concat(guarded.admin, ' ORDER BY r.from_prefix LIMIT 51'),
     )
-    .bind(after, member.id)
-    .all<{ fromPrefix: string; toPrefix: string; createdAt: number; creatorName: string | null }>()
+    .bind(after, ...guarded.values)
+    .all<{
+      fromPrefix: string
+      toPrefix: string
+      targetId: string
+      targetPath: string
+      createdAt: number
+      creatorName: string | null
+    }>()
   return { redirects, nextCursor: trimLookahead(redirects, 50)?.fromPrefix }
+}
+
+type RedirectChange = { add: { fromPrefix: string; toPrefix: string }[]; remove: string[] }
+// The redirects a removal saw, with null for a prefix that had none, and the artefact ID each target slug
+// named, when the request arrived. A change is refused as a conflict once either was replaced.
+type RedirectState = {
+  redirects: { fromPrefix: string; targetId: string | null; targetPath: string | null }[]
+  targets: Map<string, string>
+}
+
+// Read before the lookup. Discloses nothing: only the later decision answers.
+export async function arrivalRedirects(
+  db: D1Database,
+  { add, remove }: RedirectChange,
+): Promise<RedirectState> {
+  const slugs = add.map(({ toPrefix }) => redirectPrefix(toPrefix)?.slug ?? null)
+  const [redirects, targets] = await db.batch([
+    db
+      .prepare(`SELECT p.value AS fromPrefix, r.target_artefact_id AS targetId, r.target_path AS targetPath
+        FROM json_each(?) p LEFT JOIN redirects r ON r.from_prefix = p.value`)
+      .bind(JSON.stringify([...remove, ...add.map(({ fromPrefix }) => fromPrefix)])),
+    db
+      .prepare('SELECT slug, id FROM artefacts WHERE slug IN (SELECT value FROM json_each(?))')
+      .bind(JSON.stringify(slugs)),
+  ])
+  return {
+    redirects: redirects.results as RedirectState['redirects'],
+    targets: new Map((targets.results as { slug: string; id: string }[]).map(({ slug, id }) => [slug, id])),
+  }
 }
 
 export async function setRedirects(
   { env: { DB: db } }: Runtime,
-  member: Member,
-  { add, remove }: { add: { fromPrefix: string; toPrefix: string }[]; remove: string[] },
+  actor: Actor,
+  { add, remove }: RedirectChange,
+  expected?: RedirectState,
 ) {
-  requireMember(member, 'admin')
+  requireMember(actor, 'admin')
   if (add.length > redirectBatchLimit || remove.length > redirectBatchLimit)
     throw tooLarge('Redirect batch', redirectBatchLimit)
   if (add.length === 0 && remove.length === 0) return {}
@@ -675,45 +612,67 @@ export async function setRedirects(
         'Supply unique prefixes within one namespace and different slugs',
       )
     seen.add(fromPrefix)
-    return [fromPrefix, from.slug, to.slug, toPrefix.slice(to.slug.length + 4)]
+    const target = expected ? (expected.targets.get(to.slug) ?? 'none') : null
+    return [fromPrefix, from.slug, to.slug, toPrefix.slice(to.slug.length + 4), target]
   })
   if (remove.some((prefix) => !redirectPrefix(prefix)))
     throw new ArtefactError('invalid_input', 'Invalid redirect prefix')
   const now = Date.now()
+  const guarded = guardedActor(actor, 'a', 6)
+  const changed = () => new ArtefactError('conflict', 'A redirect or its target has changed')
   try {
-    const [, , audit] = await db.batch([
+    await db.batch([
+      ...guarded.first,
+      // Without administration, or when a redirect to remove or overwrite was replaced, the entry has no detail and
+      // aborts the whole batch before any change (`refusedChange`).
       db
         .prepare(
-          'DELETE FROM redirects WHERE from_prefix IN (SELECT value FROM json_each(?1)) AND '.concat(
-            liveAdminSql('?2'),
+          `INSERT INTO audit_log (id, at, member_id, action, detail_json)
+          VALUES (?1, ?2, ?3, 'redirects.set', CASE WHEN `.concat(
+            guarded.admin,
+            ` AND NOT EXISTS (SELECT 1 FROM json_each(?5) p
+              JOIN redirects r ON r.from_prefix = json_extract(p.value, '$.fromPrefix')
+              WHERE r.target_artefact_id IS NOT json_extract(p.value, '$.targetId')
+                OR r.target_path IS NOT json_extract(p.value, '$.targetPath')) THEN ?4 END)`,
           ),
         )
-        .bind(JSON.stringify(remove), member.id),
+        .bind(
+          crypto.randomUUID(),
+          now,
+          actor.id,
+          JSON.stringify({ add, remove }),
+          JSON.stringify(expected?.redirects ?? []),
+          ...guarded.values,
+        ),
+      db
+        .prepare('DELETE FROM redirects WHERE from_prefix IN (SELECT value FROM json_each(?))')
+        .bind(JSON.stringify(remove)),
       db
         .prepare(
           `INSERT INTO redirects (from_prefix, source_slug, target_artefact_id, target_path, created_at, created_by)
           SELECT json_extract(p.value, '$[0]'), json_extract(p.value, '$[1]'),
-            (SELECT id FROM artefacts WHERE slug = json_extract(p.value, '$[2]') AND deleted_at IS NULL),
-            json_extract(p.value, '$[3]'), ?1, ?2 FROM json_each(?3) p WHERE `.concat(
-            liveAdminSql('?2'),
-            `
+            (SELECT id FROM artefacts WHERE slug = json_extract(p.value, '$[2]') AND deleted_at IS NULL
+              AND id = COALESCE(json_extract(p.value, '$[4]'), id)),
+            json_extract(p.value, '$[3]'), ?1, ?2 FROM json_each(?3) p WHERE true
           ON CONFLICT(from_prefix) DO UPDATE SET target_artefact_id = excluded.target_artefact_id,
             target_path = excluded.target_path, created_at = excluded.created_at, created_by = excluded.created_by`,
-          ),
         )
-        .bind(now, member.id, JSON.stringify(additions)),
-      db
-        .prepare(
-          `INSERT INTO audit_log (id, at, member_id, action, detail_json)
-          SELECT ?1, ?2, ?3, 'redirects.set', ?4 WHERE `.concat(liveAdminSql('?3')),
-        )
-        .bind(crypto.randomUUID(), now, member.id, JSON.stringify({ add, remove })),
+        .bind(now, actor.id, JSON.stringify(additions)),
     ])
-    if (audit.meta.changes !== 1) throw new ArtefactError('forbidden', 'An active admin is required')
+    return {}
   } catch (error) {
-    if (/NOT NULL constraint failed: redirects\.target_artefact_id\b/.test(diagnostic(error)))
+    if (/NOT NULL constraint failed: redirects\.target_artefact_id\b/.test(diagnostic(error))) {
+      const { targets } = await arrivalRedirects(db, { add, remove: [] })
+      if (expected && [...targets].some(([slug, id]) => expected.targets.get(slug) !== id)) throw changed()
       throw new ArtefactError('not_found', 'Redirect target must be a live artefact')
-    throw error
+    }
+    if (!refusedChange(error)) throw error
   }
-  return {}
+  const current = guardedActor(actor, 'a', 1)
+  const admin = await db
+    .prepare('SELECT 1 WHERE '.concat(current.admin))
+    .bind(...current.values)
+    .first()
+  if (!admin) throw new ArtefactError('forbidden', 'An active admin is required')
+  throw changed()
 }

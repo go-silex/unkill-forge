@@ -14,11 +14,23 @@ export type Mode =
   | 'bindings'
   | 'atlas-directory'
   | 'press-publication'
+  | 'delegated'
+  | 'sharing'
   | Theme
 export type Command =
   | {
       op: 'seed'
-      sample: 'references' | 'long-title' | 'demo' | 'showcase' | 'facets' | 'paginated' | 'bindings'
+      sample:
+        | 'references'
+        | 'long-title'
+        | 'demo'
+        | 'showcase'
+        | 'facets'
+        | 'paginated'
+        | 'bindings'
+        | 'delegated'
+        | 'delegated-admin'
+        | 'sharing'
     }
   | { op: 'first-use'; identity: 'publisher' | 'reader' }
   | { op: 'confirm-first-publish' }

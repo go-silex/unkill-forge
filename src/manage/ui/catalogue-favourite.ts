@@ -1,9 +1,10 @@
 import { z } from 'zod'
 import { setFavourite } from '../../core/favourites'
-import type { Member } from '../../core/index'
+import type { BrowserSession } from '../../core/index'
 import { readForm } from '../../http'
 import type { AdminTranslate } from '../../i18n'
 import { manageError } from '../access'
+import type { OperationRunner } from './admin-browser'
 import type { UiContext } from './page'
 
 const favouriteAction = z.union([
@@ -23,7 +24,13 @@ const catalogueFields: Record<string, true> = {
   view: true,
 }
 
-export async function catalogueFavourite(c: UiContext, actor: Member, t: AdminTranslate): Promise<Response> {
+// One saved or removed favourite is one operation; a malformed form makes no lookup.
+export async function catalogueFavourite(
+  c: UiContext,
+  _session: BrowserSession,
+  t: AdminTranslate,
+  run: OperationRunner,
+): Promise<Response> {
   const form = await readForm(c.req.raw)
   const input = form && favouriteAction.safeParse(Object.fromEntries(form))
   if (!input || !input.success || input.data.query?.startsWith('?'))
@@ -36,7 +43,7 @@ export async function catalogueFavourite(c: UiContext, actor: Member, t: AdminTr
   if (query.has('favourites')) query.delete('cursor')
   const action = input.data
   const id = 'save' in action ? action.save : action.remove
-  await setFavourite(c.env, actor, id, 'save' in action)
+  await run('manage.favourite', ({ actor }, runtime) => setFavourite(runtime, actor, id, 'save' in action))
   const target = query.size ? `/artefacts?${query}` : '/artefacts'
   return c.redirect(query.has('favourites') ? target : `${target}#favourite-${id}`, 303)
 }

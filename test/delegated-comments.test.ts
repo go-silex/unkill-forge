@@ -165,6 +165,33 @@ it('checks a room session again and reads a public artefact at rank 1', async ()
   expect(lookups()).toHaveLength(3)
 })
 
+it('keeps the room on its document when the slug changes hands during the lookup', async () => {
+  const session = await signedIn('eve', 'user-room-moved')
+  await artefact({ slug: 'shown', internal: 'reader' })
+  await artefact({ slug: 'successor', internal: 'reader' })
+  expect((await room(session, 'successor').post({ action: 'add', body: 'Elsewhere' })).status).toBe(200)
+  const before = await stored()
+  const swap = async () => {
+    application.during = undefined
+    await db.batch([
+      db.prepare("UPDATE artefacts SET slug = 'swap' WHERE slug = 'shown'"),
+      db.prepare("UPDATE artefacts SET slug = 'shown' WHERE slug = 'successor'"),
+      db.prepare("UPDATE artefacts SET slug = 'successor' WHERE slug = 'swap'"),
+    ])
+  }
+  for (const send of [
+    () => room(session, 'shown').get(),
+    () => room(session, 'shown').post({ action: 'add', body: 'Late' }),
+  ]) {
+    application.during = swap
+    const response = await send()
+    expect(response.status).toBe(404)
+    expect(await response.json()).toEqual({ error: 'not_found' })
+  }
+  expect(await stored()).toEqual(before)
+  expect((await room(session, 'shown').get()).status).toBe(200)
+})
+
 it('rejects a malformed room body before any lookup', async () => {
   const session = await signedIn('cara', 'user-malformed')
   await artefact({ slug: 'malformed', internal: 'reader' })

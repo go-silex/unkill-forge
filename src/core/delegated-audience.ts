@@ -1,5 +1,4 @@
 import type { Runtime } from '../config'
-import type { Description } from './actor-confirmation'
 import type { DelegatedProjection } from './actor-projection'
 import {
   type ArtefactAccess,
@@ -26,7 +25,10 @@ import {
   removeDelegatedGrants,
   upsertDelegatedGrants,
 } from './delegated-grants'
+import { ExternalSharingError, externalOpeningGuard, refusedOpening } from './external-sharing'
+import { describeGroups } from './group-query'
 import type { Affiliation } from './index'
+import type { GroupQuery } from './provider-client'
 
 // The one owner of delegated audience decisions (ADR-0002 §3, #319). A Manager, checked with the
 // operation's facts, sees and edits only the grants of groups the application lets them discover.
@@ -37,18 +39,7 @@ import type { Affiliation } from './index'
 // read. Grants of other instances and local group grants are never read or written here.
 
 // The operation's group query: one description, after the actor lookup (`lookupActor`).
-export type GroupDescriber = { describe(refs: readonly string[]): Promise<Description> }
-
-// The group description could not be confirmed: refused temporarily or definitively, nothing written.
-export class GroupDescriptionError extends Error {
-  constructor(readonly outcome: 'unavailable' | 'identity_mismatch') {
-    super(
-      outcome === 'unavailable'
-        ? 'Group information is temporarily unavailable'
-        : 'The identity could not be confirmed',
-    )
-  }
-}
+export type GroupDescriber = Pick<GroupQuery, 'describe'>
 
 type VisibleGrant = {
   reference: string
@@ -67,6 +58,13 @@ export type DelegatedAudience = {
   hidden: { active: number; inactive: number }
   // Pass it back with a change of grants; it confirms what this view showed, hidden grants included.
   presentation: string
+}
+// A group chosen for this audience but not granted yet, as the application describes it now. A choice is
+// no authorization: only a discoverable active group is offered, and any other choice is reported
+// without saying why, since it may hold a hidden grant.
+export type OfferedAudience = DelegatedAudience & {
+  offered?: Omit<VisibleGrant, 'access' | 'active'>
+  choiceLost: boolean
 }
 export type DelegatedAudienceChange = RequestedChange & {
   internalAccess?: InternalAccess
@@ -147,12 +145,9 @@ async function readState(db: D1Database, actor: DelegatedProjection, slug: strin
   return state(row)
 }
 
-async function describeGroups(describer: GroupDescriber, refs: string[]) {
+async function descriptors(describer: GroupDescriber | null, refs: string[]) {
   if (!refs.length) return new Map<string, Descriptor>()
-  const answer = await describer.describe(refs)
-  if (answer.outcome !== 'described')
-    throw new GroupDescriptionError(answer.outcome === 'unavailable' ? 'unavailable' : 'identity_mismatch')
-  return new Map(answer.groups.map((group) => [group.ref, group]))
+  return new Map((await describeGroups(describer, refs)).map((group) => [group.ref, group]))
 }
 
 function binding(actor: DelegatedProjection, { id, version }: State) {
@@ -189,19 +184,29 @@ async function present(
 export async function delegatedAudience(
   runtime: Runtime,
   actor: DelegatedProjection,
-  describer: GroupDescriber,
+  describer: GroupDescriber | null,
   slug: string,
   expectedId?: string,
-) {
+  choice?: string,
+): Promise<OfferedAudience> {
   const current = await readState(runtime.env.DB, actor, slug, expectedId)
-  const refs = current.stored.map(({ reference }) => reference)
-  return present(runtime, actor, current, await describeGroups(describer, refs))
+  const refs = new Set(current.stored.map(({ reference }) => reference))
+  if (choice !== undefined) refs.add(choice)
+  const described = await descriptors(describer, [...refs])
+  const audience = await present(runtime, actor, current, described)
+  if (choice === undefined || audience.groups.some(({ reference }) => reference === choice))
+    return { ...audience, choiceLost: false }
+  // A stored grant that is not visible is hidden, so it is never offered either.
+  const group = described.get(choice) as Descriptor
+  if (!group.discoverable || !group.active) return { ...audience, choiceLost: true }
+  const { label, kind, affiliation } = group
+  return { ...audience, offered: { reference: choice, label, kind, affiliation }, choiceLost: false }
 }
 
 export async function setDelegatedAudience(
   runtime: Runtime,
   actor: DelegatedProjection,
-  describer: GroupDescriber,
+  describer: GroupDescriber | null,
   slug: string,
   change: DelegatedAudienceChange,
   expectedId?: string,
@@ -217,7 +222,7 @@ export async function setDelegatedAudience(
   const current = await readState(db, actor, slug, expectedId)
   const requested = (change.groups ?? []).map(({ reference }) => reference)
   const refs = [...new Set([...current.stored.map(({ reference }) => reference), ...requested])]
-  const described = await describeGroups(describer, refs)
+  const described = await descriptors(describer, refs)
   const decided = await plan(runtime.config, binding(actor, current), current.stored, described, change)
   const { removed, writes } = decided
   const grantsChanged = removed.length > 0 || writes.length > 0
@@ -232,8 +237,15 @@ export async function setDelegatedAudience(
     audits.push(['artefact.audience', auditDetail(access, decided)])
   }
   if (visibilityChanged) audits.push(['artefact.visibility', { visibility }])
+  const prepared = writes.length ? prepareDelegatedGrants(writes) : null
   // A change writes the actor's reference, so `ensure` runs first, but only for a change.
   const statements = audits.length ? [ensure] : []
+  // Before the guard below reads its own `changes()`, against the audience it compares.
+  const opening = externalOpeningGuard(db, runtime.config, actor, id, {
+    visibility,
+    ...(prepared && { delegatedGroups: { instance, writes: prepared } }),
+  })
+  if (opening) statements.push(opening)
   statements.push(
     db
       .prepare(guardSql)
@@ -258,16 +270,17 @@ export async function setDelegatedAudience(
   )
   // Removals first, so a replacement at the 50-grant cap makes room before it adds.
   if (removed.length) statements.push(removeDelegatedGrants(db, id, instance, removed))
-  if (writes.length)
-    statements.push(
-      upsertDelegatedGrants(db, { id, actorId: actor.id, now }, instance, prepareDelegatedGrants(writes)),
-    )
+  if (prepared) statements.push(upsertDelegatedGrants(db, { id, actorId: actor.id, now }, instance, prepared))
   statements.push(db.prepare(resultSql).bind(id, actor.id, facts))
   let updated: Row | undefined
   try {
     updated = (await db.batch<Row>(statements)).at(-1)?.results[0]
   } catch (error) {
     checkDelegatedGrantWrite(error)
+    if (refusedOpening(error)) {
+      await readState(db, actor, slug, id)
+      throw new ExternalSharingError()
+    }
     if (
       !/NOT NULL constraint failed: (artefacts\.internal_access|audit_log\.detail_json)\b/.test(
         diagnostic(error),

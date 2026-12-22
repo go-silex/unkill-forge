@@ -25,6 +25,9 @@ export type RequestedChange = {
   // never named here and stay unless `removeHidden` asks to remove all of them.
   groups?: { reference: string; access: ArtefactAccess }[]
   removeHidden?: true
+  // The visible grants a form asks to remove. When present, a visible grant that is neither kept nor
+  // named here refuses the change, so a form that lost a row never removes that grant.
+  removed?: string[]
   // The `presentation` of the audience this change was decided on; required to change grants.
   presentation?: string
 }
@@ -107,7 +110,7 @@ export async function plan(
   binding: Binding,
   grants: StoredGrant[],
   described: Map<string, Descriptor>,
-  { groups: requested, removeHidden, presentation: token }: RequestedChange,
+  { groups: requested, removeHidden, removed: named, presentation: token }: RequestedChange,
 ): Promise<Plan> {
   const classified = classify(grants, described)
   const { visible, hidden } = classified
@@ -117,7 +120,15 @@ export async function plan(
   const writes: DelegatedGrant[] = []
   if (requested !== undefined) {
     const kept = new Set(requested.map(({ reference }) => reference))
-    for (const [{ reference }] of visible) if (!kept.has(reference)) removed.push(reference)
+    for (const [{ reference }] of visible) {
+      if (kept.has(reference)) continue
+      if (named && !named.includes(reference))
+        throw new ArtefactError(
+          'invalid_input',
+          'The change does not say what happens to every visible grant',
+        )
+      removed.push(reference)
+    }
     const existing = new Map(grants.map((grant) => [grant.reference, grant]))
     let added = 0
     for (const { reference, access } of requested) {
