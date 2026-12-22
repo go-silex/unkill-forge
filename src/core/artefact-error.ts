@@ -4,7 +4,7 @@ export class ArtefactError extends Error {
   constructor(
     readonly code: ErrorCode,
     message: string,
-    readonly extra?: { currentRevision: number } | { matches: number },
+    readonly extra?: { currentRevision: number } | { matches: number } | { reason: string },
   ) {
     super(message)
   }

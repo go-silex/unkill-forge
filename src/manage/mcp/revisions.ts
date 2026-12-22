@@ -29,6 +29,24 @@ import {
 import { documentOperation } from './settings'
 import { tool } from './tool'
 
+// The content of a revision and the files of an upload batch, the same whether or not the document exists.
+export const revisionContent = {
+  title: z.string().max(200).optional(),
+  files: z.array(z.union([inlineFile, uploadFile])).max(MAX_ARTEFACT_FILES),
+  message: z.string().max(1_000).optional(),
+  notes: notesInput.optional(),
+}
+export function checkContent(args: unknown) {
+  if (typeof args === 'object' && args !== null) checkPublishArrayLengths(args)
+}
+export const uploadBatch = (limit: number) => ({
+  slug: slug.max(64),
+  files: z.array(uploadRequest).min(1).max(limit),
+})
+export const checkBatch = (limit: number) => (args: unknown) => {
+  if (typeof args === 'object' && args !== null) checkUploadCount(args, limit)
+}
+
 // Revision operations and ordinary reads (#336). Each call is one operation: a fresh lookup in
 // delegated mode, whose actor alone decides the call; no decision outlives it.
 export function revisionTools(runtime: Runtime, caller: McpCaller, ctx: ExecutionContext) {
@@ -67,29 +85,24 @@ export function revisionTools(runtime: Runtime, caller: McpCaller, ctx: Executio
       'Create or publish a revision with inline content or stored upload IDs. New artefacts are private with internal Editor access and no group grants by default. Only Managers may change an existing audience in the revision commit; visibility and share links are unchanged. Merge keeps omitted paths; replace drops them. Omit notes to keep the head’s notes or pass null to clear them. Use expectedRevision to protect the head. Report the entry URL and revision.',
       z.strictObject({
         slug,
-        title: z.string().max(200).optional(),
+        title: revisionContent.title,
         tags: tags.optional().describe('Omit to preserve tags; [] clears them; up to 10 distinct tags'),
         audience: z.strictObject(audienceFields).optional(),
-        files: z.array(z.union([inlineFile, uploadFile])).max(MAX_ARTEFACT_FILES),
+        files: revisionContent.files,
         mode: z.enum(['merge', 'replace']),
         delete: z.array(path).max(MAX_ARTEFACT_FILES).optional(),
         expectedRevision: z.int().nonnegative().optional().describe('Use 0 to require a new slug'),
-        message: z.string().max(1_000).optional(),
-        notes: notesInput.optional(),
+        message: revisionContent.message,
+        notes: revisionContent.notes,
       }),
       (input) => commit('publish', input.slug, ({ actor }, id) => publish(runtime, actor, input, ctx, id)),
       false,
-      (args) => {
-        if (typeof args === 'object' && args !== null) checkPublishArrayLengths(args)
-      },
+      checkContent,
     ),
     tool(
       'create_uploads',
       'Prepare binary or large files for a publish. PUT each file to its single-use URL with exact Content-Length. Skip PUT only when alreadyStored is true: Forge found the hash in a live artefact you can read. Use the uploadId and path in publish. Never share upload URLs.',
-      z.strictObject({
-        slug: slug.max(64),
-        files: z.array(uploadRequest).min(1).max(config.maxBlobWritesPerCall),
-      }),
+      z.strictObject(uploadBatch(config.maxBlobWritesPerCall)),
       (input) =>
         run('create_uploads', ({ actor }) => {
           // Standalone capabilities also carry the local member's generation.
@@ -98,9 +111,7 @@ export function revisionTools(runtime: Runtime, caller: McpCaller, ctx: Executio
           return createUploads(runtime, issuer, input)
         }),
       false,
-      (args) => {
-        if (typeof args === 'object' && args !== null) checkUploadCount(args, config.maxBlobWritesPerCall)
-      },
+      checkBatch(config.maxBlobWritesPerCall),
     ),
     tool(
       'edit_file',

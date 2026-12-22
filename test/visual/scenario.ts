@@ -7,6 +7,7 @@ import { apiAccess, forgeTools } from '../audience-fixtures'
 import { createGroup } from '../groups-helpers'
 import { admin, Browser, type Handle, listedId, manage, provider, read, runtime } from '../http'
 import { mockProvider } from '../oidc'
+import { contextualJourney } from './contextual-journey'
 import { delegatedJourney } from './delegated-journey'
 import { internal, publications } from './demo-content'
 import horizonsHtml from './horizons.html?raw'
@@ -31,8 +32,10 @@ export async function scenario() {
   const common = { FORGE_NAME: 'Forge', MAX_INLINE_BYTES: '500000' }
   const directoryToken = 'a'.repeat(32)
   const delegated = delegatedJourney((path, init) => transports.default(path, init))
+  const contextual = contextualJourney((path, init) => transports.default(path, init))
   const transports: Record<Mode, Handle> = {
     delegated: delegated.send,
+    contextual: contextual.send,
     // Restricted external sharing without a designated group, until the `sharing` sample names one.
     sharing: runtime({ ...common, EXTERNAL_SHARING: JSON.stringify({ restricted: true }) }),
     bindings: runtime({
@@ -95,6 +98,13 @@ export async function scenario() {
     if (sample === 'delegated-admin') return delegated.seed('global')
     if (sample === 'delegated-member') return delegated.seed('member')
     if (sample === 'delegated-outage') return delegated.seed('outage')
+    if (
+      sample === 'contextual' ||
+      sample === 'contextual-withdrawn' ||
+      sample === 'contextual-none' ||
+      sample === 'contextual-outage'
+    )
+      return contextual.seed(sample)
     if (sample === 'bindings') {
       mode = 'bindings'
       await createGroup(owner, 'manual-team', 'Manual team', 'internal')
