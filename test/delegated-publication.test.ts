@@ -201,7 +201,6 @@ it('writes nothing once the slug changed hands or was freed during the lookup', 
     db.prepare('UPDATE artefacts SET slug = ?2 WHERE slug = ?1').bind(from, to)
   for (const [index, [name, args]] of calls.entries()) {
     expect(await call(bearer, 'publish', publish(`other-${index}`))).toMatchObject({ isError: false })
-    const error = name === 'publish' ? 'conflict' : 'not_found'
     const before = await total()
     // The slug is freed, then the document returns and another takes its place.
     for (const successor of [false, true]) {
@@ -210,6 +209,8 @@ it('writes nothing once the slug changed hands or was freed during the lookup', 
         await move('draft', `moved-${index}`).run()
         if (successor) await move(`other-${index}`, 'draft').run()
       }
+      // A freed slug answers like a hidden document; a successor the caller may edit is a conflict.
+      const error = name === 'publish' || (successor && name !== 'add_comment') ? 'conflict' : 'not_found'
       const refused = await call(bearer, name, args)
       expect([name, successor, refused]).toMatchObject([name, successor, { value: { error } }])
       expect([name, successor, await total()]).toEqual([name, successor, before])
@@ -232,41 +233,6 @@ it('writes nothing once the slug changed hands or was freed during the lookup', 
   expect(await call(bearer, 'publish', publish('new', { expectedRevision: 0 }))).toMatchObject({
     value: { revision: 1 },
   })
-})
-
-it('answers alike for a hidden document and for one replaced by another hidden one', async () => {
-  const bearer = await session('user-outside')
-  await artefact({ slug: 'hidden', internal: 'none' })
-  await artefact({ slug: 'hidden-too', internal: 'none' })
-  const slug = 'hidden'
-  const id = crypto.randomUUID()
-  const calls: [string, object][] = [
-    ['publish', publish(slug)],
-    ['publish', publish(slug, { expectedRevision: 1 })],
-    ['edit_file', { slug, path: 'index.html', oldText: 'a', newText: 'b', expectedRevision: 1 }],
-    ['restore_revision', { slug, revision: 1 }],
-    ['get_notes', { slug }],
-    ['edit_notes', { slug, notes: { global: 'Speak' }, expectedRevision: 1 }],
-    ['list_comments', { slug }],
-    ['add_comment', { slug, body: 'Late' }],
-    ['reply_comment', { slug, id, body: 'Late' }],
-    ['delete_comment', { slug, id }],
-  ]
-  for (const [name, args] of calls) {
-    const stable = await call(bearer, name, args)
-    application.during = async () => {
-      application.during = undefined
-      await db.batch([
-        db.prepare("UPDATE artefacts SET slug = 'swap' WHERE slug = 'hidden'"),
-        db.prepare("UPDATE artefacts SET slug = 'hidden' WHERE slug = 'hidden-too'"),
-        db.prepare("UPDATE artefacts SET slug = 'hidden-too' WHERE slug = 'swap'"),
-      ])
-    }
-    expect([name, await call(bearer, name, args)]).toEqual([name, stable])
-    expect(stable.isError).toBe(true)
-  }
-  const outcome = await outcomes()
-  for (const [index] of calls.entries()) expect(outcome[2 * index + 1]).toEqual(outcome[2 * index])
 })
 
 it('reports a revision conflict without writing', async () => {

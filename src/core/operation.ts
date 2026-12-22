@@ -1,6 +1,7 @@
 import type { Runtime } from '../config'
 import { type Actor, projectDelegatedActor } from './actor-projection'
 import { ArtefactError, HiddenArtefactError } from './artefact-error'
+import { arrivalId } from './artefact-head'
 import { type AuthenticatedCredential, auditAttribution, bindIdentity } from './delegated-identity'
 import { type Member, randomSecret } from './index'
 import { McpCredentialRevoked, unguarded } from './mcp-authority'
@@ -64,6 +65,19 @@ function record(
       VALUES (?1, ?2, NULL, ?3, NULL, ?4)`)
     .bind(crypto.randomUUID(), at, lookupAuditAction, JSON.stringify(detail))
     .run()
+}
+
+// `runOperation` for a call that names its document by slug alone. `run` also receives the ID the slug
+// named on arrival, before the lookup: the core decides with it, next to the caller's rights.
+export async function runDocumentOperation<T>(
+  runtime: Runtime,
+  operation: string,
+  caller: OperationCaller,
+  slug: string,
+  run: (context: OperationContext, expectedId: string) => Promise<T>,
+): Promise<T> {
+  const expectedId = await arrivalId(runtime.env.DB, slug)
+  return runOperation(runtime, operation, caller, (context) => run(context, expectedId))
 }
 
 // The lifetime of one protected operation: a Manage request or catalogue page, or one MCP tool call.

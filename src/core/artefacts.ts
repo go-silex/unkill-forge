@@ -2,7 +2,7 @@ import type { Runtime } from '../config'
 import { MAX_ARTEFACT_FILES } from '../settings'
 import { type Actor, actorFacts, isDelegated } from './actor-projection'
 import { activeInternalSql, requireArtefactAccess, requireMember } from './artefact-access'
-import { ArtefactError } from './artefact-error'
+import { ArtefactError, HiddenArtefactError } from './artefact-error'
 import { type Audience, checkGrantWrite, prepareAudience } from './artefact-grants'
 import {
   type ArtefactHead,
@@ -18,6 +18,7 @@ import {
   head,
   liveAdminSql,
   liveHead,
+  noDocument,
   normaliseTags,
   tooLarge,
 } from './artefact-head'
@@ -155,7 +156,7 @@ export async function publish(
   actor: Actor,
   input: Publish,
   ctx?: ExecutionContext,
-  expectedArtefactId?: string,
+  expectedId?: string,
 ) {
   requireMember(actor)
   const {
@@ -168,7 +169,7 @@ export async function publish(
   const audience = input.audience === undefined ? undefined : prepareAudience(input.audience)
   let artefact = await head(db, input.slug, actor)
   const minimum = audience === undefined ? 'editor' : 'manager'
-  checkPublishAccess(actor, artefact, minimum, expectedArtefactId)
+  checkPublishAccess(actor, artefact, minimum, expectedId)
   if (
     !artefact &&
     (await db
@@ -294,7 +295,7 @@ export async function publish(
       }
       if (!revisionCommitConflict(error)) throw error
       const latest = await head(db, input.slug, actor)
-      checkPublishAccess(actor, latest, minimum, expectedArtefactId)
+      checkPublishAccess(actor, latest, minimum, expectedId)
       if (
         !artefact ||
         input.expectedRevision !== undefined ||
@@ -314,9 +315,9 @@ function checkPublishAccess(
   minimum: 'editor' | 'manager',
   expectedId?: string,
 ) {
-  if (expectedId !== undefined && (!artefact || artefact.deletedAt !== null))
-    throw new ArtefactError('not_found', 'Artefact not found')
   if (!artefact) {
+    // A slug freed since the request arrived answers like one a hidden document holds.
+    if (expectedId !== undefined && expectedId !== noDocument) throw new HiddenArtefactError()
     requireMember(actor, 'internal')
     return
   }
@@ -327,7 +328,7 @@ function checkPublishAccess(
       })
     throw new ArtefactError('conflict', 'The slug is unavailable')
   }
-  requireArtefactAccess(artefact.rank, minimum, expectedId === undefined)
+  requireArtefactAccess(artefact.rank, minimum, true)
   checkArtefactId(artefact, expectedId)
 }
 export async function editNotes(
@@ -335,9 +336,10 @@ export async function editNotes(
   actor: Actor,
   input: { slug: string; notes: RevisionNotesInput | null; expectedRevision: number; message?: string },
   ctx?: ExecutionContext,
+  expectedId?: string,
 ) {
   const db = runtime.env.DB
-  const artefact = await liveHead(db, actor, input.slug, 'editor')
+  const artefact = await liveHead(db, actor, input.slug, 'editor', expectedId)
   if (!Number.isSafeInteger(input.expectedRevision) || input.expectedRevision < 1)
     throw new ArtefactError('invalid_input', 'expectedRevision must be a positive integer')
   checkRevision(input.expectedRevision, artefact.revision)
@@ -378,10 +380,11 @@ export async function editFile(
     replaceAll?: boolean
   },
   ctx?: ExecutionContext,
+  expectedId?: string,
 ) {
   checkPath(input.path)
   const { DB: db, BLOBS: blobs } = runtime.env
-  const artefact = await liveHead(db, actor, input.slug, 'editor')
+  const artefact = await liveHead(db, actor, input.slug, 'editor', expectedId)
   checkRevision(input.expectedRevision, artefact.revision)
   if (!input.oldText.isWellFormed() || !input.newText.isWellFormed()) {
     throw new ArtefactError('invalid_input', 'oldText and newText must not contain lone surrogates')

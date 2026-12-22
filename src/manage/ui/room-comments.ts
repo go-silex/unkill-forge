@@ -20,8 +20,8 @@ import {
   setCommentStatus,
 } from '../../core/comment-writes'
 import { listComments, missingCommentPaths } from '../../core/comments'
-import { documentRuntime, sessionRuntime } from '../../core/mcp-authority'
-import { AuthorityUnavailable, runOperation } from '../../core/operation'
+import { sessionRuntime } from '../../core/mcp-authority'
+import { AuthorityUnavailable, runDocumentOperation } from '../../core/operation'
 import { formBodyLimit, readBoundedBody } from '../../http'
 import { roomPath } from '../../reading-room/paths'
 import { authenticateBrowser } from '../login'
@@ -66,9 +66,14 @@ function listInput(url: URL, slug: string) {
   return parsed.success ? parsed.data : null
 }
 
-async function list(db: D1Database, actor: Actor, input: z.output<typeof listCommentsInput>) {
-  const artefact = await liveHead(db, actor, input.slug, 'reader')
-  const page = await listComments(db, actor, input)
+async function list(
+  db: D1Database,
+  actor: Actor,
+  input: z.output<typeof listCommentsInput>,
+  expectedId: string,
+) {
+  const page = await listComments(db, actor, input, expectedId)
+  const artefact = await liveHead(db, actor, input.slug, 'reader', expectedId)
   const affiliation = isDelegated(actor) ? actor.delegated.affiliation : actor.affiliation
   return Response.json({
     ...page,
@@ -95,20 +100,20 @@ async function readAction(request: Request): Promise<RoomAction | Response> {
   return parsed.data
 }
 
-async function commit(db: D1Database, actor: Actor, slug: string, input: RoomAction) {
+function write(db: D1Database, actor: Actor, slug: string, input: RoomAction, expectedId: string) {
   switch (input.action) {
-    case 'add':
-      return Response.json(
-        await addComment(db, actor, { slug, body: input.body, target: input.target, scope: input.scope }),
-      )
+    case 'add': {
+      const { body, target, scope } = input
+      return addComment(db, actor, { slug, body, target, scope }, expectedId)
+    }
     case 'reply':
-      return Response.json(await replyComment(db, actor, { slug, id: input.id, body: input.body }))
+      return replyComment(db, actor, { slug, id: input.id, body: input.body }, expectedId)
     case 'edit':
-      return Response.json(await editComment(db, actor, { slug, id: input.id, body: input.body }))
+      return editComment(db, actor, { slug, id: input.id, body: input.body }, expectedId)
     case 'status':
-      return Response.json(await setCommentStatus(db, actor, { slug, id: input.id, status: input.status }))
+      return setCommentStatus(db, actor, { slug, id: input.id, status: input.status }, expectedId)
     case 'delete':
-      return Response.json(await deleteComment(db, actor, { slug, id: input.id }))
+      return deleteComment(db, actor, { slug, id: input.id }, expectedId)
   }
 }
 
@@ -122,26 +127,33 @@ roomComments.on(['GET', 'POST'], '/view/:slug/comments', async (c) => {
   if (session instanceof Response) return session
   const { member } = session
   if (c.env.config.authority.mode !== 'delegated' && member.status !== 'active') return failure('not_found')
-  // The room shows one document: neither its comments nor its writes follow the slug to another.
-  const runtime = sessionRuntime(await documentRuntime(c.env, slug), session)
+  const runtime = sessionRuntime(c.env, session)
   const db = runtime.env.DB
   if (c.req.method === 'POST') {
     const action = await readAction(c.req.raw)
     if (action instanceof Response) return action
-    return operate(runtime, session, (actor) => commit(db, actor, slug, action))
+    return operate(runtime, session, slug, async (actor, id) =>
+      Response.json(await write(db, actor, slug, action, id)),
+    )
   }
   const input = listInput(url, slug)
   if (!input) return failure('invalid_input')
-  return operate(runtime, session, (actor) => list(db, actor, input))
+  return operate(runtime, session, slug, (actor, id) => list(db, actor, input, id))
 })
 
-async function operate(runtime: Runtime, session: BrowserSession, run: (actor: Actor) => Promise<Response>) {
+async function operate(
+  runtime: Runtime,
+  session: BrowserSession,
+  slug: string,
+  run: (actor: Actor, expectedId: string) => Promise<Response>,
+) {
   try {
-    return await runOperation(
+    return await runDocumentOperation(
       runtime,
       'room.comments',
       { credential: { type: 'session', session }, member: session.member },
-      ({ actor }) => run(actor),
+      slug,
+      ({ actor }, id) => run(actor, id),
     )
   } catch (error) {
     if (error instanceof AuthorityUnavailable) {

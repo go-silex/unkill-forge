@@ -42,11 +42,13 @@ personal tokens and grants up to the commit. The expiry of an access token, or i
 known only at that check.
 
 Comment, notes, publication, edit and restoration operations, in the reading room as over MCP, apply
-only to the document their slug named when the request arrived, or to its absence. If the slug was
-freed or taken by another document meanwhile, they read and write nothing (`documentRuntime`). The
-refusal is the one a hidden document gives: `conflict` for a publication, `not_found` otherwise. Only
-a first revision may fill a slug that named nothing on arrival, and it never adds to a document that
-appeared since.
+only to the document their slug named when the request arrived, or to its absence. `runOperation`
+checks the caller only; `runDocumentOperation` hands the ID read on arrival to the core, which decides
+with it wherever it resolves the slug, next to the caller's rights, as the settings operations do. If
+the slug was freed or taken by another document meanwhile, they read and write nothing. A caller who
+cannot see the document gets the same answer whether or not it moved; one who may edit its successor
+gets a `conflict` for a revision. Only a first revision may fill a slug that named nothing on arrival,
+and it never adds to a document that appeared since.
 
 Standalone, `runOperation` runs as the authenticated local member: it makes no lookup and records
 no lookup entry.

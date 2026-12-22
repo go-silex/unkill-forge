@@ -1,9 +1,9 @@
 import { z } from 'zod'
 import type { Runtime } from '../../config'
 import { editNotes } from '../../core/artefacts'
-import { documentRuntime } from '../../core/mcp-authority'
-import { type OperationCaller, runOperation } from '../../core/operation'
+import type { OperationCaller } from '../../core/operation'
 import { getNotes } from '../../core/revision-notes'
+import { documentOperation } from './settings'
 import { tool } from './tool'
 
 export const notesInput = z
@@ -21,15 +21,13 @@ export const notesInput = z
 // Each call is one operation: its actor decides the read or the revision commit.
 export function notesTools(runtime: Runtime, caller: OperationCaller, ctx: ExecutionContext) {
   const slug = z.string().max(64)
+  const run = documentOperation(runtime, caller)
   return [
     tool(
       'get_notes',
       'Read speaker notes and their head revision. Only internal members who can read the artefact may see its notes.',
       z.strictObject({ slug }),
-      async ({ slug }) => {
-        const on = await documentRuntime(runtime, slug)
-        return runOperation(on, 'mcp.get_notes', caller, ({ actor }) => getNotes(on, actor, slug))
-      },
+      ({ slug }) => run('get_notes', slug, ({ actor }, id) => getNotes(runtime, actor, slug, undefined, id)),
       true,
     ),
     tool(
@@ -41,10 +39,7 @@ export function notesTools(runtime: Runtime, caller: OperationCaller, ctx: Execu
         expectedRevision: z.int().positive(),
         message: z.string().max(1_000).optional(),
       }),
-      async (input) => {
-        const on = await documentRuntime(runtime, input.slug)
-        return runOperation(on, 'mcp.edit_notes', caller, ({ actor }) => editNotes(on, actor, input, ctx))
-      },
+      (input) => run('edit_notes', input.slug, ({ actor }, id) => editNotes(runtime, actor, input, ctx, id)),
     ),
   ]
 }

@@ -13,9 +13,8 @@ import {
 import {
   bindCommentActor,
   type CommentRow,
-  commentAuthorJoins,
   commentCapacitySql,
-  commentColumns,
+  commentProjection,
   commentReadableSql,
   commentRefusal,
   commentView,
@@ -31,8 +30,6 @@ const rate =
   now +
   ') < 30'
 
-export const commentNotFound = 'Comment or artefact not found'
-
 type Diagnostic = {
   affiliation: 'internal' | 'external'
   rank: number
@@ -42,10 +39,6 @@ type Diagnostic = {
   full: number
 }
 type Operation = 'create' | 'reply' | 'edit' | 'status' | 'delete'
-
-function factsSlot(actor: Actor, slot: string) {
-  return isDelegated(actor) ? slot : undefined
-}
 
 function audit(db: D1Database, memberId: string, id: string, operation: Operation) {
   const action = operation === 'reply' ? 'create' : operation
@@ -70,10 +63,11 @@ function diagnosis(
   id: string | null,
   posting: boolean,
   gate: boolean,
+  expectedId: string | undefined,
 ) {
   return bindCommentActor(
     db.prepare(
-      commentReadableSql(factsSlot(actor, '?5')) +
+      commentReadableSql(actor, 5) +
         `SELECT a.affiliation, a.rank, c.id AS commentId, c.parent_id AS parentId,
     c.author_id AS authorId, CASE WHEN ?4 THEN NOT ` +
         commentCapacitySql +
@@ -84,25 +78,13 @@ function diagnosis(
     ),
     actor,
     [slug, id, posting ? 1 : 0],
+    expectedId,
   )
-}
-
-function projection(db: D1Database, id: string) {
-  // Only the audited mutation can open this projection, in the same transaction.
-  return db
-    .prepare(
-      'SELECT ' +
-        commentColumns +
-        ' FROM comments c ' +
-        commentAuthorJoins +
-        ' WHERE c.id = ? AND c.deleted_at IS NULL AND changes() = 1',
-    )
-    .bind(id)
 }
 
 function failed(operation: Operation, row: Diagnostic | undefined, memberId: string, scope?: string): never {
   if (!row || (operation !== 'create' && !row.commentId)) {
-    throw new ArtefactError('not_found', commentNotFound)
+    throw new ArtefactError('not_found', 'Comment or artefact not found')
   }
   if (operation === 'create' && row.affiliation === 'external' && scope === 'internal') {
     throw new ArtefactError('forbidden', 'Internal comments require internal membership')
@@ -121,7 +103,7 @@ function failed(operation: Operation, row: Diagnostic | undefined, memberId: str
     if (row.full) throw new ArtefactError('too_large', 'The comment limit has been reached')
     throw new CommentRateLimitError()
   }
-  throw new ArtefactError('not_found', commentNotFound)
+  throw new ArtefactError('not_found', 'Comment or artefact not found')
 }
 
 function rolledBack(error: unknown) {
@@ -136,16 +118,18 @@ async function execute(
   targetId: string | null,
   operation: Operation,
   mutation: D1PreparedStatement,
+  expectedId: string | undefined,
   scope?: string,
 ) {
   const projected = isDelegated(actor) ? actor : null
   const posting = operation === 'create' || operation === 'reply'
+  const diagnose = (gate: boolean) => diagnosis(db, actor, slug, targetId, posting, gate, expectedId)
   const statements = [
     ...(projected ? [projected.delegated.ensure] : []),
     mutation,
     audit(db, actor.id, id, operation),
-    ...(projected ? [] : [diagnosis(db, actor, slug, targetId, posting, true)]),
-    projection(db, id),
+    ...(projected ? [] : [diagnose(true)]),
+    commentProjection(db, id),
     ...(projected ? [commentRefusal(db)] : []),
   ]
   let results: D1Result<unknown>[]
@@ -153,7 +137,7 @@ async function execute(
     results = await db.batch(statements)
   } catch (error) {
     if (!projected || !rolledBack(error)) throw error
-    const explained = await diagnosis(db, actor, slug, targetId, posting, false).all<Diagnostic>()
+    const explained = await diagnose(false).all<Diagnostic>()
     failed(operation, explained.results[0], actor.id, scope)
   }
   const changed = results[projected ? 1 : 0]
@@ -163,14 +147,20 @@ async function execute(
   return results[3].results[0] as CommentRow
 }
 
-export async function addComment(db: D1Database, actor: Actor, input: z.output<typeof addCommentInput>) {
+// Each write takes the ID its slug named on arrival: another document reads as absent.
+export async function addComment(
+  db: D1Database,
+  actor: Actor,
+  input: z.output<typeof addCommentInput>,
+  expectedId?: string,
+) {
   checkSlug(input.slug)
   const body = checkCommentBody(input.body)
   const target = encodeCommentTarget(input.target)
   const id = crypto.randomUUID()
   const mutation = bindCommentActor(
     db.prepare(
-      commentReadableSql(factsSlot(actor, '?7')) +
+      commentReadableSql(actor, 7) +
         `INSERT INTO comments
     (id, artefact_id, revision, author_id, parent_id, scope, target_json, body, status, created_at)
     SELECT ?3, a.id, a.revision, ?1, NULL,
@@ -185,17 +175,25 @@ export async function addComment(db: D1Database, actor: Actor, input: z.output<t
     ),
     actor,
     [input.slug, id, body, target, input.scope ?? null],
+    expectedId,
   )
-  return commentView(await execute(db, actor, input.slug, id, null, 'create', mutation, input.scope))
+  return commentView(
+    await execute(db, actor, input.slug, id, null, 'create', mutation, expectedId, input.scope),
+  )
 }
 
-export async function replyComment(db: D1Database, actor: Actor, input: z.output<typeof replyCommentInput>) {
+export async function replyComment(
+  db: D1Database,
+  actor: Actor,
+  input: z.output<typeof replyCommentInput>,
+  expectedId?: string,
+) {
   checkSlug(input.slug)
   const body = checkCommentBody(input.body)
   const id = crypto.randomUUID()
   const mutation = bindCommentActor(
     db.prepare(
-      commentReadableSql(factsSlot(actor, '?6')) +
+      commentReadableSql(actor, 6) +
         `INSERT INTO comments
     (id, artefact_id, revision, author_id, parent_id, scope, target_json, body, status, created_at)
     SELECT ?4, a.id, a.revision, ?1, COALESCE(c.parent_id, c.id), c.scope, NULL, ?5, NULL, ` +
@@ -211,16 +209,22 @@ export async function replyComment(db: D1Database, actor: Actor, input: z.output
     ),
     actor,
     [input.slug, input.id, id, body],
+    expectedId,
   )
-  return commentView(await execute(db, actor, input.slug, id, input.id, 'reply', mutation))
+  return commentView(await execute(db, actor, input.slug, id, input.id, 'reply', mutation, expectedId))
 }
 
-export async function editComment(db: D1Database, actor: Actor, input: z.output<typeof replyCommentInput>) {
+export async function editComment(
+  db: D1Database,
+  actor: Actor,
+  input: z.output<typeof replyCommentInput>,
+  expectedId?: string,
+) {
   checkSlug(input.slug)
   const body = checkCommentBody(input.body)
   const mutation = bindCommentActor(
     db.prepare(
-      commentReadableSql(factsSlot(actor, '?5')) +
+      commentReadableSql(actor, 5) +
         'UPDATE comments AS c SET body = ?4, edited_at = ' +
         now +
         `
@@ -231,19 +235,21 @@ export async function editComment(db: D1Database, actor: Actor, input: z.output<
     ),
     actor,
     [input.slug, input.id, body],
+    expectedId,
   )
-  return commentView(await execute(db, actor, input.slug, input.id, input.id, 'edit', mutation))
+  return commentView(await execute(db, actor, input.slug, input.id, input.id, 'edit', mutation, expectedId))
 }
 
 export async function setCommentStatus(
   db: D1Database,
   actor: Actor,
   input: z.output<typeof setCommentStatusInput>,
+  expectedId?: string,
 ) {
   checkSlug(input.slug)
   const mutation = bindCommentActor(
     db.prepare(
-      commentReadableSql(factsSlot(actor, '?5')) +
+      commentReadableSql(actor, 5) +
         `UPDATE comments AS c SET status = ?4,
       resolved_by = CASE WHEN ?4 = 'resolved' THEN ?1 ELSE NULL END,
       resolved_at = CASE WHEN ?4 = 'resolved' THEN ` +
@@ -257,19 +263,21 @@ export async function setCommentStatus(
     ),
     actor,
     [input.slug, input.id, input.status],
+    expectedId,
   )
-  return commentView(await execute(db, actor, input.slug, input.id, input.id, 'status', mutation))
+  return commentView(await execute(db, actor, input.slug, input.id, input.id, 'status', mutation, expectedId))
 }
 
 export async function deleteComment(
   db: D1Database,
   actor: Actor,
   input: z.output<typeof deleteCommentInput>,
+  expectedId?: string,
 ) {
   checkSlug(input.slug)
   const mutation = bindCommentActor(
     db.prepare(
-      commentReadableSql(factsSlot(actor, '?4')) +
+      commentReadableSql(actor, 4) +
         'UPDATE comments AS c SET body = NULL, deleted_at = ' +
         now +
         `, deleted_by = ?1
@@ -281,7 +289,8 @@ export async function deleteComment(
     ),
     actor,
     [input.slug, input.id],
+    expectedId,
   )
-  await execute(db, actor, input.slug, input.id, input.id, 'delete', mutation)
+  await execute(db, actor, input.slug, input.id, input.id, 'delete', mutation, expectedId)
   return {}
 }

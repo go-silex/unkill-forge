@@ -13,6 +13,7 @@ import {
   groupQueries,
   lookups,
   mcp,
+  racing,
   runtime,
   setupDelegatedOperations,
   shortOrigin,
@@ -75,27 +76,6 @@ function duringLookup(change: () => Promise<unknown>) {
     application.during = undefined
     await change()
   }
-}
-
-// Runs `change` right before the operation's write batch reaches the database.
-function racing(change: () => Promise<unknown>): Runtime {
-  let raced = false
-  const DB = new Proxy(db, {
-    get(inner, property) {
-      if (property !== 'batch') {
-        const value = Reflect.get(inner, property)
-        return typeof value === 'function' ? value.bind(inner) : value
-      }
-      return async (statements: D1PreparedStatement[]) => {
-        if (!raced) {
-          raced = true
-          await change()
-        }
-        return inner.batch(statements)
-      }
-    },
-  })
-  return { ...runtime, env: { ...runtime.env, DB } }
 }
 
 // Projected without its reference: a refused write must not create it either.
