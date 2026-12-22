@@ -165,6 +165,14 @@ async function serveDecided(
   return served
 }
 
+// An alias is a redirect to its document's address, sent only to a reader allowed there: until that
+// decision, only the address asked for shapes the answer, so an alias says no more than a missing slug.
+// It is no decision for the address it leads to.
+function followAlias(runtime: Runtime, session: BrowserSession, id: string, alias: string, to: string) {
+  const document = { slug: alias.split('/')[2], id }
+  return decideRead(runtime, session, 'read.open', document, async () => readRedirect(to))
+}
+
 // Answers at the address of an opening, or null for any other request.
 export async function pinnedRead(request: Request, url: URL, runtime: Runtime) {
   const at = pinned(url.pathname)
@@ -183,40 +191,35 @@ export async function pinnedRead(request: Request, url: URL, runtime: Runtime) {
   const openings = session ? await openingsAt(config, session, at.address, openingValues(request)) : []
   const id = document?.id ?? (await arrivalId(env.DB, slug))
   const wanted = { slug, path, pathname: at.pathname, id }
+  const alias = document && 'location' in document ? document.location : null
   try {
     if (kind === 'navigation') {
       // A used or old address is a reload, history, or a copy: it starts over at a new one.
       const age = Date.now() - at.openedAt
       if (!session || openings.length > 0 || age < 0 || age > arrivalMs || isPublic) return startOver
-    }
-    if (document && 'location' in document) {
-      // The old slug of a renamed document: its resources stay in the opening, a load moves on.
-      const moved = artefactPath(document.location)
-      if (moved?.path === undefined) return notFound(config, head)
-      Object.assign(wanted, { slug: moved.slug, path: moved.path, pathname: document.location })
-      if (session && kind === 'navigation')
-        return await decideRead(runtime, session, 'read.open', wanted, async () =>
-          readRedirect(document.location + url.search),
-        )
-    }
-    if (session && kind === 'navigation')
+      if (alias) return await followAlias(runtime, session, id, alias, alias + url.search)
       return await loadDocument(request, url, runtime, session, at, wanted)
+    }
+    // A resource stays under this address, where the opening's cookie answers.
+    const moved = alias && `/${at.address}${alias.slice(2)}${url.search}`
     const bound = await boundRevision(runtime, openings, id)
     if (bound === 'ambiguous') return refused(409)
-    if (bound) return await serveOpened(request, url, runtime, bound, wanted.path)
+    if (bound) return moved ? readRedirect(moved) : await serveOpened(request, url, runtime, bound, path)
     // Only the document opened here has a page that may show an earlier revision.
     const own = at.slug === slug || (await documentAt(runtime, `/a/${at.slug}/`))?.id === id
     // A public file needs no actor, so neither an ended session nor an outage withholds it.
     if (isPublic) return !own || (await headSettled(env.DB, id, at.openedAt)) ? startOver : refused(409)
     if (!session) return refused(401)
+    if (alias && moved) return await followAlias(runtime, session, id, alias, moved)
     return await serveDecided(request, url, runtime, session, wanted, own ? at.openedAt : null)
   } catch (error) {
     return openingRefusal(runtime, error, head)
   }
 }
 
-// A canonical address that is not public. `id` is null when it names nothing: a signed-in reader then
-// gets the answers of a document they may not read, and anyone else the ordinary 404.
+// A canonical address that is not public; `pathname` differs from it for an alias. `id` is null when it
+// names nothing: a signed-in reader then gets the answers of a document they may not read, and anyone
+// else the ordinary 404.
 export async function openProtected(
   request: Request,
   url: URL,
@@ -231,7 +234,7 @@ export async function openProtected(
   const kind = requestKind(request)
   // The address is new and decides nothing; the load it leads to does.
   if (kind === 'navigation') return readRedirect(pin(url.pathname) + url.search)
-  const target = artefactPath(pathname)
+  const target = artefactPath(url.pathname)
   if (target?.path === undefined) return notFound(runtime.config, head)
   const { slug, path } = target
   const from = referrerPath(request, url)
@@ -240,11 +243,13 @@ export async function openProtected(
   // there, so every document, readable, refused or missing, takes the same way.
   if (kind === 'resource' && opened)
     return readRedirect(`/${opened.address}${url.pathname.slice(2)}${url.search}`)
-  const wanted = { slug, path, pathname, id: id ?? (await arrivalId(runtime.env.DB, slug)) }
   // Another document's page mixes nothing. An unknown page may be any opening still alive.
   const asking = from === null ? null : await documentAt(runtime, opened?.pathname ?? from)
   const since = asking && asking.id !== id ? null : Date.now() - openingMs
   try {
+    if (id !== null && pathname !== url.pathname)
+      return await followAlias(runtime, session, id, pathname, pathname + url.search)
+    const wanted = { slug, path, pathname, id: id ?? (await arrivalId(runtime.env.DB, slug)) }
     return await serveDecided(request, url, runtime, session, wanted, since)
   } catch (error) {
     return openingRefusal(runtime, error, head)

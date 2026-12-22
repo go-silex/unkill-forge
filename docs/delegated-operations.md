@@ -291,6 +291,9 @@ signed, `HttpOnly` cookie limited to that address. Forge stores nothing for an o
 - **Resources** of an opening come from R without a lookup until it ends, even after a withdrawal
   ([`openings.ts`](../src/core/openings.ts)). An absolute URL, or an alias of the same document, is
   redirected to the address of the page or stylesheet that asks, where the cookie answers.
+- **An alias** is a redirect to its destination ([spec §7](spec.md#7-read-host)), sent only with a live opening or
+  after a decision, so that relative URLs resolve from the destination. Until then, only the address
+  asked for shapes the answer. That decision does not stand for the destination, which makes its own.
 - **Accepted risk.** Pages of the read origin share its cookies and can choose their referrer, so the
   server cannot tell which one asks. For at most 300 seconds, any page of the same read session, a
   hostile one included, can read every file of that document at R, even one never loaded, although

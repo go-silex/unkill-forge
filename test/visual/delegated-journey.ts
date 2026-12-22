@@ -19,6 +19,7 @@ function openingFiles(revision: number) {
       content: `<!doctype html><html lang="en"><title>Field guide</title>
 <link rel="stylesheet" href="relative.css"><link rel="stylesheet" href="${root}/absolute.css">
 <link rel="stylesheet" href="${root}/unbound.css" referrerpolicy="no-referrer">
+<link rel="stylesheet" href="/a/old-guide/published/theme.css">
 <section class="slide active" id="one"><h1>Field guide r${revision}</h1><a href="page.html">Second page</a>
 <iframe src="framed.html" title="Framed page"></iframe></section>
 <script type="module">import { value } from './module.js'; document.body.dataset.module = value</script>
@@ -28,6 +29,8 @@ function openingFiles(revision: number) {
     { path: 'imported.css', content: rule('imported') },
     { path: 'absolute.css', content: rule('absolute') },
     { path: 'unbound.css', content: rule('unbound') },
+    { path: 'docs/theme.css', content: `@import url('../tokens.css');${rule('aliased')}` },
+    { path: 'tokens.css', content: rule('tokens') },
     { path: 'module.js', content: `export const value = 'r${revision}'` },
     { path: 'late.txt', content: `r${revision}` },
     { path: 'framed.html', content: `<!doctype html><p>framed r${revision}</p>` },
@@ -144,6 +147,13 @@ export function delegatedJourney(assets: Handle) {
     if (!id) throw new Error('Expected the published document')
     // The group is the reader's only access, so withdrawing it withdraws the document.
     await db.prepare(`UPDATE artefacts SET internal_access = 'none' WHERE id = ?`).bind(id).run()
+    await db
+      .prepare(
+        `INSERT INTO redirects (from_prefix, source_slug, target_artefact_id, target_path, created_at, created_by)
+        VALUES ('/a/old-guide/published/', 'old-guide', ?, 'docs/', 1, 'founder')`,
+      )
+      .bind(id)
+      .run()
     await grantReference(id, 'grp-7c41', 'manager')
     application.answer = confirm({ groups: ['grp-7c41'] })
     cookie = (await signedIn('reader-one', 'user-1001')).cookie

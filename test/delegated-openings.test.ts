@@ -63,6 +63,7 @@ async function release(slug: string, revision: number) {
       { path: 'page/index.html', content: `<p>page ${text}</p>` },
       { path: 'style.css', content: text },
       { path: 'lazy.css', content: text },
+      { path: 'docs/main.css', content: `main ${text}` },
     ],
   })
   // The database stamps a revision with its own clock; these tests drive the time themselves.
@@ -86,6 +87,16 @@ async function document(slug: string, visibility = 'private') {
   await release(slug, 2)
   return id
 }
+
+// An administrator's redirect, here into a folder of the document.
+const alias = (from: string, id: string, path = 'docs/') =>
+  db
+    .prepare(
+      `INSERT INTO redirects (from_prefix, source_slug, target_artefact_id, target_path, created_at, created_by)
+      VALUES (?, ?, ?, ?, 1, 'founder')`,
+    )
+    .bind(from, from.split('/')[2], id, path)
+    .run()
 
 const frame = { ...navigation, 'Sec-Fetch-Dest': 'iframe', 'Sec-Fetch-Site': 'same-origin' }
 const resource = (referer?: string, dest = 'style') => ({
@@ -248,6 +259,50 @@ describe('a protected opening', () => {
     expect(lookups()).toHaveLength(before + 7)
   })
 
+  it('follows an alias to its destination, where relative URLs resolve', async () => {
+    const id = await document('doc')
+    await alias('/a/legacy/published/', id)
+    const other = await document('other')
+    await alias('/a/elsewhere/', other)
+    const { browser } = await reader('/a/doc/')
+    const page = await load(browser, '/a/doc/')
+    const [, pin] = new URL(page.url).pathname.split('/')
+    await release('doc', 3)
+    const imported = async () => {
+      const sheet = await load(browser, '/a/legacy/published/main.css?v=1', resource(page.url))
+      expect(sheet).toMatchObject({
+        status: 200,
+        text: 'main r2',
+        url: `${read}/${pin}/doc/docs/main.css?v=1`,
+      })
+      return load(browser, css(sheet, '../style.css'), resource(sheet.url))
+    }
+    expect((await imported()).text).toBe('r2')
+    application.answer = confirm()
+    expect((await imported()).text).toBe('r2')
+    expect(lookups()).toHaveLength(1)
+    // The redirect is no renewal: at 300 seconds the alias is refused before it says where it leads.
+    vi.setSystemTime(start + openingMs)
+    expect(await load(browser, '/a/legacy/published/main.css', resource(page.url))).toMatchObject({
+      status: 404,
+      url: `${read}/${pin}/legacy/published/main.css`,
+    })
+
+    // Outside an opening, the alias and its destination each decide.
+    application.answer = confirm({ groups: ['grp-7'] })
+    for (const [headers, url] of [
+      [resource(page.url), `${read}/${pin}/other/docs/main.css`],
+      [resource(`${read}/a/other/`), `${read}/a/other/docs/main.css`],
+    ] as const) {
+      const before = lookups().length
+      const sheet = await load(browser, '/a/elsewhere/main.css', headers)
+      expect(sheet).toMatchObject({ status: headers.Referer === page.url ? 200 : 409, url })
+      expect(lookups()).toHaveLength(before + 2)
+    }
+    const opened = await load(browser, '/a/elsewhere/')
+    expect(opened.url).toMatch(/\/a~[^/]+\.other\/other\/docs\/$/)
+  })
+
   it('leaves a public neighbour to its address, whatever became of the opening', async () => {
     await document('doc')
     const { browser } = await reader('/a/doc/')
@@ -283,16 +338,23 @@ describe('a protected opening', () => {
     await document('doc')
     const secret = await document('secret')
     await renameArtefact(kept, await editor(), 'secret', 'renamed', secret)
+    await alias('/a/folder/', secret)
+    await alias('/a/deeper/one/', secret)
     await document('public', 'public')
     const { browser } = await reader('/a/doc/')
     const page = await load(browser, '/a/doc/')
     application.answer = confirm()
     // Every hop a script could count, for a document this reader may not see and for one that is not there.
-    const trace = async (url: string, slug: string, referer?: string) => {
+    const trace = async (
+      url: string,
+      slug: string,
+      referer?: string,
+      headers: HeadersInit = resource(referer),
+    ) => {
       const hops = []
       let address = new URL(url, read)
       for (;;) {
-        const response = await go(browser, address, resource(referer))
+        const response = await go(browser, address, headers)
         hops.push([response.status, address.pathname.replaceAll(slug, '<slug>')])
         const next = response.headers.get('location')
         if (response.status !== 302 || !next || hops.length > 5) return hops
@@ -318,10 +380,23 @@ describe('a protected opening', () => {
       ]) {
         const absent = await ask('missing')
         expect(absent.at(-1)?.[0]).toBe(status)
-        // The old slug of a renamed document says no more than the current one.
-        for (const slug of ['secret', 'renamed']) expect((await ask(slug)).length).toBe(absent.length)
-        expect(await ask('secret')).toEqual(absent)
+        // An alias, whatever its shape, says no more than the current slug.
+        for (const slug of ['secret', 'folder', 'deeper']) expect(await ask(slug)).toEqual(absent)
       }
+      // Valid as asked for, the second too long once an alias adds its folder.
+      for (const path of ['one/main.css', `one/${'x'.repeat(508)}`])
+        for (const at of ['/a', `/${pin}`, forged('renamed')])
+          for (const headers of [resource(page.url), navigation, { Accept: 'text/html' }]) {
+            // A navigation ends at a new random address: compare its shape.
+            const ask = async (slug: string) =>
+              (await trace(`${at}/${slug}/${path}`, slug, undefined, headers)).map(([code, to]) => [
+                code,
+                String(to).replace(/a~[^/]+/, 'a~'),
+              ])
+            const absent = await ask('missing')
+            expect(absent.at(-1)?.[0]).toBe(status)
+            for (const slug of ['folder', 'deeper']) expect(await ask(slug)).toEqual(absent)
+          }
     }
   })
 
