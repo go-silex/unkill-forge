@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import creation from '../docs/proposals/contextual-authority-v2/fixtures/creation.json'
+import { validateConfiguration } from '../src/config'
 import { actorQuery, type ContextFacts, confirmContextualActor } from '../src/core/actor-confirmation'
 import { projectContextualActor } from '../src/core/actor-projection'
 import {
@@ -14,10 +15,11 @@ import { type ContextBinding, type ContextRefusal, checkOwnedContext } from '../
 import type { BoundActor, DelegatedActor } from '../src/core/delegated-identity'
 import { type ContextualOperation, lookupAuditAction, runContextualOperation } from '../src/core/operation'
 import { receiveUpload } from '../src/core/upload-receive'
-import { db, delegated } from './actor-projection-helpers'
+import { createUploads } from '../src/core/uploads'
+import { db, delegated, localMember } from './actor-projection-helpers'
 import { callerFor, contextual, type Sent, instance as v2Instance } from './contextual-operation-harness'
 import { audits, racing, runtime, setupDelegatedOperations } from './delegated-operation-harness'
-import { setupStorage } from './http'
+import { configuredEnv, setupStorage } from './http'
 
 setupStorage()
 setupDelegatedOperations()
@@ -575,6 +577,170 @@ describe('a prepared choice', () => {
     expect(await reason(create(by, 'doc', { files: [ready.file, inline] }))).toMatch(/^not_found: /)
     expect(await state()).toEqual(before)
     expect(await stored()).toEqual(blobs)
+  })
+
+  // The core's bucket, running `change` before it stores its first inline file.
+  const whileStoring = (change: () => Promise<unknown>) => {
+    let done = false
+    const BLOBS = new Proxy(runtime.env.BLOBS, {
+      get(bucket, property) {
+        if (property === 'put')
+          return async (...args: Parameters<R2Bucket['put']>) => {
+            if (!done) await change()
+            done = true
+            return bucket.put(...args)
+          }
+        const value = Reflect.get(bucket, property)
+        return typeof value === 'function' ? value.bind(bucket) : value
+      },
+    })
+    return { ...runtime, env: { ...runtime.env, BLOBS } }
+  }
+  // The hour of every upload ends now: after any admission already made, before whatever follows.
+  const expire = async () => {
+    await scheduler.wait(5)
+    await db.prepare("UPDATE uploads SET expires_at = CAST(unixepoch('subsec') * 1000 AS INTEGER)").run()
+    await scheduler.wait(5)
+  }
+  const receipts = async () => (await db.prepare('SELECT * FROM uploads ORDER BY path').all()).results
+
+  it('stores nothing when one upload of several is unusable, and changes none', async () => {
+    const by = await human(A)
+    const files = [
+      (await prepared(by, 'doc')).file,
+      (await prepared(by, 'doc', undefined, 'late.html')).file,
+      { path: 'inline.html', content: '<p>one of several</p>' },
+    ]
+    await db.prepare("UPDATE uploads SET expires_at = 1 WHERE path = 'late.html'").run()
+    const [before, blobs] = [await state(), await stored()]
+    expect(await reason(create(by, 'doc', { files }))).toMatch(/^not_found: /)
+    expect(await state()).toEqual(before)
+    expect(await stored()).toEqual(blobs)
+  })
+
+  it('stores nothing when an upload expires while the groups are described', async () => {
+    const actor = { kind: 'human', subject: 'user-1' } as const
+    const facts = {
+      status: 'active',
+      affiliation: 'internal',
+      administration: { global: false, scopes: [] },
+      groups: [],
+      contexts: [A],
+    }
+    const confirmed = ({ body }: Sent) => ({ body: { ...body, facts } })
+    let ready: Awaited<ReturnType<typeof prepared>> | undefined
+    await operate(confirmed, 'upload.prepare', actor, async (by, target) => {
+      ready = await prepared(by, 'doc', A.ref, 'index.html', target)
+    })
+    if (!ready) throw new Error('Expected a prepared upload')
+    const files = [ready.file, { path: 'inline.html', content: '<p>described too late</p>' }]
+    const blobs = await stored()
+    const team = { ref: 'team', discoverable: true, active: true, eligible: true, affiliation: 'internal' }
+    const { result, sent } = await operate(
+      async (call) => {
+        if (call.path !== groupsPath) return confirmed(call)
+        await expire()
+        return { body: { ...call.body, groups: [{ ...team, label: 'Team', kind: 'team' }] } }
+      },
+      'artefact.create',
+      actor,
+      (by, target) =>
+        create(by, 'doc', { files, audience: { groups: [{ reference: 'team', access: 'reader' }] } }, target),
+    )
+    expect(sent.map(({ path }) => path)).toContain(groupsPath)
+    expect(result).toMatch(/^not_found: /)
+    expect(await stored()).toEqual(blobs)
+    expect(await document('doc')).toBeNull()
+    expect(await uploads()).toEqual([{ state: 'stored', context_ref: A.ref }])
+  })
+
+  it('completes an attempt admitted before the upload expired, without extending it', async () => {
+    const by = await human(A)
+    const ready = await prepared(by, 'doc')
+    const files = [ready.file, { path: 'inline.html', content: '<p>admitted in time</p>' }]
+    let left: Record<string, unknown>[] = []
+    const target = whileStoring(async () => {
+      await expire()
+      left = await receipts()
+    })
+    expect(await create(by, 'doc', { files }, target)).toMatchObject({ revision: 1 })
+    expect(await receipts()).toEqual(left.map((receipt) => ({ ...receipt, state: 'consumed' })))
+  })
+
+  it.each([
+    ['a purge', 'UPDATE blob_purge_epoch SET epoch = epoch + 1', /^conflict: /],
+    ['the cleanup of its row', 'DELETE FROM uploads', /^not_found: /],
+    ['its consumption', "UPDATE uploads SET state = 'consumed'", /^not_found: /],
+    ['an earlier generation', 'UPDATE uploads SET member_generation = -1', /^not_found: /],
+    ['another context', `UPDATE uploads SET context_ref = '${B.ref}'`, /^not_found: /],
+  ])('refuses an admitted attempt after %s, and the next one', async (_, change, refused) => {
+    const by = await human(A)
+    const ready = await prepared(by, 'doc')
+    const files = [ready.file, { path: 'inline.html', content: `<p>${change}</p>` }]
+    let left: unknown
+    let known: unknown
+    const target = whileStoring(async () => {
+      await expire()
+      await db.prepare(change).run()
+      left = await receipts()
+      known = await state()
+    })
+    expect(await reason(create(by, 'doc', { files }, target))).toMatch(refused)
+    expect(await receipts()).toEqual(left)
+    expect(await state()).toEqual(known)
+    const blobs = await stored()
+    const again = [ready.file, { path: 'inline.html', content: `<p>again ${change}</p>` }]
+    const next = await human(A, B)
+    expect(await reason(create(next, 'doc', { files: again }))).toMatch(/^not_found: /)
+    expect(await stored()).toEqual(blobs)
+    expect(await state()).toEqual(known)
+  })
+
+  it('leaves its upload as it was when the slug is lost during storage', async () => {
+    const by = await human(A)
+    const ready = await prepared(by, 'doc')
+    const files = [ready.file, { path: 'inline.html', content: '<p>slug lost</p>' }]
+    const before = await receipts()
+    const other = await operation({ kind: 'human', subject: 'user-2' }, { contexts: [A] })
+    const target = whileStoring(() => create(other, 'doc'))
+    expect(await reason(create(by, 'doc', { files }, target))).toBe('conflict: The slug is unavailable')
+    expect(await receipts()).toEqual(before)
+    const { results } = await db.prepare('SELECT created_by FROM artefacts').all()
+    expect(results).toHaveLength(1)
+  })
+
+  it('judges the hour at the commit when nothing is stored first', async () => {
+    const by = await human(A)
+    const ready = await prepared(by, 'doc')
+    const before = await state()
+    const target = racing(expire)
+    // Reading the context of the upload says nothing of its hour.
+    expect(await reason(create(by, 'doc', { files: [ready.file] }, target))).toMatch(/^not_found: /)
+    expect(await document('doc')).toBeNull()
+    expect((await state())[0]).toEqual(before[0])
+  })
+
+  it.each(['version 1', 'standalone'])('keeps the commit clock of a %s publication', async (mode) => {
+    const standalone = mode === 'standalone'
+    const configuration = validateConfiguration(configuredEnv())
+    if (!('config' in configuration)) throw new Error(configuration.errors.join('; '))
+    const core = standalone ? { ...runtime, config: configuration.config } : runtime
+    const actor = standalone ? { ...(await localMember('local')), generation: 1 } : await delegated('user-1')
+    const issue = async (path: string) => {
+      const { files } = await createUploads(core, actor, { slug: 'doc', files: [await file(path)] })
+      if (!('url' in files[0])) throw new Error('Expected a pending upload')
+      const token = new URL(files[0].url).pathname.split('/').at(-1) as string
+      expect(await receiveUpload(core, token, String(bytes.length), new Response(bytes).body)).toBe(204)
+      return { path, uploadId: files[0].uploadId }
+    }
+    const files = [await issue('index.html'), { path: 'inline.html', content: `<p>${mode}</p>` }]
+    const target = { ...core, env: whileStoring(expire).env }
+    expect(await reason(publish(target, actor, { slug: 'doc', files, mode: 'merge' }))).toMatch(/^not_found/)
+    expect(await document('doc')).toBeNull()
+    const fresh = [await issue('late.html'), files[1]]
+    expect(await publish(core, actor, { slug: 'doc', files: fresh, mode: 'merge' })).toMatchObject({
+      revision: 1,
+    })
   })
 
   it('answers the inline limit alike whether or not another context holds the bytes', async () => {

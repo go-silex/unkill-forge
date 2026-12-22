@@ -15,6 +15,7 @@ import { type ContextualCreator, insertArtefact, isCreator } from './artefact-in
 import { replaceArtefactTags } from './artefact-tags'
 import { ExternalSharingError, externalOpeningGuard, refusedOpening } from './external-sharing'
 import { auditChange } from './index'
+import { type Receipt, receiptChunks, usableUploadSql } from './publication-files'
 import { cacheRevisionEntries, computeRevisionEntry, entryUrl, type RevisionEntry } from './revision-entry'
 import type { StoredNotes } from './revision-notes'
 
@@ -26,8 +27,10 @@ type Publication = {
   audience?: PreparedAudience
   carry: string[]
   newFiles: ArtefactFile[]
-  uploaded: { path: string; uploadId: string }[]
+  uploaded: Receipt[]
   epoch?: number
+  // When `stageFiles` admitted the receipts of this attempt; without it, they are judged at the commit.
+  admittedAt?: number
   notes?: StoredNotes | null
 }
 
@@ -42,18 +45,12 @@ type Commit = {
   | { action: 'artefact.notes'; notes: StoredNotes | null }
 )
 
-// A stored upload `u` that can still be published at the path of `entry`, `{ path, uploadId }`.
-export const usableUploadSql = `u.upload_id = json_extract(entry.value, '$.uploadId')
-  AND u.path = json_extract(entry.value, '$.path') AND u.state = 'stored'
-  AND u.member_generation = (SELECT generation FROM members WHERE id = u.member_id)
-  AND u.expires_at > unixepoch('subsec') * 1000`
-
 function appendPublicationFiles(
   db: D1Database,
   statements: D1PreparedStatement[],
   member: Actor | ContextualCreator,
   revision: number,
-  { id, slug, current, carry, newFiles, uploaded }: Commit & Publication,
+  { id, slug, current, carry, newFiles, uploaded, admittedAt }: Commit & Publication,
 ) {
   // Keep the number of statements and size of each bound JSON value bounded.
   for (let start = 0; start < carry.length; start += 512) {
@@ -74,16 +71,15 @@ function appendPublicationFiles(
         .bind(id, revision, JSON.stringify(newFiles.slice(start, start + 256))),
     )
   }
-  for (let start = 0; start < uploaded.length; start += 256) {
-    const chunk = JSON.stringify(uploaded.slice(start, start + 256))
+  const context = isCreator(member) ? member.context : null
+  for (const chunk of receiptChunks(uploaded)) {
     // Invalid receipts abort the entire revision, including earlier chunks.
     statements.push(
       db
         .prepare(`INSERT INTO files (artefact_id, revision, path, sha256, size, content_type)
-          SELECT ?, ?, json_extract(entry.value, '$.path'), u.sha256, u.size, u.content_type
-          FROM json_each(?) AS entry LEFT JOIN uploads AS u
-          ON ${usableUploadSql} AND u.slug = ? AND u.member_id = ? AND u.context_ref IS ?`)
-        .bind(id, revision, chunk, slug, member.id, isCreator(member) ? member.context : null),
+          SELECT ?6, ?7, json_extract(entry.value, '$.path'), u.sha256, u.size, u.content_type
+          FROM json_each(?1) AS entry LEFT JOIN uploads AS u ON ${usableUploadSql}`)
+        .bind(chunk, slug, member.id, context, admittedAt ?? null, id, revision),
       db
         .prepare(`UPDATE uploads SET state = 'consumed'
           WHERE upload_id IN (SELECT json_extract(value, '$.uploadId') FROM json_each(?))`)

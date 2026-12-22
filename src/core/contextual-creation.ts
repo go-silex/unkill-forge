@@ -16,8 +16,16 @@ import { planInitialGrants } from './delegated-audience-plan'
 import { checkDelegatedGrantWrite, checkRequestedGrants } from './delegated-grants'
 import { describeByReference } from './group-query'
 import type { ContextualOperation } from './operation'
-import { type PublicationFile, readFiles, stageFiles } from './publication-files'
-import { commitRevision, revisionCommitConflict, usableUploadSql } from './revision-commit'
+import {
+  type PublicationFile,
+  type Receipt,
+  readFiles,
+  receiptChunks,
+  receiptSql,
+  stageFiles,
+  uploadNotFound,
+} from './publication-files'
+import { commitRevision, revisionCommitConflict } from './revision-commit'
 import { normaliseNotes, type RevisionNotesInput } from './revision-notes'
 import {
   auditIssue,
@@ -108,30 +116,29 @@ export async function prepareCreation(
   return { context: ref, files: receipts }
 }
 
-// The context the named uploads were prepared in, or `undefined` without uploads. An upload that is not
-// this person's for this slug, can no longer be published, or was not prepared by a contextual creation is
-// not found: refused here, before any inline file is stored, and again by the batch.
+// The context the named uploads were prepared in, or `undefined` without uploads. One that is not this
+// person's, for this slug and path, or that no contextual creation prepared, is not found. Whether each can
+// still be published is decided by `stageFiles` before it stores anything, and by the batch.
 async function preparedContext(
   db: D1Database,
   actor: ContextualProjection,
   slug: string,
-  uploaded: { path: string; uploadId: string }[],
+  uploaded: Receipt[],
 ): Promise<string | undefined> {
   if (uploaded.length === 0) return undefined
-  const { results } = await db
-    .prepare(`SELECT DISTINCT u.context_ref AS ref FROM json_each(?1) AS entry LEFT JOIN uploads AS u
-      ON ${usableUploadSql} AND u.member_id = ?2 AND u.slug = ?3`)
-    .bind(JSON.stringify(uploaded), actor.id, slug)
-    .all<{ ref: string | null }>()
-  const refs = results.map(({ ref }) => {
-    if (ref === null) throw uploadNotFound()
-    return ref
-  })
-  if (refs.length > 1) throw new ContextRefusal('context_not_single')
-  return refs[0]
+  const found = await db.batch<{ ref: string | null }>(
+    receiptChunks(uploaded).map((chunk) =>
+      db
+        .prepare(`SELECT DISTINCT u.context_ref AS ref FROM json_each(?1) AS entry
+          LEFT JOIN uploads AS u ON ${receiptSql}`)
+        .bind(chunk, slug, actor.id),
+    ),
+  )
+  const refs = new Set(found.flatMap(({ results }) => results.map(({ ref }) => ref)))
+  if (refs.has(null)) throw uploadNotFound()
+  if (refs.size > 1) throw new ContextRefusal('context_not_single')
+  return [...refs][0] ?? undefined
 }
-
-const uploadNotFound = () => new ArtefactError('not_found', 'Stored upload not found for this file')
 
 // §6.3 against an empty document. A field that is not named keeps the default: private, and internal
 // Editor only for someone who both receives this context's internal audience and may open it. Groups are
@@ -202,7 +209,12 @@ export async function createArtefact(
   if (held) throw slugTaken()
   const grants = await initialGrants(operation.groups, facts, requested)
   const staged = pending.length
-    ? await stageFiles(db, blobs, pending, config.maxBlobWritesPerCall, 'every')
+    ? await stageFiles(db, blobs, pending, config.maxBlobWritesPerCall, {
+        memberId: actor.id,
+        slug,
+        context: ref,
+        uploaded,
+      })
     : { epoch: undefined, newFiles: [] }
   const { id, ensure, instance } = actor
   try {
