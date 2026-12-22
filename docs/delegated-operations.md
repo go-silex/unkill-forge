@@ -292,12 +292,68 @@ admission and claimed affiliation it receives.
 - **Trash** (`/admin/deleted`) stays, for a current global administrator: one operation per page or
   form. With external sharing restricted, a restore that keeps a grant to an external application
   group needs the capability whatever that group's current state, which Forge does not know.
+- **Your access** (`/account`) shows the signed-in person the facts of that one operation, read-only and
+  with the application as their source: identity, affiliation, global administration, administered
+  groups, own groups and External sharing. One description query names the groups; those the person may
+  not see appear as a count, and at most 100 are described. A scope is shown as administration in the
+  application, never as a right in Forge. Forge stores none of it.
+- **Own connections** (`/connections`): one line per OAuth consent. Listing and revoking make no lookup,
+  like tokens. A revocation is recorded in D1 first, which alone ends the connection; if that fails,
+  nothing is reported as revoked. Refresh keeps the connection, for seven days at most. A new consent
+  adds a connection and never replaces one. A connection that a back-channel logout ended can stay
+  listed until it expires; it no longer works.
 - **Own API tokens** (`/tokens`): listing and revoking make no lookup, so a person can withdraw a
   credential while the application is unavailable or refuses them. A new token is an operation, for an
   internal person; the response shows it once, because no stored notice carries a secret.
 - **Consent** (`/authorize`) makes no lookup and shows no local role. Every use of the connection
   is an operation.
-- **A page without an operation**, such as `/tokens`, shows no role, affiliation or administration link.
+- **A page without an operation**, such as `/tokens` or `/connections`, shows no role, affiliation or
+  administration link.
+- **Refusal or outage:** a Manage page answers 403 when the person is definitively refused, and 503 with
+  `Retry-After` when the application cannot be reached. The two messages differ in English and French,
+  name no group, recipient or credential, and link to the person's own connections and tokens. A
+  document the person may not see stays not found.
+
+The application's services are created, authorised and withdrawn there alone. Forge has no page or
+registry for them, or for agents.
+
+## Provider prerequisites and recovery
+
+Three separate mechanisms meet around sign-in. Do not use one for another:
+
+| Mechanism               | What it answers                              | Delegated mode                           | Standalone                                                        |
+| ----------------------- | -------------------------------------------- | ---------------------------------------- | ----------------------------------------------------------------- |
+| OIDC sign-in            | Who is this person?                          | Required, from the identity source alone | One of the sign-in providers                                      |
+| Delegated authorization | What may this identity do now?               | Required, one lookup for each operation  | Not used: Forge's own members, roles and groups decide            |
+| Directory Sync          | Which members and groups should Forge store? | Refused by the configuration             | Optional: the directory owns the members and groups it provisions |
+
+Before an application can serve delegated mode, its operator establishes
+([ADR-0002 §9](adr/0002-delegated-authorization-contract.md#9-deployment-prerequisites-and-runtime-guarantees)):
+
+1. **A contract version** that both sides support, with the three queries answering within the deadline.
+2. **An assigned instance identifier** for each Forge installation, known to the application and never
+   shared or reused.
+3. **Mutual authentication** on the application origin, with a rotation procedure for both certificates.
+4. **Stable subjects** for people and services, equal to those the identity source signs in, and never
+   reassigned to someone else.
+5. **Stable group references** that survive a rename and never change affiliation.
+6. **A tested administrator recovery**, described below.
+
+**Recovering administrative access.** Forge has no local administrator, bootstrap or last-administrator
+veto in delegated mode. The application may withdraw its last global administrator, and Forge then
+refuses global administration to everyone. Nothing in Forge can restore it, by design. The application
+therefore needs a way to name a global administrator that does not depend on Forge or on an existing
+administrator, such as a procedure run by its own operator. Test it on a synthetic installation before
+relying on it:
+
+1. Withdraw every global administrator in the application. `/admin/deleted` answers 403 to each of them.
+2. Run the application's recovery procedure to name one.
+3. That person opens `/admin/deleted`. The next request is served, without signing in again and without
+   any change in Forge.
+
+While nobody administers, documents, grants and links stay as they are, and their Managers keep managing
+them. While the application is unreachable, delegated operations answer 503; public and share-link
+delivery, and revoking one's own connections and tokens, still work.
 
 ## Inventory
 
@@ -330,6 +386,8 @@ delegated mode; MCP offers only operation tools.
 | Ownership transfer `/artefacts/:slug/owner`                                                                                                             | Search recipients, transfer, take over                                                | Session                                    | One per page or form, with one recipient query                         | `delegated-transfer.ts`                                           | **#311, served**                                                                      |
 | Trash `/admin/deleted`                                                                                                                                  | List, restore, purge                                                                  | Session                                    | One per page or form                                                   | `artefacts.ts`, `purge.ts`                                        | **#311, served**                                                                      |
 | Own API tokens `/tokens`; connection help `/connect`                                                                                                    | List, create, revoke; show the address                                                | Session                                    | None to list or revoke; one to create or show help                     | `own-tokens.ts`                                                   | **#311, served**                                                                      |
+| Your access `/account`                                                                                                                                  | Show one's own facts, read-only                                                       | Session                                    | One per page, with one group description                               | `delegated-account.tsx`                                           | **#300, served**                                                                      |
+| Own connections `/connections`                                                                                                                          | List, revoke                                                                          | Session                                    | None                                                                   | `manage/oauth/own-connections.ts`                                 | **#300, served**                                                                      |
 | Local administration: approvals, `/admin/members`, `/admin/bots`, `/admin/owners`, group changes, invitations, MCP `whoami`                             | Admission, roles, robots, groups, inactive owners                                     | Session, grant, token                      | None                                                                   | `local-authority.ts` refuses                                      | **#311, removed** from delegated mode                                                 |
 | OAuth consent `/authorize`, token `/token`                                                                                                              | Grant a connection, refresh                                                           | Session, client                            | Credential lifecycle, no lookup                                        | `manage/oauth/`                                                   | **#311, served**; refresh keeps credential checks only                                |
 | OAuth client registration `/register`, discovery `/.well-known/oauth-*`                                                                                 | Register a client, publish metadata                                                   | Anonymous client                           | No lookup; no document                                                 | `manage/oauth/`                                                   | Exempt                                                                                |

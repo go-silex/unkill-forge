@@ -8,6 +8,7 @@ import { registerRedirectPages } from './admin-redirects'
 import { registerTokenPages } from './admin-tokens'
 import { catalogueFavourite } from './catalogue-favourite'
 import { cataloguePage, cataloguePath } from './catalogue-page'
+import { registerDelegatedAccountPages } from './delegated-account'
 import { registerDelegatedOwnerPage } from './delegated-owner'
 
 export const adminPages = new Hono<{ Bindings: Runtime }>({
@@ -20,5 +21,6 @@ registerArtefactPages(adminPages)
 registerDelegatedOwnerPage(adminPages)
 registerOwnerAndDeletedPages(adminPages)
 registerTokenPages(adminPages)
+registerDelegatedAccountPages(adminPages)
 registerRedirectPages(adminPages)
 registerConnectPage(adminPages)

@@ -12,6 +12,7 @@
 - **Upgrade:** apply [D1 migration 0030](docs/self-hosting.md#upgrades-maintenance-and-backups) before activating the new Worker. It prepares document grants to application groups for delegated mode; existing grants, groups and access are unchanged.
 - **Upgrade:** apply [D1 migration 0031](docs/self-hosting.md#upgrades-maintenance-and-backups) before activating the new Worker. It prepares one-use cover addresses for delegated Manage pages, valid for at most 60 seconds; standalone and public covers are unchanged.
 - Application developers preparing delegated mode can implement the three provider endpoints that [ADR-0002](docs/adr/0002-delegated-authorization-contract.md) now fixes: actor facts, group descriptions or search, and the people who may receive a document's ownership, over mutual TLS. Delegated mode still cannot start.
+- In that prepared delegated mode, Manage shows each person their current rights and groups with the application as their source, lists and revokes their own agent connections apart from their API tokens, even during an outage, and tells a refusal from an outage. The [provider prerequisites and administrator recovery](docs/delegated-operations.md#provider-prerequisites-and-recovery) are documented. Standalone installations are unchanged.
 - HTML authors can follow a [guide with example decks](examples/decks/README.md) that keep comments on the right slide and passage when slides are inserted, reordered or removed, and see what a deck without stable keys loses.
 
 ## v2.27.0 — 2026-12-16

@@ -94,7 +94,7 @@ const visibleGroup = z.strictObject({
   kind: z.string().min(1),
   affiliation: z.enum(['internal', 'external']),
 })
-type GroupDescriptor = z.output<typeof hiddenGroup> | VisibleGroup
+export type GroupDescriptor = z.output<typeof hiddenGroup> | VisibleGroup
 type VisibleGroup = z.output<typeof visibleGroup>
 const described = z.object({
   groups: z.array(z.discriminatedUnion('discoverable', [hiddenGroup, visibleGroup])),
