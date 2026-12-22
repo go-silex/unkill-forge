@@ -1,0 +1,106 @@
+import access from '../docs/proposals/contextual-authority-v2/fixtures/access-and-ownership.json'
+import actors from '../docs/proposals/contextual-authority-v2/fixtures/actor-and-failures.json'
+import creation from '../docs/proposals/contextual-authority-v2/fixtures/creation.json'
+import sharing from '../docs/proposals/contextual-authority-v2/fixtures/sharing.json'
+import type { Runtime } from '../src/config'
+import type { ContextFacts } from '../src/core/actor-confirmation'
+import type { AuthenticatedCredential, DelegatedActor } from '../src/core/delegated-identity'
+import type { Member } from '../src/core/index'
+import { McpCredentialRevoked } from '../src/core/mcp-authority'
+import { AuthorityUnavailable, type OperationCaller } from '../src/core/operation'
+import { runtime } from './delegated-operation-harness'
+
+// The adopted examples of contract version 2, and a runtime of their instance.
+export const files = { actors, creation, access, sharing }
+export type Facts = {
+  affiliation: 'internal' | 'external'
+  administration: { global: boolean; scopes: string[] }
+  groups: string[]
+  contexts: ContextFacts[]
+}
+type Response = { status?: number; body?: { facts?: Facts }; transport?: string; arrives_after_ms?: number }
+export type Scenario = {
+  id: string
+  title: string
+  wire: {
+    path: string
+    request: { operation_id: string; actor: DelegatedActor; instance: string }
+    response: Response
+  }[]
+  expected: {
+    outcome: string
+    reason?: string
+    audit: { operation: string; outcome: string; context: string | null; directory: string | null }[]
+  }
+}
+export const scenarios = Object.values(files).flat() as unknown as Scenario[]
+export const scenario = (id: string) => {
+  const found = scenarios.find((entry) => entry.id === id)
+  if (!found) throw new Error(`Unknown scenario ${id}`)
+  return found
+}
+export const wireFacts = (id: string) => {
+  const facts = scenario(id).wire[0].response.body?.facts
+  if (!facts) throw new Error(`Scenario ${id} has no facts`)
+  return facts
+}
+
+export const instance = 'forge-example-v2'
+export type Sent = {
+  path: string
+  body: Record<string, unknown> & { operation_id: string; actor: DelegatedActor }
+}
+// A runtime of the fixtures' instance whose application answers through `reply`.
+export function contextual(reply: (sent: Sent) => object | Promise<object>, from = runtime) {
+  const sent: Sent[] = []
+  const { authority } = from.config
+  if (authority.mode !== 'delegated') throw new Error('Expected a delegated runtime')
+  const target: Runtime = {
+    ...from,
+    config: {
+      ...from.config,
+      authority: { ...authority, instance },
+      authorityChannel: {
+        async fetch(input: RequestInfo | URL, init?: RequestInit) {
+          const call = { path: new URL(String(input)).pathname, body: JSON.parse(String(init?.body)) }
+          sent.push(call)
+          const { status = 200, body } = (await reply(call)) as { status?: number; body: unknown }
+          return new Response(JSON.stringify(body), { status })
+        },
+      },
+    },
+  }
+  return { target, sent }
+}
+export const answering = (facts: object) => (sent: Sent) => ({ body: { ...sent.body, facts } })
+
+export const member: Member = {
+  id: 'local',
+  kind: 'human',
+  name: 'Local',
+  email: null,
+  role: 'member',
+  affiliation: 'internal',
+  status: 'active',
+}
+export const human = (subject: string): OperationCaller => ({
+  credential: { type: 'session', session: { provider: 'team', subject, member } },
+})
+export const service: OperationCaller = { credential: { type: 'service', subject: 'svc-3001' } }
+// The credential Forge would have accepted for the actor of an example.
+export function callerFor(actor: DelegatedActor): OperationCaller {
+  if (actor.kind === 'human') return human(actor.subject)
+  if (actor.kind === 'service') return { credential: { type: 'service', subject: actor.subject } }
+  const grant = { provider: 'team', subject: actor.represents.subject, grantId: 'grant-1' }
+  return { credential: { type: 'oauth', grant } as AuthenticatedCredential }
+}
+export const outcome = (operation: Promise<unknown>) =>
+  operation.then(
+    () => 'confirmed',
+    (error) =>
+      error instanceof McpCredentialRevoked
+        ? 'revoked'
+        : error instanceof AuthorityUnavailable
+          ? 'unavailable'
+          : `refused: ${error.code}`,
+  )

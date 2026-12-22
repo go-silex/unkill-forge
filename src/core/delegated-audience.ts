@@ -14,6 +14,7 @@ import {
   auditDetail,
   classify,
   type Descriptor,
+  mayReceive,
   plan,
   presentation,
   type RequestedChange,
@@ -21,12 +22,13 @@ import {
 } from './delegated-audience-plan'
 import {
   checkDelegatedGrantWrite,
+  checkRequestedGrants,
   prepareDelegatedGrants,
   removeDelegatedGrants,
   upsertDelegatedGrants,
 } from './delegated-grants'
 import { ExternalSharingError, externalOpeningGuard, refusedOpening } from './external-sharing'
-import { describeGroups } from './group-query'
+import { describeByReference } from './group-query'
 import type { Affiliation } from './index'
 import type { GroupQuery } from './provider-client'
 
@@ -60,8 +62,8 @@ export type DelegatedAudience = {
   presentation: string
 }
 // A group chosen for this audience but not granted yet, as the application describes it now. A choice is
-// no authorization: only a discoverable active group is offered, and any other choice is reported
-// without saying why, since it may hold a hidden grant.
+// no authorization: only a group that may become a recipient is offered, and any other choice is
+// reported without saying why, since it may hold a hidden grant.
 export type OfferedAudience = DelegatedAudience & {
   offered?: Omit<VisibleGrant, 'access' | 'active'>
   choiceLost: boolean
@@ -145,11 +147,6 @@ async function readState(db: D1Database, actor: DelegatedProjection, slug: strin
   return state(row)
 }
 
-async function descriptors(describer: GroupDescriber | null, refs: string[]) {
-  if (!refs.length) return new Map<string, Descriptor>()
-  return new Map((await describeGroups(describer, refs)).map((group) => [group.ref, group]))
-}
-
 function binding(actor: DelegatedProjection, { id, version }: State) {
   return { identity: actor.delegated.identity, artefactId: id, version }
 }
@@ -192,13 +189,13 @@ export async function delegatedAudience(
   const current = await readState(runtime.env.DB, actor, slug, expectedId)
   const refs = new Set(current.stored.map(({ reference }) => reference))
   if (choice !== undefined) refs.add(choice)
-  const described = await descriptors(describer, [...refs])
+  const described = await describeByReference(describer, [...refs])
   const audience = await present(runtime, actor, current, described)
   if (choice === undefined || audience.groups.some(({ reference }) => reference === choice))
     return { ...audience, choiceLost: false }
   // A stored grant that is not visible is hidden, so it is never offered either.
   const group = described.get(choice) as Descriptor
-  if (!group.discoverable || !group.active) return { ...audience, choiceLost: true }
+  if (!mayReceive(group)) return { ...audience, choiceLost: true }
   const { label, kind, affiliation } = group
   return { ...audience, offered: { reference: choice, label, kind, affiliation }, choiceLost: false }
 }
@@ -216,13 +213,11 @@ export async function setDelegatedAudience(
     internalAccess: change.internalAccess,
     visibility: change.visibility,
   })
-  // Shape checks before any query; the recorded affiliation comes from the description below.
-  if (change.groups)
-    prepareDelegatedGrants(change.groups.map((grant) => ({ ...grant, affiliation: 'internal' })))
+  if (change.groups) checkRequestedGrants(change.groups)
   const current = await readState(db, actor, slug, expectedId)
   const requested = (change.groups ?? []).map(({ reference }) => reference)
   const refs = [...new Set([...current.stored.map(({ reference }) => reference), ...requested])]
-  const described = await descriptors(describer, refs)
+  const described = await describeByReference(describer, refs)
   const decided = await plan(runtime.config, binding(actor, current), current.stored, described, change)
   const { removed, writes } = decided
   const grantsChanged = removed.length > 0 || writes.length > 0
