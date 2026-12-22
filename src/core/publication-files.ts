@@ -82,6 +82,24 @@ export const uploadNotFound = () => new ArtefactError('not_found', 'Stored uploa
 
 type Admission = { memberId: string; slug: string; context: string; uploaded: Receipt[] }
 
+type Attempt = { epoch: number; admittedAt?: number }
+
+// Reads the epoch, D1's clock, then every receipt in one transaction.
+async function admit(db: D1Database, { memberId, slug, context, uploaded }: Admission) {
+  const snapshot = db.prepare(
+    "SELECT epoch, unixepoch('subsec') * 1000 AS admittedAt FROM blob_purge_epoch WHERE singleton = 1",
+  )
+  const receipts = receiptChunks(uploaded).map((chunk) =>
+    db
+      .prepare(`SELECT 1 FROM json_each(?1) AS entry LEFT JOIN uploads AS u ON ${usableUploadSql}
+        WHERE u.upload_id IS NULL LIMIT 1`)
+      .bind(chunk, slug, memberId, context, null),
+  )
+  const [taken, ...unusable] = await db.batch<Attempt>([snapshot, ...receipts])
+  if (unusable.some(({ results }) => results.length)) throw uploadNotFound()
+  return taken.results[0]
+}
+
 // Stores the inline files ahead of the publication's batch, which rechecks `epoch`. `limit` bounds the new
 // blobs. A contextual creation passes its receipts: all are admitted first, on D1's clock, or nothing is
 // stored. Its batch keeps that instant, so the hour ending while the files are stored refuses nothing, and
@@ -95,21 +113,10 @@ export async function stageFiles(
   admission?: Admission,
 ) {
   // Snapshot before storage: a claim that came and went since dedup still invalidates this write.
-  const snapshot = db.prepare(
-    "SELECT epoch, unixepoch('subsec') * 1000 AS at FROM blob_purge_epoch WHERE singleton = 1",
-  )
-  const receipts = admission
-    ? receiptChunks(admission.uploaded).map((chunk) =>
-        db
-          .prepare(`SELECT 1 FROM json_each(?1) AS entry LEFT JOIN uploads AS u ON ${usableUploadSql}
-            WHERE u.upload_id IS NULL LIMIT 1`)
-          .bind(chunk, admission.slug, admission.memberId, admission.context, null),
-      )
-    : []
-  const [taken, ...unusable] = await db.batch<{ epoch: number; at: number }>([snapshot, ...receipts])
-  const [attempt] = taken.results
+  const attempt: Attempt | null = admission
+    ? await admit(db, admission)
+    : await db.prepare('SELECT epoch FROM blob_purge_epoch WHERE singleton = 1').first<Attempt>()
   if (!attempt) throw new Error('Missing blob purge epoch')
-  if (unusable.some(({ results }) => results.length)) throw uploadNotFound()
   const hashes = await storeBlobs(db, blobs, pending, limit, admission ? 'every' : 'new')
   if (!hashes) {
     throw new ArtefactError(
@@ -127,5 +134,5 @@ export async function stageFiles(
       sha256: hashes[index],
     }),
   )
-  return { epoch: attempt.epoch, newFiles, admittedAt: admission && attempt.at }
+  return { ...attempt, newFiles }
 }
