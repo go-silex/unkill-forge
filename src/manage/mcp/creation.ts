@@ -14,7 +14,7 @@ const context = z
   .union([z.string(), z.array(z.string())])
   .optional()
   .describe(
-    'One context reference the person chose, unchanged; a list is always refused. Omit it when they may create in exactly one unit, or to keep the context of the uploads. A refusal lists the choices in contexts.',
+    'The one context reference the person chose, unchanged. Always pass their choice; a list is refused. Omit it only when they chose none: Forge then keeps the context of the uploads, or takes the only unit they may create in. A refusal lists the choices in contexts.',
   )
 
 // Creating documents under contract version 2, the only tools it has until the document rules by context
@@ -26,7 +26,7 @@ export function creationTools(runtime: Runtime, caller: McpCaller, ctx: Executio
   return [
     tool(
       'publish',
-      'Create an artefact in one context, with inline content or stored upload IDs. It never changes an existing artefact. By default it is private with no groups, and internal access is Editor for that context only, or none when the person may not open it. Report the URL, revision, context and audience returned.',
+      'Create an artefact in one context, with inline content or stored upload IDs. It never changes an existing artefact. By default it is private with no groups. Internal access is Editor, for that context only, if the person both receives its internal documents and may open documents to it internally; otherwise none. Report the URL, revision, context and audience returned.',
       z.strictObject({
         slug,
         context,

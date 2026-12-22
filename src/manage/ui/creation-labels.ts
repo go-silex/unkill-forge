@@ -13,6 +13,9 @@ const en = {
   automatic: 'You can create in only one unit, so it is selected.',
   submit: 'Review the choice',
   cancel: 'Cancel',
+  cancelled: 'Preparation cancelled',
+  cancelledLead: 'No context was kept and nothing was published.',
+  restart: 'Prepare a new document',
   refused: {
     context_required: 'Choose a context. None is chosen for you.',
     context_not_allowed:
@@ -49,6 +52,9 @@ const fr: typeof en = {
   automatic: 'Vous ne pouvez créer que dans une seule unité : elle est sélectionnée.',
   submit: 'Vérifier le choix',
   cancel: 'Annuler',
+  cancelled: 'Préparation annulée',
+  cancelledLead: 'Aucun contexte n’a été gardé et rien n’a été publié.',
+  restart: 'Préparer un nouveau document',
   refused: {
     context_required: 'Choisissez un contexte. Aucun n’est choisi pour vous.',
     context_not_allowed:

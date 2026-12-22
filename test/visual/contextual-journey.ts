@@ -28,7 +28,8 @@ const answers = {
 export type ContextualSample = keyof typeof answers
 
 // The real Manage form under contract version 2, over a synthetic application. The startup gate stays
-// closed; assets and every other page come from the ordinary Worker.
+// closed. The home and catalogue also answer as version 2 does, so a link that leads there shows it;
+// assets come from the ordinary Worker.
 export function contextualJourney(assets: Handle) {
   let cookie = ''
   let contexts: (typeof answers)[ContextualSample] = []
@@ -48,7 +49,7 @@ export function contextualJourney(assets: Handle) {
   }
   const send: Handle = async (path, init) => {
     const url = new URL(path, manage)
-    if (url.pathname !== '/create') return assets(url, init)
+    if (!/^\/(?:$|create|artefacts)/.test(url.pathname)) return assets(url, init)
     const headers = new Headers(init?.headers)
     headers.set('cookie', cookie)
     const locale = headers.get('accept-language')?.startsWith('fr') ? 'fr' : 'en'

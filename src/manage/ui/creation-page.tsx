@@ -8,9 +8,10 @@ import { messages } from '../../i18n'
 import { contextualBrowser, readAction } from './admin-browser'
 import { CopyField } from './copy'
 import { creationLabels, type ExplainedRefusal } from './creation-labels'
-import { Notice, page, type UiContext } from './page'
+import { Notice, page, pageLink, type UiContext } from './page'
 
 const creationPath = '/create'
+const cancelledPath = `${creationPath}/cancelled`
 const choice = z.strictObject({ context: z.string().optional() })
 
 const Context = ({ kind, value }: { kind: string; value: string }) => (
@@ -61,7 +62,7 @@ function choicePage(
             <button class="forge-button forge-button--primary" type="submit">
               {labels.submit}
             </button>
-            <a class="forge-button" href="/">
+            <a class="forge-button" href={cancelledPath}>
               {labels.cancel}
             </a>
           </div>
@@ -94,6 +95,17 @@ export function registerCreationPage(app: Hono<{ Bindings: Runtime }>) {
         return choicePage(c, session, contexts, { automatic })
       }).catch(explain(c, session)),
     ),
+  )
+
+  // There was nothing to undo. It decides nothing, so it asks the application nothing.
+  app.get(
+    cancelledPath,
+    contextualBrowser((c, session) => {
+      const labels = creationLabels(c.env.config)
+      return page(c, session, labels.cancelled, pageLink(creationPath, labels.restart), {
+        lead: labels.cancelledLead,
+      })
+    }),
   )
 
   app.post(
@@ -135,7 +147,7 @@ export function registerCreationPage(app: Hono<{ Bindings: Runtime }>) {
               <a class="forge-button" href={creationPath}>
                 {labels.change}
               </a>
-              <a class="forge-button" href="/">
+              <a class="forge-button" href={cancelledPath}>
                 {labels.cancel}
               </a>
             </div>

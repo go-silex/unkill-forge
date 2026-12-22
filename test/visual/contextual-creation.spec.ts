@@ -80,9 +80,20 @@ test('a person prepares a creation choice with the keyboard, and a withdrawn cho
     french ? 'une seule unité' : 'only one unit',
   )
   await shot('automatic')
-  await page.getByRole('link', { name: french ? 'Annuler' : 'Cancel', exact: true }).focus()
+  const cancelled = async () => {
+    await page.getByRole('link', { name: french ? 'Annuler' : 'Cancel', exact: true }).focus()
+    await page.keyboard.press('Enter')
+    await expect(page.locator('h1')).toHaveText(french ? 'Préparation annulée' : 'Preparation cancelled')
+  }
+  await cancelled()
+  await noOverflow(page)
+  await shot('cancelled')
+  await page.locator('.forge-content .forge-page-link').focus()
   await page.keyboard.press('Enter')
-  await expect(page).not.toHaveURL(form)
+  await submit.focus()
+  await page.keyboard.press('Enter')
+  await expect(review).toBeVisible()
+  await cancelled()
 
   await forge.demo('contextual-none')
   await page.goto(form)

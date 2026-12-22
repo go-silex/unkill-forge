@@ -177,6 +177,15 @@ describe.each(Object.entries(bearers))('MCP creation with %s', (_, connect) => {
     expect(sent).toHaveLength(2)
   })
 
+  it('creates in the aggregate the person chose, even beside a sole unit', async () => {
+    const bearer = await connect()
+    const { target } = installed(holding(A, north))
+    const publish = async (slug: string, more: object) =>
+      (await call(bearer, target, 'publish', { slug, files, ...more })).value.context
+    expect(await publish('chosen', { context: 'ctx-agg-north' })).toBe('ctx-agg-north')
+    expect(await publish('automatic', {})).toBe('ctx-unit-a')
+  })
+
   it('refuses a prepared choice withdrawn before publication, without moving to the unit that remains', async () => {
     const bearer = await connect()
     const bytes = new TextEncoder().encode('<p>Uploaded</p>')
@@ -306,6 +315,21 @@ describe('the Manage preparation form', () => {
       if (outcome !== 'allowed') continue
       expect(html).toContain(`<code dir="ltr">${chosen}</code>`)
       expect(html.includes('Internal access: Editor')).toBe(after.internal_access === 'editor')
+    }
+  })
+
+  it('cancels from both screens onto a working page, without asking the application', async () => {
+    const { target, sent } = installed(holding(A, B))
+    const session = await signedIn('reader-three', 'user-three')
+    const body = new URLSearchParams({ context: 'ctx-unit-a' })
+    for (const init of [{}, { method: 'POST', body }]) {
+      const html = await (await visit(session, '/create', init, target)).text()
+      const [, href] = /href="([^"]+)">Cancel</.exec(html) ?? []
+      const calls = sent.length
+      const response = await visit(session, href, {}, target)
+      expect(response.status).toBe(200)
+      expect(await response.text()).toContain('No context was kept')
+      expect(sent).toHaveLength(calls)
     }
   })
 

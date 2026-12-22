@@ -154,15 +154,18 @@ An agent can create a document from the conversation alone. All channels get the
 - **MCP**, with an OAuth connection or a personal API token, offers two tools under this version, `publish`
   and `create_uploads`. Both only create. `context` is optional and takes one reference. Both return the
   context used; `publish` also returns the initial audience.
-- A refusal names its `reason`. `context_required` and `context_not_allowed` also list `contexts`: the
-  reference and kind (`unit` or `aggregate`) of each context the person may create in, and nothing about
-  the others. `preparedContext` marks a choice made at preparation that can no longer be used.
-  `no_creation_context` means there is no choice at all, and `unavailable` is temporary.
+- A refusal about the context names its `reason`. `context_required` and `context_not_allowed` also list
+  `contexts`: the reference and kind (`unit` or `aggregate`) of each context the person may create in,
+  and nothing about the others. `preparedContext` marks a choice made at preparation that can no longer be used.
+  `no_creation_context` means there is no choice at all. An outage is not a refusal: its `error` is
+  `unavailable`, and it is temporary.
 - References are not names. An agent that only has a name asks for the reference.
 - **Manage** has an optional form at `/create`, in English and French. It shows the same choices, selects
   only a sole unit, then shows the context and the default audience separately, with a message to copy to
   the assistant. It stores, grants and publishes nothing. After a refusal it selects nothing.
-- A document that exists is never asked for a context: `publish` answers that the slug is taken.
+- The owner of a document that exists is never asked for a context: `publish` answers that the slug is
+  taken. For anyone else the slug counts as new until their own choice is settled, so the answer does not
+  reveal the document.
 
 ## Document settings and favourites
 
