@@ -20,6 +20,7 @@ type Forge = {
       | 'bindings'
       | 'delegated'
       | 'delegated-admin'
+      | 'delegated-opening'
       | 'delegated-member'
       | 'delegated-outage'
       | 'contextual'
@@ -34,7 +35,7 @@ type Forge = {
   /** Removes internal read access from a seeded artefact; the owner keeps it. */
   withdraw(slug: string): Promise<void>
   publish(slug: string, html: string, expectedRevision: number): Promise<void>
-  mode(value: Mode): void
+  mode(value: Mode, options?: { metadata: boolean }): void
 }
 
 // workerd can send requests to the test process but cannot listen on a host port.
@@ -106,10 +107,14 @@ export const test = base.extend<{ forge: Forge }>({
     )
     const worker = await startWorker()
     let mode: Mode = 'default'
+    let metadata = true
     const server = createHttpsServer({ key: pem, cert: pem }, async (request, response) => {
       const headers: Record<string, string> = {}
       for (const [name, value] of Object.entries(request.headers)) {
-        if (typeof value === 'string' && name !== 'cookie') headers[name] = value
+        if (!metadata && request.headers.host === new URL(read).host && name.startsWith('sec-fetch-'))
+          continue
+        // Delegated openings depend on what Chromium itself stores and sends.
+        if (typeof value === 'string' && (name !== 'cookie' || mode === 'delegated')) headers[name] = value
       }
       const origin = `https://${headers.host}`
       if (origin !== manage && origin !== read) {
@@ -155,8 +160,9 @@ export const test = base.extend<{ forge: Forge }>({
         async publish(slug, html, expectedRevision) {
           await worker.send({ op: 'publish', slug, html, expectedRevision })
         },
-        mode(value) {
+        mode(value, options) {
           mode = value
+          metadata = options?.metadata ?? true
         },
       })
       if (!page.isClosed()) expect(await page.pageErrors()).toEqual([])

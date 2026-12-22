@@ -1,8 +1,42 @@
+import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test'
+import { publish as publishRevision } from '../../src/core/artefacts'
+import { manageHandoff } from '../../src/manage/handoff'
 import { manageHeaders } from '../../src/manage/origin'
 import { manageUi } from '../../src/manage/ui'
-import { artefact, db, grantReference, seedFounder } from '../actor-projection-helpers'
-import { application, directory, runtime, signedIn } from '../delegated-operation-harness'
-import { type Handle, manage } from '../http'
+import { read as readHost } from '../../src/read'
+import { artefact, db, delegated, grantReference, seedFounder } from '../actor-projection-helpers'
+import { application, confirm, directory, lookups, runtime, signedIn } from '../delegated-operation-harness'
+import { type Handle, manage, read } from '../http'
+
+const openingSlug = 'field-guide'
+// Every file says which revision it came from, whatever form of address asked for it.
+function openingFiles(revision: number) {
+  const root = `/a/${openingSlug}`
+  const rule = (name: string) => `:root{--${name}:"r${revision}"}`
+  return [
+    {
+      path: 'index.html',
+      content: `<!doctype html><html lang="en"><title>Field guide</title>
+<link rel="stylesheet" href="relative.css"><link rel="stylesheet" href="${root}/absolute.css">
+<link rel="stylesheet" href="${root}/unbound.css" referrerpolicy="no-referrer">
+<link rel="stylesheet" href="/a/old-guide/published/theme.css">
+<section class="slide active" id="one"><h1>Field guide r${revision}</h1><a href="page.html">Second page</a>
+<iframe src="framed.html" title="Framed page"></iframe></section>
+<script type="module">import { value } from './module.js'; document.body.dataset.module = value</script>
+</html>`,
+    },
+    { path: 'relative.css', content: `@import url("${root}/imported.css");${rule('relative')}` },
+    { path: 'imported.css', content: rule('imported') },
+    { path: 'absolute.css', content: rule('absolute') },
+    { path: 'unbound.css', content: rule('unbound') },
+    { path: 'docs/theme.css', content: `@import url('../tokens.css');${rule('aliased')}` },
+    { path: 'tokens.css', content: rule('tokens') },
+    { path: 'module.js', content: `export const value = 'r${revision}'` },
+    { path: 'late.txt', content: `r${revision}` },
+    { path: 'framed.html', content: `<!doctype html><p>framed r${revision}</p>` },
+    { path: 'page.html', content: `<!doctype html><section id="two"><h1>Second r${revision}</h1></section>` },
+  ]
+}
 
 // The application's facts for each person: an administrator of one group and of one they may not see, a
 // global administrator, an external member, and nobody while the application is down.
@@ -88,23 +122,82 @@ export function delegatedJourney(assets: Handle) {
     // The write guard reads the database's real clock; the fixture's own clock is fixed.
     await db.prepare('UPDATE sessions SET expires_at = 9e15').run()
   }
+  async function publish(expectedRevision: number) {
+    const editor = await delegated('user-editor', { groups: ['grp-7c41'] })
+    await publishRevision(runtime, editor, {
+      slug: openingSlug,
+      mode: 'replace',
+      expectedRevision,
+      files: openingFiles(expectedRevision + 1),
+    })
+  }
+  async function seedOpening() {
+    await seedFounder()
+    await publishRevision(runtime, await delegated('user-editor'), {
+      slug: openingSlug,
+      title: 'Field guide',
+      mode: 'replace',
+      expectedRevision: 0,
+      files: openingFiles(1),
+    })
+    const id = await db
+      .prepare('SELECT id FROM artefacts WHERE slug = ?')
+      .bind(openingSlug)
+      .first<string>('id')
+    if (!id) throw new Error('Expected the published document')
+    // The group is the reader's only access, so withdrawing it withdraws the document.
+    await db.prepare(`UPDATE artefacts SET internal_access = 'none' WHERE id = ?`).bind(id).run()
+    await db
+      .prepare(
+        `INSERT INTO redirects (from_prefix, source_slug, target_artefact_id, target_path, created_at, created_by)
+        VALUES ('/a/old-guide/published/', 'old-guide', ?, 'docs/', 1, 'founder')`,
+      )
+      .bind(id)
+      .run()
+    await grantReference(id, 'grp-7c41', 'manager')
+    application.answer = confirm({ groups: ['grp-7c41'] })
+    cookie = (await signedIn('reader-one', 'user-1001')).cookie
+    // Past the database's real clock, and still a timestamp the read cookie accepts.
+    await db.prepare('UPDATE sessions SET expires_at = 9999999999999').run()
+  }
   const send: Handle = async (path, init) => {
     const url = new URL(path, manage)
+    const headers = new Headers(init?.headers)
+    const locale = headers.get('accept-language')?.startsWith('fr') ? 'fr' : 'en'
+    const target = { ...runtime, config: { ...runtime.config, locale } } as const
     if (
-      !/^\/(?:account|connections|artefacts|groups|links|tokens|admin\/redirects|admin\/deleted)(?:\/|$)/.test(
+      url.origin === read &&
+      /^\/(?:a[/~]|_forge\/(?:guest|session|room-session)(?:\/|$))/.test(url.pathname)
+    ) {
+      const ctx = createExecutionContext()
+      const response = await readHost(new Request(url, { ...init, headers }), url, target, ctx)
+      await waitOnExecutionContext(ctx)
+      return response
+    }
+    if (
+      url.origin === read ||
+      !/^\/(?:account|connections|artefacts|groups|links|tokens|admin\/(?:redirects|deleted)|view|auth\/handoff)(?:\/|$)/.test(
         url.pathname,
       )
     )
       return assets(url, init)
-    const headers = new Headers(init?.headers)
     headers.set('cookie', cookie)
-    const locale = headers.get('accept-language')?.startsWith('fr') ? 'fr' : 'en'
+    const request = new Request(url, { ...init, headers })
     return manageHeaders(
-      await manageUi.request(new Request(url, { ...init, headers }), undefined, {
-        ...runtime,
-        config: { ...runtime.config, locale },
-      }),
+      url.pathname === '/auth/handoff'
+        ? await manageHandoff(request, url, target)
+        : await manageUi.request(request, undefined, target),
     )
   }
-  return { seed, send }
+  return {
+    seed,
+    seedOpening,
+    publish,
+    // The application withdraws every group of the reader.
+    async withdraw() {
+      application.answer = confirm()
+    },
+    lookups: () => lookups().length,
+    send,
+  }
 }
