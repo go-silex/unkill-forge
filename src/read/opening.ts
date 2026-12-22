@@ -8,6 +8,7 @@ import type { BrowserSession } from '../core/index'
 import {
   boundRevision,
   decideRead,
+  deletionCount,
   headSettled,
   type Opening,
   openingsAt,
@@ -94,6 +95,7 @@ async function loadDocument(
   { slug, path, pathname, id }: Document,
 ) {
   const { config, env } = runtime
+  const deletions = await deletionCount(env.DB, id)
   const { artefactId, revision, operationId, resolved } = await decideRead(
     runtime,
     session,
@@ -110,7 +112,7 @@ async function loadDocument(
   if (resolved.kind !== 'serve') return notFound(config, request.method === 'HEAD')
   const served = await serveFile(request, env.BLOBS, resolved.file, false, false)
   if (request.method === 'HEAD') return served
-  const opening = { artefactId, revision, operationId, issuedAt: openedAt }
+  const opening = { artefactId, revision, deletions, operationId, issuedAt: openedAt }
   const value = await signOpening(config, session, address, opening)
   served.headers.append(
     'Set-Cookie',

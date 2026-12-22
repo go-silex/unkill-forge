@@ -6,11 +6,12 @@ import { runOperation } from './operation'
 import { signRead, verifyRead } from './read-signature'
 import { expiredRevisionSql, openingMs, supersededBefore } from './revision-expiry'
 
-// One allowed protected opening (ADR-0002 §5): the document and revision its resources come from.
-export type Opening = { artefactId: string; revision: number }
+// One allowed protected opening (ADR-0002 §5): the document and revision its resources come from, and
+// how many times the document had been deleted before the decision.
+export type Opening = { artefactId: string; revision: number; deletions: number }
 
 const signedOpening =
-  /^([1-9]\d{0,8})\.(\d{13})\.([A-Za-z0-9-]{1,64})\.(op-[A-Za-z0-9_-]{43})\.([A-Za-z0-9_-]{43})$/
+  /^([1-9]\d{0,8})\.(\d{13})\.([A-Za-z0-9-]{1,64})\.(op-[A-Za-z0-9_-]{43})\.(0|[1-9]\d{0,8})\.([A-Za-z0-9_-]{43})$/
 
 // Everything the opening is bound to besides what it carries: the address it was decided at and the
 // session, without which it opens nothing.
@@ -43,9 +44,15 @@ export async function signOpening(
   config: Config,
   session: BrowserSession,
   address: string,
-  { artefactId, revision, operationId, issuedAt }: Opening & { operationId: string; issuedAt: number },
+  {
+    artefactId,
+    revision,
+    deletions,
+    operationId,
+    issuedAt,
+  }: Opening & { operationId: string; issuedAt: number },
 ) {
-  const carried = [String(revision), String(issuedAt + openingMs), artefactId, operationId]
+  const carried = [String(revision), String(issuedAt + openingMs), artefactId, operationId, String(deletions)]
   const mac = await signRead(config, 'read-opening', binding(session, address, carried))
   return [...carried, mac].join('.')
 }
@@ -59,16 +66,28 @@ async function verifyOpening(
 ): Promise<Opening | null> {
   const match = signedOpening.exec(value)
   if (!match) return null
-  const carried = match.slice(1, 5)
-  const [revision, expiresAt, artefactId] = carried
+  const carried = match.slice(1, 6)
+  const [revision, expiresAt, artefactId, , deletions] = carried
   if (Number(expiresAt) <= Date.now()) return null
-  const valid = await verifyRead(config, 'read-opening', binding(session, address, carried), match[5])
-  return valid ? { artefactId, revision: Number(revision) } : null
+  const valid = await verifyRead(config, 'read-opening', binding(session, address, carried), match[6])
+  return valid ? { artefactId, revision: Number(revision), deletions: Number(deletions) } : null
+}
+
+// How many times document ?1 was deleted. Its audit entry commits with each deletion and is never
+// removed, so a restore does not lower the count, whatever the clock.
+const deletionsSql =
+  "SELECT count(*) AS deletions FROM audit_log WHERE artefact_id = ?1 AND action = 'artefact.delete'"
+
+// Read before the decision: a deletion during it ends the opening it gives.
+export async function deletionCount(db: D1Database, artefactId: string) {
+  return (await db.prepare(deletionsSql).bind(artefactId).first<number>('deletions')) ?? 0
 }
 
 const liveSql = [
   `SELECT 1 AS live FROM artefacts a JOIN revisions r ON r.artefact_id = a.id AND r.number = ?2
-    WHERE a.id = ?1 AND a.deleted_at IS NULL AND NOT`,
+    WHERE a.id = ?1 AND a.deleted_at IS NULL AND ?5 = (`,
+  deletionsSql,
+  ') AND NOT',
   expiredRevisionSql('r', 'a.current_revision', '?3', '?4'),
 ].join(' ')
 
@@ -96,9 +115,9 @@ export async function boundRevision(
   return (await openingLives(runtime, opening)) ? opening : null
 }
 
-async function openingLives({ config, env }: Runtime, { artefactId, revision }: Opening) {
+async function openingLives({ config, env }: Runtime, { artefactId, revision, deletions }: Opening) {
   const live = await env.DB.prepare(liveSql)
-    .bind(artefactId, revision, config.revisionRetention, supersededBefore(config, Date.now()))
+    .bind(artefactId, revision, config.revisionRetention, supersededBefore(config, Date.now()), deletions)
     .first<number>('live')
   return live !== null
 }

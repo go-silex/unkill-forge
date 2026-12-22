@@ -5,6 +5,7 @@ import {
   deleteArtefact,
   publish,
   renameArtefact,
+  restoreDeletedArtefact,
   restoreRevision,
   setVisibility,
 } from '../src/core/artefacts'
@@ -52,6 +53,7 @@ const send: Handle = async (path, init) => {
 }
 
 const editor = () => delegated('user-editor', { groups: ['grp-7'] })
+const administrator = () => delegated('user-admin', { administration: { global: true, scopes: [] } })
 async function release(slug: string, revision: number) {
   const text = `r${revision}`
   await publish(kept, await editor(), {
@@ -620,17 +622,73 @@ describe('a protected opening', () => {
     expect(lookups()).toHaveLength(2)
   })
 
-  it('ends with its session and with its document', async () => {
-    const id = await document('doc')
+  it('ends with its session', async () => {
+    await document('doc')
     const { browser } = await reader('/a/doc/')
     const page = await load(browser, '/a/doc/')
-    await deleteArtefact(kept, await editor(), 'doc', id)
-    expect((await load(browser, css(page), resource(page.url))).status).toBe(404)
-    await db.prepare('UPDATE artefacts SET deleted_at = NULL WHERE id = ?').bind(id).run()
     expect((await load(browser, css(page), resource(page.url))).status).toBe(200)
     await db.prepare('UPDATE sessions SET revoked_at = 1').run()
     expect((await load(browser, css(page), resource(page.url))).status).toBe(401)
-    // The document's page and the refusal while it was deleted.
+    expect(lookups()).toHaveLength(1)
+  })
+
+  // The clock stands still: the opening, the deletion and the restore share one instant.
+  it('ends for good with its document, which a restore brings back without it', async () => {
+    const id = await document('doc')
+    await document('other')
+    const { browser } = await reader('/a/doc/')
+    const opened = start + 1000
+    vi.setSystemTime(opened)
+    const page = await load(browser, '/a/doc/')
+    const other = await load(browser, '/a/other/')
+    const style = (from: { url: string }) => load(browser, css(from), resource(from.url))
+    await deleteArtefact(kept, await editor(), 'doc', id)
+    expect((await style(page)).status).toBe(404)
+    await restoreDeletedArtefact(kept, await administrator(), 'doc', id)
+    expect(lookups()).toHaveLength(3)
+
+    // Withdrawn, the reader gets nothing more; still allowed, the file is a decision of its own.
+    application.answer = confirm()
+    expect((await style(page)).status).toBe(404)
+    expect(lookups()).toHaveLength(4)
+    expect(await style(other)).toMatchObject({ status: 200, text: 'r2' })
+    expect(lookups()).toHaveLength(4)
+    application.answer = confirm({ groups: ['grp-7'] })
+    expect(await style(page)).toMatchObject({ status: 200, text: 'r2' })
+    expect(lookups()).toHaveLength(5)
+
+    // A new opening of the restored document is an ordinary one.
+    const again = await load(browser, '/a/doc/')
+    expect(again.status).toBe(200)
+    expect(lookups()).toHaveLength(6)
+    application.answer = confirm()
+    await release('doc', 3)
+    await renameArtefact(kept, await editor(), 'doc', 'renamed')
+    await renameArtefact(kept, await editor(), 'renamed', 'doc')
+    vi.setSystemTime(opened + openingMs - 1)
+    expect(await style(again)).toMatchObject({ status: 200, text: 'r2' })
+    expect(await style(other)).toMatchObject({ status: 200, text: 'r2' })
+    expect(lookups()).toHaveLength(6)
+
+    // Each deletion ends the openings before it.
+    await deleteArtefact(kept, await editor(), 'doc', id)
+    await restoreDeletedArtefact(kept, await administrator(), 'doc', id)
+    expect((await style(again)).status).toBe(404)
+    expect(lookups()).toHaveLength(7)
+  })
+
+  it('does not outlast a deletion made during its decision', async () => {
+    const id = await document('doc')
+    const { browser } = await reader('/a/doc/')
+    application.during = async () => {
+      application.during = undefined
+      await deleteArtefact(kept, await editor(), 'doc', id)
+      await restoreDeletedArtefact(kept, await administrator(), 'doc', id)
+    }
+    const page = await load(browser, '/a/doc/')
+    expect(page.status).toBe(200)
+    application.answer = confirm()
+    expect((await load(browser, css(page), resource(page.url))).status).toBe(404)
     expect(lookups()).toHaveLength(2)
   })
 
