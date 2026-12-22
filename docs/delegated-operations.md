@@ -104,10 +104,11 @@ the reference that `list_artefacts` takes.
 
 ## Contract version 2
 
-No surface above uses the [contextual contract](proposals/contextual-authority-v2/README.md) yet, and
-no deployment can start it. `runContextualOperation` in [`operation.ts`](../src/core/operation.ts) runs
-an operation under it with the lifecycle of `runOperation`: the same credential checks, one lookup and
-one audit entry. It sends version 2 only and treats an answer in version 1 as unavailable.
+Only the creation of documents uses the [contextual contract](proposals/contextual-authority-v2/README.md),
+and no deployment can start it: no setting selects it, and every operation above is refused under it.
+`runContextualOperation` in [`operation.ts`](../src/core/operation.ts) runs an operation under it with
+the lifecycle of `runOperation`: the same credential checks, one lookup and one audit entry. It sends
+version 2 only and treats an answer in version 1 as unavailable.
 
 - An operation concerns one context at most: the one it was opened with, or the one it resolves from the
   facts and binds with `bindContext`. The group query asks about that context only, and an answer
@@ -144,6 +145,27 @@ one audit entry. It sends version 2 only and treats an answer in version 1 as un
   once; the power is checked on every visible external group before any eligibility.
 - The stored context names its instance and cannot change: the database refuses any later write to it.
   Documents created outside this contract have none and never receive one.
+
+### Creating a document
+
+An agent can create a document from the conversation alone. All channels get the same decision from
+`creation-context.ts` and add none of their own.
+
+- **MCP**, with an OAuth connection or a personal API token, offers two tools under this version, `publish`
+  and `create_uploads`. Both only create. `context` is optional and takes one reference. Both return the
+  context used; `publish` also returns the initial audience.
+- A refusal about the context names its `reason`. `context_required` and `context_not_allowed` also list
+  `contexts`: the reference and kind (`unit` or `aggregate`) of each context the person may create in,
+  and nothing about the others. `preparedContext` marks a choice made at preparation that can no longer be used.
+  `no_creation_context` means there is no choice at all. An outage is not a refusal: its `error` is
+  `unavailable`, and it is temporary.
+- References are not names. An agent that only has a name asks for the reference.
+- **Manage** has an optional form at `/create`, in English and French. It shows the same choices, selects
+  only a sole unit, then shows the context and the default audience separately, with a message to copy to
+  the assistant. It stores, grants and publishes nothing. After a refusal it selects nothing.
+- The owner of a document that exists is never asked for a context: `publish` answers that the slug is
+  taken. For anyone else the slug counts as new until their own choice is settled, so the answer does not
+  reveal the document.
 
 ## Document settings and favourites
 

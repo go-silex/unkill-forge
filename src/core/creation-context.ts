@@ -17,10 +17,19 @@ const refusals = {
   power_missing: ['forbidden', 'This context does not allow the requested access'],
 } as const
 
+// What a person choosing a context is shown. The reference is opaque: it is an identifier, not a name.
+export type CreationOption = Pick<ContextFacts, 'ref' | 'kind'>
+// `contexts`: the only choices the actor has, for a refusal that another choice may answer. `preparedContext`:
+// the choice the uploads were prepared in, when it is the one that can no longer be used.
+type Remedy = { contexts?: CreationOption[]; preparedContext?: string }
+
 export class ContextRefusal extends ArtefactError {
-  constructor(readonly reason: keyof typeof refusals) {
+  constructor(
+    readonly reason: keyof typeof refusals,
+    readonly remedy: Remedy = {},
+  ) {
     const [code, message] = refusals[reason]
-    super(code, message)
+    super(code, message, { reason, ...remedy })
   }
 }
 
@@ -32,18 +41,38 @@ function single(named: ContextChoice): string {
   throw new ContextRefusal('context_not_single')
 }
 
-// `named` is the caller's explicit choice, or what the preparation settled. Without one, only a sole
-// creatable unit is chosen; an aggregate never is, even alone.
-export function creationContext(actor: ContextualProjection, named?: ContextChoice): ContextFacts {
-  if (named !== undefined) {
-    const facts = contextFacts(actor, single(named))
-    if (!facts?.create) throw new ContextRefusal('context_not_allowed')
-    return facts
+function creationOptions({ delegated }: ContextualProjection): CreationOption[] {
+  return delegated.contexts.filter(({ create }) => create).map(({ ref, kind }) => ({ ref, kind }))
+}
+
+// Every context the actor may create in, and the one chosen without an explicit choice: only a sole
+// creatable unit; an aggregate never is, even alone.
+export function creationChoice(actor: ContextualProjection) {
+  const contexts = creationOptions(actor)
+  if (contexts.length === 0) throw new ContextRefusal('no_creation_context')
+  const units = contexts.filter(({ kind }) => kind === 'unit')
+  return { contexts, automatic: units.length === 1 ? units[0].ref : undefined }
+}
+
+// `named` is the caller's explicit choice; `prepared` is what the preparation settled, which wins and is
+// never replaced. A refusal carries the choices that remain, and chooses none of them.
+export function creationContext(
+  actor: ContextualProjection,
+  named?: ContextChoice,
+  prepared?: string,
+): ContextFacts {
+  let ref = prepared ?? (named === undefined ? undefined : single(named))
+  if (ref === undefined) {
+    const { contexts, automatic } = creationChoice(actor)
+    if (automatic === undefined) throw new ContextRefusal('context_required', { contexts })
+    ref = automatic
   }
-  const creatable = actor.delegated.contexts.filter(({ create }) => create)
-  const units = creatable.filter(({ kind }) => kind === 'unit')
-  if (units.length === 1) return units[0]
-  throw new ContextRefusal(creatable.length ? 'context_required' : 'no_creation_context')
+  const facts = contextFacts(actor, ref)
+  if (facts?.create) return facts
+  throw new ContextRefusal('context_not_allowed', {
+    contexts: creationOptions(actor),
+    ...(prepared !== undefined && { preparedContext: prepared }),
+  })
 }
 
 export type ContextBinding = Pick<ContextualOperation, 'actor' | 'bindContext'>

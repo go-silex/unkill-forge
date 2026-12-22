@@ -8,6 +8,7 @@ import { registerRedirectPages } from './admin-redirects'
 import { registerTokenPages } from './admin-tokens'
 import { catalogueFavourite } from './catalogue-favourite'
 import { cataloguePage, cataloguePath } from './catalogue-page'
+import { registerCreationPage } from './creation-page'
 import { registerDelegatedAccountPages } from './delegated-account'
 import { registerDelegatedOwnerPage } from './delegated-owner'
 
@@ -18,6 +19,7 @@ export const adminPages = new Hono<{ Bindings: Runtime }>({
 adminPages.get(cataloguePath, operationBrowser('manage.catalogue', 'member', cataloguePage))
 adminPages.post(cataloguePath, sessionOperation(catalogueFavourite, true))
 registerArtefactPages(adminPages)
+registerCreationPage(adminPages)
 registerDelegatedOwnerPage(adminPages)
 registerOwnerAndDeletedPages(adminPages)
 registerTokenPages(adminPages)

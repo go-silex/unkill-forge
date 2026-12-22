@@ -148,6 +148,8 @@ export async function runOperation<T>(
     if (!caller.member) throw new Error('A standalone operation runs as its local member')
     return run({ actor: caller.member, groups: null })
   }
+  // An installation never mixes versions: what has not moved to version 2 does not run under it.
+  if (runtime.config.contractVersion === '2') throw new Error('This operation has no version 2 rules yet')
   const contract = { audit: { contract_version: '1' as const }, lookup: lookupOperation }
   return runDelegated<Settled<ActorLookup>, T>(runtime, operation, caller, contract, async (confirmed) => {
     const { bound, lookup, operationId, stillValid } = confirmed
@@ -166,11 +168,11 @@ export async function runOperation<T>(
   })
 }
 
-// One protected operation under contract version 2 (docs/proposals/contextual-authority-v2). No request
-// surface calls it: they move to it together with the document rules by context, and until then a
-// deployment cannot start this version. `context` is the context of the document the operation names,
-// or `null` when none applies or the operation has yet to resolve it; it neither selects nor grants a
-// power.
+// One protected operation under contract version 2 (docs/proposals/contextual-authority-v2). Only the
+// creation of documents calls it: the other surfaces move to it together with the document rules by
+// context, and until then a deployment cannot start this version. `context` is the context of the
+// document the operation names, or `null` when none applies or the operation has yet to resolve it; it
+// neither selects nor grants a power.
 export async function runContextualOperation<T>(
   runtime: Runtime,
   operation: string,

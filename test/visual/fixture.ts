@@ -23,6 +23,10 @@ type Forge = {
       | 'delegated-opening'
       | 'delegated-member'
       | 'delegated-outage'
+      | 'contextual'
+      | 'contextual-withdrawn'
+      | 'contextual-none'
+      | 'contextual-outage'
       | 'sharing',
   ): Promise<void>
   firstUse(identity: 'publisher' | 'reader'): Promise<void>
