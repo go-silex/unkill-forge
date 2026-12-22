@@ -13,9 +13,7 @@ export function requestKind(request: Request): 'navigation' | 'resource' | 'ambi
     : 'ambiguous'
 }
 
-export const isServiceWorker = (request: Request) => request.headers.get('Sec-Fetch-Dest') === 'serviceworker'
-
 // A prefetched page would answer a later navigation, and a service worker every later one, without
 // a decision of their own.
 export const outlivesOpening = (request: Request) =>
-  request.headers.has('Sec-Purpose') || isServiceWorker(request)
+  request.headers.has('Sec-Purpose') || request.headers.get('Sec-Fetch-Dest') === 'serviceworker'

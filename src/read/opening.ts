@@ -16,29 +16,41 @@ import {
 import { AuthorityUnavailable } from '../core/operation'
 import { artefactPath } from '../core/read-path'
 import { openingMs } from '../core/revision-expiry'
-import { isDocumentNavigation, readCookie } from '../http'
+import { isDocumentNavigation, readCookie, writeCookie } from '../http'
 import { messages } from '../i18n'
 import { serveFile } from './file'
 import { readSessionCookie, startHandoff } from './handoff'
 import { readHeaders, readRedirect } from './headers'
-import { announceRevision, lastLoaded, openingValues, recordDocument, recordOpening } from './opening-cookies'
 import { notFound, statusPage } from './pages'
 import { outlivesOpening, requestKind } from './request-kind'
 
-// A protected opening answers at `/a~<time>.<random>/<slug>/<path>`, as deep as the canonical address
-// so that every relative URL keeps its meaning. This address allows nothing and is no secret: it only
-// says which of this session's openings a resource belongs to, hence which revision it comes from.
-const pinnedPath = /^\/(a~(\d{13})\.[A-Za-z0-9_-]{22})(\/.*)$/
+// A protected opening answers at `/a~<time>.<random>.<slug>/<slug>/<path>`, as deep as the canonical
+// address so that every relative URL keeps its meaning. This address allows nothing and is no secret: it
+// only says which of this session's openings a resource belongs to, and which document was opened there.
+const pinnedPath = /^\/(a~(\d{13})\.[A-Za-z0-9_-]{22}\.([a-z0-9-]{1,64}))(\/.*)$/
+const openingCookie = '__Secure-forge-open-'
 const arrivalMs = 60_000
 
 function pinned(pathname: string) {
   const match = pinnedPath.exec(pathname)
-  return match && { address: match[1], openedAt: Number(match[2]), pathname: `/a${match[3]}` }
+  return match && { address: match[1], openedAt: Number(match[2]), slug: match[3], pathname: `/a${match[4]}` }
 }
 
 function pin(canonical: string) {
   const random = base64url.encode(crypto.getRandomValues(new Uint8Array(16)))
-  return `/a~${Date.now()}.${random}${canonical.slice(2)}`
+  return `/a~${Date.now()}.${random}.${canonical.split('/')[2]}${canonical.slice(2)}`
+}
+
+const openingValues = (request: Request) =>
+  (request.headers.get('Cookie') ?? '')
+    .split(';')
+    .map((cookie) => cookie.trim())
+    .filter((cookie) => cookie.startsWith(openingCookie))
+    .map((cookie) => cookie.slice(cookie.indexOf('=') + 1))
+
+// The revision a document load shows, for the reading room that frames it.
+export function announceRevision(response: Response, revision: number) {
+  response.headers.set('Server-Timing', `forge-revision;desc="${revision}"`)
 }
 
 const refused = (status: 401 | 403 | 409) => new Response(null, { status, headers: readHeaders() })
@@ -48,15 +60,16 @@ async function currentSession(request: Request, runtime: Runtime) {
   return current?.fresh ? current.session : null
 }
 
-// The document whose page or stylesheet asks, with the address of its opening when it has one.
-async function requester(request: Request, url: URL, { env }: Runtime) {
+// The address of the page or stylesheet that says it asks. Any page of this origin can choose it, so it
+// only routes a request or explains a refusal; it never allows anything.
+function referrerPath(request: Request, url: URL) {
   const referrer = URL.parse(request.headers.get('Referer') ?? '')
-  if (referrer?.origin !== url.origin) return null
-  const at = pinned(referrer.pathname)
-  const pathname = at?.pathname ?? referrer.pathname
+  return referrer?.origin === url.origin ? referrer.pathname : null
+}
+
+async function documentAt({ env }: Runtime, pathname: string) {
   const slug = artefactPath(pathname)?.slug
-  const document = slug && (await canonicalTarget(env.DB, slug, pathname))
-  return document ? { id: document.id, address: at?.address } : null
+  return slug === undefined ? null : canonicalTarget(env.DB, slug, pathname)
 }
 
 export function openingRefusal({ config }: Runtime, error: unknown, head: boolean) {
@@ -99,7 +112,10 @@ async function loadDocument(
   if (request.method === 'HEAD') return served
   const opening = { artefactId, revision, operationId, issuedAt: openedAt }
   const value = await signOpening(config, session, address, opening)
-  recordOpening(request, served, { address, operationId, value })
+  served.headers.append(
+    'Set-Cookie',
+    writeCookie(openingCookie + operationId, value, openingMs / 1000, 'Lax', `/${address}/`),
+  )
   announceRevision(served, revision)
   return served
 }
@@ -128,70 +144,74 @@ async function serveDecided(
   { slug, path, id }: Document,
   since: number | null,
 ) {
-  const resolve = async (db: D1Database, head: ArtefactHead) => {
-    const resolved = await resolveReadFile(db, head.id, head.revision, path)
-    const loads = requestKind(request) === 'ambiguous' && isDocumentNavigation(request)
-    return { resolved, matches: since === null || loads || (await headSettled(db, head, since)) }
-  }
-  const { resolved, matches } = await decideRead(runtime, session, 'read.open', { slug, id }, resolve)
+  const loads = requestKind(request) === 'ambiguous' && isDocumentNavigation(request)
+  const resolve = async (db: D1Database, head: ArtefactHead) => ({
+    revision: head.revision,
+    resolved: await resolveReadFile(db, head.id, head.revision, path),
+    matches: since === null || loads || (await headSettled(db, head.id, since)),
+  })
+  const { revision, resolved, matches } = await decideRead(
+    runtime,
+    session,
+    'read.open',
+    { slug, id },
+    resolve,
+  )
   if (resolved.kind === 'not-found') return notFound(runtime.config, request.method === 'HEAD')
   if (resolved.kind === 'slash') return readRedirect(`${url.pathname}/${url.search}`)
   if (!matches) return refused(409)
   const served = await serveFile(request, runtime.env.BLOBS, resolved.file, false, false)
-  recordDocument(request, served, runtime.config, false)
+  if (loads) announceRevision(served, revision)
   return served
 }
 
 // Answers at the address of an opening, or null for any other request.
 export async function pinnedRead(request: Request, url: URL, runtime: Runtime) {
   const at = pinned(url.pathname)
-  if (!at) return url.pathname.startsWith('/a~') ? notFound(runtime.config, request.method === 'HEAD') : null
+  const { config, env } = runtime
+  const head = request.method === 'HEAD'
+  if (!at) return url.pathname.startsWith('/a~') ? notFound(config, head) : null
   if (outlivesOpening(request)) return refused(403)
   const startOver = readRedirect(at.pathname + url.search)
   const target = artefactPath(at.pathname)
   const kind = requestKind(request)
   if (target?.path === undefined || kind === 'ambiguous') return startOver
-  const session = await currentSession(request, runtime)
-  if (!session) return kind === 'navigation' ? startOver : refused(401)
   const { slug, path } = target
-  const document = await canonicalTarget(runtime.env.DB, slug, at.pathname)
-  const openings = await openingsAt(runtime.config, session, at.address, openingValues(request))
-  if (kind === 'navigation') {
-    // A used or old address is a reload, history, or a copy: it starts over at a new one.
-    const age = Date.now() - at.openedAt
-    if (openings.length > 0 || age < 0 || age > arrivalMs || document?.visibility === 'public')
-      return startOver
-  }
-  const id = document?.id ?? (await arrivalId(runtime.env.DB, slug))
+  const document = await canonicalTarget(env.DB, slug, at.pathname)
+  const isPublic = document?.visibility === 'public'
+  const session = await currentSession(request, runtime)
+  const openings = session ? await openingsAt(config, session, at.address, openingValues(request)) : []
+  const id = document?.id ?? (await arrivalId(env.DB, slug))
   const wanted = { slug, path, pathname: at.pathname, id }
   try {
+    if (kind === 'navigation') {
+      // A used or old address is a reload, history, or a copy: it starts over at a new one.
+      const age = Date.now() - at.openedAt
+      if (!session || openings.length > 0 || age < 0 || age > arrivalMs || isPublic) return startOver
+    }
     if (document && 'location' in document) {
       // The old slug of a renamed document: its resources stay in the opening, a load moves on.
       const moved = artefactPath(document.location)
-      if (moved?.path === undefined) return notFound(runtime.config, request.method === 'HEAD')
+      if (moved?.path === undefined) return notFound(config, head)
       Object.assign(wanted, { slug: moved.slug, path: moved.path, pathname: document.location })
-      if (kind === 'navigation')
+      if (session && kind === 'navigation')
         return await decideRead(runtime, session, 'read.open', wanted, async () =>
           readRedirect(document.location + url.search),
         )
     }
-    if (kind === 'navigation') return await loadDocument(request, url, runtime, session, at, wanted)
-    const from = await requester(request, url, runtime)
-    const asks = from?.address === at.address
-    // Another document under this address is not in the opening: it has its own address and rules.
-    if (
-      document &&
-      (asks ? from.id !== id : openings.length > 0 && openings.every((o) => o.artefactId !== id))
-    )
-      return startOver
-    const bound = await boundRevision(runtime, openings, id, lastLoaded(request))
-    if (bound.kind === 'ambiguous') return refused(409)
-    if (bound.kind === 'none') return await serveDecided(request, url, runtime, session, wanted, at.openedAt)
-    if (!(bound.excepted && asks) && document?.visibility !== 'public')
-      await decideRead(runtime, session, 'read.open', wanted, async () => {})
-    return await serveOpened(request, url, runtime, bound.opening, wanted.path)
+    if (session && kind === 'navigation')
+      return await loadDocument(request, url, runtime, session, at, wanted)
+    const bound = await boundRevision(runtime, openings, id)
+    if (bound === 'ambiguous') return refused(409)
+    if (bound) return await serveOpened(request, url, runtime, bound, wanted.path)
+    // Only the document opened here has a page that may show an earlier revision.
+    const own = at.slug === slug || (await documentAt(runtime, `/a/${at.slug}/`))?.id === id
+    // A public file needs no actor, so neither an ended session nor an outage withholds it.
+    if (isPublic) return !own || (await headSettled(env.DB, id, at.openedAt)) ? startOver : refused(409)
+    if (!session) return refused(401)
+    return await serveDecided(request, url, runtime, session, wanted, own ? at.openedAt : null)
   } catch (error) {
-    return openingRefusal(runtime, error, request.method === 'HEAD')
+    return openingRefusal(runtime, error, head)
   }
 }
 
@@ -214,13 +234,16 @@ export async function openProtected(
   const target = artefactPath(pathname)
   if (target?.path === undefined) return notFound(runtime.config, head)
   const { slug, path } = target
-  const from = await requester(request, url, runtime)
-  // An absolute URL or an alias of the document that asks joins its opening.
-  if (kind === 'resource' && from?.address && from.id === id)
-    return readRedirect(`/${from.address}${pathname.slice(2)}${url.search}`)
+  const from = referrerPath(request, url)
+  const opened = from === null ? null : pinned(from)
+  // An absolute URL or an alias may belong to the opening of the page that asks. Its cookie answers only
+  // there, so every document, readable, refused or missing, takes the same way.
+  if (kind === 'resource' && opened)
+    return readRedirect(`/${opened.address}${url.pathname.slice(2)}${url.search}`)
   const wanted = { slug, path, pathname, id: id ?? (await arrivalId(runtime.env.DB, slug)) }
   // Another document's page mixes nothing. An unknown page may be any opening still alive.
-  const since = from && from.id !== id ? null : Date.now() - openingMs
+  const asking = from === null ? null : await documentAt(runtime, opened?.pathname ?? from)
+  const since = asking && asking.id !== id ? null : Date.now() - openingMs
   try {
     return await serveDecided(request, url, runtime, session, wanted, since)
   } catch (error) {

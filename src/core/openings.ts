@@ -77,33 +77,23 @@ export async function openingsAt(
   session: BrowserSession,
   address: string,
   values: string[],
-): Promise<BoundOpening[]> {
-  const openings = await Promise.all(
-    values.map(async (value) => {
-      const opening = await verifyOpening(config, session, address, value)
-      return opening && { ...opening, value }
-    }),
-  )
+): Promise<Opening[]> {
+  const openings = await Promise.all(values.map((value) => verifyOpening(config, session, address, value)))
   return openings.filter((opening) => opening !== null)
 }
 
-type BoundOpening = Opening & { value: string }
-
-// The one rule for a resource asked at an opening's address. Which revision: the only one opened
-// there. Whether a decision is still needed: always, except for the document loaded `last`.
+// The one rule for a resource asked at an opening's address: a live signed opening of this document
+// stands for its decision until it ends. It names the session, the document and the revision, never the
+// page that asks: pages share an origin, so no request can prove which one sent it.
 export async function boundRevision(
   runtime: Runtime,
-  openings: BoundOpening[],
+  openings: Opening[],
   artefactId: string,
-  last: string | null,
-): Promise<
-  { kind: 'none' } | { kind: 'ambiguous' } | { kind: 'bound'; opening: Opening; excepted: boolean }
-> {
+): Promise<Opening | 'ambiguous' | null> {
   const [opening, ...others] = openings.filter((candidate) => candidate.artefactId === artefactId)
-  if (!opening) return { kind: 'none' }
-  if (others.some(({ revision }) => revision !== opening.revision)) return { kind: 'ambiguous' }
-  if (!(await openingLives(runtime, opening))) return { kind: 'none' }
-  return { kind: 'bound', opening, excepted: [opening, ...others].some(({ value }) => value === last) }
+  if (!opening) return null
+  if (others.some(({ revision }) => revision !== opening.revision)) return 'ambiguous'
+  return (await openingLives(runtime, opening)) ? opening : null
 }
 
 async function openingLives({ config, env }: Runtime, { artefactId, revision }: Opening) {
@@ -113,13 +103,16 @@ async function openingLives({ config, env }: Runtime, { artefactId, revision }: 
   return live !== null
 }
 
-// Whether a page opened at `since` or later can only show this head: nothing replaced a revision
+// Whether a page opened at `since` or later can only show the current head: nothing replaced a revision
 // since then. The first revision replaced none.
-export async function headSettled(db: D1Database, { id, revision }: ArtefactHead, since: number) {
-  if (revision === 1) return true
-  const createdAt = await db
-    .prepare('SELECT created_at AS createdAt FROM revisions WHERE artefact_id = ? AND number = ?')
-    .bind(id, revision)
-    .first<number>('createdAt')
-  return createdAt !== null && createdAt < since
+export async function headSettled(db: D1Database, artefactId: string, since: number) {
+  const settled = await db
+    .prepare(
+      `SELECT 1 AS settled FROM artefacts a
+        JOIN revisions r ON r.artefact_id = a.id AND r.number = a.current_revision
+        WHERE a.id = ? AND (r.number = 1 OR r.created_at < ?)`,
+    )
+    .bind(artefactId, since)
+    .first<number>('settled')
+  return settled !== null
 }

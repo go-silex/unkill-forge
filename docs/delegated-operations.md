@@ -278,8 +278,8 @@ carries no continuation. Public gallery covers are unchanged.
 
 A navigation to a private document on the read origin, top-level or framed, is one operation
 ([`opening.ts`](../src/read/opening.ts), go-silex/unkill-forge#310). The canonical address redirects
-to a new one, `/a~<time>.<random>/<slug>/…`, as deep as the canonical one so that relative URLs keep
-their meaning. That redirect decides nothing, and a missing document gets the same one. Loading the
+to a new one, `/a~<time>.<random>.<slug>/<slug>/…`, as deep as the canonical one so that relative URLs
+keep their meaning. That redirect decides nothing, and a missing document gets the same one. Loading the
 new address makes the one lookup, reads the head R and answers with the document and the opening: a
 signed, `HttpOnly` cookie limited to that address. Forge stores nothing for an opening.
 
@@ -288,18 +288,17 @@ signed, `HttpOnly` cookie limited to that address. Forge stores nothing for an o
   which revision, a resource belongs to. Published pages are never rewritten.
 - **Lifetime:** at most **300 seconds** after the address is issued, never renewed. Every load of one
   address ends with it.
-- **Resources** of an opening come from R, in every tab. An absolute URL, or an alias of the same
-  document, is redirected to the address of the page or stylesheet that asks. A file of another document
-  is redirected to that document's own address.
-- **Without a lookup,** even after a withdrawal, for the last document this browser loaded only. A second
-  signed value, in one `HttpOnly` cookie for the read origin, names it, and each published document that
-  loads replaces it ([`opening-cookies.ts`](../src/read/opening-cookies.ts)). Resources of an earlier
-  opening each make their own lookup, then come from R. So does a page that embeds another document.
-- **Public documents** can come back from history, or through their service worker, without a request
-  that would end this exception. In delegated mode they set the same cookie, and the browser keeps no
-  exception for the rest of its session, or for 400 days after a public service worker. It also keeps
-  none when the cookie is missing, until the next sign-in. Their addresses, content and caching are
-  unchanged.
+- **Resources** of an opening come from R without a lookup until it ends, even after a withdrawal
+  ([`openings.ts`](../src/core/openings.ts)). An absolute URL, or an alias of the same document, is
+  redirected to the address of the page or stylesheet that asks, where the cookie answers.
+- **Accepted risk.** Pages of the read origin share its cookies and can choose their referrer, so the
+  server cannot tell which one asks. For at most 300 seconds, any page of the same read session, a
+  hostile one included, can read every file of that document at R, even one never loaded, although
+  access was withdrawn. It reaches no other document, revision, session or navigation.
+- **Another document** asked at this address makes its own lookup, at its own head. The answers and
+  redirects are the same whether it is refused or missing. A public one is redirected to its own address,
+  with no lookup, even once the opening or the session has ended.
+- **A document that became public** meanwhile gives its earlier revision to its live openings only.
 - **Navigations** always decide again: a reload, history, a copied address, another tab, a link within
   the document or a nested frame. An address already loaded, or older than a minute, returns to the
   canonical one and starts over. Two loads that race for one address each make their own lookup.

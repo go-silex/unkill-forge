@@ -21,8 +21,7 @@ import { serveFile } from './file'
 import { guest } from './guest'
 import { completeHandoff, handoffCallback, readSessionCookie, startHandoff } from './handoff'
 import { readHeaders, readRedirect as redirect } from './headers'
-import { openProtected, pinnedRead } from './opening'
-import { announceRevision, recordDocument } from './opening-cookies'
+import { announceRevision, openProtected, pinnedRead } from './opening'
 import { documentResponse, handoffStatus, notFound, statusPage } from './pages'
 import { requestKind } from './request-kind'
 import { countShareVisit } from './share-visits'
@@ -246,8 +245,7 @@ export async function read(
           config.allowIndexing,
           prefix,
         )
-        recordDocument(request, served, config, isPublic)
-        if (config.authority.mode === 'delegated' && requestKind(request) === 'navigation')
+        if (config.authority.mode === 'delegated' && requestKind(request) !== 'resource')
           announceRevision(served, decision.revision)
         if (shareId !== undefined)
           countShareVisit(runtime, ctx, shareId, request, served, prefix !== undefined)

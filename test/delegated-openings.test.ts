@@ -1,7 +1,14 @@
 import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Runtime } from '../src/config'
-import { deleteArtefact, publish, renameArtefact, restoreRevision } from '../src/core/artefacts'
+import {
+  deleteArtefact,
+  publish,
+  renameArtefact,
+  restoreRevision,
+  setVisibility,
+} from '../src/core/artefacts'
+import { hashSecret } from '../src/core/index'
 import { maintain } from '../src/core/maintenance'
 import { openingMs } from '../src/core/revision-expiry'
 import { manageHandoff } from '../src/manage/handoff'
@@ -100,15 +107,16 @@ async function load(browser: Browser, url: string | URL, headers: HeadersInit = 
   return { url: address.href, status: response.status, text: await response.text(), response }
 }
 
-// Signs in on Manage, then completes the browser-bound handoff to `path`.
-async function reader(path: string, id = 'ada') {
-  const before = lookups().length
-  const { cookie } = await signedIn(id, `user-${id}`)
-  const host = new Browser((target, init) => {
+function signedHost(cookie: string) {
+  return new Browser((target, init) => {
     const headers = new Headers(init?.headers)
     headers.set('cookie', cookie)
     return send(target, { ...init, headers })
   })
+}
+
+// A browser of its own on the read origin, for whoever is signed in on Manage.
+async function arrive(host: Browser, path: string) {
   const browser = new Browser(send)
   const handoff = location(await go(browser, path))
   expect(handoff.pathname).toBe('/auth/handoff')
@@ -116,6 +124,15 @@ async function reader(path: string, id = 'ada') {
   const fields = Object.fromEntries(['code', 'state', 'nonce', 'return'].map((n) => [n, formValue(form, n)]))
   const redeemed = await browser.post(`${read}/_forge/session`, fields, read)
   expect(redeemed.status).toBe(303)
+  return browser
+}
+
+// Signs in on Manage, then completes the browser-bound handoff to `path`.
+async function reader(path: string, id = 'ada') {
+  const before = lookups().length
+  const { cookie } = await signedIn(id, `user-${id}`)
+  const host = signedHost(cookie)
+  const browser = await arrive(host, path)
   expect(lookups()).toHaveLength(before)
   return { browser, host, cookie }
 }
@@ -128,7 +145,7 @@ describe('a protected opening', () => {
     const { browser } = await reader('/a/doc/')
     const page = await load(browser, '/a/doc/?view=1#part')
     expect(page).toMatchObject({ status: 200, text: '<p>r2</p>' })
-    expect(new URL(page.url).pathname).toMatch(/^\/a~\d{13}\.[^/]{22}\/doc\/$/)
+    expect(new URL(page.url).pathname).toMatch(/^\/a~\d{13}\.[^/.]{22}\.doc\/doc\/$/)
     expect(new URL(page.url).search).toBe('?view=1')
     expect(page.response.headers.get('cache-control')).toBe('private, no-store')
     expect(page.text).not.toContain('a~')
@@ -173,16 +190,16 @@ describe('a protected opening', () => {
       ])
         expect(await load(browser, url, resource(referer))).toMatchObject({ status: 200, text })
     }
-    // Two loads, then one decision for each file of the older tab.
-    expect(lookups()).toHaveLength(2 + 4)
-
-    // After a withdrawal, only the document loaded last finishes.
+    // After a withdrawal, each tab still finishes its own revision.
     application.answer = confirm()
-    for (const url of [css(recent), '/a/doc/lazy.css', '/a/moved/lazy.css'])
-      expect(await load(browser, url, resource(recent.url))).toMatchObject({ status: 200, text: 'r3' })
-    expect(lookups()).toHaveLength(6)
-    expect((await load(browser, css(old), resource(old.url))).status).toBe(404)
-    expect(lookups()).toHaveLength(7)
+    for (const [page, text] of [
+      [old, 'r2'],
+      [recent, 'r3'],
+    ] as const)
+      for (const url of [css(page), '/a/doc/lazy.css', '/a/moved/lazy.css'])
+        expect(await load(browser, url, resource(page.url))).toMatchObject({ status: 200, text })
+    // One lookup for each of the two loads, none for their files.
+    expect(lookups()).toHaveLength(2)
 
     // A reload of the older tab opens the head, never its own superseded revision.
     application.answer = confirm({ groups: ['grp-7'] })
@@ -192,69 +209,158 @@ describe('a protected opening', () => {
     expect((await load(browser, '/a/doc/lazy.css', resource(old.url))).text).toBe('r2')
   })
 
-  it('ends the exception with the next page, even one that knows the address', async () => {
+  it("is one session's, not one page's: any tab reads that revision for 300 seconds, and nothing else", async () => {
     await document('doc')
     await document('private')
     await document('public', 'public')
-    // Every request this reader's pages can make for the opening, with its exact address and referrer.
-    const steal = (browser: Browser, page: { url: string }) => load(browser, css(page), resource(page.url))
-    for (const [next, id] of [
-      ['private', 'ada'],
-      ['public', 'bea'],
-    ] as const) {
-      application.answer = confirm({ groups: ['grp-7'] })
-      const { browser } = await reader('/a/doc/', id)
-      const page = await load(browser, '/a/doc/')
-      expect((await load(browser, `/a/${next}/`)).status).toBe(200)
-      application.answer = confirm()
-      expect((await steal(browser, page)).status).toBe(404)
-    }
+    const { browser } = await reader('/a/doc/')
+    const page = await load(browser, '/a/doc/')
+    // Another page of the same session, loaded since: private, then public.
+    const others = [await load(browser, '/a/private/'), await load(browser, '/a/public/')]
+    await release('doc', 3)
+    application.answer = confirm()
+    const before = lookups().length
+    vi.setSystemTime(start + openingMs - 1)
+    // Files the page never asked for included, whichever page asks and whatever it says of itself.
+    for (const referer of [...others.map(({ url }) => url), page.url, undefined])
+      for (const name of ['style.css', 'lazy.css', 'page/'])
+        expect(await load(browser, css(page, name), resource(referer))).toMatchObject({
+          status: 200,
+          text: name === 'page/' ? '<p>page r2</p>' : 'r2',
+        })
+    expect(lookups()).toHaveLength(before)
 
-    // A public page or its service worker can come back without a request: no later exception either.
-    for (const [headers, id] of [
-      [navigation, 'cyd'],
-      [{ ...resource(), 'Sec-Fetch-Dest': 'serviceworker' }, 'dee'],
-    ] as const) {
-      application.answer = confirm({ groups: ['grp-7'] })
-      const { browser } = await reader('/a/doc/', id)
-      await load(browser, '/a/public/', headers)
-      const page = await load(browser, '/a/doc/')
-      expect((await steal(browser, page)).text).toBe('r2')
-      application.answer = confirm()
-      expect((await steal(browser, page)).status).toBe(404)
-    }
+    // No navigation, other revision or other document, from any of these pages.
+    for (const [url, headers] of [
+      [page.url, navigation],
+      [css(page, 'page/'), frame],
+      ['/a/doc/', navigation],
+      ['/a/doc/style.css', resource()],
+      ['/a/private/style.css', resource(page.url)],
+      [css(page, '../private/style.css'), resource(page.url)],
+    ] as const)
+      expect((await load(browser, url, headers)).status).toBe(404)
+    expect(lookups()).toHaveLength(before + 6)
 
-    // Without a record of what was loaded, nothing is excepted.
-    application.answer = confirm({ groups: ['grp-7'] })
-    const { browser } = await reader('/a/doc/', 'eve')
-    const headers = {
-      ...navigation,
-      cookie: browser.cookieHeader().replace(/__Host-forge-last=[^;]*/, 'x=1'),
-    }
-    const address = new URL(location(await go(browser, '/a/doc/')).pathname, read)
-    const opened = await send(address, { headers })
-    expect(opened.status).toBe(200)
-    expect(opened.headers.getSetCookie().join()).not.toContain('__Host-forge-last')
+    // Use never renewed it: at 300 seconds the same request needs a decision again.
+    vi.setSystemTime(start + openingMs)
+    expect((await load(browser, css(page), resource(page.url))).status).toBe(404)
+    expect(lookups()).toHaveLength(before + 7)
   })
 
-  it('keeps its own document, and leaves a public neighbour to its address', async () => {
+  it('leaves a public neighbour to its address, whatever became of the opening', async () => {
     await document('doc')
     const { browser } = await reader('/a/doc/')
     const page = await load(browser, '/a/doc/')
     await document('public', 'public')
     application.answer = () => 'fail'
-    const neighbour = await load(browser, new URL('../public/style.css', page.url), resource(page.url))
-    expect(neighbour).toMatchObject({ status: 200, text: 'r2', url: `${read}/a/public/style.css` })
+    const neighbour = (from: Browser, referer?: string) =>
+      load(from, new URL('../public/style.css', page.url), resource(referer))
+    const served = { status: 200, text: 'r2', url: `${read}/a/public/style.css` }
+    expect(await neighbour(browser, page.url)).toMatchObject(served)
+    vi.setSystemTime(start + openingMs)
+    // Published since the page opened: its revision is no concern of this page.
+    await release('public', 3)
+    for (const referer of [page.url, undefined])
+      expect(await neighbour(browser, referer)).toMatchObject({ ...served, text: 'r3' })
+    expect(await neighbour(new Browser(send))).toMatchObject({ ...served, text: 'r3' })
     expect(lookups()).toHaveLength(1)
   })
 
-  it('announces the revision each load shows', async () => {
+  it('gives a readable private neighbour its own decision, at its own head', async () => {
     await document('doc')
+    await document('other')
     const { browser } = await reader('/a/doc/')
-    const shown = async () => (await load(browser, '/a/doc/', frame)).response.headers.get('server-timing')
-    expect(await shown()).toBe('forge-revision;desc="2"')
+    const page = await load(browser, '/a/doc/')
+    vi.setSystemTime(start + 1000)
+    await release('other', 3)
+    for (const url of ['/a/other/style.css', css(page, '../other/style.css')])
+      expect(await load(browser, url, resource(page.url))).toMatchObject({ status: 200, text: 'r3' })
+    expect(lookups()).toHaveLength(3)
+  })
+
+  it('answers a private neighbour like a missing one, redirects included', async () => {
+    await document('doc')
+    const secret = await document('secret')
+    await renameArtefact(kept, await editor(), 'secret', 'renamed', secret)
+    await document('public', 'public')
+    const { browser } = await reader('/a/doc/')
+    const page = await load(browser, '/a/doc/')
+    application.answer = confirm()
+    // Every hop a script could count, for a document this reader may not see and for one that is not there.
+    const trace = async (url: string, slug: string, referer?: string) => {
+      const hops = []
+      let address = new URL(url, read)
+      for (;;) {
+        const response = await go(browser, address, resource(referer))
+        hops.push([response.status, address.pathname.replaceAll(slug, '<slug>')])
+        const next = response.headers.get('location')
+        if (response.status !== 302 || !next || hops.length > 5) return hops
+        address = new URL(next, address)
+      }
+    }
+    const [, pin] = new URL(page.url).pathname.split('/')
+    // A page may give itself any address of this origin, so also one that claims the hidden document.
+    const forged = (slug: string) => `/${pin.replace(/doc$/, slug)}`
+    for (const [answer, status] of [
+      [confirm(), 404],
+      [() => 'fail' as const, 503],
+    ] as const) {
+      application.answer = answer
+      for (const ask of [
+        (slug: string) => trace(css(page, `../${slug}/style.css`).href, slug, page.url),
+        (slug: string) => trace(`/a/${slug}/style.css`, slug, page.url),
+        (slug: string) => trace(`/a/${slug}/style.css`, slug, `${read}/a/public/`),
+        (slug: string) => trace(`/a/${slug}/style.css`, slug, `${read}${forged(slug)}/${slug}/`),
+        (slug: string) => trace(`/a/${slug}/style.css`, slug, `${read}${forged('renamed')}/renamed/`),
+        (slug: string) => trace(`${forged(slug)}/${slug}/style.css`, slug),
+        (slug: string) => trace(`${forged('renamed')}/${slug}/style.css`, slug),
+      ]) {
+        const absent = await ask('missing')
+        expect(absent.at(-1)?.[0]).toBe(status)
+        // The old slug of a renamed document says no more than the current one.
+        for (const slug of ['secret', 'renamed']) expect((await ask(slug)).length).toBe(absent.length)
+        expect(await ask('secret')).toEqual(absent)
+      }
+    }
+  })
+
+  it('shows nothing of a private revision because the document became public', async () => {
+    const id = await document('doc')
+    const { browser } = await reader('/a/doc/')
+    const page = await load(browser, '/a/doc/')
+    vi.setSystemTime(start + 1000)
+    await setVisibility(kept, await editor(), 'doc', 'public', id)
     await release('doc', 3)
-    expect(await shown()).toBe('forge-revision;desc="3"')
+    application.answer = confirm()
+    // The opening itself finishes; the address alone gives neither its revision nor a mix with the next.
+    expect((await load(browser, css(page), resource(page.url))).text).toBe('r2')
+    await document('other')
+    const { browser: colleague } = await reader('/a/other/', 'bea')
+    for (const other of [colleague, new Browser(send)])
+      expect(await load(other, css(page), resource(page.url))).toMatchObject({ status: 409, text: '' })
+    vi.setSystemTime(start + openingMs)
+    expect(await load(browser, css(page), resource(page.url))).toMatchObject({ status: 409, text: '' })
+    // A load goes to the public address, at the head.
+    expect(await load(browser, page.url)).toMatchObject({
+      text: expect.stringContaining('<p>r3</p>'),
+      url: `${read}/a/doc/`,
+    })
+    expect(lookups()).toHaveLength(1)
+  })
+
+  it('announces the revision each load shows, with or without Fetch Metadata', async () => {
+    await document('doc')
+    await document('public', 'public')
+    const { browser } = await reader('/a/doc/')
+    const shown = async (path: string, headers: HeadersInit) =>
+      (await load(browser, path, headers)).response.headers.get('server-timing')
+    for (const revision of [2, 3]) {
+      if (revision === 3) for (const slug of ['doc', 'public']) await release(slug, 3)
+      for (const path of ['/a/doc/', '/a/public/'])
+        for (const headers of [frame, { Accept: 'text/html' }])
+          expect(await shown(path, headers)).toBe(`forge-revision;desc="${revision}"`)
+    }
   })
 
   it('ends racing openings of one address together, and never picks between their revisions', async () => {
@@ -299,12 +405,10 @@ describe('a protected opening', () => {
     }
     await refused(`/${pin}/other/style.css`, resource(page.url))
     await refused('/a/other/style.css', resource(page.url))
-    await refused(`/${pin.slice(0, -1)}${pin.endsWith('A') ? 'E' : 'A'}/doc/style.css`, resource(page.url))
-    // The right address, asked for from anywhere but the opening itself.
-    for (const elsewhere of [`${read}/a/other/`, `${read}/`, page.url.replace(pin, `${pin.slice(0, -2)}AA`)])
-      await refused(css(page), resource(elsewhere))
-    await refused(css(page), resource())
-    // No referrer, incomplete metadata, and a request another origin makes.
+    // Any other address, even one character away.
+    const near = pin.replace(/.(?=\.doc$)/, (last) => (last === 'A' ? 'E' : 'A'))
+    await refused(`/${near}/doc/style.css`, resource(page.url))
+    // No address, incomplete metadata, and a request another origin makes.
     await refused('/a/doc/style.css', resource())
     await refused(css(page), { Accept: '*/*' })
     await refused(css(page), { ...resource(page.url), 'Sec-Fetch-Site': 'same-site' })
@@ -312,10 +416,30 @@ describe('a protected opening', () => {
 
     // Without the session that opened it, the reference is worth nothing.
     expect((await load(new Browser(send), css(page), resource(page.url))).status).toBe(401)
-    const { browser: colleague } = await reader('/a/doc/', 'bea')
-    const before = lookups().length
-    expect((await load(colleague, css(page), resource(page.url))).status).toBe(404)
-    expect(lookups()).toHaveLength(before + 1)
+    // Another person, then the same one signed in again, even with the opening's own cookies.
+    const opening = browser.cookieHeader().split('; ')
+    const colleague = (await reader('/a/doc/', 'bea')).browser
+    await db
+      .prepare(
+        `INSERT INTO sessions (id_hash, member_id, provider, subject, auth_time, created_at, validated_at,
+          expires_at, generation)
+        SELECT ?, member_id, provider, subject, auth_time, created_at, validated_at, expires_at, generation
+        FROM sessions WHERE member_id = 'ada'`,
+      )
+      .bind(await hashSecret('second'))
+      .run()
+    const again = await arrive(signedHost('__Host-forge-session=second'), '/a/doc/')
+    for (const elsewhere of [colleague, again]) {
+      const session = elsewhere.cookieHeader().split('; ')
+      const names = session.map((cookie) => cookie.split('=')[0])
+      const cookie = [...session, ...opening.filter((value) => !names.includes(value.split('=')[0]))].join(
+        '; ',
+      )
+      expect(cookie).toContain('__Secure-forge-open-')
+      const before = lookups().length
+      expect((await send(css(page), { headers: { ...resource(page.url), cookie } })).status).toBe(404)
+      expect(lookups()).toHaveLength(before + 1)
+    }
   })
 
   it('decides each of two racing loads of one address', async () => {
