@@ -4,6 +4,7 @@ import { messages } from '../../i18n'
 import { manageError } from '../access'
 import { nextPage, sessionOperation } from './admin-browser'
 import { slug } from './artefact-actions'
+import { catalogueLabels } from './catalogue-labels'
 import { delegatedAccessLabels } from './delegated-access-labels'
 import { groupKindLabel, groupLabels } from './group-labels'
 import { Badge, Fold, page, pageLink, Table } from './page'
@@ -14,15 +15,27 @@ const directoryQuery = z.strictObject({
   cursor: z.string().min(1).optional(),
   // The document whose access form a group is chosen for.
   artefact: slug.optional(),
+  // Or the catalogue, whose filter form comes along and returns with the chosen group.
+  for: z.literal('catalogue').optional(),
   'flash-id': z.string().optional(),
 })
+const catalogueFields = new Set(['q', 'visibility', 'tag', 'facet', 'group', 'favourites', 'sort', 'view'])
 
 // Delegated `/groups`: read-only discovery through the operation's one search. It reads no local group
 // and decides nothing about the document it returns to, whose own page describes the choices again.
 export const groupDirectory = sessionOperation(async (c, session, admin, run) => {
   const { config } = c.env
-  const parsed = directoryQuery.safeParse(Object.fromEntries(new URL(c.req.url).searchParams))
-  if (!parsed.success) return manageError(config, 400, admin('malformed'), { home: '/artefacts' })
+  const own = new URL(c.req.url).searchParams
+  const filters = new URLSearchParams()
+  if (own.has('for'))
+    for (const [name, value] of [...own])
+      if (catalogueFields.has(name)) {
+        if (value) filters.append(name, value)
+        own.delete(name)
+      }
+  const parsed = directoryQuery.safeParse(Object.fromEntries(own))
+  if (!parsed.success || (parsed.data.artefact && parsed.data.for))
+    return manageError(config, 400, admin('malformed'), { home: '/artefacts' })
   const { query, cursor, artefact } = parsed.data
   return run(
     'manage.groups',
@@ -31,17 +44,39 @@ export const groupDirectory = sessionOperation(async (c, session, admin, run) =>
       const t = messages(config)
       const copy = groupLabels(config)
       const labels = delegatedAccessLabels(config)
-      const detail = `/artefacts/${artefact}`
-      const params = new URLSearchParams()
+      const filterLabels = catalogueLabels(config)
+      const destination = artefact
+        ? {
+            title: labels.addTo(artefact),
+            lead: labels.lead,
+            back: pageLink(`/artefacts/${artefact}#access`, labels.back(artefact)),
+            action: labels.add,
+            carried: [['artefact', artefact]],
+            href: (add: string) => `/artefacts/${artefact}?${new URLSearchParams({ add })}#access`,
+          }
+        : parsed.data.for && {
+            title: filterLabels.chooseGroup,
+            lead: filterLabels.chooseGroupLead,
+            back: pageLink(`/artefacts${filters.size ? `?${filters}` : ''}`, filterLabels.back),
+            action: filterLabels.filter,
+            carried: [['for', parsed.data.for], ...filters],
+            href: (group: string) => {
+              const chosen = new URLSearchParams(filters)
+              chosen.set('group', group)
+              return `/artefacts?${chosen}`
+            },
+          }
+      const params = new URLSearchParams(destination?.carried)
       if (query) params.set('query', query)
-      if (artefact) params.set('artefact', artefact)
       return page(
         c,
         session,
-        artefact ? labels.addTo(artefact) : t.groups.title,
+        destination?.title ?? t.groups.title,
         <>
           <form method="get" action={groupsPath} class="forge-toolbar forge-form" aria-label={labels.search}>
-            {artefact && <input type="hidden" name="artefact" value={artefact} />}
+            {destination?.carried.map(([name, value]) => (
+              <input type="hidden" name={name} value={value} />
+            ))}
             <label>
               {labels.search}
               <input type="search" name="query" value={query} maxlength={100} />
@@ -54,7 +89,7 @@ export const groupDirectory = sessionOperation(async (c, session, admin, run) =>
                 t.groups.name,
                 { folded: t.membership.affiliation },
                 copy.status,
-                ...(artefact ? [labels.action] : []),
+                ...(destination ? [labels.action] : []),
               ]}
             >
               {groups.map((group) => {
@@ -75,15 +110,15 @@ export const groupDirectory = sessionOperation(async (c, session, admin, run) =>
                         {group.active ? copy.active : copy.archived}
                       </Badge>
                     </td>
-                    {artefact && (
+                    {destination && (
                       <td>
                         {group.active && (
                           <a
                             class="forge-button"
-                            href={`${detail}?${new URLSearchParams({ add: group.reference })}#access`}
-                            aria-label={`${labels.add} ${group.label}`}
+                            href={destination.href(group.reference)}
+                            aria-label={`${destination.action} ${group.label}`}
                           >
-                            {labels.add}
+                            {destination.action}
                           </a>
                         )}
                       </td>
@@ -98,9 +133,9 @@ export const groupDirectory = sessionOperation(async (c, session, admin, run) =>
           {nextPage(groupsPath, nextCursor, admin('next'), params)}
         </>,
         {
-          lead: labels.lead,
+          lead: destination?.lead ?? labels.lead,
           actor: context.actor,
-          beforeTitle: artefact && pageLink(`${detail}#access`, labels.back(artefact)),
+          beforeTitle: destination?.back,
         },
       )
     },
