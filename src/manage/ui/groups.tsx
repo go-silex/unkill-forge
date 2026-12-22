@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
 import type { Runtime } from '../../config'
+import { designatedSharingGroup } from '../../core/external-sharing'
 import {
   changeGroup,
   createGroup,
@@ -23,6 +24,7 @@ import { GroupFiltersForm, groupFilterQuery, groupFilters } from './groups-filte
 import { GroupDetailsView, GroupNameField } from './groups-members'
 import { AffiliationSelect } from './member-actions'
 import { Action, Badge, Fold, page, pageLink, Table, type UiContext } from './page'
+import { SharingPolicy } from './sharing-notes'
 
 export const groupPages = new Hono<{ Bindings: Runtime }>({
   getPath: (request) => new URL(request.url).pathname,
@@ -81,11 +83,15 @@ groupPages.get(
     )
     if (actor.affiliation === 'external' && !groups.length && !(await hasManagedGroups(db, actor.id)))
       return groupError(c, 403)
+    const { externalSharing: policy } = config
+    const designated =
+      canCreate && policy.restricted ? await designatedSharingGroup(db, policy.group, actor) : null
     return page(
       c,
       session,
       t.groups.title,
       <>
+        {canCreate && <SharingPolicy config={config} group={designated} />}
         <GroupFiltersForm config={config} path={groupsPath} kinds={kinds} filters={filters} />
         {groups.length ? (
           <Table

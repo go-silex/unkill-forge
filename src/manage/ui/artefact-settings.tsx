@@ -10,6 +10,7 @@ import { ArtefactGroupPicker } from './artefact-group-picker'
 import { artefactLabels } from './artefact-labels'
 import { ShareLinkCopy } from './copy'
 import { Action } from './page'
+import { LinkSharingNote } from './sharing-notes'
 
 type SettingsProps = { config: Config; artefact: ArtefactDetails; path: string; t: AdminTranslate }
 export const maxShareLabelLength = 200
@@ -99,8 +100,8 @@ function ShareLinkList({
   )
 }
 
-export function ShareLinks(props: SettingsProps & { customKeys: boolean }) {
-  const { config, artefact, path, t, customKeys } = props
+export function ShareLinks(props: SettingsProps & { customKeys: boolean; capable: boolean | null }) {
+  const { config, artefact, path, t, customKeys, capable } = props
   const { detail: labels } = messages(config)
   const { shareLinks } = artefact
   return (
@@ -111,6 +112,7 @@ export function ShareLinks(props: SettingsProps & { customKeys: boolean }) {
       {shareLinks && (
         <details class="forge-detail__disclosure">
           <summary>{labels.addLink}</summary>
+          <LinkSharingNote config={config} capable={capable} reason="missingLink" />
           <Action
             action="create-share"
             label={t('createShare')}

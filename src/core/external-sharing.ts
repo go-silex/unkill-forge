@@ -4,6 +4,8 @@ import { ArtefactError } from './artefact-error'
 import { resolveGroupGrantsSql } from './artefact-grants'
 import type { Visibility } from './artefact-head'
 import { diagnostic } from './artefact-head'
+import type { GroupStatus } from './group-metadata'
+import type { Affiliation, Member } from './index'
 
 // The one decision of restricted external sharing (ADR-0003, spec §6). With the deployment setting
 // off it adds nothing, and the ordinary checks alone decide. With it on, a mutation that opens a new
@@ -140,7 +142,7 @@ export class ExternalSharingError extends ArtefactError {
   constructor() {
     super(
       'forbidden',
-      'Opening new external access needs the External sharing capability. Nothing was changed; retry without new public visibility, external groups, share links or short links to share links.',
+      'Opening new external access needs the External sharing capability. No artefact, access or link was changed; retry without new public visibility, external groups, share links or short links to share links.',
     )
   }
 }
@@ -148,4 +150,47 @@ export class ExternalSharingError extends ArtefactError {
 // Whether a batch failed on the guard; the caller reports its ordinary refusal first.
 export function refusedOpening(error: unknown) {
   return /NOT NULL constraint failed: audit_log\.action\b/.test(diagnostic(error))
+}
+
+// What the interface explains before an action, from the same capability the guard reads. It authorizes
+// nothing: the guard decides again at the write. Null with the restriction off.
+export async function externalSharingCapability(
+  db: D1Database,
+  { externalSharing: policy }: Pick<Config, 'externalSharing'>,
+  actor: Actor,
+): Promise<boolean | null> {
+  if (!policy.restricted) return null
+  if (isDelegated(actor)) return actor.delegated.externalSharing
+  const capable = await db
+    .prepare('SELECT 1 WHERE '.concat(externalSharingSql(actor, '?1', '?2')))
+    .bind(actor.id, policy.group ?? null)
+    .first()
+  return capable !== null
+}
+
+export type DesignatedGroup = {
+  slug: string
+  name: string
+  affiliation: Affiliation
+  status: GroupStatus
+  // The members who hold the capability now, by the same rule as the guard.
+  holders: number
+}
+
+// The standalone designated group, for the administrators who manage it; null if unset or missing.
+export async function designatedSharingGroup(
+  db: D1Database,
+  groupId: string | undefined,
+  admin: Member,
+): Promise<DesignatedGroup | null> {
+  if (groupId === undefined) return null
+  return db
+    .prepare(
+      'SELECT g.slug, g.name, g.affiliation, g.status, (SELECT count(*) FROM members m WHERE '.concat(
+        externalSharingSql(admin, 'm.id', '?1'),
+        ') AS holders FROM groups g WHERE g.id = ?1',
+      ),
+    )
+    .bind(groupId)
+    .first<DesignatedGroup>()
 }
