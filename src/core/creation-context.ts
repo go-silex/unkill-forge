@@ -23,14 +23,12 @@ export class ContextRefusal extends ArtefactError {
   }
 }
 
-// One reference, or the list a caller may wrongly send.
+// One reference, or the list a caller may wrongly send: refused whatever it holds (§6.2).
 export type ContextChoice = string | readonly string[]
 
 function single(named: ContextChoice): string {
   if (typeof named === 'string') return named
-  const [ref, ...others] = new Set(named)
-  if (ref === undefined || others.length) throw new ContextRefusal('context_not_single')
-  return ref
+  throw new ContextRefusal('context_not_single')
 }
 
 // `named` is the caller's explicit choice, or what the preparation settled. Without one, only a sole

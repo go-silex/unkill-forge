@@ -17,7 +17,7 @@ import { checkDelegatedGrantWrite, checkRequestedGrants } from './delegated-gran
 import { describeByReference } from './group-query'
 import type { ContextualOperation } from './operation'
 import { type PublicationFile, readFiles, stageFiles } from './publication-files'
-import { commitRevision, revisionCommitConflict } from './revision-commit'
+import { commitRevision, revisionCommitConflict, usableUploadSql } from './revision-commit'
 import { normaliseNotes, type RevisionNotesInput } from './revision-notes'
 import {
   auditIssue,
@@ -109,18 +109,19 @@ export async function prepareCreation(
 }
 
 // The context the named uploads were prepared in, or `undefined` without uploads. An upload that is not
-// this person's for this slug, is not stored, or was not prepared by a contextual creation is not found.
+// this person's for this slug, can no longer be published, or was not prepared by a contextual creation is
+// not found: refused here, before any inline file is stored, and again by the batch.
 async function preparedContext(
   db: D1Database,
   actor: ContextualProjection,
   slug: string,
-  uploaded: { uploadId: string }[],
+  uploaded: { path: string; uploadId: string }[],
 ): Promise<string | undefined> {
   if (uploaded.length === 0) return undefined
   const { results } = await db
-    .prepare(`SELECT DISTINCT u.context_ref AS ref FROM json_each(?1) j LEFT JOIN uploads u
-      ON u.upload_id = j.value AND u.member_id = ?2 AND u.slug = ?3 AND u.state = 'stored'`)
-    .bind(JSON.stringify(uploaded.map(({ uploadId }) => uploadId)), actor.id, slug)
+    .prepare(`SELECT DISTINCT u.context_ref AS ref FROM json_each(?1) AS entry LEFT JOIN uploads AS u
+      ON ${usableUploadSql} AND u.member_id = ?2 AND u.slug = ?3`)
+    .bind(JSON.stringify(uploaded), actor.id, slug)
     .all<{ ref: string | null }>()
   const refs = results.map(({ ref }) => {
     if (ref === null) throw uploadNotFound()
@@ -185,13 +186,12 @@ export async function createArtefact(
   const { pending, uploaded } = readFiles(input.files, undefined, config.maxInlineBytes)
   // What the preparation settled is checked again and never replaced, even by a sole remaining unit.
   const prepared = await preparedContext(db, actor, slug, uploaded)
-  if (prepared !== undefined) bindContext(prepared)
-  const facts = creationContext(
-    actor,
-    prepared === undefined || input.context === undefined
-      ? (prepared ?? input.context)
-      : [prepared, input.context].flat(),
-  )
+  if (prepared !== undefined) {
+    bindContext(prepared)
+    if (input.context !== undefined && input.context !== prepared)
+      throw new ContextRefusal('context_not_single')
+  }
+  const facts = creationContext(actor, prepared ?? input.context)
   const { ref } = facts
   bindContext(ref)
   const { groups: requested = [], ...opening } = input.audience ?? {}
@@ -202,7 +202,7 @@ export async function createArtefact(
   if (held) throw slugTaken()
   const grants = await initialGrants(operation.groups, facts, requested)
   const staged = pending.length
-    ? await stageFiles(db, blobs, pending, config.maxBlobWritesPerCall)
+    ? await stageFiles(db, blobs, pending, config.maxBlobWritesPerCall, 'every')
     : { epoch: undefined, newFiles: [] }
   const { id, ensure, instance } = actor
   try {

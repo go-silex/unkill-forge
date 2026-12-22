@@ -42,6 +42,12 @@ type Commit = {
   | { action: 'artefact.notes'; notes: StoredNotes | null }
 )
 
+// A stored upload `u` that can still be published at the path of `entry`, `{ path, uploadId }`.
+export const usableUploadSql = `u.upload_id = json_extract(entry.value, '$.uploadId')
+  AND u.path = json_extract(entry.value, '$.path') AND u.state = 'stored'
+  AND u.member_generation = (SELECT generation FROM members WHERE id = u.member_id)
+  AND u.expires_at > unixepoch('subsec') * 1000`
+
 function appendPublicationFiles(
   db: D1Database,
   statements: D1PreparedStatement[],
@@ -76,11 +82,7 @@ function appendPublicationFiles(
         .prepare(`INSERT INTO files (artefact_id, revision, path, sha256, size, content_type)
           SELECT ?, ?, json_extract(entry.value, '$.path'), u.sha256, u.size, u.content_type
           FROM json_each(?) AS entry LEFT JOIN uploads AS u
-          ON u.upload_id = json_extract(entry.value, '$.uploadId')
-          AND u.path = json_extract(entry.value, '$.path')
-          AND u.slug = ? AND u.member_id = ? AND u.context_ref IS ? AND u.state = 'stored'
-          AND u.member_generation = (SELECT generation FROM members WHERE id = u.member_id)
-          AND u.expires_at > unixepoch('subsec') * 1000`)
+          ON ${usableUploadSql} AND u.slug = ? AND u.member_id = ? AND u.context_ref IS ?`)
         .bind(id, revision, chunk, slug, member.id, isCreator(member) ? member.context : null),
       db
         .prepare(`UPDATE uploads SET state = 'consumed'

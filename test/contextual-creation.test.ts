@@ -437,11 +437,19 @@ describe('the choice of a context', () => {
     expect(await create(await human(A, north), 'doc')).toMatchObject({ context: A.ref, revision: 1 })
   })
 
-  it('refuses an empty list, and accepts one context named twice', async () => {
-    expect(await reason(create(await human(A), 'doc', { context: [] }))).toBe('context_not_single')
-    expect(await create(await human(A, B), 'doc', { context: [B.ref, B.ref] })).toMatchObject({
-      context: B.ref,
-    })
+  it('refuses any list, even of one context or of the prepared one', async () => {
+    const by = await human(A, B)
+    const ready = await prepared(by, 'doc', B.ref)
+    const before = await state()
+    for (const context of [[], [B.ref], [B.ref, B.ref]]) {
+      for (const files of [[page], [ready.file]])
+        expect(await reason(create(by, 'doc', { context, files }))).toBe('context_not_single')
+      const files = [await file()]
+      expect(await reason(prepareCreation(runtime, by, { slug: 'doc', context, files }))).toBe(
+        'context_not_single',
+      )
+    }
+    expect(await state()).toEqual(before)
   })
 
   it('takes no power from administration', async () => {
@@ -550,6 +558,35 @@ describe('a prepared choice', () => {
     expect(await attempt(undefined, context(A.ref))).toBe('no_creation_context')
     expect(await attempt('ctx-unknown', A)).toBe('context_not_allowed')
     expect(await state()).toEqual(before)
+  })
+
+  const stored = async () => (await runtime.env.BLOBS.list()).objects.map(({ key }) => key)
+  it.each([
+    ['expired', 'UPDATE uploads SET expires_at = 1'],
+    ['from an earlier generation', 'UPDATE uploads SET member_generation = member_generation - 1'],
+    ['prepared for another path', "UPDATE uploads SET path = 'other.html'"],
+    ['consumed', "UPDATE uploads SET state = 'consumed'"],
+  ])('stores no inline file beside an upload %s', async (_, change) => {
+    const by = await human(A)
+    const ready = await prepared(by, 'doc')
+    await db.prepare(change).run()
+    const [before, blobs] = [await state(), await stored()]
+    const inline = { path: 'inline.html', content: `<p>${change}</p>` }
+    expect(await reason(create(by, 'doc', { files: [ready.file, inline] }))).toMatch(/^not_found: /)
+    expect(await state()).toEqual(before)
+    expect(await stored()).toEqual(blobs)
+  })
+
+  it('answers the inline limit alike whether or not another context holds the bytes', async () => {
+    const target = { ...runtime, config: { ...runtime.config, maxBlobWritesPerCall: 1 } }
+    const files = ['one', 'two'].map((name) => ({ path: `${name}.html`, content: `<p>limit ${name}</p>` }))
+    const attempt = async () => reason(create(await human(B), 'doc', { files }, target))
+    const unheld = await attempt()
+    expect(unheld).toMatch(/^too_large: /)
+    const other = await operation({ kind: 'human', subject: 'user-2' }, { contexts: [A] })
+    await create(other, 'private', { files: [files[0]] })
+    expect(await attempt()).toBe(unheld)
+    expect(await document('doc')).toBeNull()
   })
 
   it('finds neither another person’s upload nor one prepared without a context', async () => {

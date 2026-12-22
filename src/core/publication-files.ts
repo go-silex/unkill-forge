@@ -60,18 +60,27 @@ export function readFiles(files: PublicationFile[], removed: string[] | undefine
   return { deletes, changedPaths, pending, uploaded }
 }
 
-// Stores the inline files ahead of the publication's batch, which rechecks `epoch`.
-export async function stageFiles(db: D1Database, blobs: R2Bucket, pending: PendingFile[], limit: number) {
+// Stores the inline files ahead of the publication's batch, which rechecks `epoch`. `limit` bounds the new
+// blobs, or every distinct one when the author must not learn what Forge already holds.
+export async function stageFiles(
+  db: D1Database,
+  blobs: R2Bucket,
+  pending: PendingFile[],
+  limit: number,
+  counted: 'new' | 'every' = 'new',
+) {
   // Snapshot before storage: a claim that came and went since dedup still invalidates this write.
   const epoch = await db
     .prepare('SELECT epoch FROM blob_purge_epoch WHERE singleton = 1')
     .first<number>('epoch')
   if (epoch === null) throw new Error('Missing blob purge epoch')
-  const hashes = await storeBlobs(db, blobs, pending, limit)
+  const hashes = await storeBlobs(db, blobs, pending, limit, counted)
   if (!hashes) {
     throw new ArtefactError(
       'too_large',
-      `More than ${limit} new blobs would be written; split into several merge publishes`,
+      counted === 'every'
+        ? `More than ${limit} distinct inline files; send the others as uploads`
+        : `More than ${limit} new blobs would be written; split into several merge publishes`,
     )
   }
   const newFiles = pending.map(

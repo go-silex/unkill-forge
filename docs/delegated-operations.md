@@ -132,7 +132,8 @@ one audit entry. It sends version 2 only and treats an answer in version 1 as un
 - [`contextual-creation.ts`](../src/core/contextual-creation.ts) prepares the uploads of a new document and
   publishes its first revision; both only create. The uploads keep the context chosen at preparation.
   Publication checks it against new facts and refuses if it can no longer be used, even when another
-  unit remains. Every file is sent again, since saying that Forge holds one could reveal a document.
+  unit remains. Every file is sent again, since saying that Forge holds one could reveal a document;
+  the limit on inline files counts every distinct file for the same reason.
 - The document, its context, first revision and initial audience are written in one batch. The default is
   private, with internal Editor only when the person has both `receive_internal` and `target_internal`.
   Each explicit opening needs its own power in that context: `target_internal` for internal access,
