@@ -82,9 +82,10 @@ export function readCookie(request: Request, name: string): string | null {
 export function writeCookie(
   name: string,
   value: string,
-  maxAge: number,
+  maxAge: number | null,
   sameSite: 'Lax' | 'None' = 'Lax',
   path = '/',
 ) {
-  return `${name}=${value}; Path=${path}; Max-Age=${maxAge}; Secure; HttpOnly; SameSite=${sameSite}`
+  const lifetime = maxAge === null ? '' : ` Max-Age=${maxAge};`
+  return `${name}=${value}; Path=${path};${lifetime} Secure; HttpOnly; SameSite=${sameSite}`
 }

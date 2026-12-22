@@ -261,25 +261,35 @@ new address makes the one lookup, reads the head R and answers with the document
 signed, `HttpOnly` cookie limited to that address. Forge stores nothing for an opening.
 
 - **Bound to** the read session and its identity, the address, the document, R, the operation ID and
-  the expiry, all signed. The address allows nothing by itself and can appear in a log. Published pages
-  are never rewritten.
-- **Lifetime:** at most **300 seconds** after the decision, never renewed.
-- **Resources** of the opening are served at R without a lookup, even after a withdrawal. The browser
-  must prove one with the cookie, complete Fetch Metadata from the read origin and a `Referer` at the
-  same address: the page itself, or a stylesheet or module of it. An absolute URL, or an alias of the
-  same document, is redirected to the address of the page or stylesheet that asks.
+  the expiry, all signed. The address is no secret and allows nothing: it only says which opening, hence
+  which revision, a resource belongs to. Published pages are never rewritten.
+- **Lifetime:** at most **300 seconds** after the address is issued, never renewed. Every load of one
+  address ends with it.
+- **Resources** of an opening come from R, in every tab. An absolute URL, or an alias of the same
+  document, is redirected to the address of the page or stylesheet that asks. A file of another document
+  is redirected to that document's own address.
+- **Without a lookup,** even after a withdrawal, for the last document this browser loaded only. A second
+  signed value, in one `HttpOnly` cookie for the read origin, names it, and each published document that
+  loads replaces it ([`opening-cookies.ts`](../src/read/opening-cookies.ts)). Resources of an earlier
+  opening each make their own lookup, then come from R. So does a page that embeds another document.
+- **Public documents** can come back from history, or through their service worker, without a request
+  that would end this exception. In delegated mode they set the same cookie, and the browser keeps no
+  exception for the rest of its session, or for 400 days after a public service worker. It also keeps
+  none when the cookie is missing, until the next sign-in. Their addresses, content and caching are
+  unchanged.
 - **Navigations** always decide again: a reload, history, a copied address, another tab, a link within
   the document or a nested frame. An address already loaded, or older than a minute, returns to the
   canonical one and starts over. Two loads that race for one address each make their own lookup.
-- **Anything unproven**, such as missing metadata, a page that hides its referrer or an expired
-  opening, makes its own lookup at the current head. When the page that asks may show an earlier
+- **Anything unproven**, such as missing metadata, an absolute URL from a page that hides its referrer or
+  an expired opening, makes its own lookup at the current head. When the page that asks may show an earlier
   revision, the answer is 409 rather than a file from another revision. A page that hides its referrer
   and uses absolute URLs therefore misses those files for 300 seconds after a publication.
 - **Prefetches and service workers** are refused: their stored answer would serve later navigations
   without a decision.
 - **End:** an ended or stale session and a deleted document stop the opening at once. A rename does not.
 - **Reading room.** The Manage page is one operation, after a round trip for the read session that makes
-  no lookup. The guest page and each load of the document it frames are operations of their own.
+  no lookup. The guest page and each load of the document it frames are operations of their own. Each
+  load announces its revision in `Server-Timing`, so the presenter shows the notes of what is displayed.
 - **Retention.** The publication batch, the scheduled sweep and these reads share one definition of an
   expired revision ([`revision-expiry.ts`](../src/core/revision-expiry.ts)): beyond the count and
   superseded for longer than 300 seconds, counted by the database from the commit of the next one.

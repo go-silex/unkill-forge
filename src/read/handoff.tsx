@@ -7,6 +7,7 @@ import { readBoundedBody, readCookie, writeCookie } from '../http'
 import { messages } from '../i18n'
 import { roomContinuation } from '../reading-room/paths'
 import { readHeaders, readRedirect } from './headers'
+import { startRecord } from './opening-cookies'
 import { handoffStatus } from './pages'
 
 const stateCookie = '__Host-forge-state'
@@ -62,5 +63,6 @@ export async function completeHandoff(request: Request, runtime: Runtime) {
     )
   }
   const target = roomContinuation(result.path, config.manageOrigin) ?? result.path
-  return readRedirect(target, 303, writeCookie(readSessionCookie, result.cookie, result.maxAge))
+  const response = readRedirect(target, 303, writeCookie(readSessionCookie, result.cookie, result.maxAge))
+  return config.authority.mode === 'delegated' ? startRecord(request, response) : response
 }

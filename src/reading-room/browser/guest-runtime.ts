@@ -2,6 +2,13 @@ import { currentAt, detect, emit, go, hashModeOf, payloadSlide, slideMessage } f
 import { clearHighlights, highlight, postSelection } from './guest-highlight'
 import type { LoadedRoom, Room } from './guest-types'
 
+// Each load in the frame is decided separately, so only its own answer knows the revision it shows.
+function shownRevision(win: Window) {
+  const [entry] = (win.performance?.getEntriesByType?.('navigation') ?? []) as PerformanceNavigationTiming[]
+  const revision = Number(entry?.serverTiming?.find(({ name }) => name === 'forge-revision')?.description)
+  return Number.isSafeInteger(revision) && revision > 0 ? revision : null
+}
+
 export function startGuest(
   window: Window,
   document: Document,
@@ -66,7 +73,7 @@ export function startGuest(
         forge: 1,
         type: 'ready',
         path: room.shown,
-        revision: room.revision,
+        revision: shownRevision(win) ?? room.revision,
         slides: model.slides.map(payloadSlide),
         anchors: model.anchors.map((item) => ({ id: item.id, title: item.title })),
         drivable: model.drivable,

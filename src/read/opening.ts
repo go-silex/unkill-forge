@@ -6,29 +6,30 @@ import { type ArtefactHead, arrivalId } from '../core/artefact-head'
 import { readBoundSession } from '../core/handoffs'
 import type { BrowserSession } from '../core/index'
 import {
+  boundRevision,
   decideRead,
   headSettled,
   type Opening,
-  openingLives,
+  openingsAt,
   signOpening,
-  verifyOpening,
 } from '../core/openings'
 import { AuthorityUnavailable } from '../core/operation'
 import { artefactPath } from '../core/read-path'
 import { openingMs } from '../core/revision-expiry'
-import { isDocumentNavigation, readCookie, writeCookie } from '../http'
+import { isDocumentNavigation, readCookie } from '../http'
 import { messages } from '../i18n'
 import { serveFile } from './file'
 import { readSessionCookie, startHandoff } from './handoff'
 import { readHeaders, readRedirect } from './headers'
+import { announceRevision, lastLoaded, openingValues, recordDocument, recordOpening } from './opening-cookies'
 import { notFound, statusPage } from './pages'
+import { outlivesOpening, requestKind } from './request-kind'
 
 // A protected opening answers at `/a~<time>.<random>/<slug>/<path>`, as deep as the canonical address
-// so that every relative URL keeps its meaning. This address allows nothing: loading a document there
-// takes a decision, whose signed cookie then admits the resources of that document alone.
+// so that every relative URL keeps its meaning. This address allows nothing and is no secret: it only
+// says which of this session's openings a resource belongs to, hence which revision it comes from.
 const pinnedPath = /^\/(a~(\d{13})\.[A-Za-z0-9_-]{22})(\/.*)$/
 const arrivalMs = 60_000
-const openingCookie = '__Secure-forge-open-'
 
 function pinned(pathname: string) {
   const match = pinnedPath.exec(pathname)
@@ -40,43 +41,11 @@ function pin(canonical: string) {
   return `/a~${Date.now()}.${random}${canonical.slice(2)}`
 }
 
-const documentDestinations = ['document', 'iframe', 'frame', 'embed', 'object', 'fencedframe']
-
-// Only complete Fetch Metadata from the read origin proves that a request is a resource of a page
-// already open. Anything ambiguous gets its own decision and never an earlier revision.
-function requestKind(request: Request): 'navigation' | 'resource' | 'ambiguous' {
-  const mode = request.headers.get('Sec-Fetch-Mode')
-  const dest = request.headers.get('Sec-Fetch-Dest')
-  if (mode === 'navigate' || (dest !== null && documentDestinations.includes(dest))) return 'navigation'
-  return dest !== null &&
-    (mode === 'no-cors' || mode === 'cors' || mode === 'same-origin') &&
-    request.headers.get('Sec-Fetch-Site') === 'same-origin'
-    ? 'resource'
-    : 'ambiguous'
-}
-
-// A prefetched page would answer a later navigation, and a service worker every later one, without
-// a decision of their own.
-function outlivesOpening(request: Request) {
-  return request.headers.has('Sec-Purpose') || request.headers.get('Sec-Fetch-Dest') === 'serviceworker'
-}
-
 const refused = (status: 401 | 403 | 409) => new Response(null, { status, headers: readHeaders() })
 
 async function currentSession(request: Request, runtime: Runtime) {
   const current = await readBoundSession(runtime, readCookie(request, readSessionCookie), Date.now())
   return current?.fresh ? current.session : null
-}
-
-// Every opening decided at this address: two when two loads of it raced, each with its own decision.
-async function openingsAt(request: Request, { config }: Runtime, session: BrowserSession, address: string) {
-  const values = (request.headers.get('Cookie') ?? '')
-    .split(';')
-    .map((cookie) => cookie.trim())
-    .filter((cookie) => cookie.startsWith(openingCookie))
-    .map((cookie) => cookie.slice(cookie.indexOf('=') + 1))
-  const openings = await Promise.all(values.map((value) => verifyOpening(config, session, address, value)))
-  return openings.filter((opening) => opening !== null)
 }
 
 // The document whose page or stylesheet asks, with the address of its opening when it has one.
@@ -108,11 +77,10 @@ async function loadDocument(
   url: URL,
   runtime: Runtime,
   session: BrowserSession,
-  address: string,
+  { address, openedAt }: { address: string; openedAt: number },
   { slug, path, pathname, id }: Document,
 ) {
   const { config, env } = runtime
-  const decidedAt = Date.now()
   const { artefactId, revision, operationId, resolved } = await decideRead(
     runtime,
     session,
@@ -129,9 +97,10 @@ async function loadDocument(
   if (resolved.kind !== 'serve') return notFound(config, request.method === 'HEAD')
   const served = await serveFile(request, env.BLOBS, resolved.file, false, false)
   if (request.method === 'HEAD') return served
-  const value = await signOpening(config, session, address, { artefactId, revision, operationId, decidedAt })
-  const name = openingCookie + operationId
-  served.headers.append('Set-Cookie', writeCookie(name, value, openingMs / 1000, 'Lax', `/${address}/`))
+  const opening = { artefactId, revision, operationId, issuedAt: openedAt }
+  const value = await signOpening(config, session, address, opening)
+  recordOpening(request, served, { address, operationId, value })
+  announceRevision(served, revision)
   return served
 }
 
@@ -149,7 +118,8 @@ async function serveOpened(
 }
 
 // A file no opening accounts for: its own decision, at the current head. A page that may show an
-// earlier revision gets nothing rather than a file from this one.
+// earlier revision gets nothing rather than a file from this one. Only a request that says it loads a
+// page, from a browser without Fetch Metadata, is not asked by one.
 async function serveDecided(
   request: Request,
   url: URL,
@@ -160,15 +130,16 @@ async function serveDecided(
 ) {
   const resolve = async (db: D1Database, head: ArtefactHead) => {
     const resolved = await resolveReadFile(db, head.id, head.revision, path)
-    const page = resolved.kind === 'serve' && /^text\/html\s*(?:;|$)/i.test(resolved.file.type)
-    const matches =
-      since === null || (page && requestKind(request) === 'ambiguous') || (await headSettled(db, head, since))
-    return { resolved, matches }
+    const loads = requestKind(request) === 'ambiguous' && isDocumentNavigation(request)
+    return { resolved, matches: since === null || loads || (await headSettled(db, head, since)) }
   }
   const { resolved, matches } = await decideRead(runtime, session, 'read.open', { slug, id }, resolve)
   if (resolved.kind === 'not-found') return notFound(runtime.config, request.method === 'HEAD')
   if (resolved.kind === 'slash') return readRedirect(`${url.pathname}/${url.search}`)
-  return matches ? serveFile(request, runtime.env.BLOBS, resolved.file, false, false) : refused(409)
+  if (!matches) return refused(409)
+  const served = await serveFile(request, runtime.env.BLOBS, resolved.file, false, false)
+  recordDocument(request, served, runtime.config, false)
+  return served
 }
 
 // Answers at the address of an opening, or null for any other request.
@@ -184,7 +155,7 @@ export async function pinnedRead(request: Request, url: URL, runtime: Runtime) {
   if (!session) return kind === 'navigation' ? startOver : refused(401)
   const { slug, path } = target
   const document = await canonicalTarget(runtime.env.DB, slug, at.pathname)
-  const openings = await openingsAt(request, runtime, session, at.address)
+  const openings = await openingsAt(runtime.config, session, at.address, openingValues(request))
   if (kind === 'navigation') {
     // A used or old address is a reload, history, or a copy: it starts over at a new one.
     const age = Date.now() - at.openedAt
@@ -204,17 +175,21 @@ export async function pinnedRead(request: Request, url: URL, runtime: Runtime) {
           readRedirect(document.location + url.search),
         )
     }
-    if (kind === 'navigation') return await loadDocument(request, url, runtime, session, at.address, wanted)
+    if (kind === 'navigation') return await loadDocument(request, url, runtime, session, at, wanted)
     const from = await requester(request, url, runtime)
-    const [opening] = openings
+    const asks = from?.address === at.address
+    // Another document under this address is not in the opening: it has its own address and rules.
     if (
-      openings.length === 1 &&
-      from?.address === at.address &&
-      opening.artefactId === document?.id &&
-      (await openingLives(runtime, opening))
+      document &&
+      (asks ? from.id !== id : openings.length > 0 && openings.every((o) => o.artefactId !== id))
     )
-      return await serveOpened(request, url, runtime, opening, wanted.path)
-    return await serveDecided(request, url, runtime, session, wanted, at.openedAt)
+      return startOver
+    const bound = await boundRevision(runtime, openings, id, lastLoaded(request))
+    if (bound.kind === 'ambiguous') return refused(409)
+    if (bound.kind === 'none') return await serveDecided(request, url, runtime, session, wanted, at.openedAt)
+    if (!(bound.excepted && asks) && document?.visibility !== 'public')
+      await decideRead(runtime, session, 'read.open', wanted, async () => {})
+    return await serveOpened(request, url, runtime, bound.opening, wanted.path)
   } catch (error) {
     return openingRefusal(runtime, error, request.method === 'HEAD')
   }

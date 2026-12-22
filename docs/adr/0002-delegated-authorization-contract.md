@@ -289,10 +289,13 @@ One protected operation gets one actor lookup:
 
 | Request                                                                                      | Decision                                                        |
 | -------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| Subresource of the opening, carrying its reference, for a file of D at R                     | Served at R without a new lookup, even after a withdrawal       |
+| Subresource of the document loaded last, carrying its reference, for a file of D at R        | Served at R without a new lookup, even after a withdrawal       |
+| Subresource of an earlier opening, carrying its reference, for a file of D at R              | New operation and new lookup; served at R when allowed          |
 | Reload, back-forward reload, new tab or any other navigation, including to another page of D | New operation and new lookup; a new opening at the current head |
 | Request for D at another revision, or for another document                                   | New operation and new lookup                                    |
 | Request without a valid opening reference                                                    | New operation and new lookup                                    |
+
+**Only the last document keeps the exception.** Published documents share one origin, so any of them can learn the reference of a page open before it, and a server cannot tell a new tab from a page that replaced another. The exception to a new lookup therefore belongs to the last document this browser loaded. An earlier opening keeps its revision, not the exception. A browser that loaded a public document, which history can restore without a request, keeps none.
 
 **Retention.** Revision removal must not take away the resources of an opening that may still finish. Delegated mode therefore has one definition of an **expired revision**: beyond the configured retention count _and_ superseded for longer than the maximum opening lifetime. Every path that prunes the history of a live artefact (the pruning in the publication batch and the scheduled maintenance sweep) and every read inside a protected opening at R uses that definition. Paths that only show or reuse revisions (MCP revision reads, listing, restore and upload reuse) keep the count cutoff, because they delete nothing and can only narrow what is visible. This keeps no per-opening state and never admits a new opening at a superseded revision. Deleting the artefact still hides it immediately, including from an open opening: deletion is a document change, not a withdrawal of the actor's authority. Purging a soft-deleted artefact is not retention and stays unchanged: it removes every revision, the head included, after deletion has already ended its openings.
 

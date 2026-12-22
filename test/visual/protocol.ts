@@ -48,4 +48,4 @@ export type Command =
       body: string | null
     }
 
-export type Reply = { status: number; headers: Record<string, string>; body: string }
+export type Reply = { status: number; headers: Record<string, string | string[]>; body: string }

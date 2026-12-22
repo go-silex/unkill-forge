@@ -36,20 +36,22 @@ export async function decideRead<T>(
   })
 }
 
-// `decidedAt` precedes the read of the head, so the opening ends before its revision can expire.
+// Every opening of one address ends with the address, `openingMs` after it was issued: none can
+// outlast another decided there. The address precedes the decision, so the opening ends before its
+// revision can expire.
 export async function signOpening(
   config: Config,
   session: BrowserSession,
   address: string,
-  { artefactId, revision, operationId, decidedAt }: Opening & { operationId: string; decidedAt: number },
+  { artefactId, revision, operationId, issuedAt }: Opening & { operationId: string; issuedAt: number },
 ) {
-  const carried = [String(revision), String(decidedAt + openingMs), artefactId, operationId]
+  const carried = [String(revision), String(issuedAt + openingMs), artefactId, operationId]
   const mac = await signRead(config, 'read-opening', binding(session, address, carried))
   return [...carried, mac].join('.')
 }
 
 // The opening a signed value stands for at this address, for this session and within its lifetime.
-export async function verifyOpening(
+async function verifyOpening(
   config: Config,
   session: BrowserSession,
   address: string,
@@ -70,7 +72,41 @@ const liveSql = [
   expiredRevisionSql('r', 'a.current_revision', '?3', '?4'),
 ].join(' ')
 
-export async function openingLives({ config, env }: Runtime, { artefactId, revision }: Opening) {
+export async function openingsAt(
+  config: Config,
+  session: BrowserSession,
+  address: string,
+  values: string[],
+): Promise<BoundOpening[]> {
+  const openings = await Promise.all(
+    values.map(async (value) => {
+      const opening = await verifyOpening(config, session, address, value)
+      return opening && { ...opening, value }
+    }),
+  )
+  return openings.filter((opening) => opening !== null)
+}
+
+type BoundOpening = Opening & { value: string }
+
+// The one rule for a resource asked at an opening's address. Which revision: the only one opened
+// there. Whether a decision is still needed: always, except for the document loaded `last`.
+export async function boundRevision(
+  runtime: Runtime,
+  openings: BoundOpening[],
+  artefactId: string,
+  last: string | null,
+): Promise<
+  { kind: 'none' } | { kind: 'ambiguous' } | { kind: 'bound'; opening: Opening; excepted: boolean }
+> {
+  const [opening, ...others] = openings.filter((candidate) => candidate.artefactId === artefactId)
+  if (!opening) return { kind: 'none' }
+  if (others.some(({ revision }) => revision !== opening.revision)) return { kind: 'ambiguous' }
+  if (!(await openingLives(runtime, opening))) return { kind: 'none' }
+  return { kind: 'bound', opening, excepted: [opening, ...others].some(({ value }) => value === last) }
+}
+
+async function openingLives({ config, env }: Runtime, { artefactId, revision }: Opening) {
   const live = await env.DB.prepare(liveSql)
     .bind(artefactId, revision, config.revisionRetention, supersededBefore(config, Date.now()))
     .first<number>('live')

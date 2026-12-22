@@ -142,7 +142,9 @@ export function delegatedJourney(assets: Handle) {
     }
     if (
       url.origin === read ||
-      !/^\/(?:artefacts|groups|links|admin\/redirects|view|auth\/handoff)(?:\/|$)/.test(url.pathname)
+      !/^\/(?:artefacts|groups|links|tokens|admin\/(?:redirects|deleted)|view|auth\/handoff)(?:\/|$)/.test(
+        url.pathname,
+      )
     )
       return assets(url, init)
     headers.set('cookie', cookie)
