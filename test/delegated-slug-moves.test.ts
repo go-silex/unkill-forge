@@ -115,6 +115,101 @@ describe('a hidden document whose slug moves during the lookup', () => {
   })
 })
 
+describe('a reading-room comment whose body is still arriving', () => {
+  // The body is first read, and `change` runs, once the handler waits for it.
+  function posting(session: { cookie: string }, body: string, change: () => Promise<unknown>, on = runtime) {
+    const stream = new ReadableStream<Uint8Array>(
+      {
+        async pull(controller) {
+          await change()
+          controller.enqueue(new TextEncoder().encode(body))
+          controller.close()
+        },
+      },
+      { highWaterMark: 0 },
+    )
+    const init = { ...room[1][1], body: stream }
+    return visit(session, `/view/${slug}/comments`, init, on)
+  }
+  const settle = (change: D1PreparedStatement[]) => async () => {
+    if (change.length) await db.batch(change)
+  }
+  const restore = (change: D1PreparedStatement[]) =>
+    settle(change === replace ? reset : change === free ? [rename('away', slug)] : [])()
+  const comments = async () => (await db.prepare('SELECT * FROM comments ORDER BY id').all()).results
+
+  it('writes to no successor, for any action', async () => {
+    const session = await signedIn('writer', 'user-writer')
+    await artefact({ slug: 'other', internal: 'manager' })
+    // The caller's own comment on the successor: each action would succeed there.
+    await rename('other', slug).run()
+    const added = await posting(session, JSON.stringify({ action: 'add', body: 'Mine' }), settle([]))
+    const { id } = await added.json<{ id: string }>()
+    await rename(slug, 'other').run()
+    await artefact({ slug, internal: 'manager' })
+    const [before, rows] = [await written(), await comments()]
+    for (const action of [
+      { action: 'add', body: 'Late' },
+      { action: 'reply', id, body: 'Late' },
+      { action: 'edit', id, body: 'Late' },
+      { action: 'status', id, status: 'resolved' },
+      { action: 'delete', id },
+    ]) {
+      for (const change of [free, replace]) {
+        const response = await posting(session, JSON.stringify(action), settle(change))
+        expect([action.action, response.status]).toEqual([action.action, 404])
+        expect(await response.json()).toEqual({ error: 'not_found' })
+        await restore(change)
+      }
+    }
+    expect([await written(), await comments()]).toEqual([before, rows])
+  })
+
+  it('refuses alike for a hidden document and an ended session, wherever the slug goes', async () => {
+    const session = await signedIn('outside', 'user-outside')
+    await artefact({ slug, internal: 'none' })
+    await artefact({ slug: 'other', internal: 'none' })
+    const before = await written()
+    for (const [ends, status] of [
+      [false, 404],
+      [true, 403],
+    ] as const) {
+      for (const change of [[], free, replace]) {
+        const response = await posting(session, JSON.stringify({ action: 'add', body: 'Late' }), async () => {
+          await settle(change)()
+          if (ends) await db.prepare('UPDATE sessions SET revoked_at = 1').run()
+        })
+        expect([ends, response.status]).toEqual([ends, status])
+        await db.prepare('UPDATE sessions SET revoked_at = NULL').run()
+        await restore(change)
+      }
+    }
+    expect(await written()).toEqual(before)
+  })
+
+  it('reads the document ID once and makes no lookup for an invalid body', async () => {
+    const session = await signedIn('reader', 'user-reader')
+    await artefact({ slug, internal: 'reader' })
+    const arrivals: string[] = []
+    const DB = new Proxy(db, {
+      get(inner, property) {
+        if (property === 'prepare')
+          return (sql: string) => {
+            if (sql === 'SELECT id FROM artefacts WHERE slug = ?') arrivals.push(sql)
+            return inner.prepare(sql)
+          }
+        const value = Reflect.get(inner, property)
+        return typeof value === 'function' ? value.bind(inner) : value
+      },
+    })
+    const on = { ...runtime, env: { ...runtime.env, DB } }
+    expect((await posting(session, '{"action":"nope"}', settle([]), on)).status).toBe(400)
+    expect([arrivals.length, application.calls.length, await audits()]).toEqual([1, 0, []])
+    const added = await posting(session, JSON.stringify({ action: 'add', body: 'Hi' }), settle([]), on)
+    expect([added.status, arrivals.length, application.calls.length]).toEqual([200, 2, 1])
+  })
+})
+
 describe('a visible document whose slug moves before the commit', () => {
   it('writes to neither document, retries included', async () => {
     const identity = bound('mover')

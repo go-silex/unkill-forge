@@ -67,17 +67,33 @@ function record(
     .run()
 }
 
-// `runOperation` for a call that names its document by slug alone. `run` also receives the ID the slug
-// named on arrival, before the lookup: the core decides with it, next to the caller's rights.
+type DocumentRun<T> = (context: OperationContext, expectedId: string) => Promise<T>
+
+// Opens an operation that names its document by slug alone: reads the ID the slug names now and returns
+// the function that runs the operation with it. The core decides with that ID, next to the caller's
+// rights. Open as soon as the slug is known and the caller admitted, before waiting for anything else,
+// such as a request body: a document that takes the slug later is never the target.
+export async function openDocumentOperation(
+  runtime: Runtime,
+  operation: string,
+  caller: OperationCaller,
+  slug: string,
+) {
+  const expectedId = await arrivalId(runtime.env.DB, slug)
+  return <T>(run: DocumentRun<T>): Promise<T> =>
+    runOperation(runtime, operation, caller, (context) => run(context, expectedId))
+}
+
+// Opens and runs at once, for a request with nothing left to wait for.
 export async function runDocumentOperation<T>(
   runtime: Runtime,
   operation: string,
   caller: OperationCaller,
   slug: string,
-  run: (context: OperationContext, expectedId: string) => Promise<T>,
+  run: DocumentRun<T>,
 ): Promise<T> {
-  const expectedId = await arrivalId(runtime.env.DB, slug)
-  return runOperation(runtime, operation, caller, (context) => run(context, expectedId))
+  const start = await openDocumentOperation(runtime, operation, caller, slug)
+  return start(run)
 }
 
 // The lifetime of one protected operation: a Manage request or catalogue page, or one MCP tool call.
