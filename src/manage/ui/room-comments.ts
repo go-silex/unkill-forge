@@ -126,7 +126,7 @@ roomComments.on(['GET', 'POST'], '/view/:slug/comments', async (c) => {
   if (session instanceof Response) return session
   const { member } = session
   if (c.env.config.authority.mode !== 'delegated' && member.status !== 'active') return failure('not_found')
-  const input = c.req.method === 'GET' ? listInput(url, slug) : c.req.raw
+  const input = c.req.method === 'POST' ? c.req.raw : listInput(url, slug)
   if (!input) return failure('invalid_input')
   const runtime = sessionRuntime(c.env, session)
   const db = runtime.env.DB
