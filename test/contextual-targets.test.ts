@@ -722,32 +722,54 @@ describe('a retained grant', () => {
 
   // Membership of a group and receipt of the internal collection are two facts of the actor lookup;
   // neither asks the directory, and no change of either touches a stored grant.
-  it('CTX-S20 to CTX-S23: outlives the author’s assignment and the collection of its recipient', async () => {
-    const before = await grants(id)
-    const seen: [string, boolean, string[]][] = []
-    for (const name of ['CTX-S20', 'CTX-S21', 'CTX-S22', 'CTX-S21', 'CTX-S22', 'CTX-S23']) {
+  it('CTX-S20 to CTX-S23: serves its members whatever the collection and the author’s assignment', async () => {
+    const [member, partner] = ['grp-team-a1', 'grp-ext-reader-a']
+    const shared = await artefact({ slug: 'shared', internal: 'editor' })
+    await grantReference(shared, member, 'reader', 'internal', instance)
+    await grantReference(shared, partner, 'reader', 'external', instance)
+    const before = await grants(shared)
+    // One lookup of an example's actor: whether they receive the collection, and the stored grants that
+    // name a group of their facts. The rank these sources give together is not decided here.
+    const look = async (name: string) => {
       const { reply, conforms, audit, actor } = example(name)
       const { target, sent } = contextual(reply)
       const read = (operation: { actor: ContextualProjection }) => Promise.resolve(operation.actor)
       const facts = await run(target, 'artefact.read', unitA, actor.subject, read, callerFor(actor))
-      seen.push([name, contextFacts(facts, unitA)?.receive_internal ?? false, [...facts.groups]])
       conforms(sent)
-      // A refusal such as CTX-S20 belongs to the document rank, which this operation does not decide.
       expect(await lastAudit()).toEqual({ ...audit, outcome: 'allowed' })
+      const held = (await grants(shared)).filter(
+        ({ group, affiliation }) => facts.groups.includes(group) && affiliation === facts.affiliation,
+      )
+      const { subject } = actor
+      return {
+        subject,
+        collection: contextFacts(facts, unitA)?.receive_internal ?? false,
+        held: held.map(({ group }) => group),
+      }
     }
-    expect(seen).toEqual([
-      ['CTX-S20', false, []],
-      ['CTX-S21', false, ['grp-team-a1']],
-      ['CTX-S22', true, ['grp-team-a1']],
-      ['CTX-S21', false, ['grp-team-a1']],
-      ['CTX-S22', true, ['grp-team-a1']],
-      ['CTX-S23', false, ['grp-ext-reader-a']],
-    ])
-    // The author is no longer attached to the context; saving the same audience keeps every grant.
+    const recipient = 'user-2003'
+    const out = { subject: recipient, collection: false, held: [member] }
+    const back = { subject: recipient, collection: true, held: [member] }
+    // The same recipient, in the collection, out of it and in again, keeps the explicit grant.
+    expect(await look('CTX-S22')).toEqual(back)
+    expect(await look('CTX-S21')).toEqual(out)
+    // Meanwhile the author loses the context, and neither group may be added any more.
     const detached = { ...wireFacts('CTX-A01'), contexts: [] }
-    const saved = await change(application(closed, detached), [reader('grp-one'), reader(team)])
+    const ineligible: Directory = {
+      [member]: { eligibleIn: [] },
+      [partner]: { eligibleIn: [], affiliation: 'external' },
+    }
+    const both = [reader(member), reader(partner)]
+    const saved = await change(application(ineligible, detached), both, { slug: 'shared' })
     expect(saved.result).toBe('confirmed')
-    expect(await grants(id)).toEqual(before)
+    expect(await grants(shared)).toEqual(before)
     expect(await changes()).toBe(0)
+    expect(await look('CTX-S21')).toEqual(out)
+    expect(await look('CTX-S22')).toEqual(back)
+    expect(await look('CTX-S23')).toEqual({ subject: 'user-2004', collection: false, held: [partner] })
+    // Without the membership, or once the grant is removed, nothing serves the same recipient.
+    expect(await look('CTX-S20')).toEqual({ subject: recipient, collection: false, held: [] })
+    await change(application(ineligible), [reader(partner)], { slug: 'shared' })
+    expect(await look('CTX-S22')).toEqual({ ...back, held: [] })
   })
 })
