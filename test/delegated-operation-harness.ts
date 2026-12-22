@@ -1,9 +1,10 @@
 import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test'
 import { beforeEach, expect } from 'vitest'
-import { type Runtime, validateConfiguration } from '../src/config'
+import { configuration, type Env, type Runtime } from '../src/config'
 import { hashSecret } from '../src/core/index'
 import { lookupAuditAction } from '../src/core/operation-audit'
 import { createOwnToken } from '../src/core/own-tokens'
+import worker from '../src/index'
 import { oauthFetch } from '../src/manage/oauth'
 import { manageUi } from '../src/manage/ui'
 import { manageUpload } from '../src/manage/upload'
@@ -111,8 +112,9 @@ export const groupQueries = () =>
 export const lookups = () => application.calls.filter(({ path }) => path === '/forge-authority/v1/actor')
 
 export const shortOrigin = 'https://short.forge.example'
-const environment = configuredEnv({
+export const environment: Env = configuredEnv({
   ADMIN_EMAILS: '',
+  ALLOW_DCR: 'true',
   SHORT_ORIGIN: shortOrigin,
   AUTH_PROVIDERS: JSON.stringify([source]),
   AUTHORITY: JSON.stringify({
@@ -123,9 +125,23 @@ const environment = configuredEnv({
   }),
   AUTHORITY_CHANNEL: channel,
 })
-const validated = validateConfiguration(environment)
-if (!('config' in validated)) throw new Error(`Expected a delegated configuration: ${validated.errors}`)
-export const runtime: Runtime = { config: validated.config, env: { ...environment, DB: db } }
+const admitted = configuration(environment)
+if (!admitted) throw new Error('Expected the Worker to admit the delegated configuration')
+export const runtime: Runtime = { config: admitted, env: environment }
+
+// A request enters through the Worker, which admits the target's environment itself. Only a target that
+// changes the configuration, to a locale or to contract version 2 that no setting selects, goes to the
+// handler directly.
+async function enter(
+  request: Request,
+  target: Runtime,
+  handler: (ctx: ExecutionContext) => Response | Promise<Response>,
+) {
+  const ctx = createExecutionContext()
+  const response = await (target.config === admitted ? worker.fetch(request, target.env, ctx) : handler(ctx))
+  await waitOnExecutionContext(ctx)
+  return response
+}
 
 // Runs `change` right before the operation's write batch reaches the database: its first batch, or its
 // first one once `ready`, for a caller whose own authentication already writes in a batch.
@@ -176,11 +192,11 @@ export async function signedIn(id: string, subject: string) {
 }
 
 export function visit(session: { cookie: string }, path: string, init: RequestInit = {}, target = runtime) {
-  return manageUi.request(
-    new Request(new URL(path, manage), { ...init, headers: { ...navigation, ...session, ...init.headers } }),
-    undefined,
-    target,
-  )
+  const request = new Request(new URL(path, manage), {
+    ...init,
+    headers: { ...navigation, ...session, ...init.headers },
+  })
+  return enter(request, target, () => manageUi.request(request, undefined, target))
 }
 
 export async function mcp(
@@ -190,23 +206,17 @@ export async function mcp(
   method = 'tools/call',
   target = runtime,
 ) {
-  const ctx = createExecutionContext()
-  const response = await oauthFetch(
-    new Request(`${manage}/mcp`, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        accept: 'application/json, text/event-stream',
-        'mcp-protocol-version': '2025-03-26',
-        authorization: `Bearer ${bearer}`,
-      },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params: { name, arguments: args } }),
-    }),
-    target,
-    ctx,
-  )
-  await waitOnExecutionContext(ctx)
-  return response
+  const request = new Request(`${manage}/mcp`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      accept: 'application/json, text/event-stream',
+      'mcp-protocol-version': '2025-03-26',
+      authorization: `Bearer ${bearer}`,
+    },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params: { name, arguments: args } }),
+  })
+  return enter(request, target, (ctx) => oauthFetch(request, target, ctx))
 }
 
 export async function sha256(text: string) {
@@ -215,12 +225,12 @@ export async function sha256(text: string) {
 }
 
 export async function putUpload(url: string, body: string) {
-  const response = await manageUpload(
-    new Request(url, { method: 'PUT', body, headers: { 'content-length': String(body.length) } }),
-    new URL(url).pathname,
-    runtime,
-  )
-  return response.status
+  const request = new Request(url, {
+    method: 'PUT',
+    body,
+    headers: { 'content-length': String(body.length) },
+  })
+  return (await enter(request, runtime, () => manageUpload(request, new URL(url).pathname, runtime))).status
 }
 
 export async function toolResult(response: Response) {

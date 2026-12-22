@@ -1,4 +1,5 @@
-import { expect } from 'vitest'
+import { exportJWK, generateKeyPair, type JWK, SignJWT } from 'jose'
+import { expect, vi } from 'vitest'
 import type { Runtime } from '../src/config'
 import type { ArtefactAccess } from '../src/core/artefact-access'
 import { publish } from '../src/core/artefacts'
@@ -11,6 +12,7 @@ import {
   type Call,
   type DirectoryEntry,
   directory,
+  environment,
   instance,
   lookups,
   mcp,
@@ -18,7 +20,7 @@ import {
   toolResult,
   visit,
 } from './delegated-operation-harness'
-import { type Browser, manage, runtime as standalone } from './http'
+import { type Browser, manage, provider, runtime as worker } from './http'
 import { authorize, tokens } from './oauth-flow'
 import { mockProvider } from './oidc'
 
@@ -232,9 +234,8 @@ export function agentClient(name: 'connection' | 'token', bearer: string): Clien
   }
 }
 
-// Sign-in and consent run on the ordinary Worker, as delegated mode cannot start. It leaves an active,
-// internal local member, whose rights delegated mode must ignore.
-const send = standalone({ ALLOW_DCR: 'true' })
+// Sign-in and consent enter through the Worker, like every request of the clients.
+const send = worker(environment)
 export const signIn = (subject: string) => mockProvider().signedIn(send, subject)
 export const sessionOf = (browser: Browser): Session => ({ cookie: browser.cookieHeader() })
 
@@ -250,6 +251,45 @@ export async function createToken(browser: Browser) {
   if (!bearer) throw new Error('Expected a token')
   return bearer
 }
+
+// The identity source that issues service tokens, whose published keys a test can rotate.
+export async function identitySource() {
+  const { issuer } = provider
+  const published: JWK[] = []
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+    const url = String(input)
+    if (url === `${issuer}/.well-known/openid-configuration`)
+      return Response.json({
+        issuer,
+        jwks_uri: `${issuer}/jwks`,
+        authorization_endpoint: `${issuer}/authorize`,
+      })
+    if (url === `${issuer}/jwks`) return Response.json({ keys: published })
+    return new Response(null, { status: 404 })
+  })
+  return async (kid: string) => {
+    const { publicKey, privateKey } = await generateKeyPair('ES256')
+    published.push({ ...(await exportJWK(publicKey)), kid, alg: 'ES256' })
+    return (subject: string) => {
+      const now = Math.floor(Date.now() / 1000)
+      return new SignJWT({})
+        .setProtectedHeader({ alg: 'ES256', typ: 'at+jwt', kid })
+        .setIssuer(issuer)
+        .setAudience(`${manage}/mcp`)
+        .setSubject(subject)
+        .setIssuedAt(now)
+        .setExpirationTime(now + 300)
+        .sign(privateKey)
+    }
+  }
+}
+
+// Local rights that a fallback to standalone rules would find.
+export const localAdministrator = () =>
+  db
+    .prepare(`UPDATE members SET role = 'admin', status = 'active', affiliation = 'internal'
+      WHERE kind = 'human'`)
+    .run()
 
 // One person on every channel: a signed-in browser, a consented MCP connection and a personal token.
 export async function connect(subject: string) {

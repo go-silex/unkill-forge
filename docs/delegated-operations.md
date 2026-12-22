@@ -2,8 +2,45 @@
 
 This inventory maps every Forge request surface to its caller, its lookup boundary and the code
 that decides. [ADR-0002 §5](adr/0002-delegated-authorization-contract.md#5-operation-boundary)
-defines the boundary. Delegated mode still cannot start
-(go-silex/unkill-forge#312). Standalone behaviour is unchanged on every row.
+defines the boundary. Standalone behaviour is unchanged on every row.
+
+## Starting delegated mode
+
+Forge starts in delegated mode when its configuration is complete; it needs no other switch. Standalone
+stays the default. This is a capability of the engine: it qualifies neither an application nor an
+installation. First establish the [prerequisites](#provider-prerequisites-and-recovery).
+
+```jsonc
+{
+  "vars": {
+    "ADMIN_EMAILS": "",
+    "AUTH_PROVIDERS": "[{\"id\":\"app\",\"type\":\"oidc\",\"label\":\"App\",\"issuer\":\"https://id.example\",\"clientId\":\"forge\"}]",
+    "AUTHORITY": "{\"mode\":\"delegated\",\"instance\":\"forge-example\",\"application\":\"https://app.example\",\"identitySource\":\"app\"}"
+  },
+  "mtls_certificates": [{ "binding": "AUTHORITY_CHANNEL", "certificate_id": "<certificate ID>" }]
+}
+```
+
+- **Admission.** `validateConfiguration` in [`config.ts`](../src/config.ts) is the only admission. A
+  missing, ambiguous or contradictory input, such as a key written twice, a missing channel or a local source of rights makes every
+  request answer 503, and the log lists the errors. Nothing falls back to standalone.
+- **Deploy check.** `bun run deploy` refuses the same settings before any remote change, and a channel
+  that is not a mutual TLS binding: the Worker cannot tell it from another binding.
+- **Outage.** If the application cannot confirm an actor, operations answer a temporary refusal. The
+  Worker keeps running, and public and share-link delivery continue.
+
+What this release supports:
+
+- **Contract version 1 only.** No setting selects version 2.
+- **A new, empty installation.** Forge has no tool to map the owners, grants, members or robots of a
+  standalone installation to the application, and does not detect them. Do not add `AUTHORITY` to an
+  installation in use.
+- **One direction.** Forge does not record that an installation was delegated. Removing `AUTHORITY`, or
+  setting it to standalone, starts standalone with its local rules: never do it to work around an outage.
+- **External sharing** is not restricted unless `EXTERNAL_SHARING` says so. Delegated, it takes
+  `{"restricted":true}` without a group ([External sharing](#external-sharing)).
+- **Audience history.** Reading or changing a document's audience as a Manager counts that document's past
+  audience changes, so its cost grows with them (go-silex/unkill-forge#329).
 
 ## The operation context
 
@@ -377,7 +414,8 @@ signed, `HttpOnly` cookie limited to that address. Forge stores nothing for an o
 - **Another document** asked at this address makes its own lookup, at its own head. The answers and
   redirects are the same whether it is refused or missing. A public one is redirected to its own address,
   with no lookup, even once the opening or the session has ended.
-- **A document that became public** meanwhile gives its earlier revision to its live openings only.
+- **A document that became public** meanwhile gives its earlier revision to its live openings only. An
+  absolute URL of such a page follows the public head, as every public address does.
 - **Navigations** always decide again: a reload, history, a copied address, another tab, a link within
   the document or a nested frame. An address already loaded, or older than a minute, returns to the
   canonical one and starts over. Two loads that race for one address each make their own lookup.
