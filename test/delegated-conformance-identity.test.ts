@@ -1,4 +1,3 @@
-import { exportJWK, generateKeyPair, type JWK, SignJWT } from 'jose'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { hashSecret } from '../src/core/index'
 import { db, localMember } from './actor-projection-helpers'
@@ -12,6 +11,8 @@ import {
   document,
   each,
   expectAgreedAudit,
+  identitySource,
+  localAdministrator,
   person,
   post,
   SyntheticApplication,
@@ -30,7 +31,7 @@ import {
   setupDelegatedOperations,
   visit,
 } from './delegated-operation-harness'
-import { manage, provider, setupStorage } from './http'
+import { setupStorage } from './http'
 import { tokens } from './oauth-flow'
 import { setupOidc } from './oidc'
 
@@ -184,38 +185,6 @@ describe('the agents of one person', () => {
 })
 
 describe('an application service', () => {
-  const issuer = provider.issuer
-  // The identity source, whose published keys a test can rotate.
-  async function identitySource() {
-    const published: JWK[] = []
-    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
-      const url = String(input)
-      if (url === `${issuer}/.well-known/openid-configuration`)
-        return Response.json({
-          issuer,
-          jwks_uri: `${issuer}/jwks`,
-          authorization_endpoint: `${issuer}/authorize`,
-        })
-      if (url === `${issuer}/jwks`) return Response.json({ keys: published })
-      return new Response(null, { status: 404 })
-    })
-    return async (kid: string) => {
-      const { publicKey, privateKey } = await generateKeyPair('ES256')
-      published.push({ ...(await exportJWK(publicKey)), kid, alg: 'ES256' })
-      return (subject: string) => {
-        const now = Math.floor(Date.now() / 1000)
-        return new SignJWT({})
-          .setProtectedHeader({ alg: 'ES256', typ: 'at+jwt', kid })
-          .setIssuer(issuer)
-          .setAudience(`${manage}/mcp`)
-          .setSubject(subject)
-          .setIssuedAt(now)
-          .setExpirationTime(now + 300)
-          .sign(privateKey)
-      }
-    }
-  }
-
   it('stays one subject and one author across keys, and is refused when misdescribed', async () => {
     const service = 'service-42'
     const app = new SyntheticApplication({ [ada]: person(['grp-team']) }, { [service]: person(['grp-team']) })
@@ -271,7 +240,7 @@ describe('administration', () => {
 
     app.member(ada, (entry) => Object.assign(entry, person()))
     // A local administrator row is no way back.
-    await db.prepare("UPDATE members SET role = 'admin' WHERE kind = 'human'").run()
+    await localAdministrator()
     const before = await state()
     expect(await pages()).toEqual([403, 404])
     expect(await agentClient('token', bearer).tag(orphan, 'late')).toBe('refused')

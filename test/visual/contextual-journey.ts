@@ -27,8 +27,8 @@ const answers = {
 }
 export type ContextualSample = keyof typeof answers
 
-// The real Manage form under contract version 2, over a synthetic application. The startup gate stays
-// closed. The home and catalogue also answer as version 2 does, so a link that leads there shows it;
+// The real Manage form under contract version 2, over a synthetic application. No setting selects
+// that version. The home and catalogue also answer as version 2 does, so a link that leads there shows it;
 // assets come from the ordinary Worker.
 export function contextualJourney(assets: Handle) {
   let cookie = ''

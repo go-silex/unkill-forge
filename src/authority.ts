@@ -1,5 +1,5 @@
 import type { z } from 'zod'
-import type { Authority, settings } from './settings'
+import type { settings } from './settings'
 
 type Inputs = Pick<
   z.output<typeof settings>,
@@ -32,6 +32,27 @@ function explicitKeys(raw: unknown): Set<string>[] {
     : []
 }
 
+// JSON.parse silently keeps the last of two equal keys, so one setting could name both modes. Compares
+// the keys written, one for each colon outside a string, with those it kept.
+function repeatsKey(raw: unknown): boolean {
+  if (typeof raw !== 'string') return false
+  let written = 0
+  let quoted = false
+  for (let at = 0; at < raw.length; at++) {
+    const char = raw[at]
+    if (char === '"') quoted = !quoted
+    else if (quoted && char === '\\') at++
+    else if (!quoted && char === ':') written++
+  }
+  // The reviver also visits the root, under one key more.
+  let kept = -1
+  JSON.parse(raw, function (this: unknown, _key, value) {
+    if (!Array.isArray(this)) kept++
+    return value
+  })
+  return written !== kept
+}
+
 // `raw` is the unparsed input. Defaults that only make sense standalone (`accessRequests`,
 // `ALLOW_MANUAL_GROUPS`) are refused when set explicitly, not when omitted.
 export function checkAuthority<T extends Inputs>(
@@ -40,8 +61,15 @@ export function checkAuthority<T extends Inputs>(
   ctx: z.RefinementCtx<T>,
 ) {
   const authority = value.AUTHORITY
-  if (authority.mode !== 'delegated') return
   const issue = (path: PropertyKey[], message: string) => ctx.addIssue({ code: 'custom', path, message })
+  const unambiguous = (key: string) => {
+    if (repeatsKey(raw[key])) issue([key], 'A key appears twice')
+  }
+  // In either mode: the last of two modes must not decide.
+  unambiguous('AUTHORITY')
+  if (authority.mode !== 'delegated') return
+  unambiguous('AUTH_PROVIDERS')
+  unambiguous('EXTERNAL_SHARING')
   if (value.AUTH_PROVIDERS.length !== 1)
     issue(['AUTH_PROVIDERS'], 'Delegated authority requires exactly one sign-in provider')
   const source = value.AUTH_PROVIDERS.find((provider) => provider.id === authority.identitySource)
@@ -66,9 +94,4 @@ export function checkAuthority<T extends Inputs>(
       if (set) issue(['AUTH_PROVIDERS', index, key], 'Not allowed in delegated mode')
     }
   }
-}
-
-// The only startup gate for delegated mode. go-silex/unkill-forge#312 alone may lift it.
-export function startupRefusal(authority: Authority): string | null {
-  return authority.mode === 'delegated' ? 'AUTHORITY: delegated mode is not available in this release' : null
 }

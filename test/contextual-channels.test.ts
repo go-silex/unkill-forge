@@ -15,7 +15,7 @@ import {
   toolResult,
   visit,
 } from './delegated-operation-harness'
-import { setupStorage, runtime as standalone } from './http'
+import { manage, setupStorage, runtime as standalone } from './http'
 import { authorize, tokens } from './oauth-flow'
 import { mockProvider, setupOidc } from './oidc'
 
@@ -384,7 +384,8 @@ describe('the Manage preparation form', () => {
 describe('installations of version 1 and standalone', () => {
   it('have neither the form nor a context to choose', async () => {
     const session = await signedIn('reader-one', 'user-1001')
-    const form = { method: 'POST', body: new URLSearchParams({ context: 'ctx-unit-a' }) }
+    const body = new URLSearchParams({ context: 'ctx-unit-a' })
+    const form = { method: 'POST', headers: { origin: manage }, body }
     for (const init of [{}, form]) expect((await visit(session, '/create', init)).status).toBe(404)
     expect((await standalone()('/create', { headers: { accept: 'text/html' } })).status).toBe(404)
 

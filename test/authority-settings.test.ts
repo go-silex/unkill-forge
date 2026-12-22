@@ -1,8 +1,9 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { instanceConfiguration, validateConfiguration } from '../src/config'
-import { configuredEnv, provider, runtime, setupStorage } from './http'
+import { configuredEnv, provider, setupStorage } from './http'
 
 setupStorage()
+afterEach(() => vi.restoreAllMocks())
 
 const source = { id: 'team', type: 'oidc', label: 'Test team', issuer: provider.issuer, clientId: 'forge' }
 const delegated = {
@@ -22,8 +23,13 @@ const delegatedEnv = (overrides: Record<string, unknown> = {}, entry: object = s
     ...overrides,
   })
 const errorsOf = (overrides: Record<string, unknown> = {}, entry?: object) => {
-  const result = validateConfiguration(delegatedEnv(overrides, entry))
-  return 'errors' in result ? result.errors : []
+  const env = delegatedEnv(overrides, entry)
+  const result = validateConfiguration(env)
+  const errors = 'errors' in result ? result.errors : []
+  // What does not validate starts nothing, in either mode.
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  expect(instanceConfiguration(env) === null).toBe(errors.length > 0)
+  return errors
 }
 
 describe('authority mode', () => {
@@ -47,8 +53,37 @@ describe('authority mode', () => {
     ['a missing application', { ...delegated, application: undefined }],
     ['an application that is not an HTTPS origin', { ...delegated, application: 'https://app.example/api' }],
     ['a missing identity source', { ...delegated, identitySource: undefined }],
+    ['a choice of contract version', { ...delegated, contractVersion: '2' }],
+    ['a list of modes', [delegated, { mode: 'standalone' }]],
   ])('rejects %s', (_, authority) => {
     expect(errorsOf({ AUTHORITY: JSON.stringify(authority) })).not.toEqual([])
+  })
+
+  it.each([
+    ['both modes, delegated last', 'AUTHORITY', `{"mode":"standalone",${JSON.stringify(delegated).slice(1)}`],
+    ['both modes, standalone last', 'AUTHORITY', '{"mode":"delegated","mode":"standalone"}'],
+    [
+      'an escaped second mode',
+      'AUTHORITY',
+      `{"m\\u006fde":"standalone",${JSON.stringify(delegated).slice(1)}`,
+    ],
+    ['two instances', 'AUTHORITY', `{"instance":"other", ${JSON.stringify(delegated).slice(1)}`],
+    [
+      'two issuers',
+      'AUTH_PROVIDERS',
+      `[{"issuer" : "https://a.example",${JSON.stringify([source]).slice(2)}`,
+    ],
+    ['two restrictions', 'EXTERNAL_SHARING', '{"restricted":true,"restricted":false}'],
+  ])('rejects %s in one setting', (_, key, value) => {
+    expect(errorsOf({ [key]: value })).toEqual([`${key}: A key appears twice`])
+  })
+
+  it('reads a quoted key inside a value as text, and leaves standalone providers as they were', () => {
+    expect(errorsOf({}, { ...source, label: 'The \\"id": key\\' })).toEqual([])
+    const twice = `[{"label":"Old",${JSON.stringify([provider]).slice(2)}`
+    expect(instanceConfiguration(configuredEnv({ AUTH_PROVIDERS: twice }))?.default.authority).toEqual({
+      mode: 'standalone',
+    })
   })
 
   it('requires the channel to the application in delegated mode only', () => {
@@ -59,27 +94,18 @@ describe('authority mode', () => {
     expect('config' in standalone && standalone.config.authorityChannel).toBe(undefined)
   })
 
-  it('validates a complete delegated configuration but refuses to start it', async () => {
-    const result = validateConfiguration(delegatedEnv())
-    if (!('config' in result)) throw new Error(`Expected a valid configuration: ${result.errors}`)
-    expect(result.config.authority).toEqual(delegated)
+  it('starts a complete delegated configuration under contract version 1', () => {
+    const config = instanceConfiguration(delegatedEnv())?.default
+    if (!config) throw new Error('Expected a delegated configuration')
+    expect(config.contractVersion).toBe('1')
+    // The restriction of external sharing is a separate choice.
+    expect(config.externalSharing).toEqual({ restricted: false })
+    expect(config.authority).toEqual(delegated)
     // Omitted standalone defaults never open a local admission or group path.
-    expect(result.config.allowManualGroups).toBe(false)
-    expect(result.config.providers[0]).toMatchObject({ accessRequests: false, autoJoin: false })
-    expect(result.config.adminEmails).toEqual([])
-    expect(result.config.authorityChannel).toBe(channel)
-
-    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
-    expect(instanceConfiguration(delegatedEnv())).toBeNull()
-    expect(log).toHaveBeenCalledWith('Forge cannot start', [
-      'AUTHORITY: delegated mode is not available in this release',
-    ])
-    const response = await runtime({
-      ADMIN_EMAILS: '',
-      AUTH_PROVIDERS: JSON.stringify([source]),
-      AUTHORITY: JSON.stringify(delegated),
-    })('/login')
-    expect(response.status).toBe(503)
+    expect(config.allowManualGroups).toBe(false)
+    expect(config.providers[0]).toMatchObject({ accessRequests: false, autoJoin: false })
+    expect(config.adminEmails).toEqual([])
+    expect(config.authorityChannel).toBe(channel)
   })
 
   it('accepts explicit values that agree with delegated mode', () => {

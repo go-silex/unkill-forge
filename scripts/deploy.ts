@@ -3,7 +3,7 @@ import { readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { parse } from 'tldts'
 import { z } from 'zod'
-import { checkAuthority, startupRefusal } from '../src/authority.ts'
+import { checkAuthority } from '../src/authority.ts'
 import { distinctDnsHosts, reservedSameSite } from '../src/same-site.ts'
 import { checkSettings, settings, settingsIssues } from '../src/settings.ts'
 import { blockedSettings } from './wrangler-policy.ts'
@@ -39,7 +39,7 @@ let proof: string | undefined
     }
   }
   if (!problems.length) {
-    const { vars, assets } = unstable_readConfig(
+    const { vars, assets, mtls_certificates } = unstable_readConfig(
       { config: external, env: target },
       { hideWarnings: true, useRedirectIfAvailable: false },
     )
@@ -53,8 +53,12 @@ let proof: string | undefined
     problems.push(...blockedSettings(rawConfig))
     if (!parsed.success) problems.push(...settingsIssues(parsed.error).map((issue) => `vars.${issue}`))
     if (parsed.success) {
-      const refusal = startupRefusal(parsed.data.AUTHORITY)
-      if (refusal) problems.push(`vars.${refusal}`)
+      // Only here can a mutual TLS binding be told from any other: the Worker sees just its `fetch`.
+      if (
+        parsed.data.AUTHORITY.mode === 'delegated' &&
+        !mtls_certificates.some(({ binding }) => binding === 'AUTHORITY_CHANNEL')
+      )
+        problems.push('mtls_certificates: Delegated authority requires the AUTHORITY_CHANNEL binding')
       const { READ_ORIGIN, MANAGE_ORIGIN } = parsed.data
       const hosts = distinctDnsHosts(READ_ORIGIN, MANAGE_ORIGIN)
       if (hosts?.some((host) => host.endsWith('.'))) {

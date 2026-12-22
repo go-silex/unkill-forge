@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { checkAuthority, startupRefusal } from './authority'
+import { checkAuthority } from './authority'
 import type { ContractVersion } from './core/actor-confirmation'
 import { directoryTokenPattern } from './directory-token'
 import type { Locale } from './i18n'
@@ -102,7 +102,8 @@ export type InstanceConfiguration = { default: Config; locales: Record<Locale, C
 const cache = new WeakMap<Env, InstanceConfiguration | null>()
 const secret = z.string().min(1)
 
-// Checks a configuration on its own, delegated or not. Only `instanceConfiguration` decides startup.
+// The only admission of a configuration, standalone or delegated: one that is not complete and
+// consistent starts nothing, and never falls back to the other mode.
 export function validateConfiguration(env: Env): { config: Config } | { errors: string[] } {
   const parsed = vars.superRefine((value, ctx) => checkAuthority(value, env, ctx)).safeParse(env)
   if (!parsed.success) return { errors: settingsIssues(parsed.error) }
@@ -195,11 +196,7 @@ export function instanceConfiguration(env: Env): InstanceConfiguration | null {
   const result = validateConfiguration(env)
   let config: Config | null = null
   if ('errors' in result) console.error('Invalid Forge configuration', result.errors)
-  else {
-    const refusal = startupRefusal(result.config.authority)
-    if (refusal) console.error('Forge cannot start', [refusal])
-    else config = result.config
-  }
+  else config = result.config
   const instance: InstanceConfiguration | null = config && {
     default: config,
     locales: {
