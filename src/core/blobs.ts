@@ -75,6 +75,7 @@ export async function storeBlobs(
   bucket: R2Bucket,
   pending: { bytes: Uint8Array }[],
   maxWrites: number,
+  counted: 'new' | 'every',
 ): Promise<string[] | null> {
   const unique = new Map<string, { checksum: ArrayBuffer; bytes: Uint8Array }>()
   const hashes: string[] = []
@@ -84,6 +85,8 @@ export async function storeBlobs(
     if (!unique.has(sha256)) unique.set(sha256, { checksum, bytes })
     hashes.push(sha256)
   }
+  // Counting only new blobs tells the caller which ones Forge already holds, in any document.
+  if (counted === 'every' && unique.size > maxWrites) return null
   const referenced = await referencedBlobs(db, [...unique.keys()])
   for (const sha256 of referenced.keys()) unique.delete(sha256)
   if (unique.size > maxWrites) return null

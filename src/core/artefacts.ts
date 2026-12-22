@@ -22,7 +22,7 @@ import {
   tooLarge,
 } from './artefact-head'
 import { auditGuarded, refusedChange } from './audit'
-import { blobText, contentType, MAX_TEXT_BYTES, storeBlobs } from './blobs'
+import { blobText, MAX_TEXT_BYTES } from './blobs'
 import {
   ExternalSharingError,
   externalOpeningGuard,
@@ -30,6 +30,7 @@ import {
   requireExternalOpening,
 } from './external-sharing'
 import { trimLookahead } from './pagination'
+import { type PublicationFile, readFiles, stageFiles } from './publication-files'
 import { redirectPrefix } from './read-path'
 import { commitRevision, revisionCommitConflict } from './revision-commit'
 import { normaliseNotes, type RevisionNotesInput } from './revision-notes'
@@ -63,13 +64,12 @@ export {
   revokeShareLink,
 } from './share-management'
 
-type InlineFile = { path: string; content: string; encoding?: 'utf8' | 'base64'; type?: string }
 type Publish = {
   slug: string
   title?: string
   tags?: string[]
   audience?: Audience
-  files: (InlineFile | { path: string; uploadId: string })[]
+  files: PublicationFile[]
   mode: 'merge' | 'replace'
   delete?: string[]
   expectedRevision?: number
@@ -84,32 +84,6 @@ export function checkPublishArrayLengths(args: { files?: unknown; delete?: unkno
       throw tooLarge('Input array length', MAX_ARTEFACT_FILES)
     }
   }
-}
-
-function inlineBytes(file: InlineFile, remaining: number, limit: number): Uint8Array {
-  if (file.encoding !== 'base64') {
-    if (!file.content.isWellFormed())
-      throw new ArtefactError('invalid_input', 'UTF-8 content contains a lone surrogate')
-    if (file.content.length > remaining) throw tooLarge('Decoded inline bytes', limit)
-    const bytes = new TextEncoder().encode(file.content)
-    if (bytes.length > remaining) throw tooLarge('Decoded inline bytes', limit)
-    return bytes
-  }
-  const content = file.content
-  const padding = content.endsWith('==') ? 2 : content.endsWith('=') ? 1 : 0
-  if (Math.floor(((content.length - padding) * 3) / 4) > remaining)
-    throw tooLarge('Decoded inline bytes', limit)
-  let decoded: string
-  try {
-    if (/[^A-Za-z0-9+/=]/.test(content)) throw new Error('Invalid base64 alphabet')
-    decoded = atob(content)
-  } catch {
-    throw new ArtefactError('invalid_input', 'Invalid base64 file content')
-  }
-  if (decoded.length > remaining) throw tooLarge('Decoded inline bytes', limit)
-  const bytes = new Uint8Array(decoded.length)
-  for (let i = 0; i < decoded.length; i++) bytes[i] = decoded.charCodeAt(i)
-  return bytes
 }
 
 export async function restoreRevision(
@@ -188,29 +162,7 @@ export async function publish(
   const tags = input.tags === undefined ? undefined : normaliseTags(input.tags)
   const notes = input.notes === undefined ? undefined : normaliseNotes(input.notes)
 
-  const deletes = new Set(input.delete)
-  for (const path of deletes) checkPath(path)
-  const changedPaths = new Set<string>()
-  const pending: { path: string; type: string; bytes: Uint8Array }[] = []
-  const uploaded: { path: string; uploadId: string }[] = []
-  let remaining = maxBytes
-  for (const file of input.files) {
-    checkPath(file.path)
-    if (changedPaths.has(file.path) || deletes.has(file.path)) {
-      throw new ArtefactError(
-        'invalid_input',
-        'A path cannot be published twice or published and deleted together',
-      )
-    }
-    changedPaths.add(file.path)
-    if ('uploadId' in file) {
-      uploaded.push(file)
-      continue
-    }
-    const bytes = inlineBytes(file, remaining, maxBytes)
-    remaining -= bytes.length
-    pending.push({ path: file.path, type: file.type ?? contentType(file.path), bytes })
-  }
+  const { deletes, changedPaths, pending, uploaded } = readFiles(input.files, input.delete, maxBytes)
   const newFiles: File[] = []
   let epoch: number | undefined
   for (let attempt = 0; ; attempt++) {
@@ -239,22 +191,9 @@ export async function publish(
     if (pending.length > 0) {
       // A refused batch cannot remove staged blobs, so a refused opening stops before them.
       await requireExternalOpening(db, config, actor, id, { localGroups: audience?.groupsJson })
-      // Snapshot before storage: a claim that came and went since dedup still invalidates this write.
-      epoch =
-        (await db.prepare('SELECT epoch FROM blob_purge_epoch WHERE singleton = 1').first<number>('epoch')) ??
-        undefined
-      if (epoch === undefined) throw new Error('Missing blob purge epoch')
-      const limit = config.maxBlobWritesPerCall
-      const hashes = await storeBlobs(db, blobs, pending, limit)
-      if (!hashes) {
-        throw new ArtefactError(
-          'too_large',
-          `More than ${limit} new blobs would be written; split into several merge publishes`,
-        )
-      }
-      for (const [index, { path, type, bytes }] of pending.entries()) {
-        newFiles.push({ path, type, size: bytes.length, sha256: hashes[index] })
-      }
+      const staged = await stageFiles(db, blobs, pending, config.maxBlobWritesPerCall)
+      epoch = staged.epoch
+      newFiles.push(...staged.newFiles)
       pending.length = 0
     }
     try {
