@@ -51,8 +51,8 @@ export const checkBatch = (limit: number) => (args: unknown) => {
 // delegated mode, whose actor alone decides the call; no decision outlives it.
 export function revisionTools(runtime: Runtime, caller: McpCaller, ctx: ExecutionContext) {
   const { config } = runtime
-  const run = <T>(operation: string, decide: (context: OperationContext) => Promise<T>) =>
-    runOperation(runtime, `mcp.${operation}`, caller, decide)
+  const run = <T>(operation: string, slug: string, decide: (context: OperationContext) => Promise<T>) =>
+    runOperation(runtime, `mcp.${operation}`, caller, decide, { slug })
   // A new revision goes only to the document, or the vacancy, its slug named on arrival.
   const commit = documentOperation(runtime, caller)
   return [
@@ -61,7 +61,9 @@ export function revisionTools(runtime: Runtime, caller: McpCaller, ctx: Executio
       'Inspect the head, owner, your access, tags, files and entry URL. Internal members also see whether the head has speaker notes. Managers see internal access, group grants (including status and bindings) and keyless share-link metadata. Keep the revision for conditional writes.',
       z.strictObject({ slug, cursor }),
       (input) =>
-        run('get_artefact', (context) => getArtefact(runtime, context, input.slug, input.cursor, ctx)),
+        run('get_artefact', input.slug, (context) =>
+          getArtefact(runtime, context, input.slug, input.cursor, ctx),
+        ),
       true,
     ),
     tool(
@@ -75,7 +77,7 @@ export function revisionTools(runtime: Runtime, caller: McpCaller, ctx: Executio
         limit: z.int().positive().optional().describe('Defaults to 40,000 characters, capped at 100,000'),
       }),
       (input) =>
-        run('read_file', ({ actor }) =>
+        run('read_file', input.slug, ({ actor }) =>
           readFile(runtime, actor, input.slug, input.path, input.revision, input.offset, input.limit),
         ),
       true,
@@ -104,7 +106,7 @@ export function revisionTools(runtime: Runtime, caller: McpCaller, ctx: Executio
       'Prepare binary or large files for a publish. PUT each file to its single-use URL with exact Content-Length. Skip PUT only when alreadyStored is true: Forge found the hash in a live artefact you can read. Use the uploadId and path in publish. Never share upload URLs.',
       z.strictObject(uploadBatch(config.maxBlobWritesPerCall)),
       (input) =>
-        run('create_uploads', ({ actor }) => {
+        run('create_uploads', input.slug, ({ actor }) => {
           // Standalone capabilities also carry the local member's generation.
           const issuer = isDelegated(actor) ? actor : caller.member
           if (!issuer) throw new Error('A standalone upload is issued by its local member')
@@ -131,7 +133,9 @@ export function revisionTools(runtime: Runtime, caller: McpCaller, ctx: Executio
       'List retained revisions newest first, with author, date and message. Use nextCursor for more and the revision number to restore.',
       z.strictObject({ slug: slug.max(64), cursor: cursor.unwrap().max(4096).optional() }),
       (input) =>
-        run('list_revisions', ({ actor }) => listRevisions(runtime, actor, input.slug, input.cursor)),
+        run('list_revisions', input.slug, ({ actor }) =>
+          listRevisions(runtime, actor, input.slug, input.cursor),
+        ),
       true,
     ),
     tool(

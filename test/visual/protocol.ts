@@ -38,6 +38,8 @@ export type Command =
         | 'contextual-withdrawn'
         | 'contextual-none'
         | 'contextual-outage'
+        | 'contextual-owner'
+        | 'contextual-detached'
         | 'sharing'
     }
   | { op: 'first-use'; identity: 'publisher' | 'reader' }

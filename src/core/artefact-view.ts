@@ -27,7 +27,9 @@ export async function artefactView(
       .bind(id, actor.delegated.instance)
       .first()
     const scope = audiencePreset({ visibility, internalAccess, hasGroups: granted !== null })
-    return { artefact: { ...artefact, scope } }
+    // Transfer (#347) is not offered either.
+    const shown = { internalAccess, hasGroups: granted !== null }
+    return { artefact: { ...artefact, scope, audience: shown, canTransfer: false } }
   }
   const audience = await delegatedAudience(runtime, actor, groups, slug, artefact.id, choice)
   const { visibility, internalAccess, preset: scope } = audience

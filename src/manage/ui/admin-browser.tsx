@@ -152,11 +152,19 @@ export function sessionOperation(
   hideForbidden = false,
 ) {
   return sessionRoute((c, session, t, runtime, caller) => {
+    // Every such route names the slug of an artefact.
+    const slug = c.req.param('slug')
     const run: OperationRunner = (operation, decide, minimum = 'member') =>
-      runOperation(runtime, operation, caller, (context) => {
-        requireMember(context.actor, minimum)
-        return decide(context, runtime)
-      })
+      runOperation(
+        runtime,
+        operation,
+        caller,
+        (context) => {
+          requireMember(context.actor, minimum)
+          return decide(context, runtime)
+        },
+        slug === undefined ? undefined : { slug },
+      )
     return handler(c, session, t, run)
   }, hideForbidden)
 }

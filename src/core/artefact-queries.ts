@@ -113,7 +113,8 @@ export type ArtefactDetails = Pick<
   tags: string[]
   files: Pick<ArtefactFile, 'path' | 'size' | 'type'>[]
   url: string
-  audience?: { internalAccess: InternalAccess; groups?: GroupGrant[] }
+  // `hasGroups`: under contract version 2, whether groups that this read cannot name hold access.
+  audience?: { internalAccess: InternalAccess; groups?: GroupGrant[]; hasGroups?: boolean }
   shareLinks?: (ShareLinkMetadata & { creator?: string })[]
   hasNotes?: boolean
   nextCursor?: string

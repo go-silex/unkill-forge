@@ -44,7 +44,7 @@ export async function publishInContext(
   ctx?: ExecutionContext,
   expectedId?: string,
 ) {
-  const { context: named, audience, mode = 'merge', ...content } = input
+  const { context: named, audience, mode, ...content } = input
   const context = await revised(runtime, operation, input.slug, named, expectedId)
   if (context === undefined) {
     const { mode: _, delete: deleted, expectedRevision, ...document } = input
@@ -52,6 +52,9 @@ export async function publishInContext(
     if (expectedRevision) throw new HiddenArtefactError()
     return createArtefact(runtime, operation, document, ctx)
   }
+  // Without a mode the caller means a new artefact, so an existing one is never revised by surprise.
+  if (mode === undefined)
+    throw new ArtefactError('conflict', 'The slug holds an artefact. Pass mode to publish a revision of it.')
   if (audience?.visibility !== undefined || audience?.groups !== undefined)
     throw new ArtefactError('invalid_input', 'A revision keeps the visibility and groups of its artefact')
   const internalAccess = audience?.internalAccess

@@ -1,7 +1,7 @@
 import { raw } from 'hono/html'
 import { z } from 'zod'
 import type { Runtime } from '../../config'
-import { isDelegated } from '../../core/actor-projection'
+import { isContextual, isDelegated } from '../../core/actor-projection'
 import { ArtefactError } from '../../core/artefact-error'
 import { catalogueCounts, searchArtefacts } from '../../core/catalogue'
 import { catalogueFacets } from '../../core/catalogue-facets'
@@ -106,7 +106,7 @@ export async function cataloguePage(
         facets={facets}
         group={group}
         options={options}
-        searchGroups={isDelegated(actor) && internal}
+        searchGroups={isDelegated(actor) && !isContextual(actor) && internal}
         clear={filtered && (changed || artefacts.length) ? url(unfiltered) : undefined}
         sort={sort}
         view={view}

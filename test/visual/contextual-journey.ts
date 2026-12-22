@@ -1,6 +1,7 @@
 import { manageHeaders } from '../../src/manage/origin'
 import { manageUi } from '../../src/manage/ui'
 import { db, seedFounder } from '../actor-projection-helpers'
+import { contextualDocument } from '../contextual-documents'
 import { contextual } from '../contextual-operation-harness'
 import { signedIn } from '../delegated-operation-harness'
 import { type Handle, manage } from '../http'
@@ -24,6 +25,9 @@ const answers = {
   'contextual-withdrawn': [B],
   'contextual-none': [{ ...A, create: false }],
   'contextual-outage': null,
+  // The recorded owner of a document in the first unit, then once detached from it.
+  'contextual-owner': [{ ...A, create: false }],
+  'contextual-detached': [B],
 }
 export type ContextualSample = keyof typeof answers
 
@@ -46,10 +50,13 @@ export function contextualJourney(assets: Handle) {
     await seedFounder()
     cookie = (await signedIn('reader-one', 'user-1001')).cookie
     await db.prepare('UPDATE sessions SET expires_at = 9e15').run()
+    const team = { reference: 'grp-team', affiliation: 'internal', access: 'reader' } as const
+    const document = { context: A.ref, owner: 'user-1001', internalAccess: 'editor' } as const
+    await contextualDocument({ slug: 'field-notes', ...document, grants: [team] })
   }
   const send: Handle = async (path, init) => {
     const url = new URL(path, manage)
-    if (!/^\/(?:$|create|artefacts)/.test(url.pathname)) return assets(url, init)
+    if (!/^\/(?:$|create|artefacts|account)/.test(url.pathname)) return assets(url, init)
     const headers = new Headers(init?.headers)
     headers.set('cookie', cookie)
     const locale = headers.get('accept-language')?.startsWith('fr') ? 'fr' : 'en'

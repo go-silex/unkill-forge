@@ -1,3 +1,4 @@
+import type { Runtime } from '../config'
 import type { ContextFacts } from './actor-confirmation'
 import { type ContextualProjection, contextFacts } from './actor-projection'
 import { activeInternalSql, ownsSql } from './artefact-access'
@@ -119,4 +120,18 @@ export async function checkStoredContext(
   if (stored !== null) bindContext(stored)
   if (named !== undefined && single(named) !== stored) throw new ContextRefusal('context_change_refused')
   return stored
+}
+
+export type DocumentName = { id: string } | { slug: string }
+
+// The stored context of the document an operation names, or `null` without one in this instance. Read
+// before the lookup and for the audit entry only: it says nothing to the caller.
+export async function documentContext({ config, env }: Runtime, name: DocumentName): Promise<string | null> {
+  if (config.authority.mode !== 'delegated') return null
+  const [column, value] = 'id' in name ? ['id', name.id] : ['slug', name.slug]
+  return env.DB.prepare(
+    'SELECT context_ref AS ref FROM artefacts WHERE '.concat(column, ' = ?1 AND context_instance = ?2'),
+  )
+    .bind(value, config.authority.instance)
+    .first<string>('ref')
 }

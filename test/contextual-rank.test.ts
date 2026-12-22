@@ -494,7 +494,7 @@ describe('one publication by slug', () => {
     return { bound, operation: { actor, operationId: 'op', bindContext, groups: null as never } }
   }
   const both = { contexts: [attached(a, { create: true }), attached(b, { create: true })] }
-  const content = { slug: 'doc', files: [page] }
+  const content = { slug: 'doc', files: [page], mode: 'merge' as const }
 
   it('creates in the chosen context, then revises there whatever the actor may create', async () => {
     const run = async (input: Parameters<typeof publishInContext>[2], facts: Partial<Facts> = both) => {

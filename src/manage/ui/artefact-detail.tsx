@@ -130,7 +130,11 @@ export function ArtefactDetail({
   delegated,
   capable,
   audience: grantable,
+  contextual,
 }: DetailProps & {
+  // Contract version 2, whose new routes are not offered yet (#348, #349).
+  contextual: boolean
+
   // The cover's address, as the page's decision issued it.
   preview?: string
   revisions: RevisionSummary[]
@@ -244,7 +248,7 @@ export function ArtefactDetail({
           <CopyField value={artefact.url} labels={{ ...copy, copy: labels.copyAddress }} />
         </section>
         {(!delegated || artefact.access === 'manager') && (
-          <ShareLinks {...settings} customKeys={customKeys} />
+          <ShareLinks {...settings} customKeys={customKeys} closed={contextual} />
         )}
       </div>
     </div>

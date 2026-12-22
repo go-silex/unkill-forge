@@ -1,6 +1,6 @@
 import type { Hono } from 'hono'
 import type { Runtime } from '../../config'
-import { type Actor, isDelegated } from '../../core/actor-projection'
+import { type Actor, isContextual, isDelegated } from '../../core/actor-projection'
 import { ArtefactError } from '../../core/artefact-error'
 import { artefactGroupOptions } from '../../core/artefact-group-options'
 import {
@@ -91,7 +91,7 @@ export function registerArtefactPages(app: Hono<{ Bindings: Runtime }>) {
             ? listEligibleOwners(c.env, actor, currentSlug, artefact.id, query)
             : undefined,
           !delegated && artefact.grantSnapshot !== null ? artefactGroupOptions(c.env, actor) : [],
-          artefact.access === 'manager'
+          artefact.access === 'manager' && !isContextual(actor)
             ? externalSharingCapability(runtime.env.DB, c.env.config, actor)
             : null,
         ])
@@ -110,6 +110,7 @@ export function registerArtefactPages(app: Hono<{ Bindings: Runtime }>) {
             {...{ config, artefact, path, t, params, query }}
             preview={previews.get(artefact.slug)}
             delegated={delegated}
+            contextual={isContextual(actor)}
             audience={audience}
             revisions={history.revisions}
             filesNext={nextPage(path, artefact.nextCursor, t('nextFiles'), pageParams, 'files')}

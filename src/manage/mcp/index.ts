@@ -8,7 +8,7 @@ import type { OperationCaller } from '../../core/operation'
 import { delegatedAudienceTools } from './audience'
 import { listArtefactsTool, listGroupsTool } from './catalogue'
 import { commentTools } from './comments'
-import { creationTools } from './creation'
+import { contextualAudienceTool, publicationTools } from './contextual'
 import { notesTools } from './notes'
 import { redirectsTool } from './redirects'
 import { revisionTools } from './revisions'
@@ -46,7 +46,7 @@ export async function handleMcp(
       : {
           tools:
             runtime.config.contractVersion === '2'
-              ? creationTools(runtime, caller, ctx)
+              ? contextualTools(runtime, caller, ctx)
               : operationTools(runtime, caller, ctx),
           allowed: () => true,
         }
@@ -74,6 +74,21 @@ function operationTools(runtime: Runtime, caller: McpCaller, ctx: ExecutionConte
     ...delegatedAudienceTools(runtime, caller),
     redirectsTool(runtime, caller),
     ...(runtime.config.shortOrigin ? shortLinkTools(runtime, caller) : []),
+  ]
+}
+
+// The same under contract version 2. Its own tools replace those that create, or that describe groups;
+// new share links wait for the powers to open access (#348).
+function contextualTools(runtime: Runtime, caller: McpCaller, ctx: ExecutionContext) {
+  const own = [...publicationTools(runtime, caller, ctx), contextualAudienceTool(runtime, caller)]
+  const replaced = new Set([
+    'list_groups',
+    'create_share_link',
+    ...own.map(({ definition }) => definition.name),
+  ])
+  return [
+    ...own,
+    ...operationTools(runtime, caller, ctx).filter(({ definition }) => !replaced.has(definition.name)),
   ]
 }
 
