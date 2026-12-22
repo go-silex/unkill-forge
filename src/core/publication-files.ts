@@ -1,3 +1,4 @@
+import { type Actor, isContextual, isDelegated } from './actor-projection'
 import { ArtefactError } from './artefact-error'
 import { type ArtefactFile, checkPath, tooLarge } from './artefact-head'
 import { contentType, storeBlobs } from './blobs'
@@ -72,30 +73,63 @@ export function receiptChunks(uploaded: Receipt[]): string[] {
 // The upload `u` named by an entry of ?1, sent for slug ?2 by ?3.
 export const receiptSql = `u.upload_id = json_extract(entry.value, '$.uploadId')
   AND u.path = json_extract(entry.value, '$.path') AND u.slug = ?2 AND u.member_id = ?3`
-// Whether it can be published in `context`, the one it was prepared in. The one hour to publish it is judged now, or at ?5, when
-// `stageFiles` admitted this attempt.
-export const usableUploadSql = (
-  context = '?4',
-) => `${receiptSql} AND u.context_ref IS ${context} AND u.state = 'stored'
+// The context uploads need to reach a document, for a revision under contract version 2: the stored one, or
+// NULL for a document that has none. Another instance's document gives '', which no upload holds.
+const documentContextSql = (id: string, instance: string) => `(SELECT CASE
+  WHEN context_instance IS NULL OR context_instance = ${instance} THEN context_ref ELSE '' END
+  FROM artefacts WHERE id = ${id})`
+// Where uploads may be published: a settled context (version 1 has none), or that of an existing document.
+export type UploadTarget = { context: string | null } | { document: string; instance: string }
+// The target of a revision of the document `id`.
+export const uploadTarget = (actor: Actor, id: string): UploadTarget =>
+  isDelegated(actor) && isContextual(actor)
+    ? { document: id, instance: actor.delegated.instance }
+    : { context: null }
+// Whether it can be published: ?4 is the settled context, or the instance of the document ?6. The one hour
+// to publish it is judged now, or at ?5, when `stageFiles` admitted this attempt.
+export const usableUploadSql = (target: UploadTarget) => `${receiptSql}
+  AND u.context_ref IS ${'document' in target ? documentContextSql('?6', '?4') : '?4'} AND u.state = 'stored'
   AND u.member_generation = (SELECT generation FROM members WHERE id = u.member_id)
   AND u.expires_at > COALESCE(?5, unixepoch('subsec') * 1000)`
+export const uploadScope = (target: UploadTarget) => ('document' in target ? target.instance : target.context)
+
+// The context to prepare uploads in for a document; refused when it belongs to another instance.
+export async function preparationContext(db: D1Database, id: string, instance: string) {
+  const context = await db
+    .prepare(`SELECT ${documentContextSql('?1', '?2')} AS context`)
+    .bind(id, instance)
+    .first<string>('context')
+  if (context === '')
+    throw new ArtefactError(
+      'invalid_input',
+      'This artefact belongs to another installation: publish its files inline',
+    )
+  return context
+}
 
 export const uploadNotFound = () => new ArtefactError('not_found', 'Stored upload not found for this file')
 
-type Admission = { memberId: string; slug: string; context: string; uploaded: Receipt[] }
+type Admission = { memberId: string; slug: string; target: UploadTarget; uploaded: Receipt[] }
 
 type Attempt = { epoch: number; admittedAt?: number }
 
 // Reads the epoch, D1's clock, then every receipt in one transaction.
-async function admit(db: D1Database, { memberId, slug, context, uploaded }: Admission) {
+async function admit(db: D1Database, { memberId, slug, target, uploaded }: Admission) {
   const snapshot = db.prepare(
     "SELECT epoch, unixepoch('subsec') * 1000 AS admittedAt FROM blob_purge_epoch WHERE singleton = 1",
   )
   const receipts = receiptChunks(uploaded).map((chunk) =>
     db
-      .prepare(`SELECT 1 FROM json_each(?1) AS entry LEFT JOIN uploads AS u ON ${usableUploadSql()}
+      .prepare(`SELECT 1 FROM json_each(?1) AS entry LEFT JOIN uploads AS u ON ${usableUploadSql(target)}
         WHERE u.upload_id IS NULL LIMIT 1`)
-      .bind(chunk, slug, memberId, context, null),
+      .bind(
+        chunk,
+        slug,
+        memberId,
+        uploadScope(target),
+        null,
+        ...('document' in target ? [target.document] : []),
+      ),
   )
   const [taken, ...unusable] = await db.batch<Attempt>([snapshot, ...receipts])
   if (unusable.some(({ results }) => results.length)) throw uploadNotFound()
@@ -104,9 +138,10 @@ async function admit(db: D1Database, { memberId, slug, context, uploaded }: Admi
 
 // Stores the inline files ahead of the publication's batch, which rechecks `epoch`. `limit` bounds the new
 // blobs, or every distinct file with `counted`, when the author must not learn which ones Forge already
-// holds in a document they may not see. A contextual creation passes its receipts: all are admitted first, on D1's clock, or nothing is
-// stored. Its batch keeps that instant, so the hour ending while the files are stored refuses nothing, and
-// `epoch` still refuses once a purge may have taken a receipt's bytes.
+// holds in a document they may not see. Under contract version 2 the publication passes its receipts: all
+// are admitted first, on D1's clock, or nothing is stored. A creation's batch keeps that instant, so the
+// hour ending while the files are stored refuses nothing, and `epoch` still refuses once a purge may have
+// taken a receipt's bytes. A revision's batch judges the hour again.
 export async function stageFiles(
   db: D1Database,
   blobs: R2Bucket,

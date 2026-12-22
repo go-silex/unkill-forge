@@ -542,30 +542,63 @@ describe('one publication by slug', () => {
     ])
   })
 
-  it('commits an upload only in the context it was prepared for', async () => {
-    const actor = await contextualActor('owner', both)
-    const id = await contextualDocument({ slug: 'doc', context: b, owner: 'owner' })
-    const files = [{ path: 'x.txt', size: 1, sha256: '1'.repeat(64) }]
+  it('commits an upload only in the context it was prepared for, and stores nothing otherwise', async () => {
+    const admin = { administration: { global: true, scopes: [] } }
+    const actor = await contextualActor('owner', admin)
+    const file = { path: 'x.txt', size: 1, sha256: '1'.repeat(64) }
     const prepare = async () => {
-      const { operation } = operating(actor)
-      const prepared = await prepareInContext(runtime, operation, { slug: 'doc', files })
-      await db.prepare("UPDATE uploads SET state = 'stored', expires_at = 9e15 WHERE state = 'pending'").run()
+      const prepared = await prepareInContext(runtime, operating(actor).operation, {
+        slug: 'doc',
+        files: [file],
+      })
+      await db.prepare("UPDATE uploads SET state = 'stored' WHERE state = 'pending'").run()
       return prepared.files.map(({ path, uploadId }) => ({ path, uploadId }))
     }
-    const revise = (uploads: { path: string; uploadId: string }[]) =>
-      publishInContext(runtime, operating(actor).operation, {
-        ...content,
-        files: uploads,
-        expectedRevision: 1,
-      })
-    const late = await prepare()
-    // The slug now names another document at the same revision, which the same person may edit.
-    await db.prepare("UPDATE artefacts SET slug = 'moved' WHERE id = ?").bind(id).run()
-    await contextualDocument({ slug: 'doc', context: a, owner: 'owner' })
+    const blobs = async () => (await runtime.env.BLOBS.list()).objects.map(({ key }) => key)
+    // With a new inline file, which a refusal must not leave behind.
+    const revise = (uploads: { path: string; uploadId: string }[], inline: string) => {
+      const files = [...uploads, { path: 'inline.txt', content: inline }]
+      const { operation } = operating(actor)
+      return publishInContext(runtime, operation, { ...content, files, expectedRevision: 1 })
+    }
+    // The slug goes to another document at the same revision, which the same person may edit.
+    const replace = async (context: string | null, at?: string) => {
+      await db.prepare("UPDATE artefacts SET slug = 'moved-' || id WHERE slug = 'doc'").run()
+      await contextualDocument({ slug: 'doc', context, owner: 'owner', ...(at && { at }) })
+    }
+    for (const [from, to] of [
+      [{ context: b }, { context: a }],
+      [{ context: b }, { context: null }],
+      [{ context: null }, { context: a }],
+      [{ context: null }, { context: a, at: 'another-instance' }],
+      [{ context: a }, { context: a, at: 'another-instance' }],
+    ] as { context: string | null; at?: string }[][]) {
+      await replace(from.context)
+      const late = await prepare()
+      await replace(to.context, to.at)
+      const before = [await state(), await blobs()]
+      expect(await code(revise(late, `never stored ${JSON.stringify([from, to])}`))).toBe('not_found')
+      expect([await state(), await blobs()]).toEqual(before)
+    }
+    // A document of another instance takes inline files only, so no upload can leave it.
+    await replace(a, 'another-instance')
     const before = await state()
-    expect(await code(revise(late))).toBe('not_found')
+    expect(await code(prepare())).toBe('invalid_input')
     expect(await state()).toEqual(before)
-    expect(await revise(await prepare())).toMatchObject({ revision: 2, context: a })
+    const { operation } = operating(actor)
+    expect(await publishInContext(runtime, operation, content)).toMatchObject({ revision: 2, context: null })
+    // The same document, with a context or with none.
+    for (const context of [a, null]) {
+      await replace(context)
+      expect(await revise(await prepare(), `kept ${context}`)).toMatchObject({ revision: 2, context })
+    }
+    // Neither lends an upload more than its hour.
+    await replace(a)
+    const expired = await prepare()
+    await db.prepare('UPDATE uploads SET expires_at = 1').run()
+    const stored = await blobs()
+    expect(await code(revise(expired, 'too late'))).toBe('not_found')
+    expect(await blobs()).toEqual(stored)
   })
 
   it('never turns a revision into a creation when the slug is freed during the call', async () => {

@@ -30,7 +30,7 @@ import {
   requireExternalOpening,
 } from './external-sharing'
 import { trimLookahead } from './pagination'
-import { type PublicationFile, readFiles, stageFiles } from './publication-files'
+import { type PublicationFile, readFiles, stageFiles, uploadTarget } from './publication-files'
 import { redirectPrefix } from './read-path'
 import { commitRevision, revisionCommitConflict } from './revision-commit'
 import { normaliseNotes, type RevisionNotesInput } from './revision-notes'
@@ -200,6 +200,9 @@ export async function publish(
         pending,
         config.maxBlobWritesPerCall,
         isContextual(actor) ? 'every' : 'new',
+        isContextual(actor)
+          ? { memberId: actor.id, slug: input.slug, target: uploadTarget(actor, id), uploaded }
+          : undefined,
       )
       epoch = staged.epoch
       newFiles.push(...staged.newFiles)

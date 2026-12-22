@@ -223,7 +223,7 @@ export async function createArtefact(
     ? await stageFiles(db, blobs, pending, config.maxBlobWritesPerCall, 'every', {
         memberId: actor.id,
         slug,
-        context: ref,
+        target: { context: ref },
         uploaded,
       })
     : { epoch: undefined, newFiles: [] }

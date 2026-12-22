@@ -1,5 +1,5 @@
 import type { Config, Runtime } from '../config'
-import { type Actor, actorFacts, isContextual, isDelegated } from './actor-projection'
+import { type Actor, actorFacts, isDelegated } from './actor-projection'
 import { accessRankSql } from './artefact-access'
 import { ArtefactError } from './artefact-error'
 import {
@@ -15,7 +15,7 @@ import { type ContextualCreator, insertArtefact, isCreator } from './artefact-in
 import { replaceArtefactTags } from './artefact-tags'
 import { ExternalSharingError, externalOpeningGuard, refusedOpening } from './external-sharing'
 import { auditChange } from './index'
-import { type Receipt, receiptChunks, usableUploadSql } from './publication-files'
+import { type Receipt, receiptChunks, uploadScope, uploadTarget, usableUploadSql } from './publication-files'
 import { cacheRevisionEntries, computeRevisionEntry, entryUrl, type RevisionEntry } from './revision-entry'
 import { expiredRevisionSql, supersededBefore } from './revision-expiry'
 import type { StoredNotes } from './revision-notes'
@@ -53,8 +53,6 @@ type Commit = {
   | { action: 'artefact.notes'; notes: StoredNotes | null }
 )
 
-const storedContextSql = '(SELECT context_ref FROM artefacts WHERE id = ?6 AND context_instance = ?4)'
-
 function appendPublicationFiles(
   db: D1Database,
   statements: D1PreparedStatement[],
@@ -81,21 +79,15 @@ function appendPublicationFiles(
         .bind(id, revision, JSON.stringify(newFiles.slice(start, start + 256))),
     )
   }
-  // A creator settled the context; a revision under contract version 2 takes the one stored with its
-  // document, read here so that uploads prepared elsewhere for the same slug are refused.
-  const [context, bound] = isCreator(member)
-    ? ['?4', member.context]
-    : isDelegated(member) && isContextual(member)
-      ? [storedContextSql, member.delegated.instance]
-      : ['?4', null]
+  const target = isCreator(member) ? { context: member.context } : uploadTarget(member, id)
   for (const chunk of receiptChunks(uploaded)) {
     // Invalid receipts abort the entire revision, including earlier chunks.
     statements.push(
       db
         .prepare(`INSERT INTO files (artefact_id, revision, path, sha256, size, content_type)
           SELECT ?6, ?7, json_extract(entry.value, '$.path'), u.sha256, u.size, u.content_type
-          FROM json_each(?1) AS entry LEFT JOIN uploads AS u ON ${usableUploadSql(context)}`)
-        .bind(chunk, slug, member.id, bound, admittedAt ?? null, id, revision),
+          FROM json_each(?1) AS entry LEFT JOIN uploads AS u ON ${usableUploadSql(target)}`)
+        .bind(chunk, slug, member.id, uploadScope(target), admittedAt ?? null, id, revision),
       db
         .prepare(`UPDATE uploads SET state = 'consumed'
           WHERE upload_id IN (SELECT json_extract(value, '$.uploadId') FROM json_each(?))`)
