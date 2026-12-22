@@ -356,8 +356,7 @@ describe('Manage and the reading room', () => {
     }
     const internal = () => db.prepare('SELECT internal_access FROM artefacts').first('internal_access')
     await db.prepare("UPDATE artefacts SET internal_access = 'editor'").run()
-    // The page explains this refusal in a notice.
-    expect((await access({ internalAccess: 'manager' })).status).toBe(303)
+    expect((await access({ internalAccess: 'manager' })).status).toBe(403)
     expect((await lastAudit())[1]).toBe('denied')
     expect((await access({ internalAccess: 'none', removeHidden: 'all' })).status).toBe(404)
     expect(await internal()).toBe('editor')

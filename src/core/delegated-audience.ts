@@ -224,10 +224,10 @@ export async function setDelegatedAudience(
   const listed = change.removed ? change.groups?.length || change.removed.length : change.groups
   if (isContextual(actor) && (listed || change.removeHidden))
     throw new ArtefactError('forbidden', 'Changing group grants is not available')
-  const requested = (change.groups ?? []).map(({ reference }) => reference)
-  const refs = [...new Set([...current.stored.map(({ reference }) => reference), ...requested])]
+  const grants: DelegatedAudienceChange = isContextual(actor) ? {} : change
+  const refs = [...new Set([...current.stored, ...(grants.groups ?? [])].map((grant) => grant.reference))]
   const described = isContextual(actor) ? undisclosed(refs) : await describeByReference(describer, refs)
-  const decided = await plan(runtime.config, binding(actor, current), current.stored, described, change)
+  const decided = await plan(runtime.config, binding(actor, current), current.stored, described, grants)
   const { removed, writes } = decided
   const grantsChanged = removed.length > 0 || writes.length > 0
   const internalChanged = internalAccess !== null && internalAccess !== current.internalAccess
