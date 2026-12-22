@@ -309,6 +309,17 @@ const refused: [name: string, config: object, problem: string][] = [
     'mtls_certificates: Delegated authority requires the AUTHORITY_CHANNEL binding',
   ],
   [
+    'an authority that names both modes',
+    {
+      ...delegatedConfig,
+      vars: {
+        ...delegatedConfig.vars,
+        AUTHORITY: delegatedConfig.vars.AUTHORITY.replace('{', '{"mode":"standalone",'),
+      },
+    },
+    'vars.AUTHORITY: A key appears twice',
+  ],
+  [
     'a delegated authority with a local administrator',
     {
       ...privateConfig,

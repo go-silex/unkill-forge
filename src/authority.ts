@@ -32,6 +32,21 @@ function explicitKeys(raw: unknown): Set<string>[] {
     : []
 }
 
+// JSON.parse silently keeps the last of two equal keys, so one setting could name both modes. Compares
+// the keys written, which are the strings before a colon, with those it kept.
+function repeatsKey(raw: unknown): boolean {
+  if (typeof raw !== 'string') return false
+  let written = 0
+  for (const [, colon] of raw.matchAll(/"(?:[^"\\]|\\.)*"\s*(:)?/g)) if (colon) written++
+  // The reviver also visits the root, under one key more.
+  let kept = -1
+  JSON.parse(raw, function (this: unknown, _key, value) {
+    if (!Array.isArray(this)) kept++
+    return value
+  })
+  return written !== kept
+}
+
 // `raw` is the unparsed input. Defaults that only make sense standalone (`accessRequests`,
 // `ALLOW_MANUAL_GROUPS`) are refused when set explicitly, not when omitted.
 export function checkAuthority<T extends Inputs>(
@@ -40,8 +55,15 @@ export function checkAuthority<T extends Inputs>(
   ctx: z.RefinementCtx<T>,
 ) {
   const authority = value.AUTHORITY
-  if (authority.mode !== 'delegated') return
   const issue = (path: PropertyKey[], message: string) => ctx.addIssue({ code: 'custom', path, message })
+  const unambiguous = (key: string) => {
+    if (repeatsKey(raw[key])) issue([key], 'A key appears twice')
+  }
+  // In either mode: the last of two modes must not decide.
+  unambiguous('AUTHORITY')
+  if (authority.mode !== 'delegated') return
+  unambiguous('AUTH_PROVIDERS')
+  unambiguous('EXTERNAL_SHARING')
   if (value.AUTH_PROVIDERS.length !== 1)
     issue(['AUTH_PROVIDERS'], 'Delegated authority requires exactly one sign-in provider')
   const source = value.AUTH_PROVIDERS.find((provider) => provider.id === authority.identitySource)

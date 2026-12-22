@@ -22,7 +22,7 @@ installation. First establish the [prerequisites](#provider-prerequisites-and-re
 ```
 
 - **Admission.** `validateConfiguration` in [`config.ts`](../src/config.ts) is the only admission. A
-  missing, ambiguous or contradictory input, a missing channel or a local source of rights makes every
+  missing, ambiguous or contradictory input, such as a key written twice, a missing channel or a local source of rights makes every
   request answer 503, and the log lists the errors. Nothing falls back to standalone.
 - **Deploy check.** `bun run deploy` refuses the same settings before any remote change, and a channel
   that is not a mutual TLS binding: the Worker cannot tell it from another binding.
@@ -379,7 +379,8 @@ signed, `HttpOnly` cookie limited to that address. Forge stores nothing for an o
 - **Another document** asked at this address makes its own lookup, at its own head. The answers and
   redirects are the same whether it is refused or missing. A public one is redirected to its own address,
   with no lookup, even once the opening or the session has ended.
-- **A document that became public** meanwhile gives its earlier revision to its live openings only.
+- **A document that became public** meanwhile gives its earlier revision to its live openings only. An
+  absolute URL of such a page follows the public head, as every public address does.
 - **Navigations** always decide again: a reload, history, a copied address, another tab, a link within
   the document or a nested frame. An address already loaded, or older than a minute, returns to the
   canonical one and starts over. Two loads that race for one address each make their own lookup.

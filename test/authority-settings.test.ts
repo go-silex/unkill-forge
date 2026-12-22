@@ -59,6 +59,33 @@ describe('authority mode', () => {
     expect(errorsOf({ AUTHORITY: JSON.stringify(authority) })).not.toEqual([])
   })
 
+  it.each([
+    ['both modes, delegated last', 'AUTHORITY', `{"mode":"standalone",${JSON.stringify(delegated).slice(1)}`],
+    ['both modes, standalone last', 'AUTHORITY', '{"mode":"delegated","mode":"standalone"}'],
+    [
+      'an escaped second mode',
+      'AUTHORITY',
+      `{"m\\u006fde":"standalone",${JSON.stringify(delegated).slice(1)}`,
+    ],
+    ['two instances', 'AUTHORITY', JSON.stringify(delegated).replace('{', '{"instance":"other", ')],
+    [
+      'two issuers',
+      'AUTH_PROVIDERS',
+      JSON.stringify([source]).replace('{', '{"issuer" : "https://a.example",'),
+    ],
+    ['two restrictions', 'EXTERNAL_SHARING', '{"restricted":true,"restricted":false}'],
+  ])('rejects %s in one setting', (_, key, value) => {
+    expect(errorsOf({ [key]: value })).toEqual([`${key}: A key appears twice`])
+  })
+
+  it('reads a quoted key inside a value as text, and leaves standalone providers as they were', () => {
+    expect(errorsOf({}, { ...source, label: 'The "id": key' })).toEqual([])
+    const twice = JSON.stringify([provider]).replace('{', '{"label":"Old",')
+    expect(instanceConfiguration(configuredEnv({ AUTH_PROVIDERS: twice }))?.default.authority).toEqual({
+      mode: 'standalone',
+    })
+  })
+
   it('requires the channel to the application in delegated mode only', () => {
     expect(errorsOf({ AUTHORITY_CHANNEL: undefined })).toEqual([
       'AUTHORITY_CHANNEL: delegated authority requires the mTLS binding to the application',
