@@ -1,4 +1,4 @@
-import type { Confirmation } from './actor-confirmation'
+import type { Confirmation, ContextFacts, ContextualConfirmation } from './actor-confirmation'
 import { attribution } from './attribution'
 import type { BoundActor } from './delegated-identity'
 import type { Member } from './index'
@@ -70,6 +70,49 @@ export async function projectDelegatedActor(
       ensure: reference.ensure,
     },
   }
+}
+
+// The confirmed contract version 2 facts of one operation (docs/proposals/contextual-authority-v2 §4).
+// Not an `Actor`: the version 1 document rules read one affiliation for every document, which would lend
+// the powers of one context to the documents of another.
+export type ContextualProjection = {
+  // The attribution reference, instance and acting identity, as in `DelegatedProjection`.
+  id: string
+  instance: string
+  identity: string
+  ensure: D1PreparedStatement
+  affiliation: 'internal' | 'external'
+  admin: boolean
+  // Sorted and unique, so the order of the provider answer never changes a decision.
+  groups: readonly string[]
+  // Every context the actor is attached to, sorted by reference, including those without any power.
+  contexts: readonly ContextFacts[]
+}
+
+export async function projectContextualActor(
+  db: D1Database,
+  bound: BoundActor,
+  confirmation: ContextualConfirmation,
+): Promise<ContextualProjection | null> {
+  const reference = await attribution(db, bound, confirmation)
+  if (!reference || confirmation.outcome !== 'confirmed') return null
+  const { affiliation, administration, groups, contexts } = confirmation.facts
+  return {
+    id: reference.memberId,
+    instance: bound.instance,
+    identity: JSON.stringify([bound.instance, bound.actor]),
+    ensure: reference.ensure,
+    affiliation,
+    admin: administration.global,
+    groups: [...new Set(groups)].sort(),
+    contexts: contexts.toSorted((a, b) => (a.ref < b.ref ? -1 : 1)),
+  }
+}
+
+// The facts of exactly one context, or `null` when the actor is not attached to it. Nothing stands in for
+// a missing context: not another context, a group, a scope or global administration.
+export function contextFacts({ contexts }: ContextualProjection, ref: string): ContextFacts | null {
+  return contexts.find((context) => context.ref === ref) ?? null
 }
 
 // The bound value of the facts parameter in delegated SQL, or `undefined` for standalone SQL.
