@@ -1,5 +1,5 @@
 import type { z } from 'zod'
-import type { Authority, settings } from './settings'
+import type { settings } from './settings'
 
 type Inputs = Pick<
   z.output<typeof settings>,
@@ -66,9 +66,4 @@ export function checkAuthority<T extends Inputs>(
       if (set) issue(['AUTH_PROVIDERS', index, key], 'Not allowed in delegated mode')
     }
   }
-}
-
-// The only startup gate for delegated mode. go-silex/unkill-forge#312 alone may lift it.
-export function startupRefusal(authority: Authority): string | null {
-  return authority.mode === 'delegated' ? 'AUTHORITY: delegated mode is not available in this release' : null
 }

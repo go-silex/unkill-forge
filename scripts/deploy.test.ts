@@ -65,6 +65,23 @@ const privateConfig = {
   },
 }
 
+const delegatedConfig = {
+  ...privateConfig,
+  vars: {
+    ...privateConfig.vars,
+    ADMIN_EMAILS: '',
+    AUTH_PROVIDERS: JSON.stringify([
+      { id: 'app', type: 'oidc', label: 'App', issuer: 'https://id.fixture.example', clientId: 'forge' },
+    ]),
+    AUTHORITY: JSON.stringify({
+      mode: 'delegated',
+      instance: 'forge-fixture',
+      application: 'https://app.fixture.example',
+      identitySource: 'app',
+    }),
+  },
+}
+
 function deploy(
   config: string,
   { listing = applied, assetSection = '', environment = '', dotenv = '' } = {},
@@ -282,24 +299,14 @@ const refused: [name: string, config: object, problem: string][] = [
     'vars.AUTH_PROVIDERS.1.id: Duplicate provider ID or secret name AUTH_GITHUB_CLIENT_SECRET',
   ],
   [
-    'a complete delegated authority, which cannot start yet',
-    {
-      ...privateConfig,
-      vars: {
-        ...privateConfig.vars,
-        ADMIN_EMAILS: '',
-        AUTH_PROVIDERS: JSON.stringify([
-          { id: 'app', type: 'oidc', label: 'App', issuer: 'https://id.fixture.example', clientId: 'forge' },
-        ]),
-        AUTHORITY: JSON.stringify({
-          mode: 'delegated',
-          instance: 'forge-fixture',
-          application: 'https://app.fixture.example',
-          identitySource: 'app',
-        }),
-      },
-    },
-    'vars.AUTHORITY: delegated mode is not available in this release',
+    'a delegated authority without its mutual TLS binding',
+    delegatedConfig,
+    'mtls_certificates: Delegated authority requires the AUTHORITY_CHANNEL binding',
+  ],
+  [
+    'a delegated authority whose channel is an ordinary service binding',
+    { ...delegatedConfig, services: [{ binding: 'AUTHORITY_CHANNEL', service: 'application' }] },
+    'mtls_certificates: Delegated authority requires the AUTHORITY_CHANNEL binding',
   ],
   [
     'a delegated authority with a local administrator',
@@ -328,6 +335,13 @@ const refused: [name: string, config: object, problem: string][] = [
     'Wrangler config staging declares unsupported bundling settings: alias',
   ],
 ]
+
+test('deploy accepts a complete delegated authority with its mutual TLS binding', () => {
+  const channel = { binding: 'AUTHORITY_CHANNEL', certificate_id: '00000000-0000-4000-8000-000000000000' }
+  const result = deploy(JSON.stringify({ ...delegatedConfig, mtls_certificates: [channel] }))
+  expect(result.status, result.stderr).toBe(0)
+  expect(result.stdout).toContain('deploy called')
+})
 
 for (const [name, config, problem] of refused) {
   test(`deploy stops before any remote command for ${name}`, () => {

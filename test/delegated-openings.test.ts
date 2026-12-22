@@ -1,6 +1,5 @@
-import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Runtime } from '../src/config'
+import { configuration, type Runtime } from '../src/config'
 import {
   deleteArtefact,
   publish,
@@ -13,21 +12,28 @@ import {
 import { hashSecret } from '../src/core/index'
 import { maintain } from '../src/core/maintenance'
 import { openingMs } from '../src/core/revision-expiry'
-import { manageHandoff } from '../src/manage/handoff'
-import { manageUi } from '../src/manage/ui'
-import { read as readHost } from '../src/read'
 import { roomSessionMarker } from '../src/reading-room/room-marker'
 import { artefact, db, delegated, grantReference } from './actor-projection-helpers'
 import {
   application,
   audits,
   confirm,
+  environment,
   lookups,
-  runtime,
   setupDelegatedOperations,
   signedIn,
 } from './delegated-operation-harness'
-import { Browser, formValue, type Handle, location, manage, navigation, read, setupStorage } from './http'
+import {
+  Browser,
+  formValue,
+  type Handle,
+  location,
+  manage,
+  navigation,
+  read,
+  setupStorage,
+  runtime as worker,
+} from './http'
 
 setupStorage()
 setupDelegatedOperations()
@@ -41,17 +47,13 @@ beforeEach(() => {
 })
 afterEach(() => vi.useRealTimers())
 
-const kept: Runtime = { ...runtime, config: { ...runtime.config, revisionRetention: 1 } }
-const send: Handle = async (path, init) => {
-  const request = new Request(new URL(path, manage), { redirect: 'manual', ...init })
-  const url = new URL(request.url)
-  if (url.origin === manage && url.pathname === '/auth/handoff') return manageHandoff(request, url, kept)
-  if (url.origin === manage) return manageUi.request(request, undefined, kept)
-  const ctx = createExecutionContext()
-  const response = await readHost(request, url, kept, ctx)
-  await waitOnExecutionContext(ctx)
-  return response
-}
+// The browser enters through the Worker; `kept` is the same installation for calls to the core.
+const env = { ...environment, REVISION_RETENTION: '1' }
+const config = configuration(env)
+if (!config) throw new Error('Expected the Worker to admit the delegated configuration')
+const kept: Runtime = { config, env }
+const enter = worker(env)
+const send: Handle = (path, init) => enter(path, { redirect: 'manual', ...init })
 
 const editor = () => delegated('user-editor', { groups: ['grp-7'] })
 const administrator = () => delegated('user-admin', { administration: { global: true, scopes: [] } })

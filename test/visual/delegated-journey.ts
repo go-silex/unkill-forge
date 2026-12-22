@@ -50,8 +50,8 @@ const people = {
   outage: {},
 }
 
-// Delegated Manage pages over a synthetic application directory. The startup gate stays closed, so
-// only these pages run on the delegated configuration; assets come from the ordinary Worker.
+// Delegated Manage pages over a synthetic application directory. Only these
+// pages run on the delegated configuration; assets come from the standalone Worker.
 export function delegatedJourney(assets: Handle) {
   let cookie = ''
   async function seed(person: keyof typeof people) {

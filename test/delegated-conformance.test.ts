@@ -14,6 +14,7 @@ import {
   document,
   each,
   expectAgreedAudit,
+  localAdministrator,
   person,
   SyntheticApplication,
   signIn,
@@ -280,7 +281,7 @@ describe('an unavailable application', () => {
     const clients = await connect(ada)
     expect(await each(clients, (client) => client.tag(shared, 'allowed'))).toEqual(all('done'))
     // Rights that a fallback to the local member would find.
-    await db.prepare("UPDATE members SET role = 'admin' WHERE kind = 'human'").run()
+    await localAdministrator()
     const before = await state()
     const asked = lookups().length
 
