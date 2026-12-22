@@ -6,6 +6,7 @@ import { lookupAuditAction } from '../src/core/operation-audit'
 import { createOwnToken } from '../src/core/own-tokens'
 import { oauthFetch } from '../src/manage/oauth'
 import { manageUi } from '../src/manage/ui'
+import { manageUpload } from '../src/manage/upload'
 import { db, localMember, seedFounder } from './actor-projection-helpers'
 import { clientId, configuredEnv, manage, navigation, provider } from './http'
 
@@ -126,8 +127,9 @@ const validated = validateConfiguration(environment)
 if (!('config' in validated)) throw new Error(`Expected a delegated configuration: ${validated.errors}`)
 export const runtime: Runtime = { config: validated.config, env: { ...environment, DB: db } }
 
-// Runs `change` right before the operation's write batch reaches the database.
-export function racing(change: () => Promise<unknown>): Runtime {
+// Runs `change` right before the operation's write batch reaches the database: its first batch, or its
+// first one once `ready`, for a caller whose own authentication already writes in a batch.
+export function racing(change: () => Promise<unknown>, ready = () => true): Runtime {
   let raced = false
   const DB = new Proxy(db, {
     get(inner, property) {
@@ -136,7 +138,7 @@ export function racing(change: () => Promise<unknown>): Runtime {
         return typeof value === 'function' ? value.bind(inner) : value
       }
       return async (statements: D1PreparedStatement[]) => {
-        if (!raced) {
+        if (!raced && ready()) {
           raced = true
           await change()
         }
@@ -205,6 +207,20 @@ export async function mcp(
   )
   await waitOnExecutionContext(ctx)
   return response
+}
+
+export async function sha256(text: string) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
+}
+
+export async function putUpload(url: string, body: string) {
+  const response = await manageUpload(
+    new Request(url, { method: 'PUT', body, headers: { 'content-length': String(body.length) } }),
+    new URL(url).pathname,
+    runtime,
+  )
+  return response.status
 }
 
 export async function toolResult(response: Response) {
