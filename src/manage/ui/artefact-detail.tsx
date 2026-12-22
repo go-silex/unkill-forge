@@ -4,13 +4,13 @@ import type { ArtefactGroupOption } from '../../core/artefact-group-options'
 import type { RevisionSummary } from '../../core/artefact-queries'
 import type { ArtefactDetails, EligibleOwner } from '../../core/artefacts'
 import type { OfferedAudience } from '../../core/delegated-audience'
-import { encodeFilePath } from '../../core/revision-entry'
 import { time } from '../../dates'
-import { type AdminTranslate, type DetailLabels, messages } from '../../i18n'
+import { type AdminTranslate, messages } from '../../i18n'
 import { roomPath } from '../../reading-room/paths'
 import { TagChips } from '../../tag-chips'
 import { artefactLabels } from './artefact-labels'
 import { OwnerTransfer } from './artefact-owners'
+import { RevisionFiles, RevisionMessage } from './artefact-revisions'
 import { AccessSettings, ManagerSettings, ShareLinks, TagSettings } from './artefact-settings'
 import { CopyField } from './copy'
 import { DelegatedAccess } from './delegated-access'
@@ -73,58 +73,6 @@ function EffectiveAudience(props: DetailProps) {
       {!delegated && <AccessSettings {...props} />}
       {audience && <DelegatedAccess {...props} audience={audience} />}
     </section>
-  )
-}
-
-function RevisionMessage({ message, label }: { message: string; label: string }) {
-  return message.length > 160 ? (
-    <>
-      <p>{message.slice(0, 160).toWellFormed()}…</p>
-      <details>
-        <summary>{label}</summary>
-        <p>{message}</p>
-      </details>
-    </>
-  ) : (
-    <p>{message}</p>
-  )
-}
-
-function RevisionFiles({
-  artefact,
-  readBase,
-  labels,
-  t,
-}: {
-  artefact: ArtefactDetails
-  readBase: string
-  labels: DetailLabels
-  t: AdminTranslate
-}) {
-  return artefact.files.length > 0 ? (
-    <Table columns={[t('file'), { secondary: t('type') }, t('size')]}>
-      {artefact.files.map((file) => (
-        <tr>
-          <td title={file.path}>
-            <a href={readBase + encodeFilePath(file.path)}>
-              <code>{file.path}</code>
-            </a>
-            {file.path === artefact.entryPath && (
-              <>
-                {' '}
-                <Badge variant="entry">{labels.entryPage}</Badge>
-              </>
-            )}
-          </td>
-          <td class="forge-col--secondary" title={file.type}>
-            {file.type}
-          </td>
-          <td>{file.size}</td>
-        </tr>
-      ))}
-    </Table>
-  ) : (
-    <p class="forge-empty">{t('noResults')}</p>
   )
 }
 
