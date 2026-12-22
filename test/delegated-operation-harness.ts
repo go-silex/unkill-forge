@@ -109,8 +109,10 @@ export const groupQueries = () =>
   application.calls.filter(({ path }) => path === '/forge-authority/v1/groups')
 export const lookups = () => application.calls.filter(({ path }) => path === '/forge-authority/v1/actor')
 
+export const shortOrigin = 'https://short.forge.example'
 const environment = configuredEnv({
   ADMIN_EMAILS: '',
+  SHORT_ORIGIN: shortOrigin,
   AUTH_PROVIDERS: JSON.stringify([source]),
   AUTHORITY: JSON.stringify({
     mode: 'delegated',

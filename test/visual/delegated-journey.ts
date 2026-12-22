@@ -8,7 +8,8 @@ import { type Handle, manage } from '../http'
 // only these pages run on the delegated configuration; assets come from the ordinary Worker.
 export function delegatedJourney(assets: Handle) {
   let cookie = ''
-  async function seed() {
+  // An administrator of the application, or the Manager of one group.
+  async function seed(administrator: boolean) {
     await seedFounder()
     const id = await artefact({ slug: 'field-guide', internal: 'none' })
     await db.batch([
@@ -28,7 +29,7 @@ export function delegatedJourney(assets: Handle) {
     await grantReference(id, 'grp-hidden-1', 'editor')
     await grantReference(id, 'grp-hidden-2', 'reader')
     application.answer = directory(
-      { groups: ['grp-7c41'] },
+      { groups: ['grp-7c41'], administration: { global: administrator, scopes: [] } },
       {
         'grp-7c41': { label: 'Editorial team' },
         'grp-55b0': { label: 'Équipe cartographie et relevés de terrain des itinéraires littoraux' },
@@ -45,7 +46,7 @@ export function delegatedJourney(assets: Handle) {
   }
   const send: Handle = async (path, init) => {
     const url = new URL(path, manage)
-    if (!/^\/(?:artefacts|groups)(?:\/|$)/.test(url.pathname)) return assets(url, init)
+    if (!/^\/(?:artefacts|groups|links|admin\/redirects)(?:\/|$)/.test(url.pathname)) return assets(url, init)
     const headers = new Headers(init?.headers)
     headers.set('cookie', cookie)
     const locale = headers.get('accept-language')?.startsWith('fr') ? 'fr' : 'en'

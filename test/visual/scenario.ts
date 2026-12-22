@@ -85,7 +85,8 @@ export async function scenario() {
   let member = owner
 
   async function seed(sample: Extract<Command, { op: 'seed' }>['sample']) {
-    if (sample === 'delegated') return delegated.seed()
+    if (sample === 'delegated') return delegated.seed(false)
+    if (sample === 'delegated-admin') return delegated.seed(true)
     if (sample === 'bindings') {
       mode = 'bindings'
       await createGroup(owner, 'manual-team', 'Manual team', 'internal')

@@ -20,6 +20,7 @@ import {
   setCommentStatus,
 } from '../../core/comment-writes'
 import { listComments, missingCommentPaths } from '../../core/comments'
+import { sessionRuntime } from '../../core/mcp-authority'
 import { AuthorityUnavailable, runOperation } from '../../core/operation'
 import { formBodyLimit, readBoundedBody } from '../../http'
 import { roomPath } from '../../reading-room/paths'
@@ -121,15 +122,16 @@ roomComments.on(['GET', 'POST'], '/view/:slug/comments', async (c) => {
   if (session instanceof Response) return session
   const { member } = session
   if (c.env.config.authority.mode !== 'delegated' && member.status !== 'active') return failure('not_found')
-  const db = c.env.env.DB
+  const runtime = sessionRuntime(c.env, session)
+  const db = runtime.env.DB
   if (c.req.method === 'POST') {
     const action = await readAction(c.req.raw)
     if (action instanceof Response) return action
-    return operate(c.env, session, (actor) => commit(db, actor, slug, action))
+    return operate(runtime, session, (actor) => commit(db, actor, slug, action))
   }
   const input = listInput(url, slug)
   if (!input) return failure('invalid_input')
-  return operate(c.env, session, (actor) => list(db, actor, input))
+  return operate(runtime, session, (actor) => list(db, actor, input))
 })
 
 async function operate(runtime: Runtime, session: BrowserSession, run: (actor: Actor) => Promise<Response>) {

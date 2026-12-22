@@ -2,14 +2,14 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprot
 import { z } from 'zod'
 import type { Runtime } from '../../config'
 import { activeMember, type Member } from '../../core'
-import { redirectBatchLimit, setAudience, setRedirects } from '../../core/artefacts'
+import { setAudience } from '../../core/artefacts'
 import { McpCredentialRevoked } from '../../core/mcp-authority'
 import type { OperationCaller } from '../../core/operation'
-import { maxRedirectPrefix } from '../../core/read-path'
 import { delegatedAudienceTools } from './audience'
 import { listArtefactsTool, listGroupsTool } from './catalogue'
 import { commentTools } from './comments'
 import { notesTools } from './notes'
+import { redirectsTool } from './redirects'
 import { revisionTools } from './revisions'
 import { audienceFields, cursor, slug, tag } from './schemas'
 import { settingsTools } from './settings'
@@ -65,6 +65,8 @@ function operationTools(runtime: Runtime, caller: McpCaller, ctx: ExecutionConte
     ...settingsTools(runtime, caller),
     ...shareLinkTools(runtime, caller),
     ...delegatedAudienceTools(runtime, caller),
+    redirectsTool(runtime, caller),
+    ...(runtime.config.shortOrigin ? shortLinkTools(runtime, caller) : []),
   ]
 }
 
@@ -114,23 +116,8 @@ function memberTools(
     ...shareLinkTools(runtime, caller),
     renameTool,
     deleteTool,
-    tool(
-      'set_redirects',
-      'Add or remove path-prefix redirects as an administrator. Targets must be live artefacts in the same namespace. Use URL-encoded canonical paths. Share prefixes only move slugs, never keys.',
-      z.strictObject({
-        add: z
-          .array(
-            z.strictObject({
-              fromPrefix: z.string().max(maxRedirectPrefix),
-              toPrefix: z.string().max(maxRedirectPrefix),
-            }),
-          )
-          .max(redirectBatchLimit),
-        remove: z.array(z.string().max(maxRedirectPrefix)).max(redirectBatchLimit),
-      }),
-      (input) => setRedirects(runtime, member, input),
-    ),
-    ...(config.shortOrigin ? shortLinkTools(runtime, member) : []),
+    redirectsTool(runtime, caller),
+    ...(config.shortOrigin ? shortLinkTools(runtime, caller) : []),
   ]
   const external = member.affiliation === 'external'
   return {

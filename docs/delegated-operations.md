@@ -157,12 +157,36 @@ share links, and [`share-link-stats.ts`](../src/core/share-link-stats.ts) reads 
   nothing: a Manager can copy the link.
 - **Refusals.** Without Manager access, a call with a link ID answers `not_found`, whether the link is
   active, revoked or unknown.
-- **Ended sessions.** The page reads of a document's detail and of the statistics run behind the
-  session's credential guard, like writes: a session revoked during the lookup reads nothing.
+- **Ended sessions.** Every operation reads and writes behind its credential guard. The guard also runs
+  once right after the lookup, before any group query: a session or token revoked during the lookup
+  reads nothing, on every page and tool, including the catalogue, comments and notes.
 - **Audit.** Lookup entries never name a link, label, key, URL or document. The `share.create`,
   `share.revoke` and `share.revoke_all` entries hold only the link ID or the count.
 - **Delivery by key** stays anonymous, public documents included: no lookup, and no effect from a
   withdrawal until the link is revoked.
+
+## Short links and redirects
+
+[`short-link-access.ts`](../src/core/short-link-access.ts) decides who manages a short link,
+[`short-targets.ts`](../src/core/short-targets.ts) decides who may use a target, and `setRedirects`
+in [`artefacts.ts`](../src/core/artefacts.ts) decides redirects (go-silex/unkill-forge#356). None
+makes a group query.
+
+- **Operations.** Each MCP call, submitted form and page makes one lookup. Retargeting decides both
+  the visibility of the current link and the authority over the new target with that one actor.
+- **Current link.** The code names the link it held when the call or form arrived: a code freed and
+  taken again during the lookup answers `not_found`, and a link retargeted meanwhile refuses the
+  update or deletion as a conflict. Forms also carry the link ID their page showed. A link to a share
+  that the actor does not manage answers exactly like an unknown code.
+- **Writes.** The guarded write checks the link ID, its destination, the actor's rank on both
+  destinations and the active share again, with the same facts. A refusal aborts the batch: no link,
+  audit entry or attribution reference is written.
+- **Redirects** require the global administration fact. A local administrator row, a scoped
+  administration or a Manager grant gives nothing. A call or form targets the documents its prefixes
+  named on arrival, and a removal form carries the destination its page showed. A target slug taken by
+  another document, or a redirect replaced since, refuses the whole change as a conflict; a
+  redirect already gone counts as removed.
+- **Delivery** of short codes and redirects stays anonymous, without a lookup.
 
 ## Covers on delegated pages
 
@@ -200,9 +224,12 @@ carries no continuation. Public gallery covers are unchanged.
 
 ## Inventory
 
-Until a surface's slice lands, delegated mode does not serve it: browser routes still on the local
-member go through `requireBrowserSession`, which answers 404 there; MCP offers only operation tools;
-the read origin treats every visitor as anonymous.
+Every ordinary document and link operation is served through the operation context. Three subjects
+remain, each with its own issue: revision-bound openings (go-silex/unkill-forge#310), retirement of
+local administration (go-silex/unkill-forge#311) and the external sharing rule
+(go-silex/unkill-forge#302). Until they land, browser routes still on the local member go through
+`requireBrowserSession`, which answers 404 in delegated mode; MCP offers only operation tools; the
+read origin treats every visitor as anonymous.
 
 | Surface                                                                                                                                                 | Operations                                                                            | Caller                                     | Lookup boundary                                                        | Decision owner                                                    | Delegated slice                                                                       |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- | ------------------------------------------ | ---------------------------------------------------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
@@ -220,8 +247,8 @@ the read origin treats every visitor as anonymous.
 | Comments: MCP comment tools, reading-room comment endpoint                                                                                              | List, add, reply, edit, set status, delete                                            | Grant, token, session                      | One per call or request; long-lived rooms check again on every request | `comments.ts`, `comment-writes.ts`, `comment-rows.ts`             | **#336, served**                                                                      |
 | Audience: MCP `set_audience`; Manage `POST /artefacts/:slug` combined access form                                                                       | Visibility with internal access and grants, as one write                              | Grant, token, session                      | One per call or saved form                                             | `artefact-audience.ts`, `delegated-audience.ts`                   | **#354, served** (external sharing rule: #302)                                        |
 | Share links: MCP share-link tools; Manage `POST /artefacts/:slug` create, revoke, revoke all; share-link copy and visits                                | Create, list, reveal, revoke one or all, statistics                                   | Grant, token, session                      | One per call, form, copy or page                                       | `share-management.ts`, `share-link-stats.ts`                      | **#355, served** (external sharing rule: #302)                                        |
-| Short links: MCP short-link tools; Manage `/links`                                                                                                      | Create, update, delete, list                                                          | Grant, token, session                      | One per call or page                                                   | `short-links.ts`, `short-targets.ts`, `short-link-access.ts`      | #332 (#302)                                                                           |
-| Redirects: MCP `set_redirects`; Manage `/admin/redirects`                                                                                               | Administrator redirects                                                               | Grant, token, session                      | One per call or page                                                   | `artefacts.ts`                                                    | #332                                                                                  |
+| Short links: MCP short-link tools; Manage `/links`                                                                                                      | Create, update, delete, list, statistics, visits                                      | Grant, token, session                      | One per call or page                                                   | `short-links.ts`, `short-targets.ts`, `short-link-access.ts`      | **#356, served** (external opening policy: #302)                                      |
+| Redirects: MCP `set_redirects`; Manage `/admin/redirects`                                                                                               | Administrator redirects                                                               | Grant, token, session                      | One per call or page                                                   | `artefacts.ts`                                                    | **#356, served**                                                                      |
 | MCP `list_groups`, Manage `/groups`                                                                                                                     | Group discovery and management                                                        | Grant, token, session                      | One per call or page; discovery through the group query                | `group-query.ts`; standalone `groups.ts`                          | **#354, served**: read-only discovery (local group administration: #311)              |
 | Opening: reading room `GET /view/:slug`, private read-origin documents, framed resources, read handoff                                                  | Open a private artefact and its resources at one revision                             | Session (read cookie)                      | One per opening, bound to the revision                                 | `artefact-delivery.ts`, `read/`                                   | #310; until then a read session, even one issued under standalone, reads as anonymous |
 | Local administration: approvals, `/admin/members`, `/admin/bots`, `/admin/owners`, `/admin/deleted`, `/connect`, `/tokens`, MCP `whoami`                | Admission, roles, robots, tokens, transfers, recovery                                 | Session, grant, token                      | None: removed from delegated mode                                      | `admin.ts`, `admission.ts`, `member-change.ts`, `purge.ts`        | #311                                                                                  |

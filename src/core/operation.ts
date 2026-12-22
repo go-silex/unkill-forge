@@ -102,6 +102,9 @@ export async function runOperation<T>(
   }
   let result: T
   try {
+    // Any statement of a guarded database refuses a credential ended during the lookup, so such an
+    // operation reads nothing, not even the application's groups, which no later statement covers.
+    await db.prepare('SELECT 1').first()
     result = await run({ actor, groups: lookup.groups, operationId })
   } catch (error) {
     await record(db, at, entry, operation, 'confirmed', outcomeOf(error))

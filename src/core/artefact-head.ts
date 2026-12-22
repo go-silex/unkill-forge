@@ -99,7 +99,8 @@ export function canTransferSql(artefact: string, memberId: string) {
 }
 
 // The actor in a guarded statement: its rank and administration, read from the member at parameter `at`
-// and, delegated, its facts at the next one; and its statements that must run first in the batch.
+// and, delegated, its facts at the next one; its internal affiliation; and its statements that must run
+// first in the batch.
 export function guardedActor(actor: Actor, artefact: string, at: number) {
   const facts = actorFacts(actor)
   const member = `?${at}`
@@ -107,6 +108,7 @@ export function guardedActor(actor: Actor, artefact: string, at: number) {
   return {
     rank: accessRankSql(artefact, member, parameter),
     admin: liveAdminSql(member, parameter),
+    internal: activeInternalSql(member, parameter),
     values: facts === undefined ? [actor.id] : [actor.id, facts],
     first: isDelegated(actor) ? [actor.delegated.ensure] : [],
   }
