@@ -4,6 +4,7 @@ import type { ContextualProjection } from '../src/core/actor-projection'
 import { accessLevel } from '../src/core/artefact-access'
 import { head } from '../src/core/artefact-head'
 import { getArtefactDetails } from '../src/core/artefact-queries'
+import { artefactView } from '../src/core/artefact-view'
 import {
   deleteArtefact,
   editFile,
@@ -17,6 +18,7 @@ import {
 } from '../src/core/artefacts'
 import { attributionReference } from '../src/core/attribution'
 import { type CatalogueAccess, catalogueCounts, searchArtefacts } from '../src/core/catalogue'
+import { catalogueFacets, selectableGroup } from '../src/core/catalogue-facets'
 import { addComment, deleteComment, setCommentStatus } from '../src/core/comment-writes'
 import { listComments } from '../src/core/comments'
 import { setDelegatedAudience } from '../src/core/delegated-audience'
@@ -435,6 +437,31 @@ describe('guarded writes', () => {
     )
     await deleteArtefact(runtime, by, 'closed', kept)
     expect(await code(restoreDeletedArtefact(runtime, by, 'closed', kept))).toBe('allowed')
+  })
+
+  it('show a Manager that groups hold access without naming or changing them', async () => {
+    const grants = [{ reference: 'grp-team', affiliation: 'internal', access: 'reader' }] as const
+    await contextualDocument({
+      slug: 'owned',
+      context: a,
+      owner: 'owner',
+      internalAccess: 'editor',
+      grants: [...grants],
+    })
+    const by = await contextualActor('owner', owning)
+    // No directory exchange: a query would fail on the missing one.
+    const context = { actor: by, groups: null }
+    const { artefact, audience } = await artefactView(runtime, context, 'owned')
+    expect([artefact.scope, audience]).toEqual(['groups', undefined])
+    expect(JSON.stringify(await getArtefact(runtime, context, 'owned'))).not.toContain('grp-team')
+    expect((await catalogueFacets(runtime, context, 'grp-team')).groups).toEqual([])
+    expect(await selectableGroup(context, 'grp-team')).toBe(false)
+    const change = (input: object) => setDelegatedAudience(runtime, by, null, 'owned', input)
+    expect(await code(change({ groups: [] }))).toBe('forbidden')
+    expect(await code(change({ removeHidden: true }))).toBe('forbidden')
+    expect(await change({ internalAccess: 'reader' })).toMatchObject({ internalAccess: 'reader', groups: [] })
+    const member = await contextualActor('user-1', { groups: ['grp-team'] })
+    expect((await decided(member, 'owned')).access).toBe('reader')
   })
 
   it('never create through the paths of version 1, nor say whether the slug is free', async () => {

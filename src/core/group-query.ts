@@ -1,5 +1,5 @@
 import type { SearchPage } from './actor-confirmation'
-import type { ContextualProjection } from './actor-projection'
+import { type ContextualProjection, isContextual } from './actor-projection'
 import { requireMember } from './artefact-access'
 import { ArtefactError } from './artefact-error'
 import { AuthorityUnavailable, type OperationContext } from './operation'
@@ -29,6 +29,8 @@ export async function describeByReference(query: Pick<GroupQuery, 'describe'> | 
 // nothing: choosing a group still goes through the audience decision, which describes it again.
 export async function discoverGroups({ actor, groups: query }: OperationContext, text = '', cursor?: string) {
   requireMember(actor, 'internal')
+  // A version 2 search needs the context of a document or a creation (`discoverTargets`).
+  if (isContextual(actor)) throw new ArtefactError('forbidden', 'Group search needs a context')
   if (!query) throw new Error('A delegated operation has its group query')
   const { groups, next } = usable(await query.search(text, cursor))
   return { groups: groups.map(listed), nextCursor: next ?? undefined }

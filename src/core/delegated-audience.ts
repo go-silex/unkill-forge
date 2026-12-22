@@ -1,5 +1,5 @@
 import type { Runtime } from '../config'
-import type { DelegatedProjection } from './actor-projection'
+import { type DelegatedProjection, isContextual } from './actor-projection'
 import {
   type ArtefactAccess,
   accessRankSql,
@@ -200,6 +200,11 @@ export async function delegatedAudience(
   return { ...audience, offered: { reference: choice, label, kind, affiliation }, choiceLost: false }
 }
 
+// What a version 2 change that names no group knows about the stored grants: it asks nothing about them
+// (contextual-authority-v2 §9), keeps them and only counts them.
+const undisclosed = (refs: string[]) =>
+  new Map<string, Descriptor>(refs.map((ref) => [ref, { ref, discoverable: false, active: true }]))
+
 export async function setDelegatedAudience(
   runtime: Runtime,
   actor: DelegatedProjection,
@@ -215,9 +220,12 @@ export async function setDelegatedAudience(
   })
   if (change.groups) checkRequestedGrants(change.groups)
   const current = await readState(db, actor, slug, expectedId)
+  // #348 owns every change of explicit grants under contract version 2.
+  if (isContextual(actor) && (change.groups || change.removeHidden))
+    throw new ArtefactError('forbidden', 'Changing group grants is not available')
   const requested = (change.groups ?? []).map(({ reference }) => reference)
   const refs = [...new Set([...current.stored.map(({ reference }) => reference), ...requested])]
-  const described = await describeByReference(describer, refs)
+  const described = isContextual(actor) ? undisclosed(refs) : await describeByReference(describer, refs)
   const decided = await plan(runtime.config, binding(actor, current), current.stored, described, change)
   const { removed, writes } = decided
   const grantsChanged = removed.length > 0 || writes.length > 0
