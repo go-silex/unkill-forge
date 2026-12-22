@@ -7,7 +7,8 @@ import { localClientPath } from '../oauth/local-client'
 import { operationBrowser } from './admin-browser'
 import { cataloguePath } from './catalogue-page'
 import { CopyField } from './copy'
-import { Notice, page } from './page'
+import { delegatedAccountLabels } from './delegated-account-labels'
+import { Notice, page, pageLink } from './page'
 
 const connectPath = '/connect'
 function ConnectClient({
@@ -133,6 +134,7 @@ export function registerConnectPage(app: Hono<{ Bindings: Runtime }>) {
           </section>
           <Notice config={c.env.config} tone="info" title={t('verifyConnection')}>
             <p>{t('verifyAgent')}</p>
+            {isDelegated(actor) && pageLink('/connections', delegatedAccountLabels(c.env.config).connections)}
           </Notice>
           {(isDelegated(actor) ? actor.delegated : actor).affiliation === 'internal' && (
             <section id="first-publish" class="forge-panel-card" aria-labelledby="first-publish-title">

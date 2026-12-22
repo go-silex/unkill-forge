@@ -23,6 +23,10 @@ export type DelegatedProjection = {
     identity: string
     affiliation: 'internal' | 'external'
     admin: boolean
+    // The actor's groups, and those they administer in the application, for the page that shows them
+    // to the actor. Decisions read `facts`; a scope is never a right in Forge.
+    groups: readonly string[]
+    scopes: readonly string[]
     externalSharing: boolean
     // Creates the reference on first use; run first in a batch that writes `id`.
     ensure: D1PreparedStatement
@@ -45,6 +49,7 @@ export async function projectDelegatedActor(
   const { affiliation, administration, groups, external_sharing } = confirmation.facts
   // A scope never implies a rank; confirmation already refuses any administration for a service.
   const admin = administration.global
+  const memberships = [...new Set(groups)].sort()
   return {
     id: reference.memberId,
     delegated: {
@@ -52,13 +57,15 @@ export async function projectDelegatedActor(
         instance: bound.instance,
         affiliation,
         admin,
-        groups: [...new Set(groups)].sort(),
+        groups: memberships,
       }),
       instance: bound.instance,
       human: bound.actor.kind === 'human',
       identity: JSON.stringify([bound.instance, bound.actor]),
       affiliation,
       admin,
+      groups: memberships,
+      scopes: [...new Set(administration.scopes)].sort(),
       externalSharing: external_sharing,
       ensure: reference.ensure,
     },

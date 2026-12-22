@@ -30,6 +30,8 @@ export type Command =
         | 'bindings'
         | 'delegated'
         | 'delegated-admin'
+        | 'delegated-member'
+        | 'delegated-outage'
         | 'sharing'
     }
   | { op: 'first-use'; identity: 'publisher' | 'reader' }
