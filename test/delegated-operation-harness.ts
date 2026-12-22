@@ -181,7 +181,13 @@ export function visit(session: { cookie: string }, path: string, init: RequestIn
   )
 }
 
-export async function mcp(bearer: string, name: string, args: object = {}, method = 'tools/call') {
+export async function mcp(
+  bearer: string,
+  name: string,
+  args: object = {},
+  method = 'tools/call',
+  target = runtime,
+) {
   const ctx = createExecutionContext()
   const response = await oauthFetch(
     new Request(`${manage}/mcp`, {
@@ -194,7 +200,7 @@ export async function mcp(bearer: string, name: string, args: object = {}, metho
       },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params: { name, arguments: args } }),
     }),
-    runtime,
+    target,
     ctx,
   )
   await waitOnExecutionContext(ctx)
