@@ -320,10 +320,42 @@ describe('a slug that is taken', () => {
     const by = await human(A, B)
     await create(by, 'doc', { context: A.ref })
     const before = await state()
-    expect(await reason(create(by, 'doc', { context: B.ref }))).toBe(taken)
-    expect(
-      await reason(prepareCreation(runtime, by, { slug: 'doc', context: B.ref, files: [await file()] })),
-    ).toBe(taken)
+    const other = { kind: 'human', subject: 'user-2' } as const
+    const powerless = await operation(other, { contexts: [context(A.ref), context(B.ref)] })
+    for (const [slug, refused] of [
+      ['doc', 'context_not_allowed'],
+      ['free', 'context_not_allowed'],
+    ])
+      expect(await reason(create(powerless, slug, { context: B.ref }))).toBe(refused)
+    // Only the owner attached to the stored context learns that it differs.
+    const detached = await human(B)
+    for (const stranger of [await operation(other, { contexts: [A, B] }), detached])
+      for (const choice of [A.ref, B.ref].filter((ref) => stranger !== detached || ref === B.ref)) {
+        expect(await reason(create(stranger, 'doc', { context: choice }))).toBe(taken)
+        const request = { slug: 'doc', context: choice, files: [await file()] }
+        expect(await reason(prepareCreation(runtime, stranger, request))).toBe(taken)
+      }
+    expect(await reason(create(await human(A, B), 'doc', { context: A.ref }))).toBe(taken)
+    expect(await state()).toEqual(before)
+  })
+
+  it('CTX-C14: refuses its owner another context, in the context it keeps', async () => {
+    const { engine, wire, expected } = scenario('CTX-C14')
+    const { actor, input } = engine.operation
+    const author = await operation(actor, { contexts: [{ ...A, target_internal: true }] })
+    await create(author, 'doc', { audience: { internalAccess: 'reader' } })
+    const before = await state()
+    const { facts } = wire[0].response.body
+    const attempts = [
+      (by: CreationOperation) => create(by, 'doc', { context: input.context }),
+      async (by: CreationOperation) =>
+        prepareCreation(runtime, by, { slug: 'doc', context: input.context, files: [await file()] }),
+    ]
+    for (const attempt of attempts) {
+      const by = await operation(actor, facts)
+      expect(await reason(attempt(by))).toBe(expected.reason)
+      expect([...by.settled]).toEqual([expected.audit[0].context])
+    }
     expect(await state()).toEqual(before)
   })
 
@@ -375,7 +407,7 @@ describe('the stored context', () => {
     expect(await storedContext(db, 'forge-other', id)).toBeNull()
   })
 
-  it('CTX-C14: is never replaced, removed or given afterwards', async () => {
+  it('is never replaced, removed or given afterwards', async () => {
     await create(await human(A), 'doc')
     const { id } = (await document('doc')) as { id: string }
     const stored = await storedContext(db, instance, id)

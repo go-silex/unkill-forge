@@ -1,11 +1,11 @@
 import type { Runtime } from '../config'
 import type { ContextFacts } from './actor-confirmation'
-import type { ContextualProjection } from './actor-projection'
+import { type ContextualProjection, contextFacts } from './actor-projection'
 import type { InternalAccess } from './artefact-access'
 import { ArtefactError } from './artefact-error'
 import { prepareAudience } from './artefact-grants'
 import { checkSlug, conflict, diagnostic, normaliseTags, tooLarge, type Visibility } from './artefact-head'
-import { type ContextChoice, ContextRefusal, creationContext } from './creation-context'
+import { type ContextChoice, ContextRefusal, creationContext, requireStoredContext } from './creation-context'
 import { type PublicationFile, readFiles, stageFiles } from './publication-files'
 import { commitRevision, revisionCommitConflict } from './revision-commit'
 import { normaliseNotes, type RevisionNotesInput } from './revision-notes'
@@ -19,8 +19,9 @@ import {
 } from './uploads'
 
 // Creation under contract version 2 (docs/proposals/contextual-authority-v2 §6.1): preparing the uploads
-// of a new document, and publishing its first revision. Both only create. Any document that holds the
-// slug, visible or not, gets the same answer and stays as it is.
+// of a new document, and publishing its first revision. Both only create: a document that holds the slug
+// stays as it is. Its effective owner, who knows it, learns that its context cannot change; anyone else
+// gets the same answer whether or not they may see it.
 
 // What the operation gives (`runContextualOperation`). `bindContext` records its settled context for the
 // audit; it checks no power.
@@ -43,21 +44,41 @@ const slugTaken = () => new ArtefactError('conflict', 'The slug is unavailable')
 const takenSql = `SELECT 1 FROM artefacts WHERE slug = ?1
   UNION ALL SELECT 1 FROM reserved_lifecycle_slugs WHERE slug = ?1`
 
-async function requireFreeSlug(db: D1Database, slug: string) {
-  if (await db.prepare(takenSql.concat(' LIMIT 1')).bind(slug).first()) throw slugTaken()
+// Whether the slug is taken, to answer only once the actor may create. The effective owner of the live
+// document that holds it is refused here, in that document's context: the recorded owner, internal and
+// attached to it (§6.2). This grants nothing, so it stands in for no other rank.
+async function slugHeld(
+  db: D1Database,
+  { actor, bindContext }: CreationOperation,
+  slug: string,
+  named: ContextChoice | undefined,
+): Promise<boolean> {
+  const owned = await db
+    .prepare(`SELECT context_ref AS ref FROM artefacts
+      WHERE slug = ? AND owner_id = ? AND context_instance = ? AND deleted_at IS NULL`)
+    .bind(slug, actor.id, actor.instance)
+    .first<string>('ref')
+  if (owned !== null && actor.affiliation === 'internal' && contextFacts(actor, owned)) {
+    bindContext(owned)
+    requireStoredContext(owned, named)
+    throw slugTaken()
+  }
+  return (await db.prepare(takenSql.concat(' LIMIT 1')).bind(slug).first()) !== null
 }
 
 export async function prepareCreation(
   { env: { DB: db }, config }: Runtime,
-  { actor, bindContext }: CreationOperation,
+  operation: CreationOperation,
   { slug, context, files }: { slug: string; context?: ContextChoice; files: UploadRequest[] },
 ) {
+  const { actor, bindContext } = operation
+  checkSlug(slug)
+  const held = await slugHeld(db, operation, slug, context)
   const { ref } = creationContext(actor, context)
   bindContext(ref)
-  checkSlug(slug)
   if (files.length === 0) throw new ArtefactError('invalid_input', 'Name at least one file to upload')
   checkUploadFiles(config, files)
-  await requireFreeSlug(db, slug)
+  if (held) throw slugTaken()
   const now = Date.now()
   // Every file is sent: saying that Forge already holds one needs read access to a document that has it.
   const { receipts, rows } = await uploadRows(config, files, now)
@@ -125,7 +146,7 @@ function initialAudience(facts: ContextFacts, requested: InitialAudience = {}) {
 
 export async function createArtefact(
   runtime: Runtime,
-  { actor, bindContext }: CreationOperation,
+  operation: CreationOperation,
   input: NewDocument,
   ctx?: ExecutionContext,
 ) {
@@ -133,8 +154,10 @@ export async function createArtefact(
     env: { DB: db, BLOBS: blobs },
     config,
   } = runtime
+  const { actor, bindContext } = operation
   const { slug } = input
   checkSlug(slug)
+  const held = await slugHeld(db, operation, slug, input.context)
   if (input.files.length > config.maxFilesPerArtefact)
     throw tooLarge('File count', config.maxFilesPerArtefact)
   if (input.files.length === 0)
@@ -154,7 +177,7 @@ export async function createArtefact(
   const { internalAccess, visibility } = initialAudience(facts, input.audience)
   const tags = input.tags === undefined ? undefined : normaliseTags(input.tags)
   const notes = input.notes === undefined ? undefined : normaliseNotes(input.notes)
-  await requireFreeSlug(db, slug)
+  if (held) throw slugTaken()
   const staged = pending.length
     ? await stageFiles(db, blobs, pending, config.maxBlobWritesPerCall)
     : { epoch: undefined, newFiles: [] }
