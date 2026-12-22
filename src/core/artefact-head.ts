@@ -95,9 +95,10 @@ export function liveAdminSql(memberId: string, facts?: string) {
     AND artefact_admin.status = 'active' AND artefact_admin.affiliation = 'internal' AND artefact_admin.role = 'admin')`
 }
 
-// The active internal owner or a current admin; never another Manager, nor a group's administrator.
+// The active internal owner, under contract version 2 only while attached to the artefact's context, or
+// a current admin; never another Manager, nor a group's administrator.
 export function canTransferSql(artefact: string, memberId: string, facts?: string) {
-  const owns = ownsSql(artefact, memberId, facts !== undefined)
+  const owns = ownsSql(artefact, memberId, facts)
   return `((${owns} AND ${activeInternalSql(memberId, facts)}) OR ${liveAdminSql(memberId, facts)})`
 }
 

@@ -1,5 +1,12 @@
 import type { Config } from '../config'
-import { type Actor, externalSharingSql, isDelegated } from './actor-projection'
+import {
+  type Actor,
+  externalSharingSql,
+  isContextual,
+  isDelegated,
+  opensExternally,
+} from './actor-projection'
+import { type InternalAccess, rankSql } from './artefact-access'
 import { ArtefactError } from './artefact-error'
 import { resolveGroupGrantsSql } from './artefact-grants'
 import type { Visibility } from './artefact-head'
@@ -15,6 +22,10 @@ import type { Affiliation, Member } from './index'
 // so an exposed artefact authorizes no other route and replacing group A with group B opens B.
 // A route that already exists is never checked again.
 //
+// Contract version 2 has no such capability but separate powers by context, which decide nothing here
+// yet: whatever the setting, its actors open no new route on an existing artefact, internal access
+// included (go-silex/unkill-forge#348).
+//
 // The guard writes nothing: refused, it aborts the whole batch, so neither the operation nor its
 // audit entries, revision, link or attribution reference remain. The operation's own audit entries,
 // and in delegated mode its lookup entry with the outcome, record the decision.
@@ -23,6 +34,8 @@ import type { Affiliation, Member } from './index'
 export type Opening = {
   // The visibility it sets; only `public` over a non-public artefact opens a route.
   visibility?: Visibility | null
+  // The internal access it sets, which opens a route only under contract version 2, when it is raised.
+  internalAccess?: InternalAccess | null
   // The prepared local grant list; an external group without a grant opens a route, whatever the
   // other grants, and a kept grant opens none, even to an archived group.
   localGroups?: string | null
@@ -42,6 +55,8 @@ export type Opening = {
 function predicates(actor: Actor, opening: Opening, bind: (value: unknown) => string) {
   const opened: string[] = []
   if (opening.visibility === 'public') opened.push(`a.visibility <> 'public'`)
+  if (opening.internalAccess != null && isContextual(actor))
+    opened.push(`${rankSql(bind(opening.internalAccess))} > ${rankSql('a.internal_access')}`)
   if (opening.localGroups != null)
     opened.push(
       'EXISTS (SELECT 1 '.concat(
@@ -65,7 +80,7 @@ function predicates(actor: Actor, opening: Opening, bind: (value: unknown) => st
         AND held.delegated_instance = ${bind(actor.delegated.instance)} AND held.delegated_affiliation = 'external'`
       : `FROM artefact_grants held JOIN groups g ON g.id = held.group_id
         WHERE held.artefact_id = a.id AND g.affiliation = 'external' AND g.status = 'active'`
-    opened.push(`a.deleted_at IS NULL AND (a.visibility = 'public'
+    opened.push(`a.deleted_at IS NULL AND (a.visibility = 'public'${isContextual(actor) ? " OR a.internal_access <> 'none'" : ''}
       OR EXISTS (SELECT 1 ${external})
       OR EXISTS (SELECT 1 FROM share_links WHERE artefact_id = a.id AND revoked_at IS NULL))`)
   }
@@ -81,15 +96,15 @@ function refusal(
   artefactId: string | null,
   opening: Opening,
 ) {
-  if (!policy.restricted || artefactId === null) return null
-  if (isDelegated(actor) && actor.delegated.externalSharing) return null
+  if ((!policy.restricted && !isContextual(actor)) || artefactId === null) return null
+  if (isDelegated(actor) && opensExternally(actor)) return null
   const values: unknown[] = [artefactId]
   const bind = (value: unknown) => `?${values.push(value)}`
   const opened = predicates(actor, opening, bind)
   if (!opened.length) return null
   const capable = isDelegated(actor)
     ? '0'
-    : externalSharingSql(actor, bind(actor.id), bind(policy.group ?? null))
+    : externalSharingSql(actor, bind(actor.id), bind(policy.restricted ? (policy.group ?? null) : null))
   const rows = 'FROM (SELECT ?1 AS id) x LEFT JOIN artefacts a ON a.id = x.id WHERE NOT '.concat(
     capable,
     ' AND (',
@@ -159,8 +174,9 @@ export async function externalSharingCapability(
   { externalSharing: policy }: Pick<Config, 'externalSharing'>,
   actor: Actor,
 ): Promise<boolean | null> {
+  if (isContextual(actor)) return false
   if (!policy.restricted) return null
-  if (isDelegated(actor)) return actor.delegated.externalSharing
+  if (isDelegated(actor)) return opensExternally(actor)
   const capable = await db
     .prepare('SELECT 1 WHERE '.concat(externalSharingSql(actor, '?1', '?2')))
     .bind(actor.id, policy.group ?? null)

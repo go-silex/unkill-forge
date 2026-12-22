@@ -162,7 +162,9 @@ function revisionBatch(
       ),
   )
   // After the revision's own guard, so a conflict or missing rank is reported as such.
-  const opening = creator ? null : externalOpeningGuard(db, config, member, id, { localGroups: groupsJson })
+  const opening = creator
+    ? null
+    : externalOpeningGuard(db, config, member, id, { localGroups: groupsJson, internalAccess })
   if (opening) statements.push(opening)
   if (action === 'artefact.publish') {
     appendPublicationFiles(db, statements, member, revision, commit)

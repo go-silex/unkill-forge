@@ -28,17 +28,30 @@ export function requireMember(actor: Actor, minimum: MemberRequirement = 'member
   }
 }
 
-// Whether the actor owns the artefact. Delegated, only a delegated reference row owns for the actor,
-// never a local row with an equal ID.
-export function ownsSql(artefact: string, memberId: string, delegated: boolean): string {
-  const owned = `${artefact}.owner_id = ${memberId}`
-  return delegated
-    ? `${owned} AND EXISTS (SELECT 1 FROM members owner_reference
-        WHERE owner_reference.id = ${memberId} AND owner_reference.kind = 'delegated')`
-    : owned
+// Whether the facts reach the artefact's stored context (docs/proposals/contextual-authority-v2 §6.2):
+// always under contract version 1, whose facts name no context, and under version 2 only when `list` names
+// that very context in the facts' instance. An artefact without a context is then never reached. The list
+// is an uncorrelated subquery, built once per statement like the groups below.
+function inContextSql(artefact: string, facts: string, list: 'owns' | 'receives'): string {
+  return `(json_type(${facts}, '$.${list}') IS NULL
+    OR (${artefact}.context_instance IS json_extract(${facts}, '$.instance')
+      AND ${artefact}.context_ref IN (SELECT value FROM json_each(${facts}, '$.${list}'))))`
 }
 
-function rankSql(access: string) {
+// Whether the actor owns the artefact. Delegated, only a delegated reference row owns for the actor,
+// never a local row with an equal ID, and under contract version 2 only while the actor is attached to
+// the artefact's context. `owner_id` never changes when that attachment ends or returns.
+export function ownsSql(artefact: string, memberId: string, facts?: string): string {
+  const owned = `${artefact}.owner_id = ${memberId}`
+  return facts === undefined
+    ? owned
+    : `${owned} AND EXISTS (SELECT 1 FROM members owner_reference
+        WHERE owner_reference.id = ${memberId} AND owner_reference.kind = 'delegated')
+        AND ${inContextSql(artefact, facts, 'owns')}`
+}
+
+// The rank of an access level column or parameter.
+export function rankSql(access: string) {
   return `CASE ${access} WHEN 'manager' THEN 3 WHEN 'editor' THEN 2 WHEN 'reader' THEN 1 ELSE 0 END`
 }
 
@@ -47,8 +60,9 @@ function rankSql(access: string) {
 // local groups it belongs to, read from D1 in this statement. With `facts`, the expression of a
 // delegated actor's facts (`actorFacts`), the same policy reads only those facts: `memberId` is the
 // attribution reference, and a grant applies when it names one of the actor's groups in the facts'
-// instance with the actor's affiliation. The membership list is an uncorrelated subquery, built once
-// per statement and probed for each grant, never scanned per candidate.
+// instance with the actor's affiliation, whatever the artefact's context. The membership list is an
+// uncorrelated subquery, built once per statement and probed for each grant, never scanned per
+// candidate. Contract version 2 facts limit ownership and internal access to the artefact's context.
 export function accessRankSql(artefact: string, memberId: string, facts?: string): string {
   const source =
     facts === undefined
@@ -68,13 +82,17 @@ export function accessRankSql(artefact: string, memberId: string, facts?: string
           actor: `FROM (SELECT ${memberId} AS id, json_extract(${facts}, '$.instance') AS instance,
         json_extract(${facts}, '$.affiliation') AS affiliation, json_extract(${facts}, '$.admin') AS admin) access_member`,
         }
+  const received =
+    facts === undefined
+      ? `${artefact}.internal_access`
+      : `CASE WHEN ${inContextSql(artefact, facts, 'receives')} THEN ${artefact}.internal_access END`
   return `COALESCE((SELECT CASE
     WHEN access_member.affiliation = 'internal'
-      AND (${source.admin} OR (${ownsSql(artefact, 'access_member.id', facts !== undefined)})
-        OR ${artefact}.internal_access = 'manager') THEN 3
+      AND (${source.admin} OR (${ownsSql(artefact, 'access_member.id', facts)})
+        OR ${received} = 'manager') THEN 3
     ELSE max(
       CASE WHEN ${artefact}.visibility = 'public' THEN 1 ELSE 0 END,
-      CASE WHEN access_member.affiliation = 'internal' THEN ${rankSql(`${artefact}.internal_access`)} ELSE 0 END,
+      CASE WHEN access_member.affiliation = 'internal' THEN ${rankSql(received)} ELSE 0 END,
       COALESCE((SELECT MAX(CASE WHEN access_member.affiliation = 'external' THEN 1 ELSE ${rankSql('ag.access')} END)
         ${source.grants}), 0)
     ) END ${source.actor}), 0)`

@@ -50,7 +50,7 @@ export async function discoverTargets(
   text = '',
   cursor?: string,
 ) {
-  if (actor.affiliation !== 'internal') throw new ArtefactError('forbidden', 'This identity has no access')
+  requireMember(actor, 'internal')
   const { groups, next } = usable(await query.search(text, cursor))
   return {
     groups: groups.map((group) => ({ ...listed(group), eligible: group.eligible === true })),

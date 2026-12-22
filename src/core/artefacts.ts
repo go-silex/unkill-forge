@@ -1,6 +1,6 @@
 import type { Runtime } from '../config'
 import { MAX_ARTEFACT_FILES } from '../settings'
-import { type Actor, actorFacts, isDelegated } from './actor-projection'
+import { type Actor, actorFacts, isContextual, isDelegated } from './actor-projection'
 import { activeInternalSql, requireArtefactAccess, requireMember } from './artefact-access'
 import { ArtefactError, HiddenArtefactError } from './artefact-error'
 import { type Audience, checkGrantWrite, prepareAudience } from './artefact-grants'
@@ -190,7 +190,10 @@ export async function publish(
 
     if (pending.length > 0) {
       // A refused batch cannot remove staged blobs, so a refused opening stops before them.
-      await requireExternalOpening(db, config, actor, id, { localGroups: audience?.groupsJson })
+      await requireExternalOpening(db, config, actor, id, {
+        localGroups: audience?.groupsJson,
+        internalAccess: audience?.internalAccess,
+      })
       const staged = await stageFiles(db, blobs, pending, config.maxBlobWritesPerCall)
       epoch = staged.epoch
       newFiles.push(...staged.newFiles)
@@ -262,7 +265,9 @@ function checkPublishAccess(
 ) {
   if (!artefact) {
     // A slug freed since the request arrived answers like one a hidden document holds.
-    if (expectedId !== undefined && expectedId !== noDocument) throw new HiddenArtefactError()
+    // Under contract version 2 only `contextual-creation.ts` creates a document, with its context.
+    if ((expectedId !== undefined && expectedId !== noDocument) || isContextual(actor))
+      throw new HiddenArtefactError()
     requireMember(actor, 'internal')
     return
   }

@@ -1,5 +1,6 @@
 import type { ContextFacts } from './actor-confirmation'
 import { type ContextualProjection, contextFacts } from './actor-projection'
+import { activeInternalSql, ownsSql } from './artefact-access'
 import { ArtefactError } from './artefact-error'
 import type { ContextualOperation } from './operation'
 
@@ -39,13 +40,20 @@ export function creationContext(actor: ContextualProjection, named?: ContextChoi
     if (!facts?.create) throw new ContextRefusal('context_not_allowed')
     return facts
   }
-  const creatable = actor.contexts.filter(({ create }) => create)
+  const creatable = actor.delegated.contexts.filter(({ create }) => create)
   const units = creatable.filter(({ kind }) => kind === 'unit')
   if (units.length === 1) return units[0]
   throw new ContextRefusal(creatable.length ? 'context_required' : 'no_creation_context')
 }
 
 export type ContextBinding = Pick<ContextualOperation, 'actor' | 'bindContext'>
+
+const ownedContextSql = 'SELECT a.context_ref AS ref FROM artefacts a WHERE a.id = ?1 AND '.concat(
+  'a.deleted_at IS NULL AND ',
+  activeInternalSql('?2', '?3'),
+  ' AND ',
+  ownsSql('a', '?2', '?3'),
+)
 
 // A write that names a context for the existing document `id`: refused unless it is the stored one. Returns
 // whether the actor is the effective owner (§6.2: recorded owner, internal, attached to that context), the
@@ -58,11 +66,10 @@ export async function checkOwnedContext(
   named: ContextChoice | undefined,
 ): Promise<boolean> {
   const stored = await db
-    .prepare(`SELECT context_ref AS ref FROM artefacts
-      WHERE id = ? AND owner_id = ? AND context_instance = ? AND deleted_at IS NULL`)
-    .bind(id, actor.id, actor.instance)
+    .prepare(ownedContextSql)
+    .bind(id, actor.id, actor.delegated.facts)
     .first<string>('ref')
-  if (stored === null || actor.affiliation !== 'internal' || !contextFacts(actor, stored)) return false
+  if (stored === null) return false
   bindContext(stored)
   if (named !== undefined && single(named) !== stored) throw new ContextRefusal('context_change_refused')
   return true

@@ -238,6 +238,7 @@ export async function setDelegatedAudience(
   // Before the guard below reads its own `changes()`, against the audience it compares.
   const opening = externalOpeningGuard(db, runtime.config, actor, id, {
     visibility,
+    internalAccess,
     ...(prepared && { delegatedGroups: { instance, writes: prepared } }),
   })
   if (opening) statements.push(opening)

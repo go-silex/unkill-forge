@@ -18,6 +18,7 @@ import {
   localMember,
   seedFounder,
 } from './actor-projection-helpers'
+import { attached, contextualActor } from './contextual-documents'
 import { configuredEnv, setupStorage } from './http'
 
 setupStorage()
@@ -247,24 +248,24 @@ describe('plans and a bounded sparse catalogue', () => {
         FROM artefacts`),
     ])
     const actor = await delegated('user-1', { groups: [...groups].reverse() })
+    const contexts = Array.from({ length: 100 }, (_, index) =>
+      attached(`ctx-${index}`, { receive_internal: true }),
+    )
+    const contextual = await contextualActor('user-2', { groups, contexts }, 'forge-example')
     const timings: number[] = []
     const recorded: Step[][][] = []
-    for (const reader of [member, actor] as Actor[]) {
+    for (const [index, reader] of ([member, actor, contextual] as Actor[]).entries()) {
       const { database, calls } = recorder()
       const start = performance.now()
       const page = await searchArtefacts(core(database), reader, new URLSearchParams())
       timings.push(performance.now() - start)
       expect(page.artefacts).toHaveLength(20)
-      await commitRevision(
-        core(database),
-        reader,
-        publication('a0100', 'doc-0100', reader === member ? 1 : 2),
-      )
+      await commitRevision(core(database), reader, publication('a0100', 'doc-0100', index + 1))
       recorded.push(await plans(calls.filter(({ sql }) => /artefact_grants/.test(sql))))
     }
-    const [standalone = [], delegatedPlans = []] = recorded
-    expect(delegatedPlans.length).toBe(standalone.length)
-    for (const steps of delegatedPlans) {
+    const [standalone = [], ...projected] = recorded
+    for (const plans of projected) expect(plans.length).toBe(standalone.length)
+    for (const steps of projected.flat()) {
       const byId = new Map(steps.map((step) => [step.id, step]))
       const lists = steps.filter(({ detail }) => detail.includes('json_each'))
       expect(lists.length).toBeGreaterThan(0)
@@ -275,10 +276,10 @@ describe('plans and a bounded sparse catalogue', () => {
       ).toBe(true)
       expect(steps.some(({ detail }) => /SCAN ag\b/.test(detail))).toBe(false)
     }
-    // Both modes seek the same candidates: only the grant source differs.
+    // Every source seeks the same candidates: only the grant source differs.
     const candidates = (steps: Step[][]) =>
       steps.map((plan) => plan.map(({ detail }) => detail).filter((detail) => /\b(a|f) USING/.test(detail)))
-    expect(candidates(delegatedPlans)).toEqual(candidates(standalone))
+    for (const plans of projected) expect(candidates(plans)).toEqual(candidates(standalone))
     expect(Math.max(...timings)).toBeLessThan(1000)
   })
 })

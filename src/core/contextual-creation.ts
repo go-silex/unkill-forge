@@ -92,7 +92,7 @@ export async function prepareCreation(
   const now = Date.now()
   // Every file is sent: saying that Forge already holds one needs read access to a document that has it.
   const { receipts, rows } = await uploadRows(config, files, now)
-  const statements = [actor.ensure]
+  const statements = [actor.delegated.ensure]
   for (let start = 0; start < rows.length; start += 24) {
     const chunk = JSON.stringify(rows.slice(start, start + 24))
     statements.push(
@@ -216,7 +216,10 @@ export async function createArtefact(
         uploaded,
       })
     : { epoch: undefined, newFiles: [] }
-  const { id, ensure, instance } = actor
+  const {
+    id,
+    delegated: { ensure, instance },
+  } = actor
   try {
     const { url, revision } = await commitRevision(
       runtime,
