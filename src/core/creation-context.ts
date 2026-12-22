@@ -74,3 +74,20 @@ export async function checkOwnedContext(
   if (named !== undefined && single(named) !== stored) throw new ContextRefusal('context_change_refused')
   return true
 }
+
+// The context of the existing document `id` that the operation writes to, or `null` without one in this
+// instance. Naming another is refused. The caller has already checked that the actor may edit it.
+export async function checkStoredContext(
+  db: D1Database,
+  { actor, bindContext }: ContextBinding,
+  id: string,
+  named: ContextChoice | undefined,
+): Promise<string | null> {
+  const stored = await db
+    .prepare('SELECT context_ref AS ref FROM artefacts WHERE id = ?1 AND context_instance = ?2')
+    .bind(id, actor.delegated.instance)
+    .first<string>('ref')
+  if (stored !== null) bindContext(stored)
+  if (named !== undefined && single(named) !== stored) throw new ContextRefusal('context_change_refused')
+  return stored
+}

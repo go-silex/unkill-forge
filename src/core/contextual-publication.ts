@@ -1,0 +1,72 @@
+import type { Runtime } from '../config'
+import { requireArtefactAccess } from './artefact-access'
+import { ArtefactError, HiddenArtefactError } from './artefact-error'
+import { checkArtefactId, checkSlug, head, noDocument } from './artefact-head'
+import { publish } from './artefacts'
+import { createArtefact, type NewDocument, prepareCreation } from './contextual-creation'
+import { type ContextChoice, checkStoredContext } from './creation-context'
+import type { ContextualOperation } from './operation'
+import { createUploads, type UploadRequest } from './uploads'
+
+// Writes that name their target by slug under contract version 2, where the slug may name a document or
+// be free. A document the actor can read is revised, under the ordinary rules and in the context it
+// already has. Anything else goes to creation, which answers alike for a free slug the actor may not use
+// and for a document they may not see.
+
+type Publication = NewDocument & { mode?: 'merge' | 'replace'; delete?: string[]; expectedRevision?: number }
+
+// The stored context of the document to revise, `null` without one, or `undefined` when the slug names
+// nothing this actor can read. `expectedId` is the document the slug named on arrival (`arrivalId`).
+async function revised(
+  { env: { DB: db } }: Runtime,
+  operation: ContextualOperation,
+  slug: string,
+  named: ContextChoice | undefined,
+  expectedId: string | undefined,
+): Promise<string | null | undefined> {
+  checkSlug(slug)
+  const artefact = await head(db, slug, operation.actor)
+  if (artefact === null) {
+    // Its slug was freed since the request arrived: the request meant that document, not a new one.
+    if (expectedId !== undefined && expectedId !== noDocument) throw new HiddenArtefactError()
+    return undefined
+  }
+  if (artefact.deletedAt !== null || artefact.rank === 0) return undefined
+  checkArtefactId(artefact, expectedId)
+  requireArtefactAccess(artefact.rank, 'editor')
+  return checkStoredContext(db, operation, artefact.id, named)
+}
+
+export async function publishInContext(
+  runtime: Runtime,
+  operation: ContextualOperation,
+  input: Publication,
+  ctx?: ExecutionContext,
+  expectedId?: string,
+) {
+  const { context: named, audience, mode = 'merge', ...content } = input
+  const context = await revised(runtime, operation, input.slug, named, expectedId)
+  if (context === undefined) {
+    const { mode: _, delete: deleted, expectedRevision, ...document } = input
+    if (deleted?.length) throw new ArtefactError('invalid_input', 'Cannot delete a path absent from the head')
+    if (expectedRevision) throw new HiddenArtefactError()
+    return createArtefact(runtime, operation, document, ctx)
+  }
+  if (audience?.visibility !== undefined || audience?.groups !== undefined)
+    throw new ArtefactError('invalid_input', 'A revision keeps the visibility and groups of its artefact')
+  const internalAccess = audience?.internalAccess
+  const change = { ...content, mode, ...(internalAccess && { audience: { internalAccess } }) }
+  return { ...(await publish(runtime, operation.actor, change, ctx, expectedId)), context }
+}
+
+export async function prepareInContext(
+  runtime: Runtime,
+  operation: ContextualOperation,
+  input: { slug: string; context?: ContextChoice; files: UploadRequest[] },
+  expectedId?: string,
+) {
+  const { slug, files, context: named } = input
+  const context = await revised(runtime, operation, slug, named, expectedId)
+  if (context === undefined) return prepareCreation(runtime, operation, input)
+  return { context, ...(await createUploads(runtime, operation.actor, { slug, files })) }
+}

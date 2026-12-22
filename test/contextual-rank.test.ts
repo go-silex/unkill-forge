@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import access from '../docs/proposals/contextual-authority-v2/fixtures/access-and-ownership.json'
 import type { ContextualProjection } from '../src/core/actor-projection'
 import { accessLevel } from '../src/core/artefact-access'
-import { head } from '../src/core/artefact-head'
+import { head, noDocument } from '../src/core/artefact-head'
 import { getArtefactDetails } from '../src/core/artefact-queries'
 import { artefactView } from '../src/core/artefact-view'
 import {
@@ -21,6 +21,7 @@ import { type CatalogueAccess, catalogueCounts, searchArtefacts } from '../src/c
 import { catalogueFacets, selectableGroup } from '../src/core/catalogue-facets'
 import { addComment, deleteComment, setCommentStatus } from '../src/core/comment-writes'
 import { listComments } from '../src/core/comments'
+import { prepareInContext, publishInContext } from '../src/core/contextual-publication'
 import { setDelegatedAudience } from '../src/core/delegated-audience'
 import { transferToRecipient } from '../src/core/delegated-transfer'
 import { hasReadableFavourites, setFavourite } from '../src/core/favourites'
@@ -479,6 +480,95 @@ describe('guarded writes', () => {
     expect(free).toEqual(await answers('hidden'))
     expect(free.map((answer) => 'code' in answer && answer.code)).toEqual(['conflict', 'conflict'])
     expect(await state()).toEqual(before)
+  })
+})
+
+describe('one publication by slug', () => {
+  // The operation of one call, with the context its audit entry would name.
+  function operating(actor: ContextualProjection) {
+    const bound: { context: string | null } = { context: null }
+    const bindContext = (ref: string) => {
+      expect([null, ref]).toContain(bound.context)
+      bound.context = ref
+    }
+    return { bound, operation: { actor, operationId: 'op', bindContext, groups: null as never } }
+  }
+  const both = { contexts: [attached(a, { create: true }), attached(b, { create: true })] }
+  const content = { slug: 'doc', files: [page] }
+
+  it('creates in the chosen context, then revises there whatever the actor may create', async () => {
+    const run = async (input: Parameters<typeof publishInContext>[2], facts: Partial<Facts> = both) => {
+      const { operation, bound } = operating(await contextualActor('owner', facts))
+      const outcome = await publishInContext(runtime, operation, input).catch(
+        ({ reason, code: refused }) => reason ?? refused,
+      )
+      return typeof outcome === 'string' ? [outcome, bound.context] : [outcome.revision, outcome.context]
+    }
+    expect(await run(content)).toEqual(['context_required', null])
+    expect(await run({ ...content, context: b })).toEqual([1, b])
+    expect(await run(content)).toEqual([2, b])
+    expect(await run({ ...content, context: b, expectedRevision: 2 })).toEqual([3, b])
+    expect(await run(content, { contexts: [attached(b), attached(a, { create: true })] })).toEqual([4, b])
+    const before = await state()
+    expect(await run({ ...content, context: a })).toEqual(['context_change_refused', b])
+    expect(await run({ ...content, context: [b] })).toEqual(['context_not_single', b])
+    expect(await run({ ...content, expectedRevision: 1 })).toEqual(['conflict', b])
+    expect(await run({ ...content, audience: { visibility: 'private' } })).toEqual(['invalid_input', b])
+    // Detached, the recorded owner is anyone else: the slug is only unavailable.
+    expect(await run(content, { contexts: [attached(a, { create: true })] })).toEqual(['conflict', a])
+    expect(await state()).toEqual(before)
+  })
+
+  it('prepares and stores files for the document it revises', async () => {
+    await contextualDocument({ slug: 'doc', context: b, owner: 'owner' })
+    const { operation } = operating(await contextualActor('owner', both))
+    const files = [{ path: 'x.txt', size: 1, sha256: '1'.repeat(64) }]
+    expect(await prepareInContext(runtime, operation, { slug: 'doc', files })).toMatchObject({ context: b })
+    const refused = prepareInContext(runtime, operation, { slug: 'doc', files, context: a })
+    expect(await code(refused)).toBe('invalid_input')
+    const fresh = operating(operation.actor).operation
+    expect(await prepareInContext(runtime, fresh, { slug: 'new', files, context: a })).toMatchObject({
+      context: a,
+    })
+    const stored = await db.prepare('SELECT slug, context_ref FROM uploads ORDER BY slug').all()
+    expect(stored.results).toEqual([
+      { slug: 'doc', context_ref: null },
+      { slug: 'new', context_ref: a },
+    ])
+  })
+
+  it('answers alike for a hidden document and a free slug, and never writes to a replacement', async () => {
+    const id = await contextualDocument({ slug: 'hidden', context: b, owner: 'someone' })
+    const answer = async (
+      slug: string,
+      input: object = {},
+      expectedId?: string,
+      facts: Partial<Facts> = {},
+    ) => {
+      const actor = await contextualActor('owner', { contexts: [attached(a)], ...facts })
+      const call = { slug, files: [page], ...input }
+      return publishInContext(runtime, operating(actor).operation, call, undefined, expectedId).catch(
+        ({ code, message, reason }) => ({ code, message, reason }),
+      )
+    }
+    for (const input of [{}, { context: b }, { delete: ['x'] }, { expectedRevision: 3 }])
+      expect(await answer('hidden', input)).toEqual(await answer('free', input))
+    // The slug moved while the request waited for its lookup.
+    const admin = { administration: { global: true, scopes: [] }, contexts: [attached(a, { create: true })] }
+    const before = await state()
+    expect(await answer('free', {}, id, admin)).toMatchObject({ code: 'conflict' })
+    expect(await answer('hidden', {}, 'another', admin)).toMatchObject({ code: 'conflict' })
+    expect(await answer('hidden', {}, noDocument, admin)).toMatchObject({ code: 'conflict' })
+    expect(await state()).toEqual(before)
+  })
+
+  it('refuses a Reader without a word about contexts they do not hold', async () => {
+    await contextualDocument({ slug: 'doc', context: b, owner: 'someone', internalAccess: 'reader' })
+    const reader = await contextualActor('user-1', { contexts: [attached(b, { receive_internal: true })] })
+    for (const context of [undefined, a, b]) {
+      const { operation } = operating(reader)
+      expect(await code(publishInContext(runtime, operation, { ...content, context }))).toBe('forbidden')
+    }
   })
 })
 

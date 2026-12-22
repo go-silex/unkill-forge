@@ -47,7 +47,7 @@ export type InitialAudience = {
   visibility?: Visibility
   groups?: RequestedGrant[]
 }
-type NewDocument = {
+export type NewDocument = {
   slug: string
   // Needed when no sole unit can be chosen; may repeat what the preparation settled, never replace it.
   context?: ContextChoice
