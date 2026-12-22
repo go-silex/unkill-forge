@@ -4,6 +4,7 @@ import { messages } from '../../i18n'
 import { languagePath } from '../../language'
 import { offersSchemeChoice, schemePath } from '../../scheme'
 import { avatarInitials } from './avatar'
+import { delegatedAccountLabels } from './delegated-account-labels'
 
 const languages = [
   ['fr', 'Français', 'FR'],
@@ -35,6 +36,7 @@ export function AccountMenu({
   const t = messages(config)
   const id = `forge-account-menu-${place}`
   const membership = unconfirmed ? null : `${t.roles[member.role]} · ${t.affiliations[member.affiliation]}`
+  const delegated = config.authority.mode === 'delegated' && delegatedAccountLabels(config)
   return (
     <div class="forge-account">
       <button type="button" class="forge-account__trigger" popovertarget={id}>
@@ -65,6 +67,15 @@ export function AccountMenu({
         </div>
         {member.status === 'active' && (
           <>
+            {delegated && (
+              <a
+                class="forge-account-menu__item"
+                href="/account"
+                aria-current={path === '/account' ? 'page' : undefined}
+              >
+                {delegated.access}
+              </a>
+            )}
             <a
               class="forge-account-menu__item"
               href="/connect"
@@ -72,8 +83,17 @@ export function AccountMenu({
             >
               {t.connect}
             </a>
-            {/* Delegated, anyone may withdraw a token they already hold. */}
-            {(member.affiliation === 'internal' || config.authority.mode === 'delegated') && (
+            {/* Delegated, anyone may withdraw a connection or token they already hold. */}
+            {delegated && (
+              <a
+                class="forge-account-menu__item"
+                href="/connections"
+                aria-current={path === '/connections' ? 'page' : undefined}
+              >
+                {delegated.connections}
+              </a>
+            )}
+            {(member.affiliation === 'internal' || delegated) && (
               <a
                 class="forge-account-menu__item"
                 href="/tokens"

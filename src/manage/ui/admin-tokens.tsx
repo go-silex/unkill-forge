@@ -10,6 +10,7 @@ import { time } from '../../dates'
 import { type AdminTranslate, messages } from '../../i18n'
 import { browser, nextPage, readAction, runAction, sessionOperation, settleAction } from './admin-browser'
 import { CopyField } from './copy'
+import { delegatedAccountLabels } from './delegated-account-labels'
 import { Action, Badge, Fold, page, pageLink, Table, type UiContext } from './page'
 
 const tokensPath = '/tokens'
@@ -51,6 +52,7 @@ async function tokenPage(c: UiContext, session: BrowserSession, t: AdminTranslat
   const delegated = c.env.config.authority.mode === 'delegated'
   const { tokens, nextCursor } = await listOwnTokens(db, session.member.id, cursor, delegated)
   const { adminSheets, confirmation, legacy } = messages(c.env.config)
+  const labels = delegatedAccountLabels(c.env.config)
   return page(
     c,
     session,
@@ -59,6 +61,14 @@ async function tokenPage(c: UiContext, session: BrowserSession, t: AdminTranslat
       <p class="forge-admin-meta">
         {t('connectHint')} <a href={connectPath}>{t('connect')}</a>
       </p>
+      {delegated && (
+        <>
+          <p class="forge-admin-meta">
+            {labels.connectionsHint} <a href="/connections">{labels.connections}</a>
+          </p>
+          <p class="forge-admin-meta">{labels.replacement}</p>
+        </>
+      )}
       {tokens.length ? (
         <Table
           columns={[

@@ -3,6 +3,7 @@ import type { Config } from './config'
 type DateConfig = Pick<Config, 'locale' | 'timeZone'>
 type DateFormats = {
   absolute: Intl.DateTimeFormat
+  exact: Intl.DateTimeFormat
   short: Intl.DateTimeFormat
   relative: Intl.RelativeTimeFormat
   now: string
@@ -15,17 +16,19 @@ function dateFormat(config: DateConfig) {
   if (cached) return cached
   const { locale, timeZone } = config
   const language = locale === 'fr' ? 'fr-FR' : 'en-GB'
+  const minutes = {
+    timeZone,
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+    timeZoneName: 'short',
+  } as const
   const format = {
-    absolute: new Intl.DateTimeFormat(language, {
-      timeZone,
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-      hourCycle: 'h23',
-      timeZoneName: 'short',
-    }),
+    absolute: new Intl.DateTimeFormat(language, minutes),
+    exact: new Intl.DateTimeFormat(language, { ...minutes, second: '2-digit' }),
     short: new Intl.DateTimeFormat(language, { timeZone, dateStyle: 'short' }),
     relative: new Intl.RelativeTimeFormat(language, { style: 'short' }),
     now: new Intl.RelativeTimeFormat(language, { numeric: 'auto', style: 'short' }).format(0, 'second'),
@@ -36,6 +39,11 @@ function dateFormat(config: DateConfig) {
 
 export function absoluteTime(config: DateConfig, timestamp: number | null) {
   return timestamp === null ? '—' : dateFormat(config).absolute.format(timestamp)
+}
+
+// To the second, for entries that only their date tells apart.
+export function exactTime(config: DateConfig, timestamp: number) {
+  return dateFormat(config).exact.format(timestamp)
 }
 
 const minute = 60_000

@@ -3,6 +3,7 @@ import {
   actorQuery,
   type Confirmation,
   type ContextualConfirmation,
+  type ContextualQuery,
   confirmActor,
   confirmContextualActor,
   confirmedRecipient,
@@ -24,6 +25,7 @@ export const groupsPath = '/forge-authority/v1/groups'
 const recipientsPath = '/forge-authority/v1/recipients'
 // Contract version 2 (docs/proposals/contextual-authority-v2 §5).
 const contextualActorPath = '/forge-authority/v2/actor'
+const contextualGroupsPath = '/forge-authority/v2/groups'
 // One deadline per call, covering the response body.
 export const providerDeadlineMs = 2000
 export const searchPageSize = 20
@@ -49,6 +51,15 @@ export type RecipientQuery = {
 export type ActorLookup =
   | Exclude<Confirmation, { outcome: 'confirmed' }>
   | (Extract<Confirmation, { outcome: 'confirmed' }> & { groups: GroupQuery; recipients: RecipientQuery })
+
+// The kind of a version 2 directory exchange, for the operation's audit entry.
+export type DirectoryExchange = 'groups.describe' | 'groups.search'
+export type ContextualLookup =
+  | Exclude<ContextualConfirmation, { outcome: 'confirmed' }>
+  | (Extract<ContextualConfirmation, { outcome: 'confirmed' }> & {
+      // The group query in one context. `sent` learns the exchange as it leaves, whatever its answer.
+      groupsIn(context: string, sent: (exchange: DirectoryExchange) => void): GroupQuery
+    })
 
 const failure = { failure: true } as const
 
@@ -88,26 +99,39 @@ async function post(
 }
 
 // After its actor lookup, an operation makes at most one more call: a group query or a recipient query.
-function secondQueries(provider: Provider, query: ActorQuery) {
+function single() {
   let used = false
-  const once = () => {
+  return () => {
     if (used) throw new Error('An operation makes at most one group or recipient query')
     used = true
   }
-  const groups: GroupQuery = {
+}
+
+function groupQuery(
+  provider: Provider,
+  path: string,
+  query: ActorQuery | ContextualQuery,
+  once: (exchange: DirectoryExchange) => void,
+): GroupQuery {
+  return {
     async describe(requested) {
       const refs = [...new Set(requested)]
       if (!refs.length || refs.length > maxDescribedGroups)
         throw new RangeError(`Describe 1 to ${maxDescribedGroups} group references`)
-      once()
-      return describedGroups(query, refs, await post(provider, groupsPath, { ...query, describe: refs }))
+      once('groups.describe')
+      return describedGroups(query, refs, await post(provider, path, { ...query, describe: refs }))
     },
     async search(text, cursor) {
-      once()
+      once('groups.search')
       const search = { text, limit: searchPageSize, ...(cursor !== undefined && { cursor }) }
-      return foundGroups(query, searchPageSize, await post(provider, groupsPath, { ...query, search }))
+      return foundGroups(query, searchPageSize, await post(provider, path, { ...query, search }))
     },
   }
+}
+
+function secondQueries(provider: Provider, query: ActorQuery) {
+  const once = single()
+  const groups = groupQuery(provider, groupsPath, query, once)
   const recipients: RecipientQuery = {
     async search(text, cursor) {
       once()
@@ -146,14 +170,22 @@ export async function lookupOperation(
   return { operationId: query.operation_id, lookup }
 }
 
-// The same single lookup under contract version 2, whose answer covers every context at once.
+// The same single lookup under contract version 2, whose answer covers every context at once. At most one
+// group query may follow, whatever the context.
 export async function lookupContextualOperation(
   provider: Provider,
   bound: BoundActor,
-): Promise<{ operationId: string; lookup: ContextualConfirmation }> {
+): Promise<{ operationId: string; lookup: ContextualLookup }> {
   const query = actorQuery(bound, '2')
-  const lookup = confirmContextualActor(query, await post(provider, contextualActorPath, query))
-  return { operationId: query.operation_id, lookup }
+  const confirmation = confirmContextualActor(query, await post(provider, contextualActorPath, query))
+  if (confirmation.outcome !== 'confirmed') return { operationId: query.operation_id, lookup: confirmation }
+  const once = single()
+  const groupsIn = (context: string, sent: (exchange: DirectoryExchange) => void) =>
+    groupQuery(provider, contextualGroupsPath, { ...query, context }, (exchange) => {
+      once()
+      sent(exchange)
+    })
+  return { operationId: query.operation_id, lookup: { ...confirmation, groupsIn } }
 }
 
 export async function lookupActor(provider: Provider, bound: BoundActor): Promise<ActorLookup> {

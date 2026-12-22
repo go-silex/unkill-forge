@@ -31,6 +31,8 @@ export type Command =
         | 'delegated'
         | 'delegated-admin'
         | 'delegated-opening'
+        | 'delegated-member'
+        | 'delegated-outage'
         | 'sharing'
     }
   | { op: 'first-use'; identity: 'publisher' | 'reader' }

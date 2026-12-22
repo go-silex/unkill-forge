@@ -40,10 +40,10 @@ export async function cataloguePage(
   const rawView = searchParams.get('view')
   const explicitView = isCatalogueView(rawView) ? rawView : undefined
   const view = catalogueView(c.req.raw, explicitView)
-  // Delegated, the facets' group description also says whether the selected group selects anything.
+  // Delegated, the facets hold the selected group only when it selects anything.
   const selectedGroup = isDelegated(actor) ? searchParams.get('group') || undefined : undefined
   const facetsRequest = catalogueFacets(runtime, operation, selectedGroup)
-  const hiddenGroup = selectedGroup !== undefined && !(await facetsRequest).selectable
+  const hiddenGroup = selectedGroup !== undefined && !(await facetsRequest).groups.length
   const [
     { artefacts, query: q, tag, facets, group, favourites, sort, continued, nextCursor, changed },
     counts,
@@ -106,6 +106,7 @@ export async function cataloguePage(
         facets={facets}
         group={group}
         options={options}
+        searchGroups={isDelegated(actor) && internal}
         clear={filtered && (changed || artefacts.length) ? url(unfiltered) : undefined}
         sort={sort}
         view={view}

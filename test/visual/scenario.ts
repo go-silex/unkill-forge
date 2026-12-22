@@ -87,12 +87,14 @@ export async function scenario() {
   let member = owner
 
   async function seed(sample: Extract<Command, { op: 'seed' }>['sample']) {
-    if (sample === 'delegated') return delegated.seed(false)
-    if (sample === 'delegated-admin') return delegated.seed(true)
     if (sample === 'delegated-opening') {
       mode = 'delegated'
       return delegated.seedOpening()
     }
+    if (sample === 'delegated') return delegated.seed('scoped')
+    if (sample === 'delegated-admin') return delegated.seed('global')
+    if (sample === 'delegated-member') return delegated.seed('member')
+    if (sample === 'delegated-outage') return delegated.seed('outage')
     if (sample === 'bindings') {
       mode = 'bindings'
       await createGroup(owner, 'manual-team', 'Manual team', 'internal')

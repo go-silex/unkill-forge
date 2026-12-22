@@ -9,6 +9,7 @@ import { type AdminTranslate, messages } from '../../i18n'
 import { ArtefactGroupPicker } from './artefact-group-picker'
 import { artefactLabels } from './artefact-labels'
 import { ShareLinkCopy } from './copy'
+import { delegatedAccountLabels } from './delegated-account-labels'
 import { Action } from './page'
 import { LinkSharingNote } from './sharing-notes'
 
@@ -26,6 +27,10 @@ function ShareLinkList({
   const { confirmation, detail, shareVisits } = labels
   const copy = artefactLabels(config)
   const fields = { artefactId: artefact.id }
+  const answers = config.authority.mode === 'delegated' && {
+    refused: delegatedAccountLabels(config).copyRefused,
+    outage: labels.sharing.unavailable,
+  }
   return (
     <>
       {/* biome-ignore lint/a11y/noRedundantRoles: Safari removes unstyled lists from the accessibility tree. */}
@@ -62,6 +67,7 @@ function ShareLinkList({
                   artefactId={artefact.id}
                   labels={{ copy: t('copyShare'), copied: labels.copied, copyFailed: labels.copyFailed }}
                   unavailable={detail.shareUnavailable}
+                  {...answers}
                 />
                 <a class="forge-button" href={statsPath}>
                   {shareVisits.statistics}

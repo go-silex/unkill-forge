@@ -41,13 +41,9 @@ describe('a Manage catalogue page is one operation', () => {
     expect(response.status).toBe(200)
     for (const slug of ['team-1', 'team-2', 'team-3', 'granted']) expect(html).toContain(slug)
     expect(html).not.toContain('private-elsewhere')
-    // One fact lookup for the page, then one description because the page offers a group.
-    expect(application.calls.map(({ path }) => path)).toEqual([
-      '/forge-authority/v1/actor',
-      '/forge-authority/v1/groups',
-    ])
-    expect(application.calls[1].body.describe).toEqual(['grp-7'])
-    expect(html).toContain('Label grp-7')
+    // One fact lookup for the page, and no group query: no group is selected.
+    expect(application.calls.map(({ path }) => path)).toEqual(['/forge-authority/v1/actor'])
+    expect(html).not.toContain('grp-7')
 
     const [entry] = await audits()
     expect(await audits()).toHaveLength(1)
@@ -62,13 +58,6 @@ describe('a Manage catalogue page is one operation', () => {
       contract_version: '1',
     })
     expect(entry.detail_json).not.toMatch(/grp-|affiliation|internal|"facts"|"groups"|cookie/)
-  })
-
-  it('makes no group query when no group can be offered', async () => {
-    const session = await signedIn('alice', 'user-1')
-    await artefact({ slug: 'plain', internal: 'reader' })
-    expect((await visit(session, '/artefacts')).status).toBe(200)
-    expect(application.calls.map(({ path }) => path)).toEqual(['/forge-authority/v1/actor'])
   })
 
   it('refuses inactive facts and an unavailable application without a local fallback', async () => {
@@ -142,7 +131,7 @@ describe('a Manage catalogue page is one operation', () => {
     const second = await (await visit(session, next)).text()
     expect(second).toContain('div-0')
     expect(second).not.toContain('Your role or group memberships changed')
-    // One description per page answers both the offered choices and the selection.
+    // One description per page names the selection.
     const described = application.calls.filter(({ path }) => path.endsWith('/groups'))
     expect(described.map(({ body }) => body.describe)).toEqual([[reference], [reference]])
 
@@ -154,42 +143,6 @@ describe('a Manage catalogue page is one operation', () => {
     expect(hiddenHtml).not.toMatch(/div-\d/)
     expect(hiddenHtml).not.toContain(`Label ${reference}`)
     expect(lookups()).toHaveLength(3)
-  })
-
-  it('offers the same choices at saturation whether the selection is hidden, unknown or visible', async () => {
-    const session = await signedIn('alice', 'user-1')
-    // Two readable artefacts carry 100 references with equal counts: ref-099 ranks last, outside the
-    // 99 offered candidates; ref-005 is ranked and hidden.
-    const refs = Array.from({ length: 100 }, (_, index) => `ref-${String(index).padStart(3, '0')}`)
-    for (const [index, slug] of ['low', 'high'].entries()) {
-      const id = await artefact({ slug, internal: 'reader', at: index + 1 })
-      for (const ref of refs.slice(index * 50, index * 50 + 50)) await grantReference(id, ref, 'reader')
-    }
-    application.answer = confirm({}, ['ref-005', 'unknown'])
-    const choices = (html: string) => [...html.matchAll(/Label (ref-\d+)/g)].map(([, ref]) => ref)
-    const page = async (group: string) => {
-      application.calls = []
-      const html = await (await visit(session, `/artefacts?group=${group}`)).text()
-      const described = application.calls.filter(({ path }) => path.endsWith('/groups'))
-      expect(described).toHaveLength(1)
-      return { html, described: described[0].body.describe ?? [] }
-    }
-
-    const hidden = await page('ref-005')
-    const unknown = await page('unknown')
-    expect(choices(hidden.html)).toEqual(choices(unknown.html))
-    expect(choices(hidden.html)).toHaveLength(98)
-    expect(choices(hidden.html)).not.toContain('ref-099')
-    for (const { html } of [hidden, unknown]) expect(html).not.toMatch(/>(low|high)</)
-    // A ranked selection is not described twice.
-    expect(hidden.described).toEqual(refs.slice(0, 99))
-    expect(unknown.described).toEqual([...refs.slice(0, 99), 'unknown'])
-
-    // A visible selection outside the ranking still filters, with the same single description.
-    const visible = await page('ref-099')
-    expect(visible.described).toEqual([...refs.slice(0, 99), 'ref-099'])
-    expect(visible.html).toMatch(/>high</)
-    expect(visible.html).not.toMatch(/>low</)
   })
 
   it('sends an anonymous read-origin visitor to the public gallery and a signed-in one to the catalogue', async () => {
