@@ -323,6 +323,11 @@ it('an unavailable Forge learns at its next lookup what was committed without it
   app.member(ada, ({ memberships }) => memberships.clear())
   expect(application.calls).toHaveLength(asked)
   expect(await each(clients, (client) => client.tag(shared, 'up'))).toEqual(all('refused'))
+  // Each refusal is a new decision on the committed state, not a leftover of the outage.
+  expect(lookups()).toHaveLength(asked + 3)
+  expect((await audits()).slice(-3).map(({ detail }) => [detail.confirmation, detail.outcome])).toEqual(
+    Array(3).fill(['confirmed', 'denied']),
+  )
   expect(await tagsOf(shared)).toEqual([])
 })
 
@@ -372,31 +377,41 @@ describe('an answer for another operation', () => {
     expect(await stranger.tag(shared, 'theirs')).toBe('refused')
   })
 
-  it('changes nothing when it arrives after its operation gave up', async () => {
+  it('decides nothing when it arrives while the next operation waits for its own', async () => {
     const app = new SyntheticApplication({ [ada]: person(['grp-team']) })
     const shared = await document('shared', { 'grp-team': 'editor' })
     const clients = await connect(ada)
     const before = await state()
     for (const client of clients) {
+      app.member(ada, ({ memberships }) => memberships.add('grp-team'))
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-      const late = Promise.withResolvers<void>()
+      const release = Promise.withResolvers<void>()
       const delivered = Promise.withResolvers<void>()
-      application.during = () => {
-        vi.advanceTimersByTime(providerDeadlineMs)
-        return late.promise
+      let late: Call | undefined
+      let allowed: Answer = 'fail'
+      application.during = async (call) => {
+        if (!late) {
+          late = call
+          allowed = app.answer(call)
+          vi.advanceTimersByTime(providerDeadlineMs)
+          return release.promise
+        }
+        release.resolve()
+        await delivered.promise
+        // Lets Forge read the whole late response before the next answer leaves.
+        await new Promise((resolve) => setTimeout(resolve, 0))
       }
       application.answer = (call) => {
+        if (call !== late) return app.answer(call)
         delivered.resolve()
-        return app.answer(call)
+        return allowed
       }
       expect([client.name, await client.tag(shared, 'late')]).toEqual([client.name, 'unavailable'])
       vi.useRealTimers()
-      late.resolve()
-      await delivered.promise
-      application.during = undefined
-      // The next operation of the same credential gets its own answer, and is the only other entry.
-      expect(await client.read(shared)).toBe('done')
-      expect(await lastOutcomes(2)).toEqual(['unavailable', 'allowed'])
+      // The late answer still allows the write; the application no longer does.
+      app.member(ada, ({ memberships }) => memberships.clear())
+      expect([client.name, await client.tag(shared, 'late')]).toEqual([client.name, 'refused'])
+      expect(await lastOutcomes(2)).toEqual(['unavailable', 'denied'])
     }
     expect(await state()).toEqual(before)
   })

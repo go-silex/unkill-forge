@@ -74,8 +74,8 @@ describe('the agents of one person', () => {
     expect(groupQueries()).toEqual([])
   })
 
-  it('end one by one in Forge, and all at once in the application', async () => {
-    const app = new SyntheticApplication({ [ada]: person(['grp-team']) })
+  it('end one by one in Forge, which leaves the others', async () => {
+    new SyntheticApplication({ [ada]: person(['grp-team']) })
     const shared = await document('shared', { 'grp-team': 'editor' })
     const browser = await signIn(ada)
     const [ended, kept] = [await consent(browser), await consent(browser)]
@@ -98,15 +98,38 @@ describe('the agents of one person', () => {
     expect(application.calls).toHaveLength(asked)
     expect(await agentOf(kept.access_token, shared)).toBe(agents[1])
     expect(await agentOf(newToken, shared)).toBe(agents[3])
+  })
 
-    // The application has no agent to withdraw: withdrawing the person stops every one of them.
-    app.member(ada, (entry) => {
-      entry.status = 'inactive'
-    })
+  it('all stop when the application withdraws the person, and none is revoked', async () => {
+    const app = new SyntheticApplication({ [ada]: person(['grp-team']) })
+    const shared = await document('shared', { 'grp-team': 'editor' })
+    const browser = await signIn(ada)
+    const [first, second] = [await consent(browser), await consent(browser)]
+    const bearers = [first.access_token, second.access_token, await createToken(browser)]
+    const agents = async () => {
+      const subjects = []
+      for (const bearer of bearers) subjects.push(await agentOf(bearer, shared))
+      return subjects
+    }
+    const known = await agents()
+    expect(new Set(known).size).toBe(3)
+
+    // The application knows the person only: it has no agent to withdraw.
+    const status = (value: 'active' | 'inactive') =>
+      app.member(ada, (entry) => {
+        entry.status = value
+      })
+    status('inactive')
     const before = await state()
-    for (const bearer of [kept.access_token, newToken])
+    for (const bearer of bearers)
       expect(await agentClient('connection', bearer).tag(shared, 'late')).toBe('refused')
+    expect((await audits()).slice(-3).map(({ detail }) => [detail.confirmation, detail.outcome])).toEqual(
+      Array(3).fill(['confirmed', 'denied']),
+    )
     expect(await state()).toEqual(before)
+
+    status('active')
+    expect(await agents()).toEqual(known)
   })
 
   it('and the browser are refused, not revoked, for a person the application does not know', async () => {

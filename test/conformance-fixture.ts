@@ -129,14 +129,17 @@ export async function document(
   return { id, slug }
 }
 
-// Every stored row but the lookup entries and what using a credential or showing a notice leaves.
+// Every stored object, and every stored row but the lookup entries and what using a credential or showing
+// a notice leaves.
 export async function state() {
   const { results: tables } = await db
     .prepare(`SELECT name FROM sqlite_master WHERE type = 'table'
       AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '\\_cf%' ESCAPE '\\'
       AND name NOT IN ('api_tokens', 'sessions', 'ui_flashes', 'd1_migrations') ORDER BY name`)
     .all<{ name: string }>()
-  const rows: Record<string, unknown[]> = {}
+  const { objects, truncated } = await runtime.env.BLOBS.list()
+  if (truncated) throw new Error('Expected every object on one page')
+  const rows: Record<string, unknown[]> = { objects: objects.map(({ key, etag }) => ({ key, etag })) }
   for (const { name } of tables) {
     const lookupsAside = name === 'audit_log' ? ` WHERE action <> '${lookupAuditAction}'` : ''
     rows[name] = (await db.prepare(`SELECT * FROM "${name}"${lookupsAside}`).all()).results

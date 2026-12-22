@@ -26,20 +26,20 @@ state is ever answered. One person then acts through three clients:
 Forge has no management HTTP API, so "API" means that third client. The tests run Forge's own request
 handlers, database and storage in the Workers runtime, with a delegated configuration passed to them
 directly: the startup refusal stays in place. Concurrent cases are ordered by signals, and deadlines by
-a controlled clock. After every test, each lookup must have exactly one audit entry with the fields of
+a controlled clock. After every test of the two conformance suites, each lookup must have exactly one audit entry with the fields of
 §7 and no group, label, administration fact or credential.
 
 ## Scenarios
 
 "Channels" names the clients that observe the scenario. Refusals of a write are also checked against the
-stored rows, which must not change.
+stored rows and objects, which must not change.
 
 | #   | Scenario                   | Observed on Forge                                                                                                                                                                    | Channels                                       | Tests                                                                                             |
 | --- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------- | ------------------------------------------------------------------------------------------------- |
 | 1   | Committed withdrawal       | A lost team, division or organization membership ends the next operation; a second grant still works                                                                                 | All three                                      | [`delegated-conformance`][c]                                                                      |
 | 2   | Rollback                   | Access is unchanged during and after the transaction                                                                                                                                 | All three                                      | [`delegated-conformance`][c]                                                                      |
 | 3   | In flight                  | A write held at its commit finishes after the withdrawal; its retry and the next read are refused under new operation IDs                                                            | All three                                      | [`delegated-conformance`][c]                                                                      |
-| 4   | Preparation vs publication | The publication is refused, stores nothing and leaves the upload unconsumed                                                                                                          | Connection, token: Manage does not publish     | [`delegated-conformance`][c], [`delegated-publication`][p]                                        |
+| 4   | Preparation vs publication | The publication is refused, and changes no row, stored object or upload                                                                                                              | Connection, token: Manage does not publish     | [`delegated-conformance`][c], [`delegated-publication`][p]                                        |
 | 5   | Protected reading          | An opening finishes at its revision for less than 300 seconds, through a withdrawal and a publication; a reload, another document, revision or session decides again                 | Read origin and reading room, also in Chromium | [`delegated-openings`][o], [`delegated-openings.spec`][ov]                                        |
 | 6   | Independent rights         | An owner without groups stays Manager; internal access still applies; an inactive or external owner is refused and keeps the ownership                                               | All three                                      | [`delegated-conformance`][c], [`delegated-transfer`][t]                                           |
 | 7   | Provider unavailable       | Five failures give a temporary refusal after one attempt, with no write, fallback or local right; recovery decides afresh                                                            | All three                                      | [`delegated-conformance`][c], [`provider-client`][pc]                                             |
@@ -53,7 +53,7 @@ stored rows, which must not change.
 | C2  | Last global administrator  | The loss takes effect without a veto; only the application restores it                                                                                                               | Browser, token                                 | [`delegated-conformance-identity`][i]                                                             |
 | C3  | Scoped administration      | No global page, and no rank on the group's documents                                                                                                                                 | All three                                      | [`delegated-conformance-identity`][i]                                                             |
 | C4  | Catalogue page             | One actor query for a page of several rows                                                                                                                                           | All three                                      | [`delegated-conformance-identity`][i], [`operation-context`][oc]                                  |
-| C5  | Audit                      | The agreed fields only, one entry per lookup                                                                                                                                         | Every test above                               | `expectAgreedAudit` in the fixture                                                                |
+| C5  | Audit                      | The agreed fields only, one entry per lookup                                                                                                                                         | Both conformance suites                        | `expectAgreedAudit` in the fixture                                                                |
 | C6  | Startup gate               | A complete delegated configuration is refused                                                                                                                                        | Worker, deploy check                           | [`authority-settings`](../test/authority-settings.test.ts), [`deploy`](../scripts/deploy.test.ts) |
 
 [a]: ../test/delegated-audience.test.ts
@@ -86,7 +86,8 @@ provider shows with its own tests, before activation:
 
 - The channel is a synthetic binding. Mutual TLS, network timing and the real two-second deadline are
   not exercised here.
-- After a lost acknowledgement, neither a retry nor a read shows which request committed.
+- After a lost acknowledgement, a retry does not show which request committed. That a read does not either
+  follows from §6 and is not a scenario here.
 - A document deleted during an opening answers as missing at once. What an opening may still read if the
   document is then restored within the 300 seconds is not qualified by this evidence.
 - An audit entry that cannot be stored is logged, not recovered; interrupted requests are tracked in
