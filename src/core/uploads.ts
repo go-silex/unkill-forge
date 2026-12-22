@@ -5,6 +5,7 @@ import { ArtefactError } from './artefact-error'
 import { checkPath, checkSlug } from './artefacts'
 import { contentType } from './blobs'
 import { hashSecret, type Member, randomSecret } from './index'
+import { takesUploadsSql } from './publication-files'
 
 const putLifetime = 15 * 60_000
 export const publishLifetime = 60 * 60_000
@@ -71,7 +72,9 @@ const issueDelegated = [
   accessRankSql('a', '?4', '?5'),
   'FROM artefacts a WHERE a.slug = ?1 AND a.deleted_at IS NULL),',
   absentRank('?5'),
-  ') >= 2',
+  ') >= 2 AND (?8 IS NULL OR',
+  takesUploadsSql({ id: '?8', slug: '?1', instance: '?9', context: '?7' }),
+  ')',
 ].join(' ')
 
 type UploadIssuer = DelegatedProjection | (Member & { generation: number })
@@ -191,8 +194,8 @@ export async function createUploads(
   { env: { DB: db }, config }: Runtime,
   issuer: UploadIssuer,
   { slug, files }: { slug: string; files: UploadRequest[] },
-  // Under contract version 2, the context of the document to revise: the commit accepts no other.
-  context: string | null = null,
+  // Under contract version 2, the document to revise and its stored context, chosen on arrival.
+  target?: { id: string; context: string | null },
 ) {
   requireMember(issuer, 'internal')
   checkSlug(slug)
@@ -229,7 +232,17 @@ export async function createUploads(
       isDelegated(issuer)
         ? db
             .prepare(issueDelegated)
-            .bind(slug, now, chunk, issuer.id, issuer.delegated.facts, config.revisionRetention, context)
+            .bind(
+              slug,
+              now,
+              chunk,
+              issuer.id,
+              issuer.delegated.facts,
+              config.revisionRetention,
+              target?.context ?? null,
+              target?.id ?? null,
+              issuer.delegated.instance,
+            )
         : db
             .prepare(issueUploads)
             .bind(slug, now, chunk, issuer.id, issuer.generation, config.revisionRetention),
@@ -253,6 +266,11 @@ export async function createUploads(
       throw new ArtefactError('conflict', 'Blob references changed; request new uploads')
     if (!message.includes(refusedIssue)) throw error
     await checkIssuer(db, issuer, slug)
-    throw new ArtefactError('conflict', 'The slug is unavailable')
+    throw new ArtefactError(
+      'conflict',
+      target
+        ? 'This artefact changed or belongs to another installation. Read it again or publish its files inline.'
+        : 'The slug is unavailable',
+    )
   }
 }

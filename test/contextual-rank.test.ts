@@ -583,7 +583,7 @@ describe('one publication by slug', () => {
     // A document of another instance takes inline files only, so no upload can leave it.
     await replace(a, 'another-instance')
     const before = await state()
-    expect(await code(prepare())).toBe('invalid_input')
+    expect(await code(prepare())).toBe('conflict')
     expect(await state()).toEqual(before)
     const { operation } = operating(actor)
     expect(await publishInContext(runtime, operation, content)).toMatchObject({ revision: 2, context: null })
@@ -599,6 +599,84 @@ describe('one publication by slug', () => {
     const stored = await blobs()
     expect(await code(revise(expired, 'too late'))).toBe('not_found')
     expect(await blobs()).toEqual(stored)
+  })
+
+  it.each(['purged', 'renamed'])('gives a %s document’s uploads to no replacement', async (change) => {
+    const actor = await contextualActor('owner', { administration: { global: true, scopes: [] } })
+    const file = { path: 'x.txt', size: 1, sha256: '1'.repeat(64) }
+    const prepare = (target = runtime) =>
+      prepareInContext(target, operating(actor).operation, { slug: 'doc', files: [file] })
+    // A stored upload for a document without a context, which then leaves the slug.
+    const plain = await contextualDocument({ slug: 'doc', context: null, owner: 'owner' })
+    const [{ path, uploadId }] = (await prepare()).files
+    await db.prepare("UPDATE uploads SET state = 'stored'").run()
+    const rename = (id: string, slug: string) =>
+      db.prepare('UPDATE artefacts SET slug = ? WHERE id = ?').bind(slug, id).run()
+    // The chosen document goes after it was read and before the first batch; the plain one takes its slug.
+    const swapping = async () => {
+      await rename(plain, 'aside')
+      const id = await contextualDocument({ slug: 'doc', context: a, owner: 'owner', at: 'another-instance' })
+      let swapped: unknown[] | undefined
+      const DB = {
+        prepare: (sql: string) => db.prepare(sql),
+        batch: async (statements: D1PreparedStatement[]) => {
+          if (!swapped) {
+            if (change === 'purged') await db.prepare('DELETE FROM artefacts WHERE id = ?').bind(id).run()
+            else await rename(id, `left-${id}`)
+            await rename(plain, 'doc')
+            swapped = await state()
+          }
+          return db.batch(statements)
+        },
+      } as unknown as D1Database
+      return { target: { ...runtime, env: { ...runtime.env, DB } }, after: () => swapped }
+    }
+    const blobs = async () => (await runtime.env.BLOBS.list()).objects.map(({ key }) => key)
+    const stored = await blobs()
+    const issuing = await swapping()
+    expect(await code(prepare(issuing.target))).toBe('conflict')
+    expect(await state()).toEqual(issuing.after())
+    const publishing = await swapping()
+    const files = [
+      { path, uploadId },
+      { path: 'inline.txt', content: `never stored, ${change}` },
+    ]
+    const revision = { ...content, files, expectedRevision: 1 }
+    const { operation } = operating(actor)
+    expect(await code(publishInContext(publishing.target, operation, revision))).toBe('not_found')
+    expect(await state()).toEqual(publishing.after())
+    expect(await blobs()).toEqual(stored)
+    // The document it was prepared for still takes it.
+    expect(await publishInContext(runtime, operating(actor).operation, revision)).toMatchObject({
+      revision: 2,
+    })
+  })
+
+  it('moves an upload between creation and revision only within one context', async () => {
+    const actor = await contextualActor('owner', { ...both, administration: { global: true, scopes: [] } })
+    const file = { path: 'x.txt', size: 1, sha256: '1'.repeat(64) }
+    const prepare = async (context?: string) => {
+      const input = { slug: 'doc', files: [file], ...(context && { context }) }
+      const { files } = await prepareInContext(runtime, operating(actor).operation, input)
+      await db.prepare("UPDATE uploads SET state = 'stored'").run()
+      return files.map(({ path, uploadId }) => ({ path, uploadId }))
+    }
+    const send = (files: { path: string; uploadId: string }[], extra = {}) =>
+      publishInContext(runtime, operating(actor).operation, { ...content, files, ...extra })
+    const free = () => db.prepare("UPDATE artefacts SET slug = 'left-' || id WHERE slug = 'doc'").run()
+    const created = await prepare(a)
+    for (const seed of [{ context: b }, { context: null }, { context: a, at: 'another-instance' }]) {
+      await contextualDocument({ slug: 'doc', owner: 'owner', ...seed })
+      expect(await code(send(created))).toBe('not_found')
+      await free()
+    }
+    await contextualDocument({ slug: 'doc', context: a, owner: 'owner' })
+    expect(await send(created)).toMatchObject({ revision: 2, context: a })
+    await free()
+    await contextualDocument({ slug: 'doc', context: null, owner: 'owner' })
+    const plain = await prepare()
+    await free()
+    expect(await code(send(plain, { context: a }))).toBe('not_found')
   })
 
   it('never turns a revision into a creation when the slug is freed during the call', async () => {

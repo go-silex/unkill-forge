@@ -6,7 +6,6 @@ import { publish } from './artefacts'
 import { createArtefact, type NewDocument, prepareCreation } from './contextual-creation'
 import { type ContextChoice, checkStoredContext, documentContext } from './creation-context'
 import type { ContextualOperation } from './operation'
-import { preparationContext } from './publication-files'
 import { createUploads, type UploadRequest } from './uploads'
 
 // Writes that name their target by slug under contract version 2, where the slug may name a document or
@@ -78,7 +77,8 @@ export async function prepareInContext(
   const { slug, files, context: named } = input
   const target = await revised(runtime, operation, slug, named, expectedId)
   if (target === undefined) return prepareCreation(runtime, operation, input, arrivedHeld(expectedId))
-  const { actor } = operation
-  const prepared = await preparationContext(runtime.env.DB, target.id, actor.delegated.instance)
-  return { context: target.context, ...(await createUploads(runtime, actor, { slug, files }, prepared)) }
+  return {
+    context: target.context,
+    ...(await createUploads(runtime, operation.actor, { slug, files }, target)),
+  }
 }

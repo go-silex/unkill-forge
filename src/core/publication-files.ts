@@ -73,11 +73,13 @@ export function receiptChunks(uploaded: Receipt[]): string[] {
 // The upload `u` named by an entry of ?1, sent for slug ?2 by ?3.
 export const receiptSql = `u.upload_id = json_extract(entry.value, '$.uploadId')
   AND u.path = json_extract(entry.value, '$.path') AND u.slug = ?2 AND u.member_id = ?3`
-// The context uploads need to reach a document, for a revision under contract version 2: the stored one, or
-// NULL for a document that has none. Another instance's document gives '', which no upload holds.
-const documentContextSql = (id: string, instance: string) => `(SELECT CASE
-  WHEN context_instance IS NULL OR context_instance = ${instance} THEN context_ref ELSE '' END
-  FROM artefacts WHERE id = ${id})`
+// Whether the chosen document takes uploads prepared in `context`, under contract version 2: it still
+// exists at that slug, belongs to this instance or to none, and has that same context or, like them, none.
+// The issue, the admission and the commit each ask it in the statement that decides, so a document renamed
+// or purged since it was chosen takes nothing, whatever holds the slug now.
+export const takesUploadsSql = (d: { id: string; slug: string; instance: string; context: string }) =>
+  `EXISTS (SELECT 1 FROM artefacts d WHERE d.id = ${d.id} AND d.slug = ${d.slug} AND d.deleted_at IS NULL
+    AND (d.context_instance IS NULL OR d.context_instance = ${d.instance}) AND d.context_ref IS ${d.context})`
 // Where uploads may be published: a settled context (version 1 has none), or that of an existing document.
 export type UploadTarget = { context: string | null } | { document: string; instance: string }
 // The target of a revision of the document `id`.
@@ -85,27 +87,14 @@ export const uploadTarget = (actor: Actor, id: string): UploadTarget =>
   isDelegated(actor) && isContextual(actor)
     ? { document: id, instance: actor.delegated.instance }
     : { context: null }
+const chosen = { id: '?6', slug: '?2', instance: '?4', context: 'u.context_ref' }
 // Whether it can be published: ?4 is the settled context, or the instance of the document ?6. The one hour
 // to publish it is judged now, or at ?5, when `stageFiles` admitted this attempt.
 export const usableUploadSql = (target: UploadTarget) => `${receiptSql}
-  AND u.context_ref IS ${'document' in target ? documentContextSql('?6', '?4') : '?4'} AND u.state = 'stored'
+  AND ${'document' in target ? takesUploadsSql(chosen) : 'u.context_ref IS ?4'} AND u.state = 'stored'
   AND u.member_generation = (SELECT generation FROM members WHERE id = u.member_id)
   AND u.expires_at > COALESCE(?5, unixepoch('subsec') * 1000)`
 export const uploadScope = (target: UploadTarget) => ('document' in target ? target.instance : target.context)
-
-// The context to prepare uploads in for a document; refused when it belongs to another instance.
-export async function preparationContext(db: D1Database, id: string, instance: string) {
-  const context = await db
-    .prepare(`SELECT ${documentContextSql('?1', '?2')} AS context`)
-    .bind(id, instance)
-    .first<string>('context')
-  if (context === '')
-    throw new ArtefactError(
-      'invalid_input',
-      'This artefact belongs to another installation: publish its files inline',
-    )
-  return context
-}
 
 export const uploadNotFound = () => new ArtefactError('not_found', 'Stored upload not found for this file')
 
@@ -141,7 +130,8 @@ async function admit(db: D1Database, { memberId, slug, target, uploaded }: Admis
 // holds in a document they may not see. Under contract version 2 the publication passes its receipts: all
 // are admitted first, on D1's clock, or nothing is stored. A creation's batch keeps that instant, so the
 // hour ending while the files are stored refuses nothing, and `epoch` still refuses once a purge may have
-// taken a receipt's bytes. A revision's batch judges the hour again.
+// taken a receipt's bytes. A revision's batch judges the hour and the document again: storage and D1 share no
+// transaction, so a document lost in between publishes nothing but may leave an unreferenced blob.
 export async function stageFiles(
   db: D1Database,
   blobs: R2Bucket,

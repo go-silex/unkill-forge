@@ -189,9 +189,10 @@ to and those whose internal audience they receive.
 - **Audit.** The entry names the stored context of the document, also when the actor may not know the
   document exists, and `null` for a catalogue page. `publish` and `create_uploads` on a slug whose document
   the actor cannot read are judged as creations: their entry names the context a creation settled, or `null`.
-- **Uploads** prepared for a revision keep the context of their document. The publication accepts no other,
-  and checks it before it stores an inline file and again in its batch. A document of another instance takes
-  inline files only.
+- **Uploads** prepared for a revision keep the context of their document. The issue, the
+  publication before it stores an inline file, and its batch each require the chosen document itself, still
+  at its slug and in that context. A document of another instance takes inline files only. Storage and D1
+  share no transaction: a document lost while files are stored publishes nothing but may leave a blob.
   As for a creation, the limit on inline files counts every distinct file.
 - **No directory exchange.** Reads, openings and catalogue pages make one lookup only. A Manager sees that
   groups have access (`audience.hasGroups`), not which; no catalogue filter by group selects anything, and
