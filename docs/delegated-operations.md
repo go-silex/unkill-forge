@@ -382,6 +382,8 @@ signed, `HttpOnly` cookie limited to that address. Forge stores nothing for an o
 - **Prefetches and service workers** are refused: their stored answer would serve later navigations
   without a decision.
 - **End:** an ended or stale session and a deleted document stop the opening at once. A rename does not.
+  Restoring the document from the trash does not resume its earlier openings: a signed opening carries how
+  many times the document had been deleted, counted from the audit entry each deletion commits.
 - **Reading room.** The Manage page is one operation, after a round trip for the read session that makes
   no lookup. The guest page and each load of the document it frames are operations of their own. Each
   load announces its revision in `Server-Timing`, so the presenter shows the notes of what is displayed.
