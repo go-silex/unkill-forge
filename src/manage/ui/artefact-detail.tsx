@@ -15,7 +15,7 @@ import { AccessSettings, ManagerSettings, ShareLinks, TagSettings } from './arte
 import { CopyField } from './copy'
 import { DelegatedAccess } from './delegated-access'
 import { groupKindLabel } from './group-labels'
-import { Action, AudienceBadges, Badge, Table } from './page'
+import { Action, AudienceBadges, Badge, pageLink, Table } from './page'
 
 type DetailProps = {
   config: Config
@@ -202,7 +202,7 @@ export function ArtefactDetail({
         <AudienceBadges config={config} scope={artefact.scope} shared={artefact.activeShareLinks > 0} t={t} />
         <span>
           {audience.owner}: {artefact.owner.name}{' '}
-          {!artefact.owner.active && <Badge variant="warn">{audience.inactive}</Badge>}
+          {artefact.owner.active === false && <Badge variant="warn">{audience.inactive}</Badge>}
         </span>
         <span>
           v{artefact.revision}
@@ -270,6 +270,7 @@ export function ArtefactDetail({
           <details class="forge-detail__disclosure" open={!!query}>
             <summary>{labels.settings}</summary>
             <div class="forge-detail__aside">
+              {delegated && artefact.canTransfer && pageLink(`${path}/owner`, audience.transfer)}
               {eligibleOwners && (
                 <section class="forge-panel-card">
                   <h2>{audience.transfer}</h2>

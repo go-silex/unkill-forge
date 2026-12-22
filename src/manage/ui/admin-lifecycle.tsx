@@ -14,7 +14,16 @@ import { purgeArtefact } from '../../core/purge'
 import { artefactPath } from '../../core/read-path'
 import { absoluteTime, time } from '../../dates'
 import { type AdminTranslate, messages } from '../../i18n'
-import { browser, nextPage, runAction } from './admin-browser'
+import {
+  type ActionResult,
+  browser,
+  nextPage,
+  operationBrowser,
+  readAction,
+  runAction,
+  sessionOperation,
+  settleAction,
+} from './admin-browser'
 import { artefactLabels } from './artefact-labels'
 import { InactiveOwners, ownerQuery, ownersPath } from './artefact-owners'
 import { cataloguePath } from './catalogue-page'
@@ -87,11 +96,11 @@ export function registerOwnerAndDeletedPages(app: Hono<{ Bindings: Runtime }>) {
 
   app.get(
     deletedPath,
-    browser('admin', async (c, session, actor, t) => {
+    operationBrowser('manage.deleted', 'admin', async (c, session, { actor }, t, runtime) => {
       const now = Date.now()
       const cursor = c.req.query('cursor')
       const actionPath = cursor ? `${deletedPath}?${new URLSearchParams({ cursor })}` : deletedPath
-      const { artefacts, nextCursor } = await listDeletedArtefacts(c.env, actor, cursor, now)
+      const { artefacts, nextCursor } = await listDeletedArtefacts(runtime, actor, cursor, now)
       const { adminSheets, confirmation } = messages(c.env.config)
       return page(
         c,
@@ -168,24 +177,33 @@ export function registerOwnerAndDeletedPages(app: Hono<{ Bindings: Runtime }>) {
           )}
           {nextPage(deletedPath, nextCursor, t('next'))}
         </>,
+        { actor },
       )
     }),
   )
 
   app.post(
     deletedPath,
-    browser('admin', (c, session, actor, t) => {
+    sessionOperation(async (c, session, t, run) => {
       const cursor = c.req.query('cursor')
       const path = cursor ? `${deletedPath}?${new URLSearchParams({ cursor })}` : deletedPath
-      return runAction(c, session, t, path, deletedAction, async (input) => {
-        if (input.action === 'restore') {
-          await restoreDeletedArtefact(c.env, actor, input.slug, input.artefactId)
-          return { message: 'artefactRestored', path: detailPath(input.slug) }
-        }
-        const { done } = await purgeArtefact(c.env, actor, input.id, input.slug)
-        // A purge step resumes safely, so a failed notice keeps the 503.
-        return { message: done ? 'purgeDone' : 'purgePending', recorded: false }
-      })
+      const input = await readAction(c, t, deletedAction)
+      if (input instanceof Response) return input
+      return settleAction(c, session, path, () =>
+        run(
+          'manage.deleted_action',
+          async ({ actor }, runtime): Promise<ActionResult> => {
+            if (input.action === 'restore') {
+              await restoreDeletedArtefact(runtime, actor, input.slug, input.artefactId)
+              return { message: 'artefactRestored', path: detailPath(input.slug), actor }
+            }
+            const { done } = await purgeArtefact(runtime, actor, input.id, input.slug)
+            // A purge step resumes safely, so a failed notice keeps the 503.
+            return { message: done ? 'purgeDone' : 'purgePending', recorded: false }
+          },
+          'admin',
+        ),
+      )
     }),
   )
 }

@@ -3,6 +3,7 @@ import { expect, it } from 'vitest'
 import { activeMember, hashSecret } from '../src/core'
 import { useApiToken } from '../src/core/admin'
 import { startIdentitySession } from '../src/core/admission'
+import { localRuntime } from './local-runtime'
 
 const { DB: db, TEST_MIGRATIONS } = env as typeof env & { DB: D1Database; TEST_MIGRATIONS: D1Migration[] }
 const audienceMigration = '0017_audiences.sql'
@@ -83,7 +84,7 @@ it('upgrades existing rows and keeps earlier named-column writes working during 
     role: 'viewer',
   })
   const now = Date.now()
-  const admitted = await startIdentitySession(db, {
+  const admitted = await startIdentitySession(localRuntime(db), {
     provider: 'team',
     subject: 'rollout-guest',
     name: 'Rollout guest',

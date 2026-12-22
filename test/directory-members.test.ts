@@ -2,22 +2,24 @@ import { env } from 'cloudflare:test'
 import { expect, it } from 'vitest'
 import { upsertDirectoryMember } from '../src/core/directory-members'
 import { setupStorage } from './http'
+import { localRuntime } from './local-runtime'
 
 setupStorage()
 const { DB: db } = env as typeof env & { DB: D1Database }
 const active = { name: 'Example Person', affiliation: 'internal', status: 'active' } as const
-const put = (provider: string, subject: string) => upsertDirectoryMember(db, provider, subject, active, 100)
+const put = (provider: string, subject: string) =>
+  upsertDirectoryMember(localRuntime(db), provider, subject, active, 100)
 
 it('isolates provider identities and rejects retired subjects', async () => {
   const first = await upsertDirectoryMember(
-    db,
+    localRuntime(db),
     'one',
     'subject',
     { ...active, email: 'same@example.test' },
     100,
   )
   const second = await upsertDirectoryMember(
-    db,
+    localRuntime(db),
     'two',
     'subject',
     { ...active, email: 'same@example.test' },
@@ -38,7 +40,9 @@ it('isolates provider identities and rejects retired subjects', async () => {
 })
 
 it('refuses admin input and restores a removed admin only as a member', async () => {
-  expect(await upsertDirectoryMember(db, 'one', 'x', { ...active, role: 'admin' }, 100)).toEqual({
+  expect(
+    await upsertDirectoryMember(localRuntime(db), 'one', 'x', { ...active, role: 'admin' }, 100),
+  ).toEqual({
     error: 'admin_not_allowed',
   })
   const member = await put('one', 'x')
@@ -49,7 +53,13 @@ it('refuses admin input and restores a removed admin only as a member', async ()
     .run()
   for (const status of ['active', 'removed'] as const) {
     expect(
-      await upsertDirectoryMember(db, 'one', 'x', { ...active, affiliation: 'external', status }, 101),
+      await upsertDirectoryMember(
+        localRuntime(db),
+        'one',
+        'x',
+        { ...active, affiliation: 'external', status },
+        101,
+      ),
     ).toEqual({ error: 'admin_cannot_be_external' })
   }
   expect(await put('one', 'x')).toMatchObject({ role: 'member', status: 'active' })
@@ -62,7 +72,9 @@ it('protects the last admin and revokes credentials when external affiliation is
   const member = await put('one', 'admin')
   if (!('memberId' in member) || !member.memberId) throw new Error('missing member')
   await db.prepare("UPDATE members SET role = 'admin' WHERE id = ?").bind(member.memberId).run()
-  expect(await upsertDirectoryMember(db, 'one', 'admin', { ...active, status: 'removed' }, 101)).toEqual({
+  expect(
+    await upsertDirectoryMember(localRuntime(db), 'one', 'admin', { ...active, status: 'removed' }, 101),
+  ).toEqual({
     error: 'last_admin_protected',
   })
   const before = await db
@@ -70,7 +82,13 @@ it('protects the last admin and revokes credentials when external affiliation is
     .bind(member.memberId)
     .first<number>('generation')
   expect(
-    await upsertDirectoryMember(db, 'one', 'admin', { ...active, affiliation: 'external' }, 102),
+    await upsertDirectoryMember(
+      localRuntime(db),
+      'one',
+      'admin',
+      { ...active, affiliation: 'external' },
+      102,
+    ),
   ).toEqual({ error: 'admin_cannot_be_external' })
   const after = await db
     .prepare('SELECT generation FROM members WHERE id = ?')
@@ -99,7 +117,7 @@ it('removes a group manager and revokes their unused group-manager invitation', 
     db.prepare("INSERT INTO invite_groups (invite_hash, group_id) VALUES ('invite', 'g')"),
   ])
   expect(
-    await upsertDirectoryMember(db, 'one', 'manager', { ...active, status: 'removed' }, 101),
+    await upsertDirectoryMember(localRuntime(db), 'one', 'manager', { ...active, status: 'removed' }, 101),
   ).toMatchObject({ status: 'removed' })
   expect(await db.prepare('SELECT count(*) AS n FROM invites').first('n')).toBe(0)
   expect(await db.prepare('SELECT count(*) AS n FROM group_managers').first('n')).toBe(0)
@@ -134,7 +152,7 @@ it('removes a non-last admin and revokes groups, managers and unused invites', a
       .bind(member.memberId),
   ])
   expect(
-    await upsertDirectoryMember(db, 'one', 'admin', { ...active, status: 'removed' }, 101),
+    await upsertDirectoryMember(localRuntime(db), 'one', 'admin', { ...active, status: 'removed' }, 101),
   ).toMatchObject({ status: 'removed', role: 'admin' })
   expect(await db.prepare('SELECT count(*) AS n FROM group_members').first('n')).toBe(0)
   expect(await db.prepare('SELECT count(*) AS n FROM group_managers').first('n')).toBe(0)

@@ -31,11 +31,13 @@ export type Opening = {
   // target. The caller places the guard after that write, so the ordinary refusal comes first.
   link?: boolean
   // A restore from trash in this batch: every route the artefact still holds resumes, public
-  // visibility, grants to active external groups, active share links and the short links to them.
+  // visibility, grants to external groups, active share links and the short links to them. A local
+  // archived group opens nothing. An application group counts whatever its state, which Forge does not
+  // know without asking: the restore also covers the groups the actor cannot see.
   restore?: true
 }
 
-function predicates(opening: Opening, bind: (value: unknown) => string) {
+function predicates(actor: Actor, opening: Opening, bind: (value: unknown) => string) {
   const opened: string[] = []
   if (opening.visibility === 'public') opened.push(`a.visibility <> 'public'`)
   if (opening.localGroups != null)
@@ -55,11 +57,16 @@ function predicates(opening: Opening, bind: (value: unknown) => string) {
           AND held.delegated_group = json_extract(w.value, '$.reference')))`)
   }
   if (opening.link) opened.push('1')
-  if (opening.restore)
+  if (opening.restore) {
+    const external = isDelegated(actor)
+      ? `FROM artefact_grants held WHERE held.artefact_id = a.id AND held.group_id IS NULL
+        AND held.delegated_instance = ${bind(actor.delegated.instance)} AND held.delegated_affiliation = 'external'`
+      : `FROM artefact_grants held JOIN groups g ON g.id = held.group_id
+        WHERE held.artefact_id = a.id AND g.affiliation = 'external' AND g.status = 'active'`
     opened.push(`a.deleted_at IS NULL AND (a.visibility = 'public'
-      OR EXISTS (SELECT 1 FROM artefact_grants held JOIN groups g ON g.id = held.group_id
-        WHERE held.artefact_id = a.id AND g.affiliation = 'external' AND g.status = 'active')
+      OR EXISTS (SELECT 1 ${external})
       OR EXISTS (SELECT 1 FROM share_links WHERE artefact_id = a.id AND revoked_at IS NULL))`)
+  }
   return opened
 }
 
@@ -76,7 +83,7 @@ function refusal(
   if (isDelegated(actor) && actor.delegated.externalSharing) return null
   const values: unknown[] = [artefactId]
   const bind = (value: unknown) => `?${values.push(value)}`
-  const opened = predicates(opening, bind)
+  const opened = predicates(actor, opening, bind)
   if (!opened.length) return null
   const capable = isDelegated(actor)
     ? '0'

@@ -3,6 +3,7 @@ import { expect, it } from 'vitest'
 import { upsertDirectoryMember } from '../src/core/directory-members'
 import { createGroup, groupInvite } from './groups-helpers'
 import { admin, Browser, location, provider, runtime, sessionCookie, setupStorage } from './http'
+import { localRuntime } from './local-runtime'
 import { mockProvider, setupOidc } from './oidc'
 
 setupStorage()
@@ -18,7 +19,7 @@ async function provision(
   source = 'team',
 ) {
   const result = await upsertDirectoryMember(
-    DB,
+    localRuntime(DB),
     source,
     subject,
     { name: subject, affiliation, status: 'active' },
@@ -27,7 +28,7 @@ async function provision(
   if (!('memberId' in result) || !result.memberId) throw new Error('Expected directory member')
   if (status === 'removed') {
     await upsertDirectoryMember(
-      DB,
+      localRuntime(DB),
       source,
       subject,
       { name: subject, affiliation, status: 'removed' },
@@ -87,7 +88,7 @@ it('requires a new sign-in after the directory activates a pending member', asyn
   expect(browser.cookie(sessionCookie)).toBeDefined()
 
   const result = await upsertDirectoryMember(
-    DB,
+    localRuntime(DB),
     'team',
     'pending-user',
     { name: 'Pending user', affiliation: 'internal', status: 'active' },

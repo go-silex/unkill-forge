@@ -1,5 +1,6 @@
 import { denyExternalAdmin } from './external-admin'
 import type { Affiliation } from './index'
+import { type LocalRuntime, localAdministration } from './local-authority'
 import { activeInternalHumanAdmin } from './member-credentials'
 
 export type DirectoryMemberInput = {
@@ -24,12 +25,13 @@ export type DirectoryMemberResult =
   | { memberId: null; subject: string; status: 'removed'; created: false }
 
 export async function upsertDirectoryMember(
-  db: D1Database,
+  runtime: LocalRuntime,
   provider: string,
   subject: string,
   input: DirectoryMemberInput,
   now: number,
 ): Promise<DirectoryMemberResult> {
+  const db = localAdministration(runtime)
   if (input.role === 'admin') return { error: 'admin_not_allowed' }
   const id = crypto.randomUUID()
   const createdProof = crypto.randomUUID()

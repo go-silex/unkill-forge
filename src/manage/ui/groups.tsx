@@ -161,12 +161,9 @@ groupPages.post(
     const form = await readForm(c.req.raw)
     const parsed = createAction.safeParse(form && Object.fromEntries(form))
     if (!parsed.success) return groupError(c, 400)
-    const {
-      env: { DB: db },
-      config,
-    } = c.env
+    const { config } = c.env
     const { slug, name, affiliation } = parsed.data
-    const result = await createGroup(db, actor.id, { slug, name, affiliation }, Date.now())
+    const result = await createGroup(c.env, actor.id, { slug, name, affiliation }, Date.now())
     if (result === 'invalid') return groupError(c, 400)
     const t = messages(config)
     const recorded = result === 'created'
@@ -240,7 +237,7 @@ groupPages.post(
       return groupError(c, 403)
     }
     if (action === 'create-invite') {
-      const token = await createGroupInvite(db, actor.id, group, now)
+      const token = await createGroupInvite(c.env, actor.id, group, now)
       if (!token) return flash(c, session, path, t.legacy.inviteNotAllowed)
       return flash(c, session, path, t.legacy.inviteCreated, {
         groupId: group.id,
@@ -250,13 +247,13 @@ groupPages.post(
       })
     }
     if (action === 'revoke-invite') {
-      const changed = await revokeGroupInvite(db, actor.id, group, input.inviteId, now)
+      const changed = await revokeGroupInvite(c.env, actor.id, group, input.inviteId, now)
       return flash(c, session, path, changed ? t.legacy.inviteRevoked : t.legacy.inviteNotAllowed, {
         recorded: changed,
         list: groupsPath,
       })
     }
-    const changed = await changeGroup(db, actor.id, group, input, now)
+    const changed = await changeGroup(c.env, actor.id, group, input, now)
     const notices = {
       rename: t.groups.renamed,
       delete: t.groups.deleted,

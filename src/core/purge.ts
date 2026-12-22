@@ -1,8 +1,9 @@
 import type { Runtime } from '../config'
+import { type Actor, isDelegated } from './actor-projection'
 import { requireMember } from './artefact-access'
 import { ArtefactError } from './artefact-error'
 import { checkSlug } from './artefacts'
-import { auditChange, type Member } from './index'
+import { auditChange } from './index'
 
 // Bound each relational cleanup and each R2 delete independently of artefact size.
 const rowStep = 256
@@ -39,15 +40,24 @@ function purgeJob(db: D1Database, id: string) {
 }
 
 /** Drive an explicit purge by stable artefact ID until `done`. A live artefact must be deleted first. */
-export async function purgeArtefact(runtime: Runtime, member: Member, id: string, expectedSlug?: string) {
-  requireMember(member, 'admin')
+export async function purgeArtefact(runtime: Runtime, actor: Actor, id: string, expectedSlug?: string) {
+  requireMember(actor, 'admin')
   if (expectedSlug !== undefined) checkSlug(expectedSlug)
   const { DB: db } = runtime.env
-  const [, , job] = await db.batch<PurgeJob>([
-    ...registerPurge(db, id, { actor: member.id, slug: expectedSlug }),
+  // A delegated actor is referenced only for a purge that has a deleted document or a pending job.
+  const referenced =
+    isDelegated(actor) &&
+    (await db
+      .prepare(`SELECT 1 FROM artefacts WHERE id = ?1 AND deleted_at IS NOT NULL AND (?2 IS NULL OR slug = ?2)
+        UNION ALL SELECT 1 FROM artefact_purges WHERE artefact_id = ?1 AND (?2 IS NULL OR slug = ?2)`)
+      .bind(id, expectedSlug ?? null)
+      .first())
+  const results = await db.batch<PurgeJob>([
+    ...(referenced ? [actor.delegated.ensure] : []),
+    ...registerPurge(db, id, { actor: actor.id, slug: expectedSlug }),
     purgeJob(db, id),
   ])
-  return runPurgeStep(runtime, id, job.results[0], member.id, expectedSlug)
+  return runPurgeStep(runtime, id, results.at(-1)?.results[0], actor.id, expectedSlug)
 }
 
 /** Advance a registered purge only; automatic work has no human audit actor. */

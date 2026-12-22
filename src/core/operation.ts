@@ -5,7 +5,7 @@ import { arrivalId } from './artefact-head'
 import { type AuthenticatedCredential, auditAttribution, bindIdentity } from './delegated-identity'
 import { type Member, randomSecret } from './index'
 import { McpCredentialRevoked, unguarded } from './mcp-authority'
-import { type GroupQuery, lookupOperation } from './provider-client'
+import { type GroupQuery, lookupOperation, type RecipientQuery } from './provider-client'
 
 // The trusted caller of one protected operation, as Forge's authentication accepted it. Standalone
 // decides with the local member; delegated mode binds the credential and ignores the member's
@@ -16,9 +16,15 @@ export type OperationCaller = {
   member?: Member
   live?: () => boolean | Promise<boolean>
 }
-// What every document decision of the operation sees. `groups` is the operation's single group
-// query and `operationId` the ID of its lookup, both available only after a delegated confirmation.
-export type OperationContext = { actor: Actor; groups: GroupQuery | null; operationId?: string }
+// What every document decision of the operation sees. After a delegated confirmation only: `groups`
+// and `recipients`, of which one operation uses at most one, once, and `operationId`, the ID of its
+// lookup.
+export type OperationContext = {
+  actor: Actor
+  groups: GroupQuery | null
+  recipients?: RecipientQuery
+  operationId?: string
+}
 // `failed`: the operation ended after its decision for another reason, such as invalid input.
 type Outcome = 'allowed' | 'denied' | 'unavailable' | 'failed'
 // What the application said about the identity, whatever the facts then decide.
@@ -137,7 +143,7 @@ export async function runOperation<T>(
   // After each answer of the application, a credential ended while Forge waited is refused before
   // anything is read, shown or written. Any statement of a guarded database checks what it guards.
   const { live } = caller
-  const query = lookup.groups
+  const { groups: query, recipients: people } = lookup
   const stillValid = async <A>(answer: A): Promise<A> => {
     await db.prepare('SELECT 1').first()
     if (live && !(await live())) throw new McpCredentialRevoked()
@@ -147,12 +153,16 @@ export async function runOperation<T>(
     describe: async (refs) => stillValid(await query.describe(refs)),
     search: async (text, cursor) => stillValid(await query.search(text, cursor)),
   }
+  const recipients: RecipientQuery = {
+    search: async (text, cursor) => stillValid(await people.search(text, cursor)),
+    confirm: async (subject) => stillValid(await people.confirm(subject)),
+  }
   let result: T
   try {
     await stillValid(null)
     const actor = await projectDelegatedActor(db, binding.bound, lookup)
     if (!actor) throw new ArtefactError('forbidden', noAccess)
-    result = await run({ actor, groups, operationId })
+    result = await run({ actor, groups, recipients, operationId })
   } catch (error) {
     await record(db, at, entry, operation, 'confirmed', outcomeOf(error))
     throw error

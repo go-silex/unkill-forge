@@ -22,17 +22,19 @@ const schemes = [
 export function AccountMenu({
   config,
   member,
+  unconfirmed,
   path,
   place,
 }: {
   config: Config
   member: Member
+  unconfirmed: boolean
   path: string
   place: 'tray' | 'drawer'
 }) {
   const t = messages(config)
   const id = `forge-account-menu-${place}`
-  const membership = `${t.roles[member.role]} · ${t.affiliations[member.affiliation]}`
+  const membership = unconfirmed ? null : `${t.roles[member.role]} · ${t.affiliations[member.affiliation]}`
   return (
     <div class="forge-account">
       <button type="button" class="forge-account__trigger" popovertarget={id}>
@@ -43,7 +45,7 @@ export function AccountMenu({
           <span class="forge-account__name" dir="auto">
             {member.name}
           </span>
-          <span class="forge-account__role">{membership}</span>
+          {membership && <span class="forge-account__role">{membership}</span>}
         </span>
         <svg class="forge-account__chevron" aria-hidden="true" width="16" height="16" viewBox="0 0 16 16">
           <path d="m5 6 3-3 3 3m-6 4 3 3 3-3" fill="none" stroke="currentColor" />
@@ -59,7 +61,7 @@ export function AccountMenu({
               {member.email}
             </span>
           )}
-          <span class="forge-account__role">{membership}</span>
+          {membership && <span class="forge-account__role">{membership}</span>}
         </div>
         {member.status === 'active' && (
           <>
@@ -70,7 +72,8 @@ export function AccountMenu({
             >
               {t.connect}
             </a>
-            {member.affiliation === 'internal' && (
+            {/* Delegated, anyone may withdraw a token they already hold. */}
+            {(member.affiliation === 'internal' || config.authority.mode === 'delegated') && (
               <a
                 class="forge-account-menu__item"
                 href="/tokens"

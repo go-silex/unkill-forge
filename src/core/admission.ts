@@ -1,6 +1,7 @@
 import { denyExternalAdmin } from './external-admin'
 import type { BrowserSession, Member } from './index'
 import { claimInvite } from './invite-admission'
+import type { LocalRuntime } from './local-authority'
 import { applyProviderAffiliation, type ProviderAffiliation } from './provider-affiliation'
 
 type Admission = ProviderAffiliation & {
@@ -23,6 +24,22 @@ type Admission = ProviderAffiliation & {
   sessionHash: string
   expiresAt: number
   now: number
+}
+
+// Delegated, sign-in only records who signed in (ADR-0002 §8): no bootstrap, invitation, automatic
+// admission or claimed affiliation gives or changes a local right, whatever the caller passes.
+function identityOnly(input: Admission): Admission {
+  return {
+    ...input,
+    adminEmails: [],
+    bootstrapAdmin: false,
+    workspaceAdmin: undefined,
+    affiliation: null,
+    directorySync: false,
+    autoJoin: false,
+    accessRequests: true,
+    inviteHash: null,
+  }
 }
 
 type Result = Member | 'refused' | 'claim-denied' | 'invalid-session'
@@ -55,7 +72,11 @@ function bootstrapAction({
   return adminEmails.includes(email.toLowerCase()) ? 'member.bootstrap' : null
 }
 
-export async function startIdentitySession(db: D1Database, input: Admission): Promise<Result> {
+export async function startIdentitySession(
+  { env: { DB: db }, config }: LocalRuntime,
+  admission: Admission,
+): Promise<Result> {
+  const input = config.authority.mode === 'delegated' ? identityOnly(admission) : admission
   const { provider, subject, name, email, emailVerified, now, affiliation, accessRequests } = input
   const { flowGeneration, flowCreatedAt, sid, sessionHash, workspaceAdmin } = input
   // Nominative routes are not an invitation admission path.
