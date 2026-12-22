@@ -6,13 +6,13 @@ import {
   type OAuthHelpers,
 } from '@cloudflare/workers-oauth-provider'
 import { AccessCard } from '../../access-card'
-import type { Runtime } from '../../config'
-import { type Grant, hashSecret, randomSecret, readSession } from '../../core'
+import type { Config, Runtime } from '../../config'
+import { type Grant, hashSecret, type Member, randomSecret, readSession } from '../../core'
 import { consumeConsent, putConsent } from '../../core/consent-storage'
 import { readForm } from '../../http'
 import { messages } from '../../i18n'
 import { manageAccessResponse, manageError, PendingAccess } from '../access'
-import { requireBrowserSession } from '../login'
+import { authenticateBrowser } from '../login'
 import { manageHeaders } from '../origin'
 import { Badge } from '../ui/page'
 import { isLocalClient, parseAuthorizationRequest } from './origins'
@@ -20,14 +20,19 @@ import { isLocalClient, parseAuthorizationRequest } from './origins'
 const consentTokenPattern = /^[A-Za-z0-9_-]{43}$/
 const authorizeUrlLimit = 16 * 1024
 
+// Consent only issues a credential that names its holder. Delegated, no local status decides it: every
+// use of the grant is an operation on the application's facts, which may refuse the person.
+const mayConsent = ({ authority }: Config, { status }: Member) =>
+  authority.mode === 'delegated' || status === 'active'
+
 export async function resumeConsent(
   request: Request,
   runtime: Runtime,
   token: string,
 ): Promise<string | null> {
   if (!consentTokenPattern.test(token)) return null
-  const session = await requireBrowserSession(request, runtime)
-  if (session instanceof Response || session.member.status !== 'active') return null
+  const session = await authenticateBrowser(request, runtime)
+  if (session instanceof Response || !mayConsent(runtime.config, session.member)) return null
   const stored = await consumeConsent(runtime.env.DB, await hashSecret(token), session.idHash, Date.now())
   if (!stored) return null
   const target = URL.parse(stored)
@@ -51,9 +56,9 @@ export async function authorize(
   }
   if (request.method === 'GET' && Buffer.byteLength(request.url, 'utf8') > authorizeUrlLimit)
     return manageError(runtime.config, 400, text.urlTooLong, { home: '/artefacts' })
-  const session = await requireBrowserSession(request, runtime)
+  const session = await authenticateBrowser(request, runtime)
   if (session instanceof Response) return session
-  if (session.member.status !== 'active')
+  if (!mayConsent(runtime.config, session.member))
     return manageAccessResponse(<PendingAccess config={runtime.config} member={session.member} />, 403)
   const {
     config,
@@ -104,7 +109,12 @@ export async function authorize(
                 {consent.redirectIsLoopback && <p>{text.loopback}</p>}
               </>,
             ],
-            [text.actingAs, `${session.member.name} (${common.roles[session.member.role]})`],
+            [
+              text.actingAs,
+              config.authority.mode === 'delegated'
+                ? session.member.name
+                : `${session.member.name} (${common.roles[session.member.role]})`,
+            ],
           ]}
           actions={
             <form
@@ -154,7 +164,7 @@ export async function authorize(
     const current = await readSession(DB, session.idHash, grantedAt)
     // Check after timestamping: a concurrent back-channel event either kills this session
     // before this query, or is new enough to kill the grant on code exchange.
-    if (current?.member.status !== 'active')
+    if (!current || !mayConsent(config, current.member))
       return manageError(config, 401, text.signInAgain, { home: '/login' })
     const props: Grant = {
       memberId: current.member.id,

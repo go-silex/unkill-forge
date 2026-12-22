@@ -3,9 +3,9 @@ import { ArtefactError } from './artefact-error'
 import { AuthorityUnavailable, type OperationContext } from './operation'
 import type { GroupQuery } from './provider-client'
 
-// The one use of an operation's single group query (ADR-0002 §3): a description or a search, never
-// both. An answer that cannot be used refuses the operation as a whole; no partial answer is shown.
-function usable<T extends { outcome: string }>(answer: T) {
+// The one use of an operation's single group or recipient query (ADR-0002 §3). An answer that cannot
+// be used refuses the operation as a whole; no partial answer is shown.
+export function usable<T extends { outcome: string }>(answer: T) {
   if (answer.outcome === 'unavailable') throw new AuthorityUnavailable()
   if (answer.outcome === 'refused') throw new ArtefactError('forbidden', 'This identity has no access')
   return answer as Exclude<T, { outcome: 'unavailable' | 'refused' }>

@@ -1,11 +1,13 @@
 import { groupAdminSql, manageGroupSql } from './group-access'
 import { type Affiliation, auditChange, hashSecret, type Role, randomSecret } from './index'
 import { activeInviteSql, allInviteGroupsManagedSql } from './invite-policy'
+import { type LocalRuntime, localAdministration } from './local-authority'
 import { adminCountLimit, adminPageSize, trimLookahead } from './pagination'
 
 export const inviteKey = /^[A-Za-z0-9_-]{43}$/
 
-export async function createInviteContext(db: D1Database, token: string, id: string, browser: string) {
+export async function createInviteContext(runtime: LocalRuntime, token: string, id: string, browser: string) {
+  const db = localAdministration(runtime)
   if (!inviteKey.test(token)) return false
   const [inviteHash, browserHash] = await Promise.all([hashSecret(token), hashSecret(browser)])
   const [, result] = await db.batch([
@@ -75,13 +77,14 @@ export async function countInvites(db: D1Database, actor: string) {
 }
 
 export async function createInvite(
-  db: D1Database,
+  runtime: LocalRuntime,
   actor: string,
   role: Role,
   affiliation: Affiliation,
   now: number,
   groupIds: readonly string[] = [],
 ): Promise<string | null> {
+  const db = localAdministration(runtime)
   if (role === 'admin' && affiliation !== 'internal') return null
   const storedRole = role === 'admin' ? 'admin' : affiliation === 'internal' ? 'publisher' : 'viewer'
   const targets = JSON.stringify(groupIds)
@@ -111,7 +114,8 @@ export type GroupInviteRow = {
   canRevoke: boolean
 }
 
-export async function createGroupInvite(db: D1Database, actor: string, group: GroupRef, now: number) {
+export async function createGroupInvite(runtime: LocalRuntime, actor: string, group: GroupRef, now: number) {
+  const db = localAdministration(runtime)
   return issueInvite(db, actor, now, (id, expiresAt) => [
     db
       .prepare(`INSERT INTO invites (token_hash, role, affiliation, created_by, created_at, expires_at, group_manager)
@@ -171,7 +175,14 @@ export async function listGroupInvites(
   return { invites: results.map((invite) => ({ ...invite, canRevoke: invite.canRevoke === 1 })), nextCursor }
 }
 
-export function revokeGroupInvite(db: D1Database, actor: string, group: GroupRef, id: string, now: number) {
+export async function revokeGroupInvite(
+  runtime: LocalRuntime,
+  actor: string,
+  group: GroupRef,
+  id: string,
+  now: number,
+) {
+  const db = localAdministration(runtime)
   return revoke(
     db,
     actor,
@@ -186,7 +197,13 @@ export function revokeGroupInvite(db: D1Database, actor: string, group: GroupRef
   )
 }
 
-export function revokeInvite(db: D1Database, actor: string, id: string, now: number): Promise<boolean> {
+export async function revokeInvite(
+  runtime: LocalRuntime,
+  actor: string,
+  id: string,
+  now: number,
+): Promise<boolean> {
+  const db = localAdministration(runtime)
   return revoke(
     db,
     actor,

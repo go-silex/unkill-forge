@@ -14,8 +14,9 @@ defines the boundary. Delegated mode still cannot start
 3. Projects the confirmed facts (`projectDelegatedActor`).
 4. Records one `authority.lookup` audit entry.
 
-Every document decision of the operation uses that one `Actor`; it can make at most one group query
-(`OperationContext.groups`). The context caches, replays and falls back to nothing. An unavailable
+Every document decision of the operation uses that one `Actor`; it can make at most one
+second query, of groups (`OperationContext.groups`) or of transfer recipients
+(`OperationContext.recipients`). The context caches, replays and falls back to nothing. An unavailable
 lookup is a temporary refusal: HTTP 503 with `Retry-After`, or MCP `unavailable` with
 `retryable: true`.
 
@@ -35,7 +36,7 @@ is never reported as a failure to repeat. The entry bypasses the MCP
 credential guard: a credential revoked after the operation's writes committed neither loses the
 entry nor turns the committed write into a refusal.
 
-After each answer of the application, the lookup and the group query alike, `runOperation` checks the
+After each answer of the application, the lookup and the second query alike, `runOperation` checks the
 credential again, on every page and tool: a session, personal token, grant or access token that expired
 or was revoked while Forge waited reads and writes nothing. Database guards then cover sessions,
 personal tokens and grants up to the commit. The expiry of an access token, or its own revocation, is
@@ -88,7 +89,20 @@ inactive group selects nothing, so a filter never tells which documents carry it
   delivery stay independent.
 - Delegated, the Manage document detail shows only controls backed by operations on its facts:
   tags, rename, deletion and, for a Manager, the access form and the share links below. It shows no
-  local grants, revision restore or owner transfer; owner transfer belongs to #311.
+  local grants or revision restore. The owner or a global administrator also gets a link to the
+  [ownership transfer](#ownership-transfer) page.
+
+## Contract version 2
+
+No surface above uses the [contextual contract](proposals/contextual-authority-v2/README.md) yet, and
+no deployment can start it. `runContextualOperation` in [`operation.ts`](../src/core/operation.ts) runs
+an operation under it with the lifecycle of `runOperation`: the same credential checks, one lookup and
+one audit entry. It sends version 2 only and treats an answer in version 1 as unavailable.
+
+- The callback receives every context the actor is attached to. `contextFacts` returns the facts of one
+  context, or nothing when the actor is not attached to it.
+- These facts are not an `Actor`, so the version 1 document rules cannot read them. Document rules by
+  context, directory queries and startup settings are still to come.
 
 ## Document settings and favourites
 
@@ -107,7 +121,7 @@ Each of these is one operation, from the MCP tool call or from the submitted Man
 - **Favourites** (`POST /artefacts`) belong to the actor's attribution reference. Saving checks
   readability with the facts in the same transaction; an unreadable document aborts it.
 - **Forms.** The form is read and validated before the lookup, so a malformed form, or one for an
-  action that delegated mode does not serve yet (such as transferring ownership), is refused with 400
+  action that delegated mode does not serve there (such as a standalone transfer), is refused with 400
   and makes no lookup. A form rendered for a document whose slug now names another one is refused as a conflict and changes neither. A form submitted after the
   application withdrew the access, on the same session, is refused by the new lookup. Delegated,
   every statement of a submitted form runs behind the session's credential guard, like MCP writes:
@@ -217,7 +231,7 @@ continuation. An image is part of that page's response, never a new operation:
 - **Lifetime:** one use, at most **60 seconds** after the decision, never renewed. At exactly 60
   seconds the continuation is refused. Several simultaneous requests get it at most once.
 - **Delivery** makes no lookup. It requires a same-origin image request (`Sec-Fetch-Site:
-  same-origin`, `Sec-Fetch-Dest: image`) and the same live, fresh session; another session, an
+same-origin`, `Sec-Fetch-Dest: image`) and the same live, fresh session; another session, an
   ended session, a non-image request or the address alone gets 404 without using it. A use that
   completes at or after the cutoff is refused, even when the request arrived before it. Once
   used, the artefact must still be live at that revision under the slug the address names: a
@@ -292,13 +306,54 @@ same single lookup: no second lookup, group query or local group.
   entry records `denied`. The guard writes no entry of its own; an allowed operation keeps the
   entries it already writes.
 
+## Ownership transfer
+
+[`delegated-transfer.ts`](../src/core/delegated-transfer.ts) alone transfers a document in delegated
+mode, from `/artefacts/:slug/owner` (go-silex/unkill-forge#311). The page is separate because the
+document page already uses its one second query to describe groups.
+
+- **Who.** The active internal owner or a current global administrator (`canTransferSql`, on the
+  operation's facts). Anyone else gets the answer of a missing page, before any recipient query.
+- **Search.** Each page is one operation with one recipient query
+  ([ADR-0002 §3.1](adr/0002-delegated-authorization-contract.md#31-query-3-recipients-of-an-ownership-transfer)).
+  It leaves the current owner out and stores no one.
+- **Transfer.** The submitted form is a new operation. The application confirms the chosen person
+  again, then one batch stores their attribution reference, changes the owner and writes the audit
+  entry, provided that the document, its slug, its expected owner and the actor's right still hold.
+- **Taking a document over** is a separate, explicit action of a global administrator, on the fresh
+  facts of that form alone.
+- **Refusals** change nothing. An ineligible person is refused without a reason. An unavailable or
+  mismatched confirmation answers 503. An owner or document that changed is a conflict.
+
+Limits: Forge does not show whether an owner is active and lists no inactive owners, because it cannot
+know. A global administrator transfers such a document from its own page. An owner's name is
+the opaque subject.
+
+## Local administration and own credentials
+
+The application owns people, roles, groups and robots. In delegated mode every core change of local
+members, roles, robots and their tokens, invitations, groups, their directory links and Directory Sync
+is refused by [`localAdministration`](../src/core/local-authority.ts), whoever calls it. Sign-in
+only records the identity: `startIdentitySession` ignores every bootstrap, invitation, automatic
+admission and claimed affiliation it receives.
+
+- **Trash** (`/admin/deleted`) stays, for a current global administrator: one operation per page or
+  form. With external sharing restricted, a restore that keeps a grant to an external application
+  group needs the capability whatever that group's current state, which Forge does not know.
+- **Own API tokens** (`/tokens`): listing and revoking make no lookup, so a person can withdraw a
+  credential while the application is unavailable or refuses them. A new token is an operation, for an
+  internal person; the response shows it once, because no stored notice carries a secret.
+- **Consent** (`/authorize`) makes no lookup and shows no local role. Every use of the connection
+  is an operation.
+- **A page without an operation**, such as `/tokens`, shows no role, affiliation or administration link.
+
 ## Inventory
 
 Every ordinary document and link operation is served through the operation context, including the
 external sharing rule (go-silex/unkill-forge#302), and so are revision-bound openings
-(go-silex/unkill-forge#310). Retirement of local administration remains (go-silex/unkill-forge#311).
-Until it lands, browser routes still on the local member go through `requireBrowserSession`, which
-answers 404 in delegated mode; MCP offers only operation tools.
+(go-silex/unkill-forge#310).
+Browser routes of local administration go through `requireBrowserSession`, which answers 404 in
+delegated mode; MCP offers only operation tools.
 
 | Surface                                                                                                                                                 | Operations                                                                            | Caller                                     | Lookup boundary                                                        | Decision owner                                                    | Delegated slice                                                                       |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- | ------------------------------------------ | ---------------------------------------------------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
@@ -318,10 +373,13 @@ answers 404 in delegated mode; MCP offers only operation tools.
 | Share links: MCP share-link tools; Manage `POST /artefacts/:slug` create, revoke, revoke all; share-link copy and visits                                | Create, list, reveal, revoke one or all, statistics                                   | Grant, token, service, session             | One per call, form, copy or page                                       | `share-management.ts`, `share-link-stats.ts`                      | **#355, served** (external sharing rule: #302)                                        |
 | Short links: MCP short-link tools; Manage `/links`                                                                                                      | Create, update, delete, list, statistics, visits                                      | Grant, token, service, session             | One per call or page                                                   | `short-links.ts`, `short-targets.ts`, `short-link-access.ts`      | **#356, served** (external opening policy: #302)                                      |
 | Redirects: MCP `set_redirects`; Manage `/admin/redirects`                                                                                               | Administrator redirects                                                               | Grant, token, session (never a service)    | One per call or page                                                   | `artefacts.ts`                                                    | **#356, served**                                                                      |
-| MCP `list_groups`, Manage `/groups`                                                                                                                     | Group discovery and management                                                        | Grant, token, service, session             | One per call or page; discovery through the group query                | `group-query.ts`; standalone `groups.ts`                          | **#354, served**: read-only discovery (local group administration: #311)              |
+| MCP `list_groups`, Manage `/groups`                                                                                                                     | Group discovery and management                                                        | Grant, token, service, session             | One per call or page; discovery through the group query                | `group-query.ts`; standalone `groups.ts`                          | **#354, served**: read-only discovery (no local group administration)                 |
 | Opening: reading room `GET /view/:slug`, private read-origin documents, framed resources, read handoff                                                  | Open a private artefact and its resources at one revision                             | Session (read cookie)                      | One per opening, bound to the revision                                 | `artefact-delivery.ts`, `read/`                                   | **#310, served**: up to 300 seconds at one revision, see [above](#protected-openings) |
-| Local administration: approvals, `/admin/members`, `/admin/bots`, `/admin/owners`, `/admin/deleted`, `/connect`, `/tokens`, MCP `whoami`                | Admission, roles, robots, tokens, transfers, recovery                                 | Session, grant, token                      | None: removed from delegated mode                                      | `admin.ts`, `admission.ts`, `member-change.ts`, `purge.ts`        | #311                                                                                  |
-| OAuth consent `/authorize`, token `/token`                                                                                                              | Grant a connection, refresh                                                           | Session, client                            | Credential lifecycle, no lookup                                        | `manage/oauth/`                                                   | Consent page: #311; refresh keeps credential checks only                              |
+| Ownership transfer `/artefacts/:slug/owner`                                                                                                             | Search recipients, transfer, take over                                                | Session                                    | One per page or form, with one recipient query                         | `delegated-transfer.ts`                                           | **#311, served**                                                                      |
+| Trash `/admin/deleted`                                                                                                                                  | List, restore, purge                                                                  | Session                                    | One per page or form                                                   | `artefacts.ts`, `purge.ts`                                        | **#311, served**                                                                      |
+| Own API tokens `/tokens`; connection help `/connect`                                                                                                    | List, create, revoke; show the address                                                | Session                                    | None to list or revoke; one to create or show help                     | `own-tokens.ts`                                                   | **#311, served**                                                                      |
+| Local administration: approvals, `/admin/members`, `/admin/bots`, `/admin/owners`, group changes, invitations, MCP `whoami`                             | Admission, roles, robots, groups, inactive owners                                     | Session, grant, token                      | None                                                                   | `local-authority.ts` refuses                                      | **#311, removed** from delegated mode                                                 |
+| OAuth consent `/authorize`, token `/token`                                                                                                              | Grant a connection, refresh                                                           | Session, client                            | Credential lifecycle, no lookup                                        | `manage/oauth/`                                                   | **#311, served**; refresh keeps credential checks only                                |
 | OAuth client registration `/register`, discovery `/.well-known/oauth-*`                                                                                 | Register a client, publish metadata                                                   | Anonymous client                           | No lookup; no document                                                 | `manage/oauth/`                                                   | Exempt                                                                                |
 | Sign-in `/login/…`, `/logout`, back-channel logout, Manage home `/`                                                                                     | Prove identity, route to the catalogue                                                | Identity source, session                   | No lookup                                                              | `manage/login/`, `manage/ui/index.tsx`                            | Retained without local admission                                                      |
 | Public and share-link delivery: read origin, `/s/…`, public gallery, public previews, short redirects                                                   | Anonymous delivery                                                                    | None                                       | No actor, no lookup                                                    | `artefact-delivery.ts`, `short-redirect.ts`                       | Exempt                                                                                |

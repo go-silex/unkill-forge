@@ -237,21 +237,25 @@ export async function page(
   // management decide with the local member, so they are not shown there; a notice binds only the
   // session, and that of a new share link also this page's own decision (`takeUiFlash`).
   const delegated = actor && isDelegated(actor) ? actor.delegated : null
-  const member: Member = delegated
-    ? {
-        ...session.member,
-        status: 'active',
-        affiliation: delegated.affiliation,
-        role: delegated.admin ? 'admin' : 'member',
-      }
-    : session.member
-  const [notice, pendingMembers, hasManagedGroups] = delegated
-    ? [await navigationFlash(c, session, flashArtefactId, undefined, actor), false, false]
-    : await Promise.all([
-        navigationFlash(c, session, flashArtefactId, flashGroupId),
-        pendingBadge(env.DB, member),
-        managedGroupsLink(env.DB, member),
-      ])
+  // A delegated page without an operation, such as one's own tokens, knows no rights and claims none.
+  const unconfirmed = !delegated && config.authority.mode === 'delegated'
+  const member: Member =
+    delegated || unconfirmed
+      ? {
+          ...session.member,
+          status: 'active',
+          affiliation: delegated?.affiliation ?? 'external',
+          role: delegated?.admin ? 'admin' : 'member',
+        }
+      : session.member
+  const [notice, pendingMembers, hasManagedGroups] =
+    delegated || unconfirmed
+      ? [await navigationFlash(c, session, flashArtefactId, undefined, actor), false, false]
+      : await Promise.all([
+          navigationFlash(c, session, flashArtefactId, flashGroupId),
+          pendingBadge(env.DB, member),
+          managedGroupsLink(env.DB, member),
+        ])
   const secret = notice?.secret
   return c.html(
     html`<!doctype html>${(
@@ -259,6 +263,7 @@ export async function page(
         config={config}
         title={title}
         member={member}
+        unconfirmed={unconfirmed}
         path={c.req.path}
         pendingMembers={pendingMembers}
         hasManagedGroups={hasManagedGroups}

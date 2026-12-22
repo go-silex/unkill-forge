@@ -43,7 +43,8 @@ export const artefactOwnerColumns = `owner.id AS ownerId, owner.name AS ownerNam
   (owner.status = 'active' AND owner.affiliation = 'internal') AS ownerActive`
 
 export type OwnerColumns = { ownerId: string; ownerName: string; ownerActive: number }
-export type ArtefactOwner = { id: string; name: string; active: boolean }
+// `active` is a local fact. Delegated, it is omitted: Forge knows no other person's status.
+export type ArtefactOwner = { id: string; name: string; active?: boolean }
 type ListedArtefact = OwnerColumns & {
   id: string
   slug: string
@@ -54,8 +55,11 @@ type ListedArtefact = OwnerColumns & {
   tagList: string | null
   rank: number
 }
-export function artefactOwner({ ownerId, ownerName, ownerActive }: OwnerColumns): ArtefactOwner {
-  return { id: ownerId, name: ownerName, active: !!ownerActive }
+export function artefactOwner(
+  { ownerId, ownerName, ownerActive }: OwnerColumns,
+  delegated = false,
+): ArtefactOwner {
+  return { id: ownerId, name: ownerName, ...(!delegated && { active: !!ownerActive }) }
 }
 const tagsColumn = `(SELECT group_concat(tag, ',' ORDER BY tag) FROM artefact_tags WHERE artefact_id = a.id) AS tagList`
 const detailHead = `a.id, a.slug, a.title, a.visibility, a.current_revision AS revision,
@@ -78,7 +82,7 @@ function detailQuery(facts?: string) {
           shareCount('?3'),
         )
       : 'NULL AS grantsJson, NULL AS grantSnapshot, '.concat(shareCount('?3 AND rank = 3'))
-  const transfer = facts === undefined ? '(?3 AND '.concat(canTransferSql('a', '?2'), ')') : '0'
+  const transfer = '(?3 AND '.concat(canTransferSql('a', '?2', facts), ')')
   return 'SELECT a.*, '.concat(
     grants,
     ' FROM (SELECT ',
@@ -197,7 +201,7 @@ export async function getArtefactDetails(
     createdBy: row.createdBy,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
-    owner: artefactOwner(row),
+    owner: artefactOwner(row, delegated),
     access,
     tags: unpackArtefactTags(row.tagList),
     files,
@@ -217,7 +221,7 @@ export async function getArtefactDetails(
     groups,
     grantSnapshot: delegated ? null : row.grantSnapshot,
     activeShareLinks: row.activeShareLinks,
-    canTransfer: delegated ? false : !!row.canTransfer,
+    canTransfer: !!row.canTransfer,
   }
 }
 

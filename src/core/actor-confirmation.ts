@@ -5,8 +5,11 @@ import { randomSecret } from './index'
 
 // What a provider answer means for one operation (ADR-0002 §2–§4). The provider client sends the
 // queries; this module alone decides what an answer establishes.
-export type ActorQuery = {
-  contract_version: '1'
+// An installation speaks exactly one contract version: the query fixes it, and an answer in any other
+// version establishes nothing.
+export type ContractVersion = '1' | '2'
+export type ActorQuery<V extends ContractVersion = '1'> = {
+  contract_version: V
   instance: string
   operation_id: string
   actor: DelegatedActor
@@ -19,6 +22,10 @@ export type Confirmation =
   | { outcome: 'confirmed'; facts: ActorFacts }
   | { outcome: 'refused'; reason: 'identity_mismatch' | 'inactive' | 'service_administration' }
   | Unavailable
+export type ContextualConfirmation =
+  | { outcome: 'confirmed'; facts: ContextualFacts }
+  | { outcome: 'refused'; reason: 'identity_mismatch' | 'inactive' | 'ceiling_violation' }
+  | Unavailable
 
 const reference = z.string().min(1)
 const human = z.strictObject({ kind: z.literal('human'), subject: reference })
@@ -28,7 +35,7 @@ const actor = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('service'), subject: reference }),
 ])
 const echo = z.looseObject({
-  contract_version: z.literal('1'),
+  contract_version: z.string(),
   instance: z.string(),
   operation_id: z.string(),
   actor,
@@ -43,30 +50,62 @@ const factsSchema = z.object({
 })
 type ActorFacts = z.output<typeof factsSchema>
 
+// Contract version 2 (docs/proposals/contextual-authority-v2 §5.1): each context the actor is attached
+// to, with its own powers. Being listed is the attachment; no power implies another.
+const maxContexts = 100
+const contextSchema = z.strictObject({
+  ref: z.string().regex(/^[\x21-\x7e]{1,128}$/),
+  kind: z.enum(['unit', 'aggregate']),
+  create: z.boolean(),
+  receive_internal: z.boolean(),
+  target_internal: z.boolean(),
+  open_identified: z.boolean(),
+  open_anonymous: z.boolean(),
+})
+export type ContextFacts = z.output<typeof contextSchema>
+// The binary version 1 fact has no version 2 meaning, so its presence invalidates the facts.
+const contextualFactsSchema = factsSchema.extend({
+  external_sharing: z.never().optional(),
+  contexts: z
+    .array(contextSchema)
+    .max(maxContexts)
+    .refine((contexts) => new Set(contexts.map(({ ref }) => ref)).size === contexts.length),
+})
+type ContextualFacts = z.output<typeof contextualFactsSchema>
+
 const unavailable: Unavailable = { outcome: 'unavailable' }
 const mismatch: Mismatch = { outcome: 'refused', reason: 'identity_mismatch' }
 
-export function actorQuery({ instance, actor }: BoundActor): ActorQuery {
-  return { contract_version: '1', instance, operation_id: `op-${randomSecret()}`, actor }
+export function actorQuery(bound: BoundActor): ActorQuery
+export function actorQuery<V extends ContractVersion>(bound: BoundActor, version: V): ActorQuery<V>
+export function actorQuery(
+  { instance, actor }: BoundActor,
+  version: ContractVersion = '1',
+): ActorQuery<ContractVersion> {
+  return { contract_version: version, instance, operation_id: `op-${randomSecret()}`, actor }
 }
 
 // Every answer, success or error, applies only when it echoes this exact operation and identity.
 // Only a correlated 403 `identity_mismatch` is definitive; anything else but a correlated 200 is
 // unavailable.
 function correlate(
-  query: ActorQuery,
+  query: ActorQuery<ContractVersion>,
   answer: ProviderAnswer,
 ): { body: z.output<typeof echo> } | Mismatch | Unavailable {
   if ('failure' in answer) return unavailable
   const body = echo.safeParse(answer.body)
   if (
     !body.success ||
+    body.data.contract_version !== query.contract_version ||
     body.data.instance !== query.instance ||
     body.data.operation_id !== query.operation_id ||
     !isDeepStrictEqual(body.data.actor, query.actor)
   )
     return unavailable
-  if (answer.status === 403 && body.data.error?.class === 'identity_mismatch') return mismatch
+  if (answer.status === 403 && body.data.error?.class === 'identity_mismatch') {
+    // Version 2: an error beside facts contradicts itself, so it settles nothing.
+    return query.contract_version === '2' && 'facts' in body.data ? unavailable : mismatch
+  }
   if (answer.status !== 200 || body.data.error) return unavailable
   return { body: body.data }
 }
@@ -81,6 +120,43 @@ export function confirmActor(query: ActorQuery, answer: ProviderAnswer): Confirm
     return { outcome: 'refused', reason: 'service_administration' }
   if (status === 'inactive') return { outcome: 'refused', reason: 'inactive' }
   return { outcome: 'confirmed', facts: facts.data }
+}
+
+// Version 2 facts: a complete set, or nothing. A context missing from a valid set is a detachment; an
+// invalid set proves nothing about any context.
+export function confirmContextualActor(
+  query: ActorQuery<'2'>,
+  answer: ProviderAnswer,
+): ContextualConfirmation {
+  const correlated = correlate(query, answer)
+  if ('outcome' in correlated) return correlated
+  const facts = contextualFactsSchema.safeParse(correlated.body.facts)
+  if (!facts.success) return unavailable
+  if (exceedsCeiling(query.actor.kind, facts.data)) return { outcome: 'refused', reason: 'ceiling_violation' }
+  if (facts.data.status === 'inactive') return { outcome: 'refused', reason: 'inactive' }
+  return { outcome: 'confirmed', facts: facts.data }
+}
+
+// An external actor and a service hold no administration and no power in any context, except that a
+// service may receive the internal collection.
+function exceedsCeiling(
+  kind: DelegatedActor['kind'],
+  { affiliation, administration, contexts }: ContextualFacts,
+): boolean {
+  const external = affiliation === 'external'
+  if (!external && kind !== 'service') return false
+  return (
+    administration.global ||
+    administration.scopes.length > 0 ||
+    contexts.some(
+      (context) =>
+        context.create ||
+        context.target_internal ||
+        context.open_identified ||
+        context.open_anonymous ||
+        (external && context.receive_internal),
+    )
+  )
 }
 
 // A group the actor may not discover carries only its reference and whether it is active; an
@@ -122,6 +198,49 @@ export function describedGroups(
   if (byRef.size !== body.data.groups.length || byRef.size !== refs.length) return unavailable
   const groups = refs.map((ref) => byRef.get(ref))
   return groups.every((group) => group !== undefined) ? { outcome: 'described', groups } : unavailable
+}
+
+// The third query (ADR-0002 §3): people who may receive a document's ownership. The application alone
+// decides that another person is an active internal human whom the actor may discover.
+const recipientPage = z.object({
+  recipients: z.array(z.strictObject({ subject: reference, label: z.string().min(1) })),
+  next_cursor: reference.nullable(),
+})
+const recipientVerdict = z.object({
+  recipient: z.strictObject({ subject: reference, eligible: z.boolean() }),
+})
+
+export type RecipientPage =
+  | { outcome: 'found'; recipients: z.output<typeof recipientPage>['recipients']; next: string | null }
+  | Mismatch
+  | Unavailable
+export type RecipientVerdict = { outcome: 'answered'; eligible: boolean } | Mismatch | Unavailable
+
+export function foundRecipients(query: ActorQuery, limit: number, answer: ProviderAnswer): RecipientPage {
+  const correlated = correlate(query, answer)
+  if ('outcome' in correlated) return correlated
+  const body = recipientPage.safeParse(correlated.body)
+  if (!body.success) return unavailable
+  const { recipients, next_cursor } = body.data
+  if (
+    recipients.length > limit ||
+    new Set(recipients.map(({ subject }) => subject)).size !== recipients.length
+  )
+    return unavailable
+  return { outcome: 'found', recipients, next: next_cursor }
+}
+
+// A verdict about any other person than the one asked about confirms nothing.
+export function confirmedRecipient(
+  query: ActorQuery,
+  subject: string,
+  answer: ProviderAnswer,
+): RecipientVerdict {
+  const correlated = correlate(query, answer)
+  if ('outcome' in correlated) return correlated
+  const body = recipientVerdict.safeParse(correlated.body)
+  if (!body.success || body.data.recipient.subject !== subject) return unavailable
+  return { outcome: 'answered', eligible: body.data.recipient.eligible }
 }
 
 // A search lists discoverable groups only: one hidden entry makes the page unavailable.

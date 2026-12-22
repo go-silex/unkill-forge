@@ -59,7 +59,7 @@ export function delegatedJourney(assets: Handle) {
     await grantReference(id, 'grp-90aa', 'editor')
     await grantReference(id, 'grp-hidden-1', 'editor')
     await grantReference(id, 'grp-hidden-2', 'reader')
-    application.answer = directory(
+    const answer = directory(
       { groups: ['grp-7c41'], administration: { global: administrator, scopes: [] } },
       {
         'grp-7c41': { label: 'Editorial team' },
@@ -71,6 +71,26 @@ export function delegatedJourney(assets: Handle) {
         'grp-hidden-2': { active: false },
       },
     )
+    // The people an actor may discover; the last one is no longer eligible when confirmed.
+    const people = {
+      'user-2001': 'Camille Moreau',
+      'user-2002': 'Équipe éditoriale — responsable des itinéraires littoraux et des relevés de terrain',
+      'user-2003': 'Sam Rivera',
+    }
+    application.answer = (call) => {
+      const { path, body } = call
+      if (!path.endsWith('/recipients')) return answer(call)
+      if (!body.search) {
+        const subject = String(body.confirm)
+        const eligible = subject in people && subject !== 'user-2003'
+        return { status: 200, body: { ...body, recipient: { subject, eligible } } }
+      }
+      const text = body.search.text.toLowerCase()
+      const recipients = Object.entries(people)
+        .filter(([, label]) => label.toLowerCase().includes(text))
+        .map(([subject, label]) => ({ subject, label }))
+      return { status: 200, body: { ...body, recipients, next_cursor: null } }
+    }
     cookie = (await signedIn('reader-one', 'user-1001')).cookie
     // The write guard reads the database's real clock; the fixture's own clock is fixed.
     await db.prepare('UPDATE sessions SET expires_at = 9e15').run()

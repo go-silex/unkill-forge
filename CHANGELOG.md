@@ -12,7 +12,7 @@
 - **Upgrade:** apply [D1 migration 0030](docs/self-hosting.md#upgrades-maintenance-and-backups) before activating the new Worker. It prepares document grants to application groups for delegated mode; existing grants, groups and access are unchanged.
 - **Upgrade:** apply [D1 migration 0031](docs/self-hosting.md#upgrades-maintenance-and-backups) before activating the new Worker. It prepares one-use cover addresses for delegated Manage pages, valid for at most 60 seconds; standalone and public covers are unchanged.
 - For delegated mode, which still cannot start, a private page opens at one revision: its resources finish at that revision for at most 5 minutes, even if access is withdrawn or a new revision is published meanwhile, and every navigation is decided again. Standalone reading, public addresses, share links and retention are unchanged.
-- Application developers preparing delegated mode can implement the two provider endpoints that [ADR-0002](docs/adr/0002-delegated-authorization-contract.md) now fixes: actor facts and group descriptions or search, over mutual TLS. Delegated mode still cannot start.
+- Application developers preparing delegated mode can implement the three provider endpoints that [ADR-0002](docs/adr/0002-delegated-authorization-contract.md) now fixes: actor facts, group descriptions or search, and the people who may receive a document's ownership, over mutual TLS. Delegated mode still cannot start.
 - HTML authors can follow a [guide with example decks](examples/decks/README.md) that keep comments on the right slide and passage when slides are inserted, reordered or removed, and see what a deck without stable keys loses.
 
 ## v2.27.0 — 2026-12-16

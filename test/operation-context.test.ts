@@ -215,7 +215,8 @@ describe('a Manage catalogue page is one operation', () => {
   it('serves no route that would decide with the local member', async () => {
     const session = await signedIn('alice', 'user-1')
     await artefact({ slug: 'team', internal: 'manager' })
-    for (const path of ['/tokens', '/admin/deleted']) expect((await visit(session, path)).status).toBe(404)
+    for (const path of ['/admin/members', '/admin/bots', '/admin/owners'])
+      expect((await visit(session, path)).status).toBe(404)
     // Document settings and favourites are operations (#353): a malformed form makes no lookup.
     const settings = await visit(session, '/artefacts/team', {
       method: 'POST',

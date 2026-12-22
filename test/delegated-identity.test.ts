@@ -3,7 +3,7 @@ import { getOAuthApi } from '@cloudflare/workers-oauth-provider'
 import { createLocalJWKSet, errors, exportJWK, generateKeyPair, type JWTPayload, SignJWT } from 'jose'
 import { describe, expect, it } from 'vitest'
 import { validateConfiguration } from '../src/config'
-import { createOwnToken, revokeOwnToken, useApiToken } from '../src/core/admin'
+import { useApiToken } from '../src/core/admin'
 import {
   type AuthenticatedCredential,
   auditAttribution,
@@ -12,6 +12,7 @@ import {
   verifyServiceToken,
 } from '../src/core/delegated-identity'
 import { type Grant, hashSecret } from '../src/core/index'
+import { createOwnToken, revokeOwnToken } from '../src/core/own-tokens'
 import { lookupActor } from '../src/core/provider-client'
 import { configuredEnv, manage, mcpCall, provider, runtime, setupStorage } from './http'
 import { authorize, tokens } from './oauth-flow'

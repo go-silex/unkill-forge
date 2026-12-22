@@ -32,6 +32,7 @@ import {
 import { auditGuarded, refusedChange } from './audit'
 import { ExternalSharingError, externalOpeningGuard, refusedOpening } from './external-sharing'
 import { auditChange, type Member } from './index'
+import { localAdministration } from './local-authority'
 import { trimLookahead } from './pagination'
 
 type AudienceChange = Audience & { visibility?: Visibility; grantSnapshot?: string }
@@ -165,20 +166,23 @@ export type InactiveOwnerArtefact = {
   owner: ArtefactOwner
 }
 
-const transferTargetSql = `SELECT a.id, a.owner_id AS ownerId, `.concat(
-  accessRankSql('a', '?2'),
-  ' AS rank, ',
-  canTransferSql('a', '?2'),
-  ' AS allowed FROM artefacts a WHERE a.slug = ?1 AND a.deleted_at IS NULL',
-)
+const transferTargetSql = (facts?: string) =>
+  `SELECT a.id, a.title, a.owner_id AS ownerId, `.concat(
+    accessRankSql('a', '?2', facts),
+    ' AS rank, ',
+    canTransferSql('a', '?2', facts),
+    ' AS allowed FROM artefacts a WHERE a.slug = ?1 AND a.deleted_at IS NULL',
+  )
 
-async function transferTarget(db: D1Database, member: Member, slug: string, expectedId?: string) {
+// The live document whose ownership the actor may transfer.
+export async function transferTarget(db: D1Database, actor: Actor, slug: string, expectedId?: string) {
   checkSlug(slug)
-  requireMember(member)
+  requireMember(actor)
+  const facts = actorFacts(actor)
   const row = await db
-    .prepare(transferTargetSql)
-    .bind(slug, member.id)
-    .first<{ id: string; ownerId: string; rank: number; allowed: number }>()
+    .prepare(transferTargetSql(facts === undefined ? undefined : '?3'))
+    .bind(slug, actor.id, ...(facts === undefined ? [] : [facts]))
+    .first<{ id: string; title: string; ownerId: string; rank: number; allowed: number }>()
   if (!row) throw new ArtefactError('not_found', 'Artefact not found')
   requireArtefactAccess(row.rank, 'manager')
   if (!row.allowed) throw new ArtefactError('forbidden', 'Only the owner or an admin can transfer ownership')
@@ -193,14 +197,17 @@ const transferSql = `UPDATE artefacts AS a SET owner_id = ?1, updated_at = MAX(?
   canTransferSql('a', '?6'),
 )
 
+// Standalone only, as the two lists below: delegated, only the application says who may own a document
+// (`delegated-transfer.ts`).
 export async function transferArtefact(
-  { env: { DB: db } }: Runtime,
+  runtime: Runtime,
   member: Member,
   slug: string,
   newOwnerId: string,
   expectedOwnerId: string,
   expectedId: string,
 ) {
+  const db = localAdministration(runtime)
   const { id, ownerId } = await transferTarget(db, member, slug, expectedId)
   if (ownerId !== expectedOwnerId) throw new ArtefactError('conflict', 'The artefact owner changed')
   if (newOwnerId === ownerId) throw new ArtefactError('invalid_input', 'Choose a different owner')
@@ -231,12 +238,13 @@ const eligibleOwnersSql = `SELECT m.id, m.name FROM members m
 )
 
 export async function listEligibleOwners(
-  { env: { DB: db } }: Runtime,
+  runtime: Runtime,
   member: Member,
   slug: string,
   expectedId?: string,
   query = '',
 ) {
+  const db = localAdministration(runtime)
   const { id } = await transferTarget(db, member, slug, expectedId)
   const { results: owners } = await db
     .prepare(eligibleOwnersSql)
@@ -254,7 +262,8 @@ const inactiveOwnersSql = `SELECT a.id, a.slug, a.title, a.updated_at AS updated
   ' ORDER BY a.slug LIMIT 51',
 )
 
-export async function listInactiveOwners({ env: { DB: db } }: Runtime, member: Member, cursor = '') {
+export async function listInactiveOwners(runtime: Runtime, member: Member, cursor = '') {
+  const db = localAdministration(runtime)
   requireMember(member, 'admin')
   const { results } = await db
     .prepare(inactiveOwnersSql)
