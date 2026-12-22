@@ -15,7 +15,8 @@ export const catalogueStyle = `
     border: 1px solid var(--forge-hairline); border-radius: var(--forge-radius);
     background: repeating-linear-gradient(130deg, var(--forge-surface) 0 6px, var(--forge-hairline) 6px 7px);
   }
-  :where(.forge-catalogue-cover img) { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover }
+  :where(.forge-catalogue-cover img) { display: block; position: relative; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: inherit }
+  :where(.forge-catalogue-cover img)::after { content: ""; position: absolute; inset: 0; background: inherit }
   .forge-catalogue-title, .forge-catalogue-action a { display: flex; align-items: center; min-height: var(--forge-control-height) }
   .forge-catalogue-title { min-width: 0; color: var(--forge-ink); font-size: var(--forge-text-base); font-weight: 600; letter-spacing: -.015em; text-decoration-color: color-mix(in srgb, currentColor 20%, transparent) }
   .forge-catalogue-title:where(:hover, :focus-visible) { text-decoration-color: currentColor }

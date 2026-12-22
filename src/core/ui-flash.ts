@@ -1,8 +1,10 @@
 import { CompactEncrypt, compactDecrypt } from 'jose'
 import type { Config, Runtime } from '../config'
+import { type Actor, isDelegated } from './actor-projection'
 import { accessRankSql } from './artefact-access'
 import { manageGroupSql } from './group-access'
 import type { BrowserSession } from './index'
+import { openShareUrl } from './share-management'
 
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
@@ -23,6 +25,29 @@ const takeFlashSql = `DELETE FROM ui_flashes
       )))))
   RETURNING message, secret_sealed AS sealed, role`
 
+// Delegated, a notice binds only the live session: no local status, role or affiliation decides it.
+// It never stores a secret, and its role is never taken in standalone, whose notices name a local role.
+// The notice of a new share link has the link's own ID and names the acting identity in its role. Only a
+// page of that identity whose own facts manage the link's document takes it, while the link is active.
+// The statement that checks all this, session included, also reads the sealed key: no later read could
+// miss a change.
+const linkRole = (identity: string) => `delegated-link:${identity}`
+const putDelegatedSql = `INSERT INTO ui_flashes (id, session_hash, path, role, message, expires_at)
+  SELECT ?3, ?1, ?4, ?6, ?5, ?2 + 120000 WHERE EXISTS (SELECT 1 FROM sessions s
+    JOIN members m ON m.id = s.member_id WHERE s.id_hash = ?1 AND s.expires_at > ?2
+    AND s.revoked_at IS NULL AND s.generation = m.generation)`
+const delegatedLinkRank = accessRankSql('a', '?6', '?7')
+const takeDelegatedSql = `DELETE FROM ui_flashes WHERE session_hash = ?1 AND expires_at > ?2 AND id = ?3
+  AND path = ?4 AND secret_sealed IS NULL AND (role = 'delegated' OR (role = ?5 AND EXISTS (
+    SELECT 1 FROM share_links l JOIN artefacts a ON a.id = l.artefact_id WHERE l.id = ?3
+      AND l.revoked_at IS NULL AND a.id = ?8 AND a.deleted_at IS NULL AND ${delegatedLinkRank} = 3)))
+  AND EXISTS (SELECT 1 FROM sessions s
+    JOIN members m ON m.id = s.member_id WHERE s.id_hash = ?1 AND s.expires_at > ?2
+    AND s.revoked_at IS NULL AND s.generation = m.generation)
+  RETURNING message, CASE WHEN role = ?5 THEN (SELECT json_object('id', l.id, 'artefactId', a.id,
+    'slug', a.slug, 'sealed', l.key_sealed)
+    FROM share_links l JOIN artefacts a ON a.id = l.artefact_id WHERE l.id = ?3) END AS link`
+
 function flashKey(config: Config) {
   let key = keys.get(config)
   if (!key) {
@@ -34,6 +59,9 @@ function flashKey(config: Config) {
   return key
 }
 
+// A share link that a delegated operation created, and the identity that may receive its URL.
+export type DelegatedLinkNotice = { id: string; identity: string }
+
 export async function putUiFlash(
   { config, env: { DB: db } }: Runtime,
   session: BrowserSession,
@@ -42,10 +70,20 @@ export async function putUiFlash(
   secret?: string,
   artefactId?: string,
   groupId?: string,
+  link?: DelegatedLinkNotice,
 ) {
-  const id = crypto.randomUUID()
+  const id = link?.id ?? crypto.randomUUID()
   const { affiliation } = session.member
   const now = Date.now()
+  if (config.authority.mode === 'delegated') {
+    if (secret !== undefined) throw new Error('A delegated notice carries no secret')
+    const stored = await db
+      .prepare(putDelegatedSql)
+      .bind(session.idHash, now, id, path, message, link ? linkRole(link.identity) : 'delegated')
+      .run()
+    if (stored.meta.changes !== 1) throw new Error('Flash session is no longer active')
+    return id
+  }
   // Keep the live stored role for old Workers, including unmodified legacy internal viewers.
   const role = await db
     .prepare(`SELECT m.role FROM sessions s JOIN members m ON m.id = s.member_id
@@ -91,7 +129,27 @@ export async function takeUiFlash(
   path: string,
   artefactId?: string,
   groupId?: string,
+  actor?: Actor,
 ) {
+  if (config.authority.mode === 'delegated') {
+    const delegated = actor && isDelegated(actor) ? actor : undefined
+    const notice = await db
+      .prepare(takeDelegatedSql)
+      .bind(
+        session.idHash,
+        Date.now(),
+        id,
+        path,
+        delegated ? linkRole(delegated.delegated.identity) : null,
+        delegated?.id ?? null,
+        delegated?.delegated.facts ?? null,
+        artefactId ?? null,
+      )
+      .first<{ message: string; link: string | null }>()
+    if (!notice) return null
+    const { message, link } = notice
+    return { message, secret: link === null ? undefined : await openShareUrl(config, JSON.parse(link)) }
+  }
   if (session.member.status !== 'active') return null
   const { role, affiliation } = session.member
   const scope = artefactId ?? null

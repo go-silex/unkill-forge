@@ -1,0 +1,172 @@
+import type { Runtime } from '../config'
+import { type Actor, projectDelegatedActor } from './actor-projection'
+import { ArtefactError, HiddenArtefactError } from './artefact-error'
+import { arrivalId } from './artefact-head'
+import { type AuthenticatedCredential, auditAttribution, bindIdentity } from './delegated-identity'
+import { type Member, randomSecret } from './index'
+import { McpCredentialRevoked, unguarded } from './mcp-authority'
+import { type GroupQuery, lookupOperation } from './provider-client'
+
+// The trusted caller of one protected operation, as Forge's authentication accepted it. Standalone
+// decides with the local member; delegated mode binds the credential and ignores the member's
+// status, role and affiliation. A service has no local member. `live` answers whether a bearer token
+// that no database guard covers is still unexpired and unrevoked.
+export type OperationCaller = {
+  credential: AuthenticatedCredential
+  member?: Member
+  live?: () => boolean | Promise<boolean>
+}
+// What every document decision of the operation sees. `groups` is the operation's single group
+// query and `operationId` the ID of its lookup, both available only after a delegated confirmation.
+export type OperationContext = { actor: Actor; groups: GroupQuery | null; operationId?: string }
+// `failed`: the operation ended after its decision for another reason, such as invalid input.
+type Outcome = 'allowed' | 'denied' | 'unavailable' | 'failed'
+// What the application said about the identity, whatever the facts then decide.
+type Confirmation = 'unbound' | 'confirmed' | 'refused' | 'unavailable'
+
+// A temporary refusal: HTTP answers 503 with Retry-After, MCP a retryable error. Nothing was written.
+export class AuthorityUnavailable extends Error {
+  constructor() {
+    super('Authority is temporarily unavailable')
+  }
+}
+
+export const lookupAuditAction = 'authority.lookup'
+
+const noAccess = 'This identity has no access'
+
+// The operation's outcome, distinct from the confirmation: confirmed facts can still be refused by
+// the document policy, which answers forbidden or, for an artefact without access, not found.
+function outcomeOf(error: unknown): Outcome {
+  if (error instanceof AuthorityUnavailable) return 'unavailable'
+  if (
+    error instanceof HiddenArtefactError ||
+    (error instanceof ArtefactError && (error.code === 'forbidden' || error.code === 'not_found'))
+  )
+    return 'denied'
+  return 'failed'
+}
+
+// One entry per lookup (ADR-0002 §7): identities, the operation and its outcome only. Never a
+// credential, grant or token ID, group, scope, label or other fact. It records what happened, so a
+// credential revoked after the operation's writes neither loses the entry nor turns a committed
+// write into a refusal.
+function record(
+  db: D1Database,
+  at: number,
+  entry: { operation_id: string; subject: object; kind?: string },
+  operation: string,
+  confirmation: Confirmation,
+  outcome: Outcome,
+) {
+  const detail = { ...entry, operation, confirmation, outcome, contract_version: '1' }
+  return unguarded(db)
+    .prepare(`INSERT INTO audit_log (id, at, member_id, action, artefact_id, detail_json)
+      VALUES (?1, ?2, NULL, ?3, NULL, ?4)`)
+    .bind(crypto.randomUUID(), at, lookupAuditAction, JSON.stringify(detail))
+    .run()
+}
+
+type DocumentRun<T> = (context: OperationContext, expectedId: string) => Promise<T>
+
+// Opens an operation that names its document by slug alone: reads the ID the slug names now and returns
+// the function that runs the operation with it. The core decides with that ID, next to the caller's
+// rights. Open as soon as the slug is known and the caller admitted, before waiting for anything else,
+// such as a request body: a document that takes the slug later is never the target.
+export async function openDocumentOperation(
+  runtime: Runtime,
+  operation: string,
+  caller: OperationCaller,
+  slug: string,
+) {
+  const expectedId = await arrivalId(runtime.env.DB, slug)
+  return <T>(run: DocumentRun<T>): Promise<T> =>
+    runOperation(runtime, operation, caller, (context) => run(context, expectedId))
+}
+
+// Opens and runs at once, for a request with nothing left to wait for.
+export async function runDocumentOperation<T>(
+  runtime: Runtime,
+  operation: string,
+  caller: OperationCaller,
+  slug: string,
+  run: DocumentRun<T>,
+): Promise<T> {
+  const start = await openDocumentOperation(runtime, operation, caller, slug)
+  return start(run)
+}
+
+// The lifetime of one protected operation: a Manage request or catalogue page, or one MCP tool call.
+// Delegated, it binds the credential, makes one fresh lookup through the configured channel,
+// projects the confirmed facts and records the outcome; no answer is cached, replayed or replaced
+// by local rights. Standalone keeps the local member and records nothing.
+export async function runOperation<T>(
+  runtime: Runtime,
+  operation: string,
+  caller: OperationCaller,
+  run: (context: OperationContext) => Promise<T>,
+): Promise<T> {
+  const { authority, authorityChannel } = runtime.config
+  const db = runtime.env.DB
+  if (authority.mode !== 'delegated') {
+    if (!caller.member) throw new Error('A standalone operation runs as its local member')
+    return run({ actor: caller.member, groups: null })
+  }
+  if (!authorityChannel) throw new Error('Delegated authority requires its channel')
+  const binding = await bindIdentity(db, authority, caller.credential)
+  if ('refused' in binding) {
+    const entry = { operation_id: `op-${randomSecret()}`, subject: { instance: authority.instance } }
+    await record(db, Date.now(), entry, operation, 'unbound', 'denied')
+    throw new ArtefactError('forbidden', noAccess)
+  }
+  const provider = { application: authority.application, channel: authorityChannel }
+  const { operationId, lookup } = await lookupOperation(provider, binding.bound)
+  const at = Date.now()
+  const entry = { operation_id: operationId, ...auditAttribution(binding.bound) }
+  if (lookup.outcome === 'unavailable') {
+    await record(db, at, entry, operation, 'unavailable', 'unavailable')
+    throw new AuthorityUnavailable()
+  }
+  if (lookup.outcome !== 'confirmed') {
+    // Only an identity mismatch refuses the identity; inactive or otherwise unusable facts were
+    // confirmed and deny the operation.
+    const mismatch = lookup.outcome === 'refused' && lookup.reason === 'identity_mismatch'
+    await record(db, at, entry, operation, mismatch ? 'refused' : 'confirmed', 'denied')
+    throw new ArtefactError('forbidden', noAccess)
+  }
+  // After each answer of the application, a credential ended while Forge waited is refused before
+  // anything is read, shown or written. Any statement of a guarded database checks what it guards.
+  const { live } = caller
+  const query = lookup.groups
+  const stillValid = async <A>(answer: A): Promise<A> => {
+    await db.prepare('SELECT 1').first()
+    if (live && !(await live())) throw new McpCredentialRevoked()
+    return answer
+  }
+  const groups: GroupQuery = {
+    describe: async (refs) => stillValid(await query.describe(refs)),
+    search: async (text, cursor) => stillValid(await query.search(text, cursor)),
+  }
+  let result: T
+  try {
+    await stillValid(null)
+    const actor = await projectDelegatedActor(db, binding.bound, lookup)
+    if (!actor) throw new ArtefactError('forbidden', noAccess)
+    result = await run({ actor, groups, operationId })
+  } catch (error) {
+    await record(db, at, entry, operation, 'confirmed', outcomeOf(error))
+    throw error
+  }
+  // The operation completed, and its writes, if any, are committed: a failed entry must not report it as
+  // a failure to repeat. Its loss is logged under the operation's ID, without identity or facts.
+  try {
+    await record(db, at, entry, operation, 'confirmed', 'allowed')
+  } catch (error) {
+    console.error(
+      'Forge lookup audit unavailable',
+      operationId,
+      error instanceof Error ? error.name : 'unknown',
+    )
+  }
+  return result
+}

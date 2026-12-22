@@ -1,12 +1,15 @@
 import { raw } from 'hono/html'
 import { z } from 'zod'
+import type { Runtime } from '../../config'
+import { isDelegated } from '../../core/actor-projection'
+import { ArtefactError } from '../../core/artefact-error'
 import { catalogueCounts, searchArtefacts } from '../../core/catalogue'
 import { catalogueFacets } from '../../core/catalogue-facets'
 import { hasReadableFavourites } from '../../core/favourites'
-import { galleryPreviewSlugs } from '../../core/gallery-previews'
-import type { BrowserSession, Member } from '../../core/index'
+import type { BrowserSession } from '../../core/index'
+import type { OperationContext } from '../../core/operation'
+import { pagePreviews } from '../../core/page-previews'
 import type { AdminTranslate } from '../../i18n'
-import { manageError } from '../access'
 import { CatalogueControls } from './catalogue-controls'
 import { catalogueLabels } from './catalogue-labels'
 import { CatalogueResults } from './catalogue-results'
@@ -17,34 +20,41 @@ import { Notice, page, pageLink, type UiContext } from './page'
 export const cataloguePath = '/artefacts'
 const access = z.enum(['private', 'internal', 'groups', 'shared', 'public'])
 const url = (params: URLSearchParams) => (params.size ? `${cataloguePath}?${params}` : cataloguePath)
-const noPreviews: ReadonlySet<string> = new Set()
 
-export async function cataloguePage(c: UiContext, session: BrowserSession, actor: Member, t: AdminTranslate) {
+// One catalogue page is one operation: its single actor decides every row, count, facet and the
+// continuation digest.
+export async function cataloguePage(
+  c: UiContext,
+  session: BrowserSession,
+  operation: OperationContext,
+  t: AdminTranslate,
+  runtime: Runtime,
+) {
+  const { actor } = operation
   const { config } = c.env
   const { searchParams } = new URL(c.req.url)
   const visibility = searchParams.get('visibility')
   const { data: selected, success } = access.safeParse(visibility)
-  if (visibility && !success) return manageError(config, 400, t('malformed'), { home: cataloguePath })
+  if (visibility && !success) throw new ArtefactError('invalid_input', 'Invalid catalogue access')
   const cursor = searchParams.get('cursor') ?? undefined
   const rawView = searchParams.get('view')
   const explicitView = isCatalogueView(rawView) ? rawView : undefined
   const view = catalogueView(c.req.raw, explicitView)
+  // Delegated, the facets' group description also says whether the selected group selects anything.
+  const selectedGroup = isDelegated(actor) ? searchParams.get('group') || undefined : undefined
+  const facetsRequest = catalogueFacets(runtime, operation, selectedGroup)
+  const hiddenGroup = selectedGroup !== undefined && !(await facetsRequest).selectable
   const [
     { artefacts, query: q, tag, facets, group, favourites, sort, continued, nextCursor, changed },
     counts,
     options,
   ] = await Promise.all([
-    searchArtefacts(c.env, actor, searchParams, selected, cursor),
-    catalogueCounts(c.env, actor),
-    catalogueFacets(c.env, actor),
+    searchArtefacts(runtime, actor, searchParams, selected, cursor, hiddenGroup),
+    catalogueCounts(runtime, actor),
+    facetsRequest,
   ])
-  const previews = artefacts.length
-    ? await galleryPreviewSlugs(
-        c.env,
-        artefacts.map(({ slug }) => slug),
-        actor,
-      )
-    : noPreviews
+  // Every cover of the page comes from this decision, never from one lookup per image.
+  const previews = await pagePreviews(runtime, session, operation, artefacts)
   const params = new URLSearchParams()
   if (sort === 'title' || searchParams.get('sort') === 'recent') params.set('sort', sort)
   const unfiltered = new URLSearchParams(params)
@@ -68,12 +78,12 @@ export async function cataloguePage(c: UiContext, session: BrowserSession, actor
   if (nextCursor) nextParams.set('cursor', nextCursor)
   const narrowed = !!(q || selected || tag || facets.length || group)
   const filtered = favourites || narrowed
-  const internal = actor.affiliation === 'internal'
+  const internal = (isDelegated(actor) ? actor.delegated : actor).affiliation === 'internal'
   let empty = ''
   if (!changed && !artefacts.length) {
     if (nextCursor) empty = t('noNewMatches')
     else if (continued) empty = t('noMoreResults')
-    else if (favourites && (!narrowed || !(await hasReadableFavourites(c.env, actor))))
+    else if (favourites && (!narrowed || !(await hasReadableFavourites(runtime, actor))))
       empty = catalogueLabels(config).noFavourites
     else if (filtered) empty = t('noResults')
     else empty = t(internal ? 'catalogueEmpty' : 'catalogueNothingShared')
@@ -128,5 +138,6 @@ export async function cataloguePage(c: UiContext, session: BrowserSession, actor
       )}
       <script>{raw(catalogueScrollScript)}</script>
     </>,
+    { actor },
   )
 }

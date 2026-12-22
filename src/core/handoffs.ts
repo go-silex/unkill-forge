@@ -26,7 +26,11 @@ function signedMessage(config: Config, payload: string) {
   return encoder.encode(`forge:read-session:${config.readOrigin}:${payload}`)
 }
 
+// The read origin decides private openings with the local member. Delegated mode serves them only
+// once they are bound to an operation and a revision (go-silex/unkill-forge#310); until then a
+// visitor there is anonymous, so public and share-link delivery stay unchanged.
 export async function readBoundSession(runtime: Runtime, cookie: string | null, now: number) {
+  if (runtime.config.authority.mode === 'delegated') return null
   if (!cookie || cookie.length > 101) return null
   const [id, expires, mac, extra] = cookie.split('.')
   if (extra !== undefined || !secret.test(id) || !/^\d{1,13}$/.test(expires) || !secret.test(mac)) return null

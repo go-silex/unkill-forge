@@ -233,7 +233,10 @@ async function callback(
 
   const path = returnPath(flow.returnPath, runtime.config.manageOrigin)
   const validatedAt = Date.now()
-  const accessRequests = provider.type !== 'oidc' || provider.accessRequests
+  // Delegated, the local row only records the identity: its status never admits or refuses a
+  // verified person, whose status is a fact of each operation (ADR-0002 §8). Removal stays a revocation.
+  const accessRequests =
+    runtime.config.authority.mode === 'delegated' || provider.type !== 'oidc' || provider.accessRequests
   if (previous) {
     const outcome = await revalidateSession(db, {
       idHash: previous.idHash,
@@ -361,7 +364,21 @@ export async function loginRoute(req: Request, runtime: Runtime): Promise<Respon
   }
 }
 
+// For surfaces that decide with the local member. Delegated mode has not moved them onto an
+// operation yet, so they are not served: no route there may fall back to local membership.
 export async function requireBrowserSession(
+  req: Request,
+  runtime: Runtime,
+  anonymousLocation?: string,
+): Promise<BrowserSession | Response> {
+  if (runtime.config.authority.mode === 'delegated')
+    return manageError(runtime.config, 404, messages(runtime.config).notFound, { home: '/artefacts' })
+  return authenticateBrowser(req, runtime, anonymousLocation)
+}
+
+// Authentication only: a live, fresh session from a configured provider. Authority comes from the
+// operation that uses it (`runOperation`).
+export async function authenticateBrowser(
   req: Request,
   runtime: Runtime,
   anonymousLocation?: string,

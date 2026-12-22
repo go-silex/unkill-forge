@@ -1,8 +1,9 @@
 import type { Runtime } from './config'
 import { galleryGeneratedCover, galleryPreviewFiles, openCover, previewPrefix } from './core/gallery-previews'
 import type { Member } from './core/index'
+import { pagePreviewParam, takePagePreview } from './core/page-previews'
 import { artefactPath } from './core/read-path'
-import { requireBrowserSession } from './manage/login'
+import { authenticateBrowser, requireBrowserSession } from './manage/login'
 import { readHeaders } from './read/headers'
 
 export async function galleryPreview(
@@ -37,6 +38,21 @@ export async function galleryPreview(
   }
 
   try {
+    // Delegated, a cover is only the one-use continuation of the page that decided it: no lookup,
+    // and nothing without that page's live, fresh session. An image request never starts a
+    // revalidation, so a refused session is only a 404 here.
+    if (scope === 'member' && runtime.config.authority.mode === 'delegated') {
+      const session = await authenticateBrowser(request, runtime)
+      const cover =
+        !(session instanceof Response) &&
+        (await takePagePreview(runtime, {
+          token: url.searchParams.get(pagePreviewParam),
+          sessionHash: session.idHash,
+          slug: target.slug,
+          head,
+        }))
+      return cover ? sendImage(cover.type, cover.size, cover.body) : notFound()
+    }
     let audience: 'public' | Member = 'public'
     if (scope === 'member') {
       const session = await requireBrowserSession(request, runtime)

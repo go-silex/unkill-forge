@@ -16,6 +16,7 @@ import { messages } from '../../i18n'
 import { manageError } from '../access'
 import { browser, nextPage } from './admin-browser'
 import { flash } from './flash'
+import { groupDirectory } from './group-directory'
 import { groupKindLabel, groupLabels, groupSourceLabel } from './group-labels'
 import { groupBindingAction, runGroupBindingAction } from './groups-binding-actions'
 import { GroupFiltersForm, groupFilterQuery, groupFilters } from './groups-filters'
@@ -57,6 +58,10 @@ function groupError(c: UiContext, status: 400 | 403 | 404) {
   return manageError(config, status, lead, { home: '/artefacts' })
 }
 
+// Delegated, `/groups` only searches the application's groups; local groups are not administered (#311).
+groupPages.get(groupsPath, (c, next) =>
+  c.env.config.authority.mode === 'delegated' ? groupDirectory(c) : next(),
+)
 groupPages.get(
   groupsPath,
   browser('member', async (c, session, actor, admin) => {

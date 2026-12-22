@@ -1,5 +1,6 @@
 import { base64url } from 'jose'
 import type { z } from 'zod'
+import { type Actor, actorFacts, isDelegated } from './actor-projection'
 import {
   type ArtefactAccess,
   accessRankSql,
@@ -9,7 +10,6 @@ import {
 } from './artefact-access'
 import { ArtefactError } from './artefact-error'
 import { isArtefactTag } from './artefact-tags'
-import type { Member } from './index'
 
 export type Visibility = 'private' | 'public'
 export type ArtefactFile = { path: string; size: number; type: string; sha256: string }
@@ -86,7 +86,10 @@ export function checkRevision(expected: number | undefined, current: number) {
 }
 
 // Expressions are fixed query aliases and parameter slots, never request input.
-export function liveAdminSql(memberId: string) {
+// With `facts`, the operation's facts replace the local row.
+export function liveAdminSql(memberId: string, facts?: string) {
+  if (facts !== undefined)
+    return `(${activeInternalSql(memberId, facts)} AND json_extract(${facts}, '$.admin'))`
   return `EXISTS (SELECT 1 FROM members artefact_admin WHERE artefact_admin.id = ${memberId}
     AND artefact_admin.status = 'active' AND artefact_admin.affiliation = 'internal' AND artefact_admin.role = 'admin')`
 }
@@ -95,14 +98,56 @@ export function canTransferSql(artefact: string, memberId: string) {
   return `((${artefact}.owner_id = ${memberId} AND ${activeInternalSql(memberId)}) OR ${liveAdminSql(memberId)})`
 }
 
-export function head(db: D1Database, slug: string, memberId: string) {
-  return db
-    .prepare(`SELECT id, title, current_revision AS revision, deleted_at AS deletedAt,
-      CASE WHEN a.deleted_at IS NULL THEN ${accessRankSql('a', '?2')} ELSE 0 END AS rank,
-      CASE WHEN a.deleted_at IS NOT NULL THEN ${canTransferSql('a', '?2')} ELSE 0 END AS canTransfer
-      FROM artefacts a WHERE slug = ?1`)
-    .bind(slug, memberId)
-    .first<ArtefactHead>()
+// The actor in a guarded statement: its rank and administration, read from the member at parameter `at`
+// and, delegated, its facts at the next one; its internal affiliation; and its statements that must run
+// first in the batch.
+export function guardedActor(actor: Actor, artefact: string, at: number) {
+  const facts = actorFacts(actor)
+  const member = `?${at}`
+  const parameter = facts === undefined ? undefined : `?${at + 1}`
+  return {
+    rank: accessRankSql(artefact, member, parameter),
+    admin: liveAdminSql(member, parameter),
+    internal: activeInternalSql(member, parameter),
+    values: facts === undefined ? [actor.id] : [actor.id, facts],
+    first: isDelegated(actor) ? [actor.delegated.ensure] : [],
+  }
+}
+
+const headColumns =
+  'SELECT id, title, current_revision AS revision, deleted_at AS deletedAt, CASE WHEN a.deleted_at IS NULL THEN '
+const standaloneHead = headColumns.concat(
+  accessRankSql('a', '?2'),
+  ' ELSE 0 END AS rank, CASE WHEN a.deleted_at IS NOT NULL THEN ',
+  canTransferSql('a', '?2'),
+  ' ELSE 0 END AS canTransfer FROM artefacts a WHERE slug = ?1',
+)
+// Delegated, the operation's facts decide the rank; deleted artefacts belong to local administration,
+// which delegated mode does not serve, so nobody may take one over.
+const delegatedHead = headColumns.concat(
+  accessRankSql('a', '?2', '?3'),
+  ' ELSE 0 END AS rank, 0 AS canTransfer FROM artefacts a WHERE slug = ?1',
+)
+
+// The head of a slug as the actor ranks it: standalone the local member, delegated the operation's facts.
+export function head(db: D1Database, slug: string, actor: Actor) {
+  const facts = actorFacts(actor)
+  return (
+    facts === undefined
+      ? db.prepare(standaloneHead).bind(slug, actor.id)
+      : db.prepare(delegatedHead).bind(slug, actor.id, facts)
+  ).first<ArtefactHead>()
+}
+
+export const noDocument = 'none'
+
+// The document a slug named when a slug-only request arrived, before its lookup: passed as the
+// expected ID, a document that took the slug meanwhile is refused as a conflict. A slug that named
+// nothing pins an ID no document has. Discloses nothing: only the later decision answers.
+export async function arrivalId(db: D1Database, slug: string): Promise<string> {
+  return (
+    (await db.prepare('SELECT id FROM artefacts WHERE slug = ?').bind(slug).first<string>('id')) ?? noDocument
+  )
 }
 
 export function checkArtefactId(artefact: { id: string }, expectedId?: string) {
@@ -112,14 +157,14 @@ export function checkArtefactId(artefact: { id: string }, expectedId?: string) {
 
 export async function liveHead(
   db: D1Database,
-  member: Member,
+  actor: Actor,
   slug: string,
   minimum: ArtefactAccess,
   expectedId?: string,
 ) {
-  requireMember(member)
+  requireMember(actor)
   checkSlug(slug)
-  const artefact = await head(db, slug, member.id)
+  const artefact = await head(db, slug, actor)
   if (!artefact || artefact.deletedAt !== null) throw new ArtefactError('not_found', 'Artefact not found')
   requireArtefactAccess(artefact.rank, minimum)
   checkArtefactId(artefact, expectedId)

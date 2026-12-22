@@ -3,7 +3,7 @@ import type { Config } from '../../config'
 import type { ArtefactGroupOption } from '../../core/artefact-group-options'
 import type { RevisionSummary } from '../../core/artefact-queries'
 import type { ArtefactDetails, EligibleOwner } from '../../core/artefacts'
-import { previewPrefix } from '../../core/gallery-previews'
+import type { OfferedAudience } from '../../core/delegated-audience'
 import { encodeFilePath } from '../../core/revision-entry'
 import { time } from '../../dates'
 import { type AdminTranslate, type DetailLabels, messages } from '../../i18n'
@@ -13,6 +13,7 @@ import { artefactLabels } from './artefact-labels'
 import { OwnerTransfer } from './artefact-owners'
 import { AccessSettings, ManagerSettings, ShareLinks, TagSettings } from './artefact-settings'
 import { CopyField } from './copy'
+import { DelegatedAccess } from './delegated-access'
 import { groupKindLabel } from './group-labels'
 import { Action, AudienceBadges, Badge, Table } from './page'
 
@@ -22,10 +23,14 @@ type DetailProps = {
   path: string
   t: AdminTranslate
   groupOptions: ArtefactGroupOption[]
+  // Delegated, only controls backed by operations on its facts show (#353, #354, #355).
+  delegated?: boolean
+  // The audience a delegated Manager may edit.
+  audience?: OfferedAudience
 }
 
 function EffectiveAudience(props: DetailProps) {
-  const { config, artefact } = props
+  const { config, artefact, delegated, audience } = props
   const { detail: labels } = messages(config)
   const copy = artefactLabels(config)
   const grants = (
@@ -47,20 +52,22 @@ function EffectiveAudience(props: DetailProps) {
         <dt>{copy.accessLevel}</dt>
         <dd>{copy.levels[artefact.access]}</dd>
       </dl>
-      {artefact.groups.length === 0 ? (
-        <p>{copy.noGroupGrants}</p>
-      ) : artefact.groups.length <= 3 ? (
-        <>
-          <p>{copy.groupGrants}</p>
-          {grants}
-        </>
-      ) : (
-        <details>
-          <summary>{labels.groupCount(artefact.groups.length)}</summary>
-          {grants}
-        </details>
-      )}
-      <AccessSettings {...props} />
+      {!delegated &&
+        (artefact.groups.length === 0 ? (
+          <p>{copy.noGroupGrants}</p>
+        ) : artefact.groups.length <= 3 ? (
+          <>
+            <p>{copy.groupGrants}</p>
+            {grants}
+          </>
+        ) : (
+          <details>
+            <summary>{labels.groupCount(artefact.groups.length)}</summary>
+            {grants}
+          </details>
+        ))}
+      {!delegated && <AccessSettings {...props} />}
+      {audience && <DelegatedAccess {...props} audience={audience} />}
     </section>
   )
 }
@@ -123,6 +130,7 @@ function RevisionHistory({
   config,
   t,
   path,
+  delegated,
 }: DetailProps & { revisions: RevisionSummary[] }) {
   const { detail: labels } = messages(config)
   return revisions.length > 0 ? (
@@ -137,7 +145,7 @@ function RevisionHistory({
               {time(config, entry.createdAt)} · {entry.author}
             </p>
           </div>
-          {artefact.access !== 'reader' && (
+          {!delegated && artefact.access !== 'reader' && (
             <Action
               action="restore-revision"
               label={t('restoreRevision')}
@@ -167,8 +175,11 @@ export function ArtefactDetail({
   query,
   customKeys,
   groupOptions,
+  delegated,
+  audience: grantable,
 }: DetailProps & {
-  preview: boolean
+  // The cover's address, as the page's decision issued it.
+  preview?: string
   revisions: RevisionSummary[]
   filesNext: Child
   revisionsNext: Child
@@ -221,7 +232,7 @@ export function ArtefactDetail({
           <a class="forge-detail__cover" href={roomPath(artefact.slug)} aria-label={labels.readAndComment}>
             <img
               class="forge-detail__preview"
-              src={`${previewPrefix}${artefact.slug}`}
+              src={preview}
               alt=""
               width="1600"
               height="900"
@@ -245,6 +256,7 @@ export function ArtefactDetail({
           <summary>{t('revisions')}</summary>
           <RevisionHistory
             {...settings}
+            delegated={delegated}
             revisions={revisions.filter(({ number }) => number < artefact.revision)}
           />
           {revisionsNext}
@@ -271,13 +283,15 @@ export function ArtefactDetail({
         )}
       </div>
       <div class="forge-detail__overview">
-        <EffectiveAudience {...settings} />
+        <EffectiveAudience {...settings} delegated={delegated} audience={grantable} />
         <section class="forge-panel-card">
           <h2>{labels.canonicalAddress}</h2>
           <p>{artefact.visibility === 'public' ? labels.canonicalPublic : labels.canonicalRestricted}</p>
           <CopyField value={artefact.url} labels={{ ...copy, copy: labels.copyAddress }} />
         </section>
-        <ShareLinks {...settings} customKeys={customKeys} />
+        {(!delegated || artefact.access === 'manager') && (
+          <ShareLinks {...settings} customKeys={customKeys} />
+        )}
       </div>
     </div>
   )

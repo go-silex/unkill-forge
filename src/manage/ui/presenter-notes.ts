@@ -1,6 +1,8 @@
 import { ArtefactError } from '../../core/artefact-error'
+import { sessionRuntime } from '../../core/mcp-authority'
+import { AuthorityUnavailable, runDocumentOperation } from '../../core/operation'
 import { getNotes } from '../../core/revision-notes'
-import { requireBrowserSession } from '../login'
+import { authenticateBrowser } from '../login'
 import { renderNotes } from './notes-markdown'
 import type { UiContext } from './page'
 
@@ -9,16 +11,19 @@ import type { UiContext } from './page'
 export async function presenterNotes(c: UiContext) {
   const site = c.req.header('Sec-Fetch-Site')
   if (site !== undefined && site !== 'same-origin') return c.json({ error: 'forbidden' }, 403)
-  const session = await requireBrowserSession(c.req.raw, c.env)
+  const session = await authenticateBrowser(c.req.raw, c.env)
   if (session instanceof Response) return session
   const value = c.req.query('revision') ?? ''
   if (!/^[1-9]\d{0,8}$/.test(value)) return c.json({ error: 'invalid_input' }, 400)
+  const slug = c.req.param('slug') ?? ''
+  const runtime = sessionRuntime(c.env, session)
   try {
-    const { revision, notes } = await getNotes(
-      c.env,
-      session.member,
-      c.req.param('slug') ?? '',
-      Number(value),
+    const { revision, notes } = await runDocumentOperation(
+      runtime,
+      'room.notes',
+      { credential: { type: 'session', session }, member: session.member },
+      slug,
+      ({ actor }, id) => getNotes(runtime, actor, slug, Number(value), id),
     )
     return c.json({
       revision,
@@ -30,6 +35,10 @@ export async function presenterNotes(c: UiContext) {
         : [],
     })
   } catch (error) {
+    if (error instanceof AuthorityUnavailable) {
+      c.header('Retry-After', '5')
+      return c.json({ error: 'unavailable' }, 503)
+    }
     if (
       !(error instanceof ArtefactError) ||
       !['not_found', 'forbidden', 'invalid_input'].includes(error.code)

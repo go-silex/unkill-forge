@@ -11,11 +11,14 @@ const delegated = {
   application: 'https://app.example',
   identitySource: 'team',
 }
+// A synthetic stand-in for the mTLS binding; nothing here reaches an application.
+const channel = { fetch: () => Promise.reject(new Error('No application in tests')) }
 const delegatedEnv = (overrides: Record<string, unknown> = {}, entry: object = source) =>
   configuredEnv({
     ADMIN_EMAILS: '',
     AUTH_PROVIDERS: JSON.stringify([entry]),
     AUTHORITY: JSON.stringify(delegated),
+    AUTHORITY_CHANNEL: channel,
     ...overrides,
   })
 const errorsOf = (overrides: Record<string, unknown> = {}, entry?: object) => {
@@ -48,6 +51,14 @@ describe('authority mode', () => {
     expect(errorsOf({ AUTHORITY: JSON.stringify(authority) })).not.toEqual([])
   })
 
+  it('requires the channel to the application in delegated mode only', () => {
+    expect(errorsOf({ AUTHORITY_CHANNEL: undefined })).toEqual([
+      'AUTHORITY_CHANNEL: delegated authority requires the mTLS binding to the application',
+    ])
+    const standalone = validateConfiguration(configuredEnv({ AUTHORITY_CHANNEL: channel }))
+    expect('config' in standalone && standalone.config.authorityChannel).toBe(undefined)
+  })
+
   it('validates a complete delegated configuration but refuses to start it', async () => {
     const result = validateConfiguration(delegatedEnv())
     if (!('config' in result)) throw new Error(`Expected a valid configuration: ${result.errors}`)
@@ -56,6 +67,7 @@ describe('authority mode', () => {
     expect(result.config.allowManualGroups).toBe(false)
     expect(result.config.providers[0]).toMatchObject({ accessRequests: false, autoJoin: false })
     expect(result.config.adminEmails).toEqual([])
+    expect(result.config.authorityChannel).toBe(channel)
 
     const log = vi.spyOn(console, 'error').mockImplementation(() => {})
     expect(instanceConfiguration(delegatedEnv())).toBeNull()

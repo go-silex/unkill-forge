@@ -1,8 +1,9 @@
 import { z } from 'zod'
 import type { Runtime } from '../../config'
-import type { Member } from '../../core'
 import { editNotes } from '../../core/artefacts'
+import type { OperationCaller } from '../../core/operation'
 import { getNotes } from '../../core/revision-notes'
+import { documentOperation } from './settings'
 import { tool } from './tool'
 
 export const notesInput = z
@@ -17,14 +18,16 @@ export const notesInput = z
     'Speaker notes as Markdown, or null to clear. Use stable slide keys or 1-based positions, never both.',
   )
 
-export function notesTools(runtime: Runtime, member: Member, ctx: ExecutionContext) {
+// Each call is one operation: its actor decides the read or the revision commit.
+export function notesTools(runtime: Runtime, caller: OperationCaller, ctx: ExecutionContext) {
   const slug = z.string().max(64)
+  const run = documentOperation(runtime, caller)
   return [
     tool(
       'get_notes',
       'Read speaker notes and their head revision. Only internal members who can read the artefact may see its notes.',
       z.strictObject({ slug }),
-      ({ slug }) => getNotes(runtime, member, slug),
+      ({ slug }) => run('get_notes', slug, ({ actor }, id) => getNotes(runtime, actor, slug, undefined, id)),
       true,
     ),
     tool(
@@ -36,7 +39,7 @@ export function notesTools(runtime: Runtime, member: Member, ctx: ExecutionConte
         expectedRevision: z.int().positive(),
         message: z.string().max(1_000).optional(),
       }),
-      (input) => editNotes(runtime, member, input, ctx),
+      (input) => run('edit_notes', input.slug, ({ actor }, id) => editNotes(runtime, actor, input, ctx, id)),
     ),
   ]
 }

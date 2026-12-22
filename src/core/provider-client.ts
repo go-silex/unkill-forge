@@ -27,7 +27,7 @@ export type Provider = { application: string; channel: Pick<Fetcher, 'fetch'> }
 
 // The group query of a confirmed operation: one search or one description, never both and never
 // twice. Its answer names groups; it never grants access.
-type GroupQuery = {
+export type GroupQuery = {
   describe(refs: readonly string[]): Promise<Description>
   search(text: string, cursor?: string): Promise<SearchPage>
 }
@@ -95,11 +95,21 @@ function groupQuery(provider: Provider, query: ActorQuery): GroupQuery {
 }
 
 // One actor lookup for one protected operation. Every call is a new operation with a new ID, so no
-// answer is ever reused; a group query is possible only once the actor is confirmed.
-export async function lookupActor(provider: Provider, bound: BoundActor): Promise<ActorLookup> {
+// answer is ever reused; a group query is possible only once the actor is confirmed. The ID is
+// returned for the operation's audit entry.
+export async function lookupOperation(
+  provider: Provider,
+  bound: BoundActor,
+): Promise<{ operationId: string; lookup: ActorLookup }> {
   const query = actorQuery(bound)
   const confirmation = confirmActor(query, await post(provider, actorFactsPath, query))
-  return confirmation.outcome === 'confirmed'
-    ? { ...confirmation, groups: groupQuery(provider, query) }
-    : confirmation
+  const lookup =
+    confirmation.outcome === 'confirmed'
+      ? { ...confirmation, groups: groupQuery(provider, query) }
+      : confirmation
+  return { operationId: query.operation_id, lookup }
+}
+
+export async function lookupActor(provider: Provider, bound: BoundActor): Promise<ActorLookup> {
+  return (await lookupOperation(provider, bound)).lookup
 }

@@ -36,6 +36,10 @@ const vars = settings
     THEME: z
       .custom<Fetcher>((value) => typeof (value as Fetcher | undefined)?.fetch === 'function')
       .optional(),
+    // The Workers mTLS certificate binding of the channel to the application (ADR-0002 §2, §9).
+    AUTHORITY_CHANNEL: z
+      .custom<Fetcher>((value) => typeof (value as Fetcher | undefined)?.fetch === 'function')
+      .optional(),
   })
   .superRefine(checkSettings)
 
@@ -59,6 +63,8 @@ export type Config = {
   scheme?: ForcedScheme
   brand: Brand
   theme?: Fetcher
+  // Present exactly in delegated mode: the only channel of actor lookups.
+  authorityChannel?: Pick<Fetcher, 'fetch'>
   manageNavigation: z.output<typeof settings>['MANAGE_NAVIGATION']
   publicGalleryLayout: z.output<typeof settings>['PUBLIC_GALLERY_LAYOUT']
   readOrigin: string
@@ -99,6 +105,8 @@ export function validateConfiguration(env: Env): { config: Config } | { errors: 
   const value = parsed.data
   const delegated = value.AUTHORITY.mode === 'delegated'
   const errors: string[] = []
+  if (delegated && !value.AUTHORITY_CHANNEL)
+    errors.push('AUTHORITY_CHANNEL: delegated authority requires the mTLS binding to the application')
   const providers: Provider[] = []
   const tokenOwners = new Map<string, string>()
   for (const provider of value.AUTH_PROVIDERS) {
@@ -149,6 +157,7 @@ export function validateConfiguration(env: Env): { config: Config } | { errors: 
       timeZone: value.TIMEZONE,
       brand: value.BRAND,
       theme: value.THEME,
+      ...(delegated && { authorityChannel: value.AUTHORITY_CHANNEL }),
       manageNavigation: value.MANAGE_NAVIGATION,
       publicGalleryLayout: value.PUBLIC_GALLERY_LAYOUT,
       readOrigin: value.READ_ORIGIN,

@@ -1,6 +1,7 @@
 import { ErrorCode, McpError, type Tool } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
 import { ArtefactError, CommentRateLimitError } from '../../core/artefact-error'
+import { AuthorityUnavailable } from '../../core/operation'
 
 export function result(value: Record<string, unknown>, isError = false) {
   return {
@@ -36,6 +37,9 @@ export function tool<S extends z.ZodObject>(
       } catch (error) {
         if (error instanceof ArtefactError) {
           return result({ error: error.code, message: error.message, ...error.extra }, true)
+        }
+        if (error instanceof AuthorityUnavailable) {
+          return result({ error: 'unavailable', message: error.message, retryable: true }, true)
         }
         if (error instanceof CommentRateLimitError) {
           return result({ error: error.code, message: error.message }, true)

@@ -1,13 +1,18 @@
 import type { z } from 'zod'
-import { requireMember } from '../../core/artefact-access'
+import type { Runtime } from '../../config'
+import type { Actor } from '../../core/actor-projection'
+import { type MemberRequirement, requireMember } from '../../core/artefact-access'
 import { ArtefactError } from '../../core/artefact-error'
 import { GroupGrantWriteError } from '../../core/artefact-grants'
 import { AccessConfirmationError } from '../../core/artefacts'
 import type { BrowserSession, Member } from '../../core/index'
+import { sessionRuntime } from '../../core/mcp-authority'
+import { AuthorityUnavailable, type OperationContext, runOperation } from '../../core/operation'
+import type { DelegatedLinkNotice } from '../../core/ui-flash'
 import { readForm } from '../../http'
-import { type AdminMessage, type AdminTranslate, adminMessages } from '../../i18n'
+import { type AdminMessage, type AdminTranslate, adminMessages, messages } from '../../i18n'
 import { manageError } from '../access'
-import { requireBrowserSession } from '../login'
+import { authenticateBrowser, requireBrowserSession } from '../login'
 import { artefactLabels } from './artefact-labels'
 import { flash } from './flash'
 import { pageLink, type UiContext } from './page'
@@ -18,19 +23,51 @@ type BrowserHandler = (
   actor: Member,
   t: AdminTranslate,
 ) => Promise<Response>
+type OperationHandler = (
+  c: UiContext,
+  session: BrowserSession,
+  operation: OperationContext,
+  t: AdminTranslate,
+  runtime: Runtime,
+) => Promise<Response>
+// Runs the request's one protected operation; its refusal answers the request. `runtime` is the one
+// its reads and writes must use.
+export type OperationRunner = <T>(
+  operation: string,
+  decide: (context: OperationContext, runtime: Runtime) => Promise<T>,
+  minimum?: MemberRequirement,
+) => Promise<T>
 // `recorded`: the action committed. Returned results default to true; refusals and repeatable steps pass false.
-type ActionResult = ({ message: AdminMessage } | { notice: string }) & {
+// `actor`: the operation's actor, so a page rendered for the result shows its facts.
+export type ActionResult = ({ message: AdminMessage } | { notice: string }) & {
   path?: string
   secret?: string
+  link?: DelegatedLinkNotice
   artefactId?: string
   recorded?: boolean
+  actor?: Actor
 }
 
-function browserRoute(
-  minimum: 'member' | 'internal' | 'admin',
-  handler: BrowserHandler,
-  hideForbidden: boolean,
-) {
+function refusal(c: UiContext, t: AdminTranslate, error: unknown, hideForbidden: boolean) {
+  const { config } = c.env
+  if (error instanceof AuthorityUnavailable) {
+    const response = manageError(config, 503, messages(config).unavailable, { retry: true })
+    response.headers.set('Retry-After', '5')
+    return response
+  }
+  if (!(error instanceof ArtefactError)) throw error
+  const status =
+    error.code === 'not_found' || (hideForbidden && error.code === 'forbidden')
+      ? 404
+      : error.code === 'forbidden'
+        ? 403
+        : error.code === 'conflict'
+          ? 409
+          : 400
+  return manageError(config, status, t(status === 404 ? 'not_found' : error.code), { home: '/artefacts' })
+}
+
+function browserRoute(minimum: MemberRequirement, handler: BrowserHandler, hideForbidden: boolean) {
   return async (c: UiContext) => {
     const t = adminMessages(c.env.config.locale)
     const session = await requireBrowserSession(c.req.raw, c.env)
@@ -41,20 +78,61 @@ function browserRoute(
       requireMember(session.member, minimum)
       return await handler(c, session, session.member, t)
     } catch (error) {
-      if (!(error instanceof ArtefactError)) throw error
-      const status =
-        error.code === 'not_found' || (hideForbidden && error.code === 'forbidden')
-          ? 404
-          : error.code === 'forbidden'
-            ? 403
-            : error.code === 'conflict'
-              ? 409
-              : 400
-      return manageError(c.env.config, status, t(status === 404 ? 'not_found' : error.code), {
-        home: '/artefacts',
-      })
+      return refusal(c, t, error, hideForbidden)
     }
   }
+}
+
+// One request is one protected operation (ADR-0002 §5): its actor decides every row of the page or
+// the whole action. Delegated, the session only authenticates; its member's status, role and
+// affiliation decide nothing. The handler validates the request before `run`, so a malformed one
+// makes no lookup, and calls `run` at most once.
+export function sessionOperation(
+  handler: (
+    c: UiContext,
+    session: BrowserSession,
+    t: AdminTranslate,
+    run: OperationRunner,
+  ) => Promise<Response>,
+  hideForbidden = false,
+) {
+  return async (c: UiContext) => {
+    const t = adminMessages(c.env.config.locale)
+    const session = await authenticateBrowser(c.req.raw, c.env)
+    if (session instanceof Response) return session
+    // Pending members land on the Manage home, which explains that approval is required.
+    if (
+      c.env.config.authority.mode !== 'delegated' &&
+      session.member.status === 'pending' &&
+      c.req.method === 'GET'
+    )
+      return c.redirect('/', 303)
+    const caller = { credential: { type: 'session' as const, session }, member: session.member }
+    const runtime = sessionRuntime(c.env, session)
+    const run: OperationRunner = (operation, decide, minimum = 'member') =>
+      runOperation(runtime, operation, caller, (context) => {
+        requireMember(context.actor, minimum)
+        return decide(context, runtime)
+      })
+    try {
+      return await handler(c, session, t, run)
+    } catch (error) {
+      return refusal(c, t, error, hideForbidden)
+    }
+  }
+}
+
+export function operationBrowser(
+  operation: string,
+  minimum: MemberRequirement,
+  handler: OperationHandler,
+  hideForbidden = false,
+) {
+  return sessionOperation(
+    (c, session, t, run) =>
+      run(operation, (context, runtime) => handler(c, session, context, t, runtime), minimum),
+    hideForbidden,
+  )
 }
 
 export function browser(minimum: 'member' | 'internal' | 'admin', handler: BrowserHandler) {
@@ -74,15 +152,45 @@ export async function runAction<S extends z.ZodType>(
   run: (input: z.output<S>) => Promise<ActionResult>,
   detail = false,
 ) {
-  const form = await readForm(c.req.raw)
-  if (!form) return manageError(c.env.config, 400, t('malformed'), { home: '/artefacts' })
-  const parsed = schema.safeParse(Object.fromEntries(form))
-  if (!parsed.success) return manageError(c.env.config, 400, t('malformed'), { home: '/artefacts' })
+  const input = await readAction(c, t, schema)
+  if (input instanceof Response) return input
+  return settleAction(c, session, path, () => run(input), detail)
+}
+
+// The submitted form, or the 400 page of a malformed one.
+export async function readAction<S extends z.ZodType>(
+  c: UiContext,
+  t: AdminTranslate,
+  schema: S,
+  repeatedField?: string,
+  limit?: number,
+): Promise<z.output<S> | Response> {
+  const form = await readForm(c.req.raw, repeatedField, limit)
+  const fields: Record<string, unknown> | null = form && Object.fromEntries(form)
+  // Every value of the repeated field, only when the form names it.
+  if (form && fields && repeatedField && form.has(repeatedField))
+    fields[repeatedField] = form.getAll(repeatedField)
+  const parsed = fields && schema.safeParse(fields)
+  if (!parsed?.success) return manageError(c.env.config, 400, t('malformed'), { home: '/artefacts' })
+  return parsed.data
+}
+
+// Reports a completed action, or a refused one that the page explains, as a notice on `path`.
+// Forbidden and unavailable refusals propagate to the route's error page.
+export async function settleAction(
+  c: UiContext,
+  session: BrowserSession,
+  path: string,
+  action: () => Promise<ActionResult>,
+  detail = false,
+) {
+  const t = adminMessages(c.env.config.locale)
   let result: ActionResult
   try {
-    result = await run(parsed.data)
+    result = await action()
   } catch (error) {
-    if (error instanceof AccessConfirmationError) {
+    // Delegated, the number of links is for Managers, which the next page decides: the notice omits it.
+    if (error instanceof AccessConfirmationError && c.env.config.authority.mode !== 'delegated') {
       const notice = artefactLabels(c.env.config).revokeCountChanged(error.activeLinks)
       return flash(c, session, path, notice)
     }
@@ -95,9 +203,9 @@ export async function runAction<S extends z.ZodType>(
       throw error
     result = { message: error.code, recorded: false }
   }
-  const { secret, artefactId, recorded = true } = result
+  const { secret, link, artefactId, recorded = true, actor } = result
   const notice = 'notice' in result ? result.notice : t(result.message)
-  return flash(c, session, result.path ?? path, notice, { secret, artefactId, recorded })
+  return flash(c, session, result.path ?? path, notice, { secret, link, artefactId, recorded, actor })
 }
 
 export function nextPage(

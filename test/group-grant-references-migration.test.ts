@@ -10,6 +10,7 @@ import { configuredEnv } from './http'
 
 const { DB: db, TEST_MIGRATIONS } = env as typeof env & { DB: D1Database; TEST_MIGRATIONS: D1Migration[] }
 const before = TEST_MIGRATIONS.filter(({ name }) => name < '0030_group_grant_references.sql')
+const through = TEST_MIGRATIONS.filter(({ name }) => name <= '0030_group_grant_references.sql')
 
 const reads = [
   'SELECT * FROM members ORDER BY id',
@@ -101,7 +102,7 @@ async function cataloguePlans() {
         .first<Member>()
       if (!member) throw new Error('Expected member')
       await catalogueCounts(core, member)
-      await catalogueFacets(core, member)
+      await catalogueFacets(core, { actor: member, groups: null })
       for (const query of ['', 'group=team', 'tag=client-a', 'q=doc', 'group=team&tag=type-b'])
         await searchArtefacts(core, member, new URLSearchParams(query))
       for (const access of ['groups', 'internal', 'private'] as const)
@@ -141,7 +142,7 @@ it.each([
     const plans = await cataloguePlans()
     expect(plans.some((plan) => plan.some((step) => step.includes('artefact_grants')))).toBe(true)
 
-    await applyD1Migrations(db, TEST_MIGRATIONS)
+    await applyD1Migrations(db, through)
     expect(await snapshot()).toEqual(rows)
     expect(await otherSchema()).toEqual(objects)
     await integrity()

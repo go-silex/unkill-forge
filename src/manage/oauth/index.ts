@@ -1,9 +1,12 @@
-import { OAuthError, type OAuthHelpers, OAuthProvider } from '@cloudflare/workers-oauth-provider'
-import { z } from 'zod'
+import {
+  ExternalTokenError,
+  OAuthError,
+  type OAuthHelpers,
+  OAuthProvider,
+} from '@cloudflare/workers-oauth-provider'
 import type { Config, Env, Runtime } from '../../config'
-import { activeMember, type Member } from '../../core'
+import type { Member } from '../../core'
 import { useApiToken } from '../../core/admin'
-import { McpCredentialRevoked, mcpDatabase } from '../../core/mcp-authority'
 import {
   grantMember,
   recordAuthorizationCodeReplay,
@@ -12,27 +15,14 @@ import {
 } from '../../core/oauth-grants'
 import { readBoundedBody } from '../../http'
 import { messages } from '../../i18n'
+import { verifyServiceAccess } from '../login/providers'
 import { handleMcp } from '../mcp'
 import { omitClientAssertionMetadata, refuseClientAssertion, tokenCorsHeaders } from './client-auth'
 import { authorize } from './consent'
 import { recordRevokedGrants, UnrecordedRevocation } from './grant-revocations'
+import { grant, mcpCaller } from './mcp-caller'
 import { tokenRequestProblem } from './origins'
 
-const grant = z.object({
-  memberId: z.uuid(),
-  provider: z.string(),
-  subject: z.string(),
-  sid: z.string().nullable(),
-  grantedAt: z.number(),
-  generation: z.number().int().nonnegative(),
-  grantId: z.string().optional(),
-})
-const apiToken = z.object({
-  memberId: z.uuid(),
-  generation: z.int().nonnegative(),
-  tokenId: z.string(),
-  viaToken: z.literal(true),
-})
 type Redemption = { grantId?: string; retryableGrantWriteFailed: boolean }
 type OAuthEnv = Env & Pick<Runtime, 'onRevisionCommitted'> & { redemption?: Redemption }
 const providers = new WeakMap<Config, OAuthProvider<OAuthEnv>>()
@@ -46,6 +36,11 @@ export async function oauthFetch(
   let provider = providers.get(config)
   if (!provider) {
     const resource = `${config.manageOrigin}/mcp`
+    const { authority } = config
+    const delegated = authority.mode === 'delegated'
+    // Delegated, the identity source also authenticates the application's services.
+    const source = delegated && config.providers.find(({ id }) => id === authority.identitySource)
+    const identitySource = source && source.type === 'oidc' ? source : null
     provider = new OAuthProvider<OAuthEnv>({
       apiRoute: '/mcp',
       authorizeEndpoint: '/authorize',
@@ -76,7 +71,7 @@ export async function oauthFetch(
         let member: Member | null
         let redeemed = true
         try {
-          member = await grantMember(bindings.DB, parsed.data, grantId)
+          member = await grantMember(bindings.DB, parsed.data, grantId, delegated)
           if (member && grantType === 'authorization_code') {
             redeemed = await redeemAuthorizationCode(bindings.DB, grantId, Date.now())
             if (redeemed && bindings.redemption) bindings.redemption.grantId = grantId
@@ -93,29 +88,23 @@ export async function oauthFetch(
         if (!parsed.data.grantId) return { newProps: { ...parsed.data, grantId } }
       },
       async resolveExternalToken({ token, env: bindings }) {
-        const credential = await useApiToken(bindings.DB, token, Date.now())
-        return credential ? { props: { ...credential, viaToken: true }, audience: resource } : null
+        const credential = await useApiToken(bindings.DB, token, Date.now(), delegated)
+        if (credential) return { props: { ...credential, viaToken: true }, audience: resource }
+        if (!identitySource) return null
+        const verified = await verifyServiceAccess(identitySource, token, resource).catch(() => {
+          throw new ExternalTokenError('temporarily_unavailable', {
+            description: 'Authorization unavailable',
+            statusCode: 503,
+            headers: { 'Retry-After': '5' },
+          })
+        })
+        return verified && { props: { service: verified.subject }, audience: resource }
       },
       apiHandler: {
         async fetch(req, bindings, auth) {
-          const external = apiToken.safeParse(auth.props)
-          const oauth = grant.safeParse(auth.props)
-          const credential = external.success
-            ? external.data
-            : oauth.data?.grantId
-              ? { ...oauth.data, grantId: oauth.data.grantId }
-              : null
-          const db = credential && mcpDatabase(bindings.DB, credential)
-          const member =
-            db && credential
-              ? 'tokenId' in credential
-                ? await activeMember(db, credential.memberId).catch((error: unknown) => {
-                    if (error instanceof McpCredentialRevoked) return null
-                    throw error
-                  })
-                : await oauthMember(bindings, credential, credential.grantId)
-              : null
-          if (!db || !member || !credential) {
+          const bearer = req.headers.get('Authorization')?.replace(/^Bearer\s+/i, '') ?? ''
+          const caller = await mcpCaller(bindings, auth.props, delegated, bearer)
+          if (!caller) {
             const metadata = `${config.manageOrigin}/.well-known/oauth-protected-resource/mcp`
             return new Response(null, {
               status: 401,
@@ -128,8 +117,12 @@ export async function oauthFetch(
             return new Response(null, { status: 405, headers: { Allow: 'POST, DELETE' } })
           return handleMcp(
             req,
-            { config, env: { ...bindings, DB: db }, onRevisionCommitted: bindings.onRevisionCommitted },
-            { ...member, generation: credential.generation },
+            {
+              config,
+              env: { ...bindings, DB: caller.db },
+              onRevisionCommitted: bindings.onRevisionCommitted,
+            },
+            caller.operation,
             auth,
           )
         },
@@ -155,13 +148,6 @@ export async function oauthFetch(
   if (request.method === 'GET' && pathname === '/.well-known/oauth-authorization-server')
     return omitClientAssertionMetadata(await provider.fetch(request, bindings, ctx))
   return provider.fetch(request, bindings, ctx)
-}
-
-async function oauthMember(bindings: Env, claims: z.infer<typeof grant>, grantId: string) {
-  // OAuth Provider 1.4.0 refresh uses this same grant key. A token record alone is not enough.
-  const key = `grant:${claims.memberId}:${grantId}`
-  if ((await bindings.OAUTH_KV.get(key)) === null) return null
-  return grantMember(bindings.DB, claims, grantId)
 }
 
 const tokenBodyLimit = 16 * 1024

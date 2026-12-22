@@ -1,32 +1,68 @@
 import type { Config } from '../config'
-import { accessRankSql, activeInternalSql } from './artefact-access'
+import type { Actor } from './actor-projection'
 import { ArtefactError } from './artefact-error'
+import { guardedActor } from './artefact-head'
 import type { Member } from './index'
+
+// The operation's actor in a short-link statement, ranked on the artefact alias `a`.
+type ShortLinkActor = { internal: string; rank: string }
 
 // A revoked link or soft-deleted artefact is still managed by the same audience.
 // Once purge clears the reference, the expired code can be repaired by any internal member.
-export function accessibleShortLinkSql(memberId: string): string {
+export function accessibleShortLinkSql({ internal, rank }: ShortLinkActor): string {
   return [
-    activeInternalSql(memberId),
+    internal,
     'AND (l.share_link_id IS NULL OR EXISTS (SELECT 1 FROM share_links s',
     'JOIN artefacts a ON a.id = s.artefact_id WHERE s.id = l.share_link_id AND',
-    accessRankSql('a', memberId),
+    rank,
     '>= 3))',
   ].join(' ')
 }
 
-const accessibleByCode = [
-  'SELECT l.id FROM short_links l WHERE l.code = ?1 AND (?2 IS NULL OR l.id = ?2) AND',
-  accessibleShortLinkSql('?3'),
-].join(' ')
+// A short link and its destination as one request saw them.
+export type ShortLinkState = { id: string; targetUrl: string | null; shareLinkId: string | null }
 
-export async function requireShortLink(db: D1Database, memberId: string, code: string, expectedId?: string) {
-  const id = await db
-    .prepare(accessibleByCode)
-    .bind(code, expectedId ?? null, memberId)
-    .first<string>('id')
-  if (!id) throw new ArtefactError('not_found', 'No short link has this code')
-  return id
+// What a code named when the request arrived, before its lookup: a code deleted and reused, or a
+// destination replaced meanwhile, is refused. A free code pins an ID no link has. Discloses nothing:
+// only the later decision answers.
+export async function arrivalShortLink(db: D1Database, code: string): Promise<ShortLinkState> {
+  const link = await db
+    .prepare(
+      'SELECT id, target_url AS targetUrl, share_link_id AS shareLinkId FROM short_links WHERE code = ?',
+    )
+    .bind(code)
+    .first<ShortLinkState>()
+  return link ?? { id: 'none', targetUrl: null, shareLinkId: null }
+}
+
+export async function requireShortLink(db: D1Database, actor: Actor, code: string, expectedId?: string) {
+  const guarded = guardedActor(actor, 'a', 3)
+  const link = await db
+    .prepare(
+      [
+        'SELECT l.id, l.target_url AS targetUrl, l.share_link_id AS shareLinkId,',
+        '(SELECT target.artefact_id FROM share_links target WHERE target.id = l.share_link_id) AS artefactId',
+        'FROM short_links l WHERE l.code = ?1 AND (?2 IS NULL OR l.id = ?2) AND',
+        accessibleShortLinkSql(guarded),
+      ].join(' '),
+    )
+    .bind(code, expectedId ?? null, ...guarded.values)
+    .first<ShortLinkState & { artefactId: string | null }>()
+  if (!link) throw new ArtefactError('not_found', 'No short link has this code')
+  return link
+}
+
+// The link a write decides on: the expected one, still with the same destination.
+export async function requireUnchangedShortLink(
+  db: D1Database,
+  actor: Actor,
+  code: string,
+  expected?: ShortLinkState,
+) {
+  const link = await requireShortLink(db, actor, code, expected?.id)
+  if (expected && (link.targetUrl !== expected.targetUrl || link.shareLinkId !== expected.shareLinkId))
+    throw new ArtefactError('conflict', 'The short link has changed')
+  return link
 }
 
 export const linkColumns = `l.id, l.code, l.target_url AS targetUrl, l.share_link_id AS shareLinkId, a.slug,

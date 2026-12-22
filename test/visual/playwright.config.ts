@@ -13,6 +13,7 @@ const visualSpec =
           'favourites.spec.ts',
           'layouts.spec.ts',
           'bindings.spec.ts',
+          'delegated-access.spec.ts',
           'page-anchors.spec.ts',
         ]
 

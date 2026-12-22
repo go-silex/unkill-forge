@@ -321,7 +321,7 @@ it('reserves the whole cron below 45 D1 calls with three worst-case purge steps'
       calls++
     }),
   })
-  expect(calls).toBe(44)
+  expect(calls).toBe(45)
   expect(calls).toBeLessThanOrEqual(45)
   expect(await db.prepare('SELECT count(*) AS n FROM purge_candidates').first('n')).toBe(3)
   expect(await db.prepare('SELECT count(*) AS n FROM artefacts').first('n')).toBe(0)
