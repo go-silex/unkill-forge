@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
 import type { Runtime } from '../../config'
+import { externalSharingCapability } from '../../core/external-sharing'
 import { isShortCode } from '../../core/short-codes'
 import { arrivalShortLink } from '../../core/short-link-access'
 import {
@@ -17,6 +18,7 @@ import { manageError } from '../access'
 import { nextPage, operationBrowser, readAction, sessionOperation } from './admin-browser'
 import { flash } from './flash'
 import { Action, Badge, page, pageLink, Table, type UiContext } from './page'
+import { LinkSharingNote } from './sharing-notes'
 import { CountCells, VisitStats, visitWindow } from './visit-stats'
 
 export const shortLinkPages = new Hono<{ Bindings: Runtime }>({
@@ -66,7 +68,10 @@ shortLinkPages.get(
   withShortOrigin(
     operationBrowser('manage.short_links', 'internal', async (c, session, { actor }, t, runtime) => {
       const q = c.req.query('q') ?? ''
-      const { shortLinks, nextCursor } = await listShortLinks(runtime, actor, q, c.req.query('cursor'))
+      const [{ shortLinks, nextCursor }, capable] = await Promise.all([
+        listShortLinks(runtime, actor, q, c.req.query('cursor')),
+        externalSharingCapability(runtime.env.DB, c.env.config, actor),
+      ])
       const labels = messages(c.env.config).short.manage
       return page(
         c,
@@ -85,6 +90,7 @@ shortLinkPages.get(
           </div>
           <section class="forge-admin-panel" aria-labelledby="new-short-link">
             <h2 id="new-short-link">{labels.newLink}</h2>
+            <LinkSharingNote config={c.env.config} capable={capable} short />
             <Action action="create" path={linksPath} variant="primary" label={labels.create}>
               <TargetField labels={labels} />
               <label>
@@ -162,7 +168,10 @@ shortLinkPages.get(
       return run(
         'manage.short_link',
         async ({ actor }, runtime) => {
-          const link = await shortLinkStats(runtime, actor, code, days.data)
+          const [link, capable] = await Promise.all([
+            shortLinkStats(runtime, actor, code, days.data),
+            externalSharingCapability(runtime.env.DB, c.env.config, actor),
+          ])
           const {
             short: { manage: labels },
             confirmation,
@@ -183,6 +192,7 @@ shortLinkPages.get(
                   <Target target={link.target} labels={labels} />
                 </dd>
               </dl>
+              <LinkSharingNote config={c.env.config} capable={capable} short />
               <div class="forge-toolbar">
                 <Action
                   action="retarget"

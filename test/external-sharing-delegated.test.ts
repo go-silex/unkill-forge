@@ -12,10 +12,12 @@ import {
   mcp,
   runtime,
   setupDelegatedOperations,
+  signedIn,
   token,
   toolResult,
+  visit,
 } from './delegated-operation-harness'
-import { setupStorage } from './http'
+import { flashNavigation, manage, setupStorage } from './http'
 
 setupStorage()
 setupDelegatedOperations()
@@ -142,7 +144,7 @@ describe('delegated external routes', () => {
     application.answer = confirm({ groups: [team] })
     const bearer = await token('user-mcp')
     const result = await toolResult(await mcp(bearer, 'create_share_link', { slug: 'doc' }))
-    expect(result).toMatchObject({ isError: true, value: { error: 'forbidden' } })
+    expect(result).toMatchObject({ isError: true, value: { error: 'forbidden', reason: 'external_sharing' } })
     expect(lookups()).toHaveLength(1)
     const entries = await audits()
     expect(entries.map(({ detail }) => [detail.operation, detail.outcome])).toEqual([
@@ -153,5 +155,49 @@ describe('delegated external routes', () => {
     // Granted by the application, the next call opens the route.
     application.answer = confirm({ groups: [team], external_sharing: true })
     expect((await toolResult(await mcp(bearer, 'create_share_link', { slug: 'doc' }))).isError).toBe(false)
+  })
+
+  it('explains a refusal and an unavailable application differently, without any group', async () => {
+    const id = await document()
+    const session = await signedIn('member-manage', 'user-manage')
+    const bearer = await token('user-mcp')
+    const create = () =>
+      visit(session, '/artefacts/doc', {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded', origin: manage },
+        body: new URLSearchParams({ action: 'create-share', artefactId: id, label: '', key: '' }).toString(),
+      })
+    // The page also reads the current revision.
+    await db
+      .prepare(`INSERT INTO revisions (artefact_id, number, created_by, created_at, message, entry_path)
+        VALUES (?1, 1, 'founder', 1, 'Seed', 'index.html')`)
+      .bind(id)
+      .run()
+    application.answer = confirm({ groups: [team] })
+    const before = await snapshot(id)
+    const shown = await visit(session, '/artefacts/doc', { headers: flashNavigation })
+    expect(await shown.text()).toContain('Without the External sharing capability')
+    const refusal = await create()
+    expect(refusal.status).toBe(403)
+    const text = await refusal.text()
+    expect(text).toContain('This would open new external access')
+    expect(text).not.toContain('grp-')
+
+    application.answer = () => 'fail'
+    const unavailable = await create()
+    expect(unavailable.status).toBe(503)
+    expect(unavailable.headers.get('retry-after')).toBe('5')
+    expect(await unavailable.text()).toContain('This is not a refusal')
+    const { value } = await toolResult(await mcp(bearer, 'create_share_link', { slug: 'doc' }))
+    expect(value).toMatchObject({
+      error: 'unavailable',
+      retryable: true,
+      explanation: {
+        en: expect.stringContaining('This is not a refusal'),
+        fr: expect.stringContaining('Ce n’est pas un refus'),
+      },
+    })
+    expect(value).not.toHaveProperty('reason')
+    expect(await snapshot(id)).toEqual(before)
   })
 })

@@ -1,7 +1,9 @@
 import { ErrorCode, McpError, type Tool } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
 import { ArtefactError, CommentRateLimitError } from '../../core/artefact-error'
+import { ExternalSharingError } from '../../core/external-sharing'
 import { AuthorityUnavailable } from '../../core/operation'
+import { sharingExplanation } from '../../i18n-sharing'
 
 export function result(value: Record<string, unknown>, isError = false) {
   return {
@@ -35,11 +37,17 @@ export function tool<S extends z.ZodObject>(
           return result({ error: 'invalid_input', message: 'Arguments do not match the tool schema' }, true)
         return result(await run(parsed.data))
       } catch (error) {
+        if (error instanceof ExternalSharingError) {
+          const { code, message } = error
+          const explanation = sharingExplanation('refused')
+          return result({ error: code, reason: 'external_sharing', message, explanation }, true)
+        }
         if (error instanceof ArtefactError) {
           return result({ error: error.code, message: error.message, ...error.extra }, true)
         }
         if (error instanceof AuthorityUnavailable) {
-          return result({ error: 'unavailable', message: error.message, retryable: true }, true)
+          const explanation = sharingExplanation('unavailable')
+          return result({ error: 'unavailable', message: error.message, retryable: true, explanation }, true)
         }
         if (error instanceof CommentRateLimitError) {
           return result({ error: error.code, message: error.message }, true)

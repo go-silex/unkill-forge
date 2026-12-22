@@ -16,6 +16,7 @@ import { CopyField } from './copy'
 import { DelegatedAccess } from './delegated-access'
 import { groupKindLabel } from './group-labels'
 import { Action, AudienceBadges, Badge, Table } from './page'
+import { SharingNote } from './sharing-notes'
 
 type DetailProps = {
   config: Config
@@ -25,12 +26,14 @@ type DetailProps = {
   groupOptions: ArtefactGroupOption[]
   // Delegated, only controls backed by operations on its facts show (#353, #354, #355).
   delegated?: boolean
+  // Whether a Manager may open external access; null when nothing restricts it.
+  capable: boolean | null
   // The audience a delegated Manager may edit.
   audience?: OfferedAudience
 }
 
 function EffectiveAudience(props: DetailProps) {
-  const { config, artefact, delegated, audience } = props
+  const { config, artefact, delegated, audience, capable } = props
   const { detail: labels } = messages(config)
   const copy = artefactLabels(config)
   const grants = (
@@ -66,6 +69,7 @@ function EffectiveAudience(props: DetailProps) {
             {grants}
           </details>
         ))}
+      <SharingNote config={config} capable={capable} />
       {!delegated && <AccessSettings {...props} />}
       {audience && <DelegatedAccess {...props} audience={audience} />}
     </section>
@@ -176,6 +180,7 @@ export function ArtefactDetail({
   customKeys,
   groupOptions,
   delegated,
+  capable,
   audience: grantable,
 }: DetailProps & {
   // The cover's address, as the page's decision issued it.
@@ -191,7 +196,7 @@ export function ArtefactDetail({
   const copy = messages(config)
   const { detail: labels } = copy
   const audience = artefactLabels(config)
-  const settings = { config, artefact, path, t, groupOptions }
+  const settings = { config, artefact, path, t, groupOptions, capable }
   const readBase = `${config.readOrigin}/a/${artefact.slug}/`
   const { revisionMeta } = artefact
   const fileCount =

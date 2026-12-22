@@ -5,6 +5,7 @@ import { type MemberRequirement, requireMember } from '../../core/artefact-acces
 import { ArtefactError } from '../../core/artefact-error'
 import { GroupGrantWriteError } from '../../core/artefact-grants'
 import { AccessConfirmationError } from '../../core/artefacts'
+import { ExternalSharingError } from '../../core/external-sharing'
 import type { BrowserSession, Member } from '../../core/index'
 import { sessionRuntime } from '../../core/mcp-authority'
 import { AuthorityUnavailable, type OperationContext, runOperation } from '../../core/operation'
@@ -51,11 +52,16 @@ export type ActionResult = ({ message: AdminMessage } | { notice: string }) & {
 function refusal(c: UiContext, t: AdminTranslate, error: unknown, hideForbidden: boolean) {
   const { config } = c.env
   if (error instanceof AuthorityUnavailable) {
-    const response = manageError(config, 503, messages(config).unavailable, { retry: true })
+    const response = manageError(config, 503, messages(config).sharing.unavailable, { retry: true })
     response.headers.set('Retry-After', '5')
     return response
   }
   if (!(error instanceof ArtefactError)) throw error
+  // The core reports it only to an actor whose ordinary access allows the action, so it hides nothing.
+  if (error instanceof ExternalSharingError) {
+    const { refused, stillAllowed } = messages(config).sharing
+    return manageError(config, 403, `${refused} ${stillAllowed}`, { home: '/artefacts' })
+  }
   const status =
     error.code === 'not_found' || (hideForbidden && error.code === 'forbidden')
       ? 404
