@@ -158,6 +158,7 @@ describe('delegated own connections', () => {
     expect(html).toContain('client.example')
     expect(html).toContain(`value="${chosen}"`)
     expect(html).toContain(`value="${kept}"`)
+    expect(html).toContain('The time you authorized each one tells them apart')
     expect(html).not.toContain('forge-account__role')
 
     // Someone else's connection is not found, and stays.
@@ -231,6 +232,31 @@ describe('delegated own connections', () => {
     expect((await post(person, '/connections', { action: 'revoke', id })).status).toBe(303)
     expect(await (await visit(person, '/connections')).text()).not.toContain(`value="${id}"`)
     expect(application.calls).toEqual([])
+  })
+
+  it('tells two authorizations of the same client apart, in the list and before revoking', async () => {
+    const person = await mockProvider().signedIn(send, 'connected-person')
+    const codes = [await authorize(send, person, false), await authorize(send, person, false)]
+    // The same minute, a few seconds apart, as after a quick reconnect.
+    for (const [index, { code }] of codes.entries()) {
+      const [holder, id] = code.split(':')
+      const key = `grant:${holder}:${id}`
+      const grant = await runtime.env.OAUTH_KV.get<object>(key, 'json')
+      const createdAt = 1_768_471_200 + index * 7
+      await runtime.env.OAUTH_KV.put(key, JSON.stringify({ ...grant, createdAt }))
+    }
+    for (const target of [runtime, french]) {
+      const html = await (await visit(session(person), '/connections', {}, target)).text()
+      const rows = html.slice(html.indexOf('<tbody>'), html.indexOf('</tbody>')).split('</tr>').slice(0, 2)
+      const shown = rows.map(
+        (row) => row.match(/<time[^>]*>([^<]*:07[^<]*|[^<]*:00[^<]*)<\/time>/)?.[1] ?? '',
+      )
+      expect(new Set(shown).size).toBe(2)
+      for (const [index, row] of rows.entries()) {
+        expect(row).toContain(`value="${grantId(codes[1 - index].code)}"`)
+        expect(row).toContain(`${target === french ? 'Autorisée le' : 'Authorized on'} ${shown[index]}.`)
+      }
+    }
   })
 
   it('no longer lists a connection that its client revoked', async () => {

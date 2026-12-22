@@ -6,7 +6,7 @@ import { isDelegated } from '../../core/actor-projection'
 import { describeGroups } from '../../core/group-query'
 import { sessionRuntime } from '../../core/mcp-authority'
 import { maxDescribedGroups } from '../../core/provider-client'
-import { time } from '../../dates'
+import { exactTime, time } from '../../dates'
 import { messages } from '../../i18n'
 import { endOwnConnection, listOwnConnections, type OwnConnection } from '../oauth/own-connections'
 import { nextPage, operationBrowser, readAction, sessionOperation } from './admin-browser'
@@ -139,7 +139,9 @@ function ConnectionRow({ c, connection }: { c: UiContext; connection: OwnConnect
   const labels = delegatedAccountLabels(config)
   const name = client?.name ?? t.consent.localClient
   const target = destination && <code>{destination}</code>
-  const connected = time(config, createdAt)
+  // Reconnecting a client leaves two lines that only this time tells apart.
+  const authorized = exactTime(config, createdAt)
+  const connected = <time datetime={new Date(createdAt).toISOString()}>{authorized}</time>
   const ends = endsAt === null ? labels.unfinished : time(config, endsAt)
   return (
     <tr>
@@ -168,7 +170,7 @@ function ConnectionRow({ c, connection }: { c: UiContext; connection: OwnConnect
             fields={{ id: connection.id }}
             confirm={{
               title: labels.revokeTitle(name),
-              body: labels.revokeBody,
+              body: `${labels.authorizedOn(authorized)} ${labels.revokeBody}`,
               label: labels.revoke,
               cancel: t.confirmation.cancel,
             }}

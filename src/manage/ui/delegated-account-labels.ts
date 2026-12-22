@@ -42,6 +42,7 @@ const en = {
   claimed: 'Unverified name',
   revoke: 'Revoke connection',
   revokeTitle: (client: string) => `Revoke the connection of “${client}”?`,
+  authorizedOn: (date: string) => `Authorized on ${date}.`,
   revokeBody:
     'If this authorization still works, the client loses access on its next request. Your other connections, your API tokens and your rights do not change.',
   revoked: 'Connection revoked.',
@@ -49,7 +50,7 @@ const en = {
   refresh:
     'Refresh: a client renews its access by itself. It stays the same connection, for seven days at most; then the client asks you to authorize it again.',
   reconsent:
-    'Reconnect: authorizing a client again adds a connection and does not end the earlier one. Revoke the one you no longer use.',
+    'Reconnect: authorizing a client again adds a connection and does not end the earlier one. The time you authorized each one tells them apart: revoke the one you no longer use.',
   signedOut:
     'Forge cannot tell here whether a listed authorization still works. If your identity provider signs you out, those given in that session stop working but can stay listed until their end date. You can revoke them all the same.',
   replacement:
@@ -58,6 +59,8 @@ const en = {
   consentLead: 'The client will act on your behalf with the rights the application gives you at each use.',
   consentNote:
     'Only authorize applications you launched yourself. You can revoke this connection under Your connections once it appears there.',
+  copyRefused:
+    'This link is not available to you: it may have ended, or your access may have changed. This is a refusal, not an outage: trying again will not change it.',
   denied:
     'You do not have permission to do this. This is a refusal, not an outage: trying again will not change it. The application manages your rights; contact its administrators if you need this.',
 }
@@ -106,6 +109,7 @@ const fr: typeof en = {
   claimed: 'Nom non vérifié',
   revoke: 'Révoquer la connexion',
   revokeTitle: (client) => `Révoquer la connexion de « ${client} » ?`,
+  authorizedOn: (date) => `Autorisée le ${date}.`,
   revokeBody:
     'Si cette autorisation fonctionne encore, le client perd l’accès dès sa prochaine requête. Vos autres connexions, vos jetons API et vos droits ne changent pas.',
   revoked: 'Connexion révoquée.',
@@ -113,7 +117,7 @@ const fr: typeof en = {
   refresh:
     'Renouvellement : un client renouvelle lui-même son accès. La connexion reste la même, pendant sept jours au plus ; le client vous demande ensuite de l’autoriser à nouveau.',
   reconsent:
-    'Reconnexion : autoriser à nouveau un client ajoute une connexion et ne met pas fin à la précédente. Révoquez celle que vous n’utilisez plus.',
+    'Reconnexion : autoriser à nouveau un client ajoute une connexion et ne met pas fin à la précédente. L’heure de chaque autorisation permet de les distinguer : révoquez celle que vous n’utilisez plus.',
   signedOut:
     'Forge ne peut pas savoir ici si une autorisation listée fonctionne encore. Si votre fournisseur d’identité vous déconnecte, celles données dans cette session cessent de fonctionner mais peuvent rester listées jusqu’à leur date de fin. Vous pouvez tout de même les révoquer.',
   replacement:
@@ -123,6 +127,8 @@ const fr: typeof en = {
     'Le client agira en votre nom avec les droits que l’application vous donne à chaque utilisation.',
   consentNote:
     'N’autorisez que les applications que vous avez lancées vous-même. Vous pouvez révoquer cette connexion dans Vos connexions une fois qu’elle y apparaît.',
+  copyRefused:
+    'Ce lien ne vous est pas accessible : il a peut-être pris fin, ou vos accès ont changé. C’est un refus, pas une panne : réessayer n’y changera rien.',
   denied:
     'Vous n’avez pas l’autorisation d’effectuer cette action. C’est un refus, pas une panne : réessayer n’y changera rien. L’application gère vos droits ; contactez ses administrateurs si vous en avez besoin.',
 }

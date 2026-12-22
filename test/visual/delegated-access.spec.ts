@@ -261,6 +261,20 @@ test('a delegated Manager creates, copies and revokes a share link with the keyb
   await noOverflow(page)
   await shot('share-copied')
 
+  // A refusal and an outage are told apart, and neither shows a link.
+  for (const [status, english, translated] of [
+    [404, 'This is a refusal, not an outage', 'C’est un refus, pas une panne'],
+    [503, 'This is not a refusal', 'Ce n’est pas un refus'],
+    [500, 'Could not load the link', 'Impossible de récupérer le lien'],
+  ] as const) {
+    await page.route('**/share-links/*/copy', (route) => route.fulfill({ status }), { times: 1 })
+    await links.locator('button[data-copy-share]').press('Enter')
+    await expect(links.locator('.forge-copy [role="status"]')).toContainText(french ? translated : english)
+    await expect(links.locator('.forge-copy code')).toBeHidden()
+    await noOverflow(page)
+    await shot(`share-copy-${status}`)
+  }
+
   await focused(links.getByRole('link'), page)
   await page.keyboard.press('Enter')
   await expect(page).toHaveURL((address) =>

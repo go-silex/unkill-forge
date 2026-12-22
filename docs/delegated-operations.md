@@ -325,7 +325,8 @@ admission and claimed affiliation it receives.
   adds a connection and never replaces one. Each line is a recorded authorization with its latest end
   date, not a working state: one that a back-channel logout ended is refused at once but can stay listed
   until that date, because the listing cannot read the session sealed in the grant. A new authorization
-  can be missing until KV shows it, and can be revoked here only from then on.
+  can be missing until KV shows it, and can be revoked here only from then on. Its time, to the second,
+  tells apart two authorizations of the same client, in the list and before revoking.
 - **Own API tokens** (`/tokens`): listing and revoking make no lookup, so a person can withdraw a
   credential while the application is unavailable or refuses them. A new token is an operation, for an
   internal person; the response shows it once, because no stored notice carries a secret.
@@ -336,7 +337,8 @@ admission and claimed affiliation it receives.
 - **Refusal or outage:** a Manage page answers 403 when the person is definitively refused, and 503 with
   `Retry-After` when the application cannot be reached. The two messages differ in English and French,
   name no group, recipient or credential, and link to the person's own connections and tokens. A
-  document the person may not see stays not found.
+  document the person may not see stays not found. Copying a share link from an open page follows the
+  same split: a 403 or 404 reads as a refusal that does not say why, a 503 as an outage.
 
 The application's services are created, authorised and withdrawn there alone. Forge has no page or
 registry for them, or for agents.
