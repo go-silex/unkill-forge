@@ -122,13 +122,13 @@ roomComments.on(['GET', 'POST'], '/view/:slug/comments', async (c) => {
   if (session instanceof Response) return session
   const { member } = session
   if (c.env.config.authority.mode !== 'delegated' && member.status !== 'active') return failure('not_found')
-  const runtime = sessionRuntime(c.env, session)
+  // The room shows one document: neither its comments nor its writes follow the slug to another.
+  const runtime = sessionRuntime(await documentRuntime(c.env, slug), session)
   const db = runtime.env.DB
   if (c.req.method === 'POST') {
     const action = await readAction(c.req.raw)
     if (action instanceof Response) return action
-    const on = await documentRuntime(runtime, slug)
-    return operate(on, session, (actor) => commit(on.env.DB, actor, slug, action))
+    return operate(runtime, session, (actor) => commit(db, actor, slug, action))
   }
   const input = listInput(url, slug)
   if (!input) return failure('invalid_input')

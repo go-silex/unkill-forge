@@ -41,10 +41,12 @@ or was revoked while Forge waited reads and writes nothing. Database guards then
 personal tokens and grants up to the commit. The expiry of an access token, or its own revocation, is
 known only at that check.
 
-An operation that names its document by slug alone applies to the document the slug named when the
-request arrived. If another document took the slug meanwhile, a comment call, publication, edit,
-restoration or notes change answers `not_found` and writes nothing (`documentRuntime`); a slug that
-named nothing accepts only a first revision.
+Comment, notes, publication, edit and restoration operations, in the reading room as over MCP, apply
+only to the document their slug named when the request arrived, or to its absence. If the slug was
+freed or taken by another document meanwhile, they read and write nothing (`documentRuntime`). The
+refusal is the one a hidden document gives: `conflict` for a publication, `not_found` otherwise. Only
+a first revision may fill a slug that named nothing on arrival, and it never adds to a document that
+appeared since.
 
 Standalone, `runOperation` runs as the authenticated local member: it makes no lookup and records
 no lookup entry.

@@ -9,6 +9,7 @@ import {
 } from '../../core/comment-input'
 import {
   addComment,
+  commentNotFound,
   deleteComment,
   editComment,
   replyComment,
@@ -23,7 +24,7 @@ import { tool } from './tool'
 // on arrival.
 export function commentTools(runtime: Runtime, caller: OperationCaller) {
   const call = async <T>(name: string, slug: string, run: (db: D1Database, actor: Actor) => Promise<T>) => {
-    const on = await documentRuntime(runtime, slug)
+    const on = await documentRuntime(runtime, slug, name === 'list_comments' ? undefined : commentNotFound)
     return runOperation(on, `mcp.${name}`, caller, ({ actor }) => run(on.env.DB, actor))
   }
   return [

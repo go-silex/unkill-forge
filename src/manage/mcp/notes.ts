@@ -26,8 +26,10 @@ export function notesTools(runtime: Runtime, caller: OperationCaller, ctx: Execu
       'get_notes',
       'Read speaker notes and their head revision. Only internal members who can read the artefact may see its notes.',
       z.strictObject({ slug }),
-      ({ slug }) =>
-        runOperation(runtime, 'mcp.get_notes', caller, ({ actor }) => getNotes(runtime, actor, slug)),
+      async ({ slug }) => {
+        const on = await documentRuntime(runtime, slug)
+        return runOperation(on, 'mcp.get_notes', caller, ({ actor }) => getNotes(on, actor, slug))
+      },
       true,
     ),
     tool(

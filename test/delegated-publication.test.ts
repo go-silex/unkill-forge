@@ -182,7 +182,7 @@ it('records an unavailable lookup and writes nothing', async () => {
   expect(await outcomes()).toEqual([['mcp.publish', 'unavailable']])
 })
 
-it('writes nothing to a document that took the slug during the lookup', async () => {
+it('writes nothing once the slug changed hands or was freed during the lookup', async () => {
   const bearer = await session('user-slug')
   expect(await call(bearer, 'publish', publish('draft'))).toMatchObject({ isError: false })
   const total = () => count('SELECT (SELECT count(*) FROM revisions) + (SELECT count(*) FROM comments) AS n')
@@ -197,27 +197,76 @@ it('writes nothing to a document that took the slug during the lookup', async ()
     ['edit_notes', { slug: 'draft', notes: { global: 'Speak' }, expectedRevision: 1 }],
     ['add_comment', { slug: 'draft', body: 'Late' }],
   ]
+  const move = (from: string, to: string) =>
+    db.prepare('UPDATE artefacts SET slug = ?2 WHERE slug = ?1').bind(from, to)
   for (const [index, [name, args]] of calls.entries()) {
     expect(await call(bearer, 'publish', publish(`other-${index}`))).toMatchObject({ isError: false })
+    const error = name === 'publish' ? 'conflict' : 'not_found'
     const before = await total()
+    // The slug is freed, then the document returns and another takes its place.
+    for (const successor of [false, true]) {
+      application.during = async () => {
+        application.during = undefined
+        await move('draft', `moved-${index}`).run()
+        if (successor) await move(`other-${index}`, 'draft').run()
+      }
+      const refused = await call(bearer, name, args)
+      expect([name, successor, refused]).toMatchObject([name, successor, { value: { error } }])
+      expect([name, successor, await total()]).toEqual([name, successor, before])
+      if (!successor) await move(`moved-${index}`, 'draft').run()
+    }
+  }
+  // A slug free on arrival takes a first revision only, whatever revision the call expects.
+  expect(await call(bearer, 'publish', publish('later'))).toMatchObject({ value: { revision: 1 } })
+  for (const expectedRevision of [undefined, 0, 1]) {
+    application.during = async () => {
+      application.during = undefined
+      await move('later', 'fresh').run()
+    }
+    const late = await call(bearer, 'publish', publish('fresh', { expectedRevision }))
+    expect([expectedRevision, late]).toMatchObject([expectedRevision, { value: { error: 'conflict' } }])
+    await move('fresh', 'later').run()
+  }
+  await move('later', 'fresh').run()
+  expect(await call(bearer, 'publish', publish('fresh'))).toMatchObject({ value: { revision: 2 } })
+  expect(await call(bearer, 'publish', publish('new', { expectedRevision: 0 }))).toMatchObject({
+    value: { revision: 1 },
+  })
+})
+
+it('answers alike for a hidden document and for one replaced by another hidden one', async () => {
+  const bearer = await session('user-outside')
+  await artefact({ slug: 'hidden', internal: 'none' })
+  await artefact({ slug: 'hidden-too', internal: 'none' })
+  const slug = 'hidden'
+  const id = crypto.randomUUID()
+  const calls: [string, object][] = [
+    ['publish', publish(slug)],
+    ['publish', publish(slug, { expectedRevision: 1 })],
+    ['edit_file', { slug, path: 'index.html', oldText: 'a', newText: 'b', expectedRevision: 1 }],
+    ['restore_revision', { slug, revision: 1 }],
+    ['get_notes', { slug }],
+    ['edit_notes', { slug, notes: { global: 'Speak' }, expectedRevision: 1 }],
+    ['list_comments', { slug }],
+    ['add_comment', { slug, body: 'Late' }],
+    ['reply_comment', { slug, id, body: 'Late' }],
+    ['delete_comment', { slug, id }],
+  ]
+  for (const [name, args] of calls) {
+    const stable = await call(bearer, name, args)
     application.during = async () => {
       application.during = undefined
       await db.batch([
-        db.prepare("UPDATE artefacts SET slug = ? WHERE slug = 'draft'").bind(`moved-${index}`),
-        db.prepare("UPDATE artefacts SET slug = 'draft' WHERE slug = ?").bind(`other-${index}`),
+        db.prepare("UPDATE artefacts SET slug = 'swap' WHERE slug = 'hidden'"),
+        db.prepare("UPDATE artefacts SET slug = 'hidden' WHERE slug = 'hidden-too'"),
+        db.prepare("UPDATE artefacts SET slug = 'hidden-too' WHERE slug = 'swap'"),
       ])
     }
-    expect([name, await call(bearer, name, args)]).toMatchObject([name, { value: { error: 'not_found' } }])
-    expect([name, await total()]).toEqual([name, before])
+    expect([name, await call(bearer, name, args)]).toEqual([name, stable])
+    expect(stable.isError).toBe(true)
   }
-  // A slug free on arrival takes a first revision only, and an ordinary call still succeeds.
-  expect(await call(bearer, 'publish', publish('later'))).toMatchObject({ value: { revision: 1 } })
-  application.during = async () => {
-    application.during = undefined
-    await db.prepare("UPDATE artefacts SET slug = 'fresh' WHERE slug = 'later'").run()
-  }
-  expect(await call(bearer, 'publish', publish('fresh'))).toMatchObject({ value: { error: 'conflict' } })
-  expect(await call(bearer, 'publish', publish('fresh'))).toMatchObject({ value: { revision: 2 } })
+  const outcome = await outcomes()
+  for (const [index] of calls.entries()) expect(outcome[2 * index + 1]).toEqual(outcome[2 * index])
 })
 
 it('reports a revision conflict without writing', async () => {

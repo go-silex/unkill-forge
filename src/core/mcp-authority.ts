@@ -1,5 +1,5 @@
 import type { Runtime } from '../config'
-import { ArtefactError } from './artefact-error'
+import { ArtefactError, HiddenArtefactError } from './artefact-error'
 import { arrivalId, noDocument } from './artefact-head'
 import type { BrowserSession, Grant } from './index'
 import { grantBindings, grantCredentialSource, liveGrantSource } from './oauth-grants'
@@ -57,35 +57,41 @@ export function mcpDatabase(db: D1Database, authority: McpAuthority, delegated =
 }
 
 // The runtime of a delegated operation that names its document by slug alone, made before its lookup:
-// every statement refuses once the slug names a document other than the one it named on arrival. The
-// operation itself runs on it, so its actor's statements belong to the same database.
-// Standalone has no lookup to outlast.
-export async function documentRuntime(runtime: Runtime, slug: string): Promise<Runtime> {
+// every statement refuses unless the slug still names the document, or the vacancy, it named on arrival.
+// The operation itself runs on it, so its actor's statements belong to the same database.
+// `message` is the one the operation gives for a hidden document. Standalone has no lookup to outlast.
+export async function documentRuntime(
+  runtime: Runtime,
+  slug: string,
+  message = 'Artefact not found',
+): Promise<Runtime> {
   if (runtime.config.authority.mode !== 'delegated') return runtime
-  return pinnedRuntime(runtime, slug, await arrivalId(runtime.env.DB, slug))
+  const id = await arrivalId(runtime.env.DB, slug)
+  return pinnedRuntime(runtime, slug, id, () => new ArtefactError('not_found', message))
 }
 
-// `documentRuntime` for a publication, which may create its document: a slug that named nothing on
-// arrival requires revision 0, so a document that appears meanwhile receives no revision.
+// `documentRuntime` for a publication. Only a first revision may fill a slug that named nothing on
+// arrival: it requires revision 0, and its commit creates the document or conflicts. The refusal is the
+// one a hidden document at the slug gives, so it does not reveal that the slug changed hands.
 export async function publicationRuntime(runtime: Runtime, slug: string, expectedRevision?: number) {
   if (runtime.config.authority.mode !== 'delegated') return { on: runtime, expectedRevision }
   const id = await arrivalId(runtime.env.DB, slug)
-  if (id === noDocument) return { on: runtime, expectedRevision: expectedRevision ?? 0 }
-  return { on: pinnedRuntime(runtime, slug, id), expectedRevision }
+  if (id === noDocument && !expectedRevision) return { on: runtime, expectedRevision: 0 }
+  return { on: pinnedRuntime(runtime, slug, id, () => new HiddenArtefactError()), expectedRevision }
 }
 
-function pinnedRuntime(runtime: Runtime, slug: string, id: string): Runtime {
+function pinnedRuntime(runtime: Runtime, slug: string, id: string, refusal: () => ArtefactError): Runtime {
   const db = runtime.env.DB
   const same = db
     .prepare(
-      'SELECT CASE WHEN EXISTS (SELECT 1 FROM artefacts WHERE slug = ? AND id <> ?) THEN '.concat(
+      'SELECT CASE WHEN COALESCE((SELECT id FROM artefacts WHERE slug = ?), ?) <> ? THEN '.concat(
         "json_extract('{}', '",
         replaced,
         "') END",
       ),
     )
-    .bind(slug, id)
-  const DB = guardedDatabase(db, same, replaced, () => new ArtefactError('not_found', 'Artefact not found'))
+    .bind(slug, noDocument, id)
+  const DB = guardedDatabase(db, same, replaced, refusal)
   return { ...runtime, env: { ...runtime.env, DB } }
 }
 

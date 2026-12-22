@@ -31,6 +31,8 @@ const rate =
   now +
   ') < 30'
 
+export const commentNotFound = 'Comment or artefact not found'
+
 type Diagnostic = {
   affiliation: 'internal' | 'external'
   rank: number
@@ -100,7 +102,7 @@ function projection(db: D1Database, id: string) {
 
 function failed(operation: Operation, row: Diagnostic | undefined, memberId: string, scope?: string): never {
   if (!row || (operation !== 'create' && !row.commentId)) {
-    throw new ArtefactError('not_found', 'Comment or artefact not found')
+    throw new ArtefactError('not_found', commentNotFound)
   }
   if (operation === 'create' && row.affiliation === 'external' && scope === 'internal') {
     throw new ArtefactError('forbidden', 'Internal comments require internal membership')
@@ -119,7 +121,7 @@ function failed(operation: Operation, row: Diagnostic | undefined, memberId: str
     if (row.full) throw new ArtefactError('too_large', 'The comment limit has been reached')
     throw new CommentRateLimitError()
   }
-  throw new ArtefactError('not_found', 'Comment or artefact not found')
+  throw new ArtefactError('not_found', commentNotFound)
 }
 
 function rolledBack(error: unknown) {
