@@ -102,7 +102,10 @@ function correlate(
     !isDeepStrictEqual(body.data.actor, query.actor)
   )
     return unavailable
-  if (answer.status === 403 && body.data.error?.class === 'identity_mismatch') return mismatch
+  if (answer.status === 403 && body.data.error?.class === 'identity_mismatch') {
+    // Version 2: an error beside facts contradicts itself, so it settles nothing.
+    return query.contract_version === '2' && 'facts' in body.data ? unavailable : mismatch
+  }
   if (answer.status !== 200 || body.data.error) return unavailable
   return { body: body.data }
 }

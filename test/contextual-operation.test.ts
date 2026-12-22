@@ -132,11 +132,14 @@ describe('the adopted examples, played at the operation boundary', () => {
     await db.prepare('DELETE FROM audit_log').run()
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
     // Forge mints the operation ID and the agent reference, so the example's stand for the real ones.
+    // Human and service subjects are the application's own and must arrive unchanged.
+    const minted = (sent: Sent) =>
+      request.actor.kind === 'agent' ? sent.body.actor.subject : request.actor.subject
     const actual = (value: unknown, sent: Sent) =>
       JSON.parse(
         JSON.stringify(value)
           .replaceAll(request.operation_id, sent.body.operation_id)
-          .replaceAll(request.actor.subject, sent.body.actor.subject),
+          .replaceAll(request.actor.subject, minted(sent)),
       )
     const { target, sent } = contextual(async (call) => {
       await vi.advanceTimersByTimeAsync(response.arrives_after_ms ?? 0)
@@ -357,40 +360,43 @@ describe('a live session under contract version 2', () => {
 
   it('reads each withdrawal and failure afresh, without earlier facts, a write or a retry', async () => {
     await signedIn('avery', 'user-2001')
-    let reply: (sent: Sent) => object = answering({ ...wireFacts('CTX-A01'), contexts: [b] })
+    const facts = wireFacts('CTX-A01')
+    const complete = (contexts: object[]) => answering({ ...facts, contexts })
+    const error = { class: 'identity_mismatch' }
+    const later: [string, string, (sent: Sent) => object][] = [
+      ['creation withdrawn, attachment kept', 'confirmed', complete([{ ...a, create: false }, b])],
+      ['the whole context withdrawn', 'confirmed', complete([b])],
+      ['an unavailable application', 'unavailable', () => ({ status: 503, body: {} })],
+      [
+        'a version 1 answer',
+        'unavailable',
+        ({ body }) => ({ body: { ...body, contract_version: '1', facts } }),
+      ],
+      ['a conflicting context', 'unavailable', complete([a, { ...a, create: false }])],
+      ['a mismatch', 'refused: forbidden', ({ body }) => ({ status: 403, body: { ...body, error } })],
+      [
+        'a mismatch beside facts',
+        'unavailable',
+        ({ body }) => ({ status: 403, body: { ...body, error, facts } }),
+      ],
+      ['facts beside an error', 'unavailable', ({ body }) => ({ body: { ...body, error, facts } })],
+    ]
+    let reply: (sent: Sent) => object
     const { create, sent } = await live((call) => reply(call))
-    const seen: (string | null)[] = []
-    const attempt = async () => seen.push(await create())
-    const complete = (contexts: object[]) => answering({ ...wireFacts('CTX-A01'), contexts })
-
-    await attempt() // Attached to B only.
-    expect(await writes()).toBe(0)
-    for (const failing of [
-      () => ({ status: 503, body: {} }),
-      (call: Sent) => ({ body: { ...call.body, contract_version: '1', facts: wireFacts('CTX-A01') } }),
-      complete([a, a]),
-    ]) {
-      reply = failing
-      await attempt()
+    // Each follows an operation that the same session was allowed to write with.
+    for (const [index, [name, expected, answer]] of later.entries()) {
+      reply = complete([a, b])
+      expect(await create(), name).toBe('confirmed')
+      expect(await writes(), name).toBe(index + 1)
+      reply = answer
+      expect(await create(), name).toBe(expected)
+      expect(await writes(), name).toBe(index + 1)
     }
-    expect(seen).toEqual(['confirmed', 'unavailable', 'unavailable', 'unavailable'])
-    expect(await writes()).toBe(0)
-
-    reply = complete([a, b])
-    await attempt()
-    expect(await writes()).toBe(1)
-    // Creation withdrawn, attachment kept; then the whole context.
-    for (const contexts of [[{ ...a, create: false }, b], [b]]) {
-      reply = complete(contexts)
-      await attempt()
-    }
-    reply = () => ({ status: 503, body: {} })
-    await attempt()
-    expect(await writes()).toBe(1)
 
     // One actor lookup per attempt, each a new operation, and never a version 1 query.
-    expect(sent.map(({ path }) => path)).toEqual(Array(8).fill('/forge-authority/v2/actor'))
-    expect(new Set(sent.map(({ body }) => body.operation_id)).size).toBe(8)
+    const attempts = 2 * later.length
+    expect(sent.map(({ path }) => path)).toEqual(Array(attempts).fill('/forge-authority/v2/actor'))
+    expect(new Set(sent.map(({ body }) => body.operation_id)).size).toBe(attempts)
   })
 
   it('refuses a session ended while the application answers, before anything is written', async () => {
