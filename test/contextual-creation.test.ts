@@ -1,0 +1,402 @@
+import { describe, expect, it } from 'vitest'
+import creation from '../docs/proposals/contextual-authority-v2/fixtures/creation.json'
+import { actorQuery, type ContextFacts, confirmContextualActor } from '../src/core/actor-confirmation'
+import { projectContextualActor } from '../src/core/actor-projection'
+import {
+  deletedRetentionMs,
+  publish,
+  renameArtefact,
+  restoreDeletedArtefact,
+  restoreRevision,
+} from '../src/core/artefacts'
+import {
+  type CreationOperation,
+  createArtefact,
+  type InitialAudience,
+  prepareCreation,
+} from '../src/core/contextual-creation'
+import { type ContextRefusal, requireStoredContext, storedContext } from '../src/core/creation-context'
+import type { BoundActor, DelegatedActor } from '../src/core/delegated-identity'
+import { receiveUpload } from '../src/core/upload-receive'
+import { db, delegated } from './actor-projection-helpers'
+import { racing, runtime, setupDelegatedOperations } from './delegated-operation-harness'
+import { setupStorage } from './http'
+
+setupStorage()
+setupDelegatedOperations()
+
+const instance = 'forge-example'
+type Facts = {
+  status: string
+  affiliation: string
+  administration: object
+  groups: string[]
+  contexts: ContextFacts[]
+}
+type Scenario = {
+  id: string
+  engine: {
+    operation: {
+      actor: DelegatedActor
+      input: {
+        slug: string
+        context?: string | string[]
+        audience?: {
+          internal_access?: InitialAudience['internalAccess']
+          visibility?: 'public'
+          groups?: object[]
+        }
+      }
+    }
+  }
+  wire: { response: { body: { facts: Facts } } }[]
+  expected: {
+    outcome: string
+    reason?: string
+    context?: string
+    after: { visibility: string; internal_access: string; owner: { subject: string } }
+    audit: { context: string | null }[]
+  }
+}
+const scenarios = creation as unknown as Scenario[]
+const scenario = (id: string) => scenarios.find((entry) => entry.id === id) as Scenario
+
+const powers = {
+  create: false,
+  receive_internal: false,
+  target_internal: false,
+  open_identified: false,
+  open_anonymous: false,
+}
+const context = (ref: string, held: Partial<ContextFacts> = {}): ContextFacts => ({
+  ref,
+  kind: 'unit',
+  ...powers,
+  ...held,
+})
+const A = context('ctx-unit-a', { create: true })
+const B = context('ctx-unit-b', { create: true })
+const north = context('ctx-agg-north', { kind: 'aggregate', create: true })
+
+// One operation: the confirmed facts of `actor`, and the context it settled for the audit.
+async function operation(actor: DelegatedActor, facts: object) {
+  const bound: BoundActor = { instance, actor }
+  const query = actorQuery(bound, '2')
+  const body = {
+    ...query,
+    facts: {
+      status: 'active',
+      affiliation: 'internal',
+      administration: { global: false, scopes: [] },
+      groups: [],
+      ...facts,
+    },
+  }
+  const projected = await projectContextualActor(
+    db,
+    bound,
+    confirmContextualActor(query, { status: 200, body }),
+  )
+  if (!projected) throw new Error('Expected confirmed facts')
+  const settled = new Set<string>()
+  return { actor: projected, settled, bindContext: (ref: string) => void settled.add(ref) }
+}
+const human = (...contexts: ContextFacts[]) => operation({ kind: 'human', subject: 'user-1' }, { contexts })
+const page = { path: 'index.html', content: '<p>Synthetic</p>' }
+const create = (by: CreationOperation, slug: string, more: object = {}, target = runtime) =>
+  createArtefact(target, by, { slug, files: [page], ...more })
+const reason = (attempt: Promise<unknown>) =>
+  attempt.then(
+    () => 'allowed',
+    (error: ContextRefusal) => error.reason ?? `${error.code}: ${error.message}`,
+  )
+
+const document = (slug: string) =>
+  db
+    .prepare(`SELECT a.id, a.visibility, a.internal_access, a.context_instance, a.context_ref, a.current_revision,
+        o.delegated_kind AS owner_kind, o.delegated_subject AS owner
+      FROM artefacts a JOIN members o ON o.id = a.owner_id WHERE a.slug = ?`)
+    .bind(slug)
+    .first<Record<string, string | number>>()
+// Everything a creation may write.
+const tables = ['artefacts', 'revisions', 'files', 'uploads', 'artefact_grants', 'audit_log', 'members']
+const state = async () =>
+  (await db.batch(tables.map((table) => db.prepare(`SELECT * FROM ${table} ORDER BY rowid`)))).map(
+    ({ results }) => results,
+  )
+
+const bytes = new TextEncoder().encode('<p>Uploaded</p>')
+async function file(path = 'index.html') {
+  const digest = await crypto.subtle.digest('SHA-256', bytes)
+  const sha256 = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
+  return { path, size: bytes.length, sha256 }
+}
+// Prepares and stores one upload, and returns it as a file to publish.
+async function prepared(by: CreationOperation, slug: string, choice?: string, path = 'index.html') {
+  const ready = await prepareCreation(runtime, by, { slug, context: choice, files: [await file(path)] })
+  const [receipt] = ready.files
+  if (!('url' in receipt)) throw new Error('Expected an upload URL')
+  const token = new URL(receipt.url).pathname.split('/').at(-1) as string
+  const status = await receiveUpload(runtime, token, String(bytes.length), new Response(bytes).body)
+  expect(status).toBe(204)
+  return { context: ready.context, file: { path, uploadId: receipt.uploadId } }
+}
+const uploads = () =>
+  db
+    .prepare('SELECT state, context_ref FROM uploads ORDER BY rowid')
+    .all()
+    .then(({ results }) => results)
+
+describe('the adopted creation examples', () => {
+  // C08 and C14 have their own cases below; C15 names a group.
+  const ids = scenarios.map(({ id }) => id).filter((id) => !['CTX-C08', 'CTX-C14', 'CTX-C15'].includes(id))
+  it.each(ids)('%s', async (id) => {
+    const { engine, wire, expected } = scenario(id)
+    const { actor, input } = engine.operation
+    const by = await operation(actor, wire[0].response.body.facts)
+    const { internal_access, ...others } = input.audience ?? {}
+    const audience = { ...others, ...(internal_access && { internalAccess: internal_access }) }
+    const before = await state()
+    const result = await reason(create(by, input.slug, { context: input.context, audience }))
+    expect(result).toBe(expected.reason ?? 'allowed')
+    expect([...by.settled]).toEqual(expected.audit.flatMap((entry) => entry.context ?? []))
+    if (expected.outcome !== 'allowed') return expect(await state()).toEqual(before)
+    expect(await document(input.slug)).toMatchObject({
+      context_instance: instance,
+      context_ref: expected.context,
+      visibility: expected.after.visibility,
+      internal_access: expected.after.internal_access,
+      owner_kind: 'human',
+      owner: expected.after.owner.subject,
+      current_revision: 1,
+    })
+  })
+})
+
+describe('the choice of a context', () => {
+  it('chooses a sole unit beside an aggregate, and reports it', async () => {
+    expect(await create(await human(A, north), 'doc')).toMatchObject({ context: A.ref, revision: 1 })
+  })
+
+  it('refuses an empty list, and accepts one context named twice', async () => {
+    expect(await reason(create(await human(A), 'doc', { context: [] }))).toBe('context_not_single')
+    expect(await create(await human(A, B), 'doc', { context: [B.ref, B.ref] })).toMatchObject({
+      context: B.ref,
+    })
+  })
+
+  it('takes no power from administration', async () => {
+    const facts = { administration: { global: true, scopes: [] }, contexts: [context('ctx-unit-a')] }
+    const admin = await operation({ kind: 'human', subject: 'user-1' }, facts)
+    expect(await reason(create(admin, 'doc'))).toBe('no_creation_context')
+    expect(await reason(create(admin, 'doc', { context: A.ref }))).toBe('context_not_allowed')
+  })
+})
+
+describe('the initial audience', () => {
+  it.each([
+    [false, false, 'none'],
+    [true, false, 'none'],
+    [false, true, 'none'],
+    [true, true, 'editor'],
+  ])('with receipt %s and targeting %s defaults to %s', async (receive_internal, target_internal, access) => {
+    const facts = { ...A, receive_internal, target_internal }
+    expect((await create(await human(facts, B), 'doc', { context: A.ref })).audience).toEqual({
+      internalAccess: access,
+      visibility: 'private',
+    })
+    expect(await document('doc')).toMatchObject({ internal_access: access, visibility: 'private' })
+  })
+
+  it('needs the power of each route it opens in this context, whatever another holds', async () => {
+    const open = { target_internal: true, open_anonymous: true }
+    const by = await human(A, { ...B, ...open })
+    const before = await state()
+    for (const audience of [{ internalAccess: 'reader' }, { visibility: 'public' }])
+      expect(await reason(create(by, 'doc', { context: A.ref, audience }))).toBe('power_missing')
+    expect(await state()).toEqual(before)
+    await create(by, 'doc', { context: B.ref, audience: { visibility: 'public', internalAccess: 'manager' } })
+    expect(await document('doc')).toMatchObject({ visibility: 'public', internal_access: 'manager' })
+    const { results } = await db
+      .prepare('SELECT action, detail_json FROM audit_log WHERE artefact_id IS NOT NULL ORDER BY rowid')
+      .all<{ action: string; detail_json: string }>()
+    expect(results.map(({ action }) => action)).toEqual([
+      'artefact.visibility',
+      'artefact.audience',
+      'artefact.publish',
+    ])
+    expect(JSON.parse(results[2].detail_json)).toMatchObject({ context: B.ref })
+  })
+
+  it('may be closed explicitly', async () => {
+    const by = await human({ ...A, receive_internal: true, target_internal: true })
+    await create(by, 'doc', { audience: { internalAccess: 'none', visibility: 'private' } })
+    expect(await document('doc')).toMatchObject({ internal_access: 'none', visibility: 'private' })
+  })
+})
+
+describe('a prepared choice', () => {
+  it('publishes in the context its preparation chose, even with more units since', async () => {
+    const ready = await prepared(await human(A), 'doc')
+    expect(ready.context).toBe(A.ref)
+    const by = await human(A, B, north)
+    expect(await create(by, 'doc', { files: [ready.file] })).toMatchObject({ context: A.ref })
+    expect(await uploads()).toEqual([{ state: 'consumed', context_ref: A.ref }])
+  })
+
+  it.each([
+    ['withdrawn', [context(A.ref), B]],
+    ['detached', [B]],
+  ])(
+    'CTX-C08: is refused once its context is %s, never moved to the sole remaining unit',
+    async (_, held) => {
+      const ready = await prepared(await human(A, B), 'doc', A.ref)
+      const by = await human(...held)
+      const before = await state()
+      for (const more of [{}, { files: [ready.file, { ...page, path: 'inline.html' }] }])
+        expect(await reason(create(by, 'doc', { files: [ready.file], ...more }))).toBe('context_not_allowed')
+      expect([...by.settled]).toEqual([A.ref])
+      expect(await reason(create(by, 'doc', { files: [ready.file], context: B.ref }))).toBe(
+        'context_not_single',
+      )
+      expect(await state()).toEqual(before)
+      expect(await uploads()).toEqual([{ state: 'stored', context_ref: A.ref }])
+    },
+  )
+
+  it('refuses uploads prepared in different contexts', async () => {
+    const by = await human(A, B)
+    const files = [
+      (await prepared(by, 'doc', A.ref)).file,
+      (await prepared(by, 'doc', B.ref, 'other.html')).file,
+    ]
+    const before = await state()
+    expect(await reason(create(by, 'doc', { files }))).toBe('context_not_single')
+    expect(await state()).toEqual(before)
+  })
+
+  it('needs a choice before issuing anything', async () => {
+    const before = await state()
+    const attempt = async (choice?: string, ...held: ContextFacts[]) =>
+      reason(
+        prepareCreation(runtime, await human(...held), {
+          slug: 'doc',
+          context: choice,
+          files: [await file()],
+        }),
+      )
+    expect(await attempt(undefined, A, B)).toBe('context_required')
+    expect(await attempt(undefined, north)).toBe('context_required')
+    expect(await attempt(undefined, context(A.ref))).toBe('no_creation_context')
+    expect(await attempt('ctx-unknown', A)).toBe('context_not_allowed')
+    expect(await state()).toEqual(before)
+  })
+
+  it('finds neither another person’s upload nor one prepared without a context', async () => {
+    const { file: theirs } = await prepared(await human(A), 'doc')
+    const other = await operation({ kind: 'human', subject: 'user-2' }, { contexts: [A] })
+    const missing = 'not_found: Stored upload not found for this file'
+    expect(await reason(create(other, 'doc', { files: [theirs] }))).toBe(missing)
+    await db.prepare('UPDATE uploads SET context_ref = NULL').run()
+    expect(await reason(create(await human(A), 'doc', { files: [theirs] }))).toBe(missing)
+    expect(await document('doc')).toBeNull()
+    expect(await uploads()).toEqual([{ state: 'stored', context_ref: null }])
+  })
+
+  it('is not usable by a version 1 publication', async () => {
+    const { file: ready } = await prepared(await human(A), 'doc')
+    const actor = await delegated('user-1')
+    expect(await reason(publish(runtime, actor, { slug: 'doc', files: [ready], mode: 'merge' }))).toMatch(
+      /^not_found/,
+    )
+    expect(await uploads()).toEqual([{ state: 'stored', context_ref: A.ref }])
+  })
+})
+
+describe('a slug that is taken', () => {
+  const taken = 'conflict: The slug is unavailable'
+
+  it('never adds to or rebinds the document that holds it, whoever owns it', async () => {
+    const by = await human(A, B)
+    await create(by, 'doc', { context: A.ref })
+    const before = await state()
+    expect(await reason(create(by, 'doc', { context: B.ref }))).toBe(taken)
+    expect(
+      await reason(prepareCreation(runtime, by, { slug: 'doc', context: B.ref, files: [await file()] })),
+    ).toBe(taken)
+    expect(await state()).toEqual(before)
+  })
+
+  it.each(['publication', 'preparation'])('during the %s leaves the winner alone', async (step) => {
+    const ready = await prepared(await human(A), 'doc')
+    const by = await human(B)
+    let before: unknown
+    const target = racing(async () => {
+      await create(by, 'doc')
+      before = await state()
+    })
+    const loser = await human(A)
+    const attempt =
+      step === 'publication'
+        ? create(loser, 'doc', { files: [ready.file] }, target)
+        : prepareCreation(target, loser, { slug: 'doc', files: [await file()] })
+    expect(await reason(attempt)).toBe(taken)
+    expect(await state()).toEqual(before)
+    expect(await document('doc')).toMatchObject({ context_ref: B.ref, current_revision: 1 })
+  })
+
+  it('stays taken while its document is in the trash', async () => {
+    await create(await human(A), 'doc')
+    await db.prepare('UPDATE artefacts SET deleted_at = 1').run()
+    expect(await reason(create(await human(A), 'doc'))).toBe(taken)
+  })
+})
+
+describe('the stored context', () => {
+  it('outlives revisions, restoration, rename, trash and a change of owner', async () => {
+    await create(await human(A), 'doc')
+    const { id } = (await document('doc')) as { id: string }
+    const actor = await delegated('user-1')
+    const kept = async () => expect(await storedContext(db, instance, id)).toBe(A.ref)
+    const edit = { slug: 'doc', files: [{ ...page, content: 'Edited' }], mode: 'replace' as const }
+    await publish(runtime, actor, edit)
+    await kept()
+    await restoreRevision(runtime, actor, 'doc', 1)
+    await kept()
+    await renameArtefact(runtime, actor, 'doc', 'renamed')
+    await kept()
+    const at = Date.now() - deletedRetentionMs / 2
+    await db.prepare('UPDATE artefacts SET deleted_at = ? WHERE id = ?').bind(at, id).run()
+    const admin = await delegated('user-9', { administration: { global: true, scopes: [] } })
+    await restoreDeletedArtefact(runtime, admin, 'renamed')
+    await kept()
+    await db.prepare('UPDATE artefacts SET owner_id = ? WHERE id = ?').bind(admin.id, id).run()
+    await kept()
+    expect(await storedContext(db, 'forge-other', id)).toBeNull()
+  })
+
+  it('CTX-C14: is never replaced, removed or given afterwards', async () => {
+    await create(await human(A), 'doc')
+    const { id } = (await document('doc')) as { id: string }
+    const stored = await storedContext(db, instance, id)
+    const attempt = async (named?: string | string[]) => requireStoredContext(stored, named)
+    expect(await reason(attempt(B.ref))).toBe(scenario('CTX-C14').expected.reason)
+    expect(await reason(attempt([A.ref, B.ref]))).toBe('context_not_single')
+    for (const named of [undefined, A.ref]) expect(await reason(attempt(named))).toBe('allowed')
+
+    await publish(runtime, await delegated('user-1'), { slug: 'unbound', files: [page], mode: 'merge' })
+    expect(await document('unbound')).toMatchObject({ context_ref: null, internal_access: 'editor' })
+    for (const [slug, at, ref] of [
+      ['doc', instance, B.ref],
+      ['doc', 'forge-other', A.ref],
+      ['doc', null, null],
+      ['unbound', instance, A.ref],
+    ])
+      await expect(
+        db
+          .prepare('UPDATE artefacts SET context_instance = ?2, context_ref = ?3 WHERE slug = ?1')
+          .bind(slug, at, ref)
+          .run(),
+      ).rejects.toThrow('Artefact context is immutable')
+  })
+})

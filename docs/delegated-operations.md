@@ -101,8 +101,20 @@ one audit entry. It sends version 2 only and treats an answer in version 1 as un
 
 - The callback receives every context the actor is attached to. `contextFacts` returns the facts of one
   context, or nothing when the actor is not attached to it.
-- These facts are not an `Actor`, so the version 1 document rules cannot read them. Document rules by
-  context, directory queries and startup settings are still to come.
+- These facts are not an `Actor`, so the version 1 document rules cannot read them. Rules by context for
+  existing documents and startup settings are still to come.
+- [`creation-context.ts`](../src/core/creation-context.ts) alone chooses the context of a new document:
+  the explicit choice if it may be used, otherwise the sole unit where the person may create. Several
+  units, or an aggregate, need an explicit choice.
+- [`contextual-creation.ts`](../src/core/contextual-creation.ts) prepares the uploads of a new document and
+  publishes its first revision; both only create. The uploads keep the context chosen at preparation.
+  Publication checks it against new facts and refuses if it can no longer be used, even when another
+  unit remains. Every file is sent again, since saying that Forge holds one could reveal a document.
+- The document, its context, first revision and initial audience are written in one batch. The default is
+  private, with internal Editor only when the person has both `receive_internal` and `target_internal`.
+  An explicit internal or public opening needs its own power in that context.
+- The stored context names its instance and cannot change: the database refuses any later write to it.
+  Documents created outside this contract have none and never receive one.
 
 ## Document settings and favourites
 
