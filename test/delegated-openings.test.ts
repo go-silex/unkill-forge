@@ -428,6 +428,58 @@ describe('a protected opening', () => {
     expect(lookups()).toHaveLength(1)
   })
 
+  // ADR-0002 §5 leaves public addresses at the current head, and go-silex/unkill-forge#310 covers private
+  // documents. While the document is public, its canonical address owes nothing to the opening.
+  it('has no part in the public address of its document, and resumes when that address is private', async () => {
+    const id = await document('doc')
+    await document('private')
+    const { browser } = await reader('/a/doc/')
+    const page = await load(browser, '/a/doc/')
+    await release('doc', 3)
+    application.answer = confirm()
+    const anonymous = new Browser(send)
+    const linked = () => load(browser, css(page), resource(page.url))
+    const absolute = (from: Browser, referer?: string) => load(from, '/a/doc/style.css', resource(referer))
+    const direct = async (from: Browser, referer?: string) => {
+      const response = await go(from, '/a/doc/style.css', resource(referer))
+      const headers = [...response.headers].filter(([name]) => name !== 'date')
+      return { status: response.status, headers, text: await response.text() }
+    }
+    const pinned = { status: 200, text: 'r2', url: css(page).href }
+    // Private: both forms are files of the opening, and nobody gets this address without one.
+    const isPrivate = async () => {
+      const before = lookups().length
+      expect(await linked()).toMatchObject(pinned)
+      expect(await absolute(browser, page.url)).toMatchObject(pinned)
+      expect(lookups()).toHaveLength(before)
+      expect((await absolute(browser)).status).toBe(404)
+      expect(lookups()).toHaveLength(before + 1)
+      expect((await absolute(anonymous)).status).toBe(401)
+      expect(lookups()).toHaveLength(before + 1)
+    }
+    await isPrivate()
+
+    await setVisibility(kept, await editor(), 'doc', 'public', id)
+    const before = lookups().length
+    expect(await linked()).toMatchObject(pinned)
+    // The same bytes and headers with the opening, without it and without any session.
+    const answer = await direct(anonymous)
+    expect(answer).toMatchObject({ status: 200, text: 'r3' })
+    for (const [from, referer] of [
+      [browser, page.url],
+      [browser, undefined],
+      [anonymous, page.url],
+    ] as const)
+      expect(await direct(from, referer)).toEqual(answer)
+    expect(lookups()).toHaveLength(before)
+    // The opening gives nothing else: not the next revision at its address, nor another document.
+    expect((await load(anonymous, css(page), resource(page.url))).text).not.toBe('r2')
+    expect((await load(browser, '/a/private/style.css', resource(page.url))).status).toBe(404)
+
+    await setVisibility(kept, await editor(), 'doc', 'private', id)
+    await isPrivate()
+  })
+
   it('announces the revision each load shows, with or without Fetch Metadata', async () => {
     await document('doc')
     await document('public', 'public')
