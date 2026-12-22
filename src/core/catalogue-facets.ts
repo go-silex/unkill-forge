@@ -1,5 +1,5 @@
 import type { Runtime } from '../config'
-import { actorFacts } from './actor-projection'
+import { actorFacts, isDelegated } from './actor-projection'
 import { accessRankSql, requireMember } from './artefact-access'
 import { ArtefactError } from './artefact-error'
 import { visibleGroupSql } from './group-access'
@@ -64,7 +64,8 @@ export async function selectableGroup(query: GroupQuery | null, ref: string) {
 }
 
 // `selected` is a delegated page's group filter. The operation's one description names it and says
-// whether it selects: `groups` is empty when it does not.
+// whether it selects: `groups` is empty when it does not. Only internal actors filter by a group
+// (`catalogueFilterSql`), so an external one's selection is neither described nor named.
 export async function catalogueFacets(
   { config, env: { DB: db } }: Runtime,
   { actor, groups: query }: OperationContext,
@@ -97,7 +98,7 @@ export async function catalogueFacets(
       else groups.push({ slug: row.value, name: row.name, kind: row.kind, count: row.total })
     }
   }
-  if (facts !== undefined && selected !== undefined) {
+  if (isDelegated(actor) && actor.delegated.affiliation === 'internal' && selected !== undefined) {
     const group = await selectedGroup(query, selected)
     if (group) groups.push({ slug: selected, name: group.label, kind: group.kind })
   }

@@ -194,6 +194,13 @@ describe('the group filter of the delegated Manage catalogue', () => {
     application.answer = confirm({ affiliation: 'external' })
     expect(await open(session, '/artefacts')).not.toContain('formaction="/groups"')
     expect((await visit(session, '/groups?for=catalogue')).status).toBe(403)
+    // A copied address names no group the application would describe, like an unknown one.
+    await artefact({ slug: 'open', visibility: 'public' })
+    const copied = await open(session, '/artefacts?group=grp-1')
+    expect(groupQueries()).toEqual([])
+    expect(documents(copied)).toEqual([])
+    expect(chosen(copied)).toBe('Unavailable')
+    expect(copied).not.toContain('Label grp-1')
     application.answer = (call) => (call.path.endsWith('/groups') ? 'fail' : confirm()(call))
     expect((await visit(session, '/groups?for=catalogue')).status).toBe(503)
     expect((await visit(session, '/artefacts?group=grp-1')).status).toBe(503)

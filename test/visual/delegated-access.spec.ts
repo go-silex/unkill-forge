@@ -204,6 +204,20 @@ test('a delegated reader finds a group to filter the catalogue with the keyboard
   )
   await expect(guideRow).toBeVisible()
   await expect(group).toHaveCount(0)
+
+  // A refresh keeps an opaque reference exactly, even one that differs by a space.
+  await page.goto(`${manage}/groups?for=catalogue&query=survey`)
+  await focused(choose('Survey crew'), page)
+  await page.keyboard.press('Enter')
+  const notes = page.locator('[data-artefact-id]', { hasText: 'Survey notes' })
+  await expect(notes).toBeVisible()
+  await search()
+  await pick(page, filters.locator('select[name="sort"]'), french ? 'Titre' : 'Title')
+  await expect(page).toHaveURL((url) => url.searchParams.get('sort') === 'title')
+  expect(new URL(page.url()).searchParams.get('group')).toBe('grp-7c41 ')
+  await expect(group.locator('option:checked')).toHaveText('Survey crew')
+  await expect(notes).toBeVisible()
+  await expect(guideRow).toHaveCount(0)
 })
 
 test('a delegated Manager creates, copies and revokes a share link with the keyboard', async ({
