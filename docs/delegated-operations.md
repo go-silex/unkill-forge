@@ -292,6 +292,55 @@ same-origin`, `Sec-Fetch-Dest: image`) and the same live, fresh session; another
 Standalone, the member's browser still asks for each cover with its session and the address
 carries no continuation. Public gallery covers are unchanged.
 
+## Protected openings
+
+A navigation to a private document on the read origin, top-level or framed, is one operation
+([`opening.ts`](../src/read/opening.ts), go-silex/unkill-forge#310). The canonical address redirects
+to a new one, `/a~<time>.<random>.<slug>/<slug>/…`, as deep as the canonical one so that relative URLs
+keep their meaning. That redirect decides nothing, and a missing document gets the same one. Loading the
+new address makes the one lookup, reads the head R and answers with the document and the opening: a
+signed, `HttpOnly` cookie limited to that address. Forge stores nothing for an opening.
+
+- **Bound to** the read session and its identity, the address, the document, R, the operation ID and
+  the expiry, all signed. The address is no secret and allows nothing: it only says which opening, hence
+  which revision, a resource belongs to. Published pages are never rewritten.
+- **Lifetime:** at most **300 seconds** after the address is issued, never renewed. Every load of one
+  address ends with it.
+- **Resources** of an opening come from R without a lookup until it ends, even after a withdrawal
+  ([`openings.ts`](../src/core/openings.ts)). An absolute URL, or an alias of the same document, is
+  redirected to the address of the page or stylesheet that asks, where the cookie answers.
+- **An alias** is a redirect to its destination ([spec §7](spec.md#7-read-host)), sent only with a live opening or
+  after a decision, so that relative URLs resolve from the destination. Until then, only the address
+  asked for shapes the answer. Outside a live opening, that decision does not stand for the
+  destination, which makes its own.
+- **Accepted risk.** Pages of the read origin share its cookies and can choose their referrer, so the
+  server cannot tell which one asks. For at most 300 seconds, any page of the same read session, a
+  hostile one included, can read every file of that document at R, even one never loaded, although
+  access was withdrawn. It reaches no other document, revision, session or navigation.
+- **Another document** asked at this address makes its own lookup, at its own head. The answers and
+  redirects are the same whether it is refused or missing. A public one is redirected to its own address,
+  with no lookup, even once the opening or the session has ended.
+- **A document that became public** meanwhile gives its earlier revision to its live openings only.
+- **Navigations** always decide again: a reload, history, a copied address, another tab, a link within
+  the document or a nested frame. An address already loaded, or older than a minute, returns to the
+  canonical one and starts over. Two loads that race for one address each make their own lookup.
+- **Anything unproven**, such as missing metadata, an absolute URL from a page that hides its referrer or
+  an expired opening, makes its own lookup at the current head. When the page that asks may show an earlier
+  revision, the answer is 409 rather than a file from another revision. A page that hides its referrer
+  and uses absolute URLs therefore misses those files for 300 seconds after a publication.
+- **Prefetches and service workers** are refused: their stored answer would serve later navigations
+  without a decision.
+- **End:** an ended or stale session and a deleted document stop the opening at once. A rename does not.
+- **Reading room.** The Manage page is one operation, after a round trip for the read session that makes
+  no lookup. The guest page and each load of the document it frames are operations of their own. Each
+  load announces its revision in `Server-Timing`, so the presenter shows the notes of what is displayed.
+- **Retention.** The publication batch, the scheduled sweep and these reads share one definition of an
+  expired revision ([`revision-expiry.ts`](../src/core/revision-expiry.ts)): beyond the count and
+  superseded for longer than 300 seconds, counted by the database from the commit of the next one.
+  Listing, restore, MCP reads and upload reuse keep the count.
+
+Standalone, the read origin and retention are unchanged.
+
 ## External sharing
 
 With `EXTERNAL_SHARING` restricted ([spec §6](spec.md#6-access-model), go-silex/unkill-forge#302),
@@ -415,8 +464,8 @@ delivery, and revoking one's own connections and tokens, still work.
 ## Inventory
 
 Every ordinary document and link operation is served through the operation context, including the
-external sharing rule (go-silex/unkill-forge#302). One subject remains: revision-bound openings
-(go-silex/unkill-forge#310); until they land, the read origin treats every visitor as anonymous.
+external sharing rule (go-silex/unkill-forge#302), and so are revision-bound openings
+(go-silex/unkill-forge#310).
 Browser routes of local administration go through `requireBrowserSession`, which answers 404 in
 delegated mode; MCP offers only operation tools.
 
@@ -439,7 +488,7 @@ delegated mode; MCP offers only operation tools.
 | Short links: MCP short-link tools; Manage `/links`                                                                                                      | Create, update, delete, list, statistics, visits                                      | Grant, token, service, session             | One per call or page                                                   | `short-links.ts`, `short-targets.ts`, `short-link-access.ts`      | **#356, served** (external opening policy: #302)                                      |
 | Redirects: MCP `set_redirects`; Manage `/admin/redirects`                                                                                               | Administrator redirects                                                               | Grant, token, session (never a service)    | One per call or page                                                   | `artefacts.ts`                                                    | **#356, served**                                                                      |
 | MCP `list_groups`, Manage `/groups`                                                                                                                     | Group discovery and management                                                        | Grant, token, service, session             | One per call or page; discovery through the group query                | `group-query.ts`; standalone `groups.ts`                          | **#354, served**: read-only discovery (no local group administration)                 |
-| Opening: reading room `GET /view/:slug`, private read-origin documents, framed resources, read handoff                                                  | Open a private artefact and its resources at one revision                             | Session (read cookie)                      | One per opening, bound to the revision                                 | `artefact-delivery.ts`, `read/`                                   | #310; until then a read session, even one issued under standalone, reads as anonymous |
+| Opening: reading room `GET /view/:slug`, private read-origin documents, framed resources, read handoff                                                  | Open a private artefact and its resources at one revision                             | Session (read cookie)                      | One per opening, bound to the revision                                 | `artefact-delivery.ts`, `read/`                                   | **#310, served**: up to 300 seconds at one revision, see [above](#protected-openings) |
 | Ownership transfer `/artefacts/:slug/owner`                                                                                                             | Search recipients, transfer, take over                                                | Session                                    | One per page or form, with one recipient query                         | `delegated-transfer.ts`                                           | **#311, served**                                                                      |
 | Trash `/admin/deleted`                                                                                                                                  | List, restore, purge                                                                  | Session                                    | One per page or form                                                   | `artefacts.ts`, `purge.ts`                                        | **#311, served**                                                                      |
 | Own API tokens `/tokens`; connection help `/connect`                                                                                                    | List, create, revoke; show the address                                                | Session                                    | None to list or revoke; one to create or show help                     | `own-tokens.ts`                                                   | **#311, served**                                                                      |

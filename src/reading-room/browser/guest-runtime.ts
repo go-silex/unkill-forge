@@ -2,6 +2,13 @@ import { currentAt, detect, emit, go, hashModeOf, payloadSlide, slideMessage } f
 import { clearHighlights, highlight, postSelection } from './guest-highlight'
 import type { LoadedRoom, Room } from './guest-types'
 
+// Each load in the frame is decided separately, so only its own answer knows the revision it shows.
+function shownRevision(win: Window) {
+  const [entry] = (win.performance?.getEntriesByType?.('navigation') ?? []) as PerformanceNavigationTiming[]
+  const revision = Number(entry?.serverTiming?.find(({ name }) => name === 'forge-revision')?.description)
+  return Number.isSafeInteger(revision) && revision > 0 ? revision : null
+}
+
 export function startGuest(
   window: Window,
   document: Document,
@@ -66,7 +73,7 @@ export function startGuest(
         forge: 1,
         type: 'ready',
         path: room.shown,
-        revision: room.revision,
+        revision: shownRevision(win) ?? room.revision,
         slides: model.slides.map(payloadSlide),
         anchors: model.anchors.map((item) => ({ id: item.id, title: item.title })),
         drivable: model.drivable,
@@ -196,21 +203,28 @@ export function startGuest(
   })
   root.replaceChildren(frame)
 }
+// A protected opening answers at an address of its own, `/a~…/<slug>/`, for the same document.
+const pin = /^\/a~[^/]*\//
+function canonicalUrl(href: string) {
+  const url = new URL(href)
+  url.pathname = url.pathname.replace(pin, '/a/')
+  return url
+}
 function artefactPrefix(src: string) {
-  const url = new URL(src)
+  const url = canonicalUrl(src)
   const match = url.pathname.match(/^\/a\/[^/]+\//)
   return match ? url.origin + match[0] : ''
 }
 function inArtefact(win: Window, prefix: string) {
   try {
-    return Boolean(prefix) && win.location.href.split('#')[0].indexOf(prefix) === 0
+    return Boolean(prefix) && canonicalUrl(win.location.href).href.split('#')[0].indexOf(prefix) === 0
   } catch {
     return false
   }
 }
 function shownPath(win: Window, state: Room) {
-  const url = new URL(win.location.href)
-  const entry = new URL(state.frame.src)
+  const url = canonicalUrl(win.location.href)
+  const entry = canonicalUrl(state.frame.src)
   if (url.origin !== entry.origin) return ''
   if (url.pathname === entry.pathname) return state.entryPath
   if (!state.prefix || url.href.split('#')[0].indexOf(state.prefix) !== 0) return ''

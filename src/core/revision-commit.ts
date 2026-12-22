@@ -17,6 +17,7 @@ import { ExternalSharingError, externalOpeningGuard, refusedOpening } from './ex
 import { auditChange } from './index'
 import { type Receipt, receiptChunks, usableUploadSql } from './publication-files'
 import { cacheRevisionEntries, computeRevisionEntry, entryUrl, type RevisionEntry } from './revision-entry'
+import { expiredRevisionSql, supersededBefore } from './revision-expiry'
 import type { StoredNotes } from './revision-notes'
 
 type Publication = {
@@ -33,6 +34,13 @@ type Publication = {
   admittedAt?: number
   notes?: StoredNotes | null
 }
+
+const pruneExpired = [
+  'DELETE FROM revisions WHERE artefact_id = ?1 AND number IN (',
+  'SELECT r.number FROM revisions r WHERE r.artefact_id = ?1 AND',
+  expiredRevisionSql('r', '?2', '?3', '?4'),
+  'ORDER BY r.number LIMIT 2)',
+].join(' ')
 
 type Commit = {
   id: string
@@ -107,6 +115,10 @@ function revisionBatch(
   const internalAccess = audience?.internalAccess ?? null
   const groupsJson = audience?.groupsJson ?? null
   const now = Date.now()
+  // A protected opening allowed while this batch waits must not outlive its revision, so delegated
+  // retention counts from the commit itself.
+  const createdAt =
+    config.authority.mode === 'delegated' ? "MAX(?7, CAST(unixepoch('subsec') * 1000 AS INTEGER))" : '?7'
   const creator = isCreator(member)
   if (creator && current !== 0) throw new Error('A contextual creator only creates')
   const facts = creator ? undefined : actorFacts(member)
@@ -130,7 +142,9 @@ function revisionBatch(
           ` >= ?10
         ) AND (?4 IS NULL OR ?4 = (SELECT epoch FROM blob_purge_epoch WHERE singleton = 1))
         AND (?9 IS NULL OR EXISTS (SELECT 1 FROM revisions WHERE artefact_id = ?1 AND number = ?9))
-        THEN ?1 END, ?5, ?6, ?7, ?8)`,
+        THEN ?1 END, ?5, ?6, `,
+          createdAt,
+          ', ?8)',
         ),
       )
       .bind(
@@ -209,11 +223,7 @@ function revisionBatch(
             revision,
           ),
     ...(tags === undefined ? [] : replaceArtefactTags(db, id, slug, tags)),
-    db
-      .prepare(`DELETE FROM revisions WHERE artefact_id = ?1 AND number IN (
-        SELECT number FROM revisions WHERE artefact_id = ?1 AND number <= ?2 ORDER BY number LIMIT 2
-      )`)
-      .bind(id, revision - config.revisionRetention),
+    db.prepare(pruneExpired).bind(id, revision, config.revisionRetention, supersededBefore(config, now)),
     computeRevisionEntry(db, id, revision),
   )
   return statements

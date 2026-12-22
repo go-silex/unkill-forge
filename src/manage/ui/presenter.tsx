@@ -1,5 +1,5 @@
 import { html, raw } from 'hono/html'
-import type { Member } from '../../core'
+import { type Actor, isDelegated } from '../../core/actor-projection'
 import { DocumentHead } from '../../head'
 import inlineScripts from '../../reading-room/generated/inline-scripts.json'
 import { guestPath, roomPath } from '../../reading-room/paths'
@@ -13,12 +13,12 @@ import { presenterLabels } from './presenter-labels'
 const audiencePath = (slug: string) => `${roomPath(slug)}?mode=audience&${roomSessionMarker}=1`
 const notesPath = (slug: string) => `${roomPath(slug)}/notes`
 
-export function presenterConsole(c: UiContext, slug: string, member: Member) {
+export function presenterConsole(c: UiContext, slug: string, actor: Actor) {
   const { config } = c.env
   const labels = presenterLabels(config)
   const room = artefactLabels(config)
   const guest = `${config.readOrigin}${guestPath(slug)}`
-  const notes = member.affiliation === 'internal'
+  const notes = (isDelegated(actor) ? actor.delegated : actor).affiliation === 'internal'
   return c.html(
     html`<!doctype html>${(
       <html lang={config.locale} data-forge-scheme={config.scheme}>

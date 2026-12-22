@@ -1,57 +1,29 @@
-import { base64url } from 'jose'
-import type { Config, Runtime } from '../config'
+import type { Runtime } from '../config'
 import { type BrowserSession, hashSecret, randomSecret, readSession, sessionIsFresh } from './index'
+import { signRead, verifyRead } from './read-signature'
 
 const secret = /^[A-Za-z0-9_-]{43}$/
 const handoffSeconds = 60
-const encoder = new TextEncoder()
-const keys = new WeakMap<Config, Promise<CryptoKey>>()
 
-function signingKey(config: Config): Promise<CryptoKey> {
-  let key = keys.get(config)
-  if (!key) {
-    key = crypto.subtle.importKey(
-      'raw',
-      encoder.encode(config.cookieKey),
-      { name: 'HMAC', hash: 'SHA-256' },
-      false,
-      ['sign', 'verify'],
-    )
-    keys.set(config, key)
-  }
-  return key
-}
+export type ReadSession = { session: BrowserSession; fresh: boolean }
 
-function signedMessage(config: Config, payload: string) {
-  return encoder.encode(`forge:read-session:${config.readOrigin}:${payload}`)
-}
-
-// The read origin decides private openings with the local member. Delegated mode serves them only
-// once they are bound to an operation and a revision (go-silex/unkill-forge#310); until then a
-// visitor there is anonymous, so public and share-link delivery stay unchanged.
-export async function readBoundSession(runtime: Runtime, cookie: string | null, now: number) {
-  if (runtime.config.authority.mode === 'delegated') return null
+// Authentication only: the live session the read cookie names. Standalone decides with its member;
+// delegated, only an operation on the session decides (`openArtefact`).
+export async function readBoundSession(
+  runtime: Runtime,
+  cookie: string | null,
+  now: number,
+): Promise<ReadSession | null> {
   if (!cookie || cookie.length > 101) return null
   const [id, expires, mac, extra] = cookie.split('.')
   if (extra !== undefined || !secret.test(id) || !/^\d{1,13}$/.test(expires) || !secret.test(mac)) return null
   if (Number(expires) <= now) return null
-  const signature = base64url.decode(mac)
-  if (base64url.encode(signature) !== mac) return null
   const { config } = runtime
-  if (
-    !(await crypto.subtle.verify(
-      'HMAC',
-      await signingKey(config),
-      signature,
-      signedMessage(config, `${id}.${expires}`),
-    ))
-  ) {
-    return null
-  }
+  if (!(await verifyRead(config, 'read-session', `${id}.${expires}`, mac))) return null
   const session = await readSession(runtime.env.DB, id, now)
   const provider = session && config.providers.find(({ id }) => id === session.provider)
   if (!session || !provider) return null
-  return { member: session.member, fresh: sessionIsFresh(provider, session, now) }
+  return { session, fresh: sessionIsFresh(provider, session, now) }
 }
 
 export function validHandoffState(state: string | null): state is string {
@@ -112,11 +84,11 @@ export async function redeemHandoff(
   const expiresAt = Math.floor(session.expiresAt)
   if (expiresAt <= completedAt) return null
   const payload = `${session.idHash}.${expiresAt}`
-  const mac = await crypto.subtle.sign('HMAC', await signingKey(config), signedMessage(config, payload))
+  const mac = await signRead(config, 'read-session', payload)
   return {
     kind: 'session' as const,
     path: handoff.path,
-    cookie: `${payload}.${base64url.encode(new Uint8Array(mac))}`,
+    cookie: `${payload}.${mac}`,
     maxAge: Math.ceil((expiresAt - completedAt) / 1000),
   }
 }

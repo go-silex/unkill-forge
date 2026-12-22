@@ -87,6 +87,10 @@ export async function scenario() {
   let member = owner
 
   async function seed(sample: Extract<Command, { op: 'seed' }>['sample']) {
+    if (sample === 'delegated-opening') {
+      mode = 'delegated'
+      return delegated.seedOpening()
+    }
     if (sample === 'delegated') return delegated.seed('scoped')
     if (sample === 'delegated-admin') return delegated.seed('global')
     if (sample === 'delegated-member') return delegated.seed('member')
@@ -282,6 +286,7 @@ export async function scenario() {
   }
 
   async function withdraw(slug: string) {
+    if (mode === 'delegated') return delegated.withdraw()
     const call = forgeTools(send, await apiAccess(owner))
     expect(await call('set_audience', { slug, internalAccess: 'none' })).toMatchObject({
       internalAccess: 'none',
@@ -290,6 +295,7 @@ export async function scenario() {
   // The owner publishes one internal HTML entry, as an agent would through MCP.
   let ownerToken: string | undefined
   async function publish(slug: string, html: string, expectedRevision: number) {
+    if (mode === 'delegated') return delegated.publish(expectedRevision)
     ownerToken ??= await apiAccess(owner)
     expect(
       await forgeTools(send, ownerToken)('publish', {
@@ -302,6 +308,7 @@ export async function scenario() {
     ).toMatchObject({ revision: expectedRevision + 1, url: `${read}/a/${slug}/` })
   }
   async function tool(name: string, args: object): Promise<unknown> {
+    if (mode === 'delegated') return delegated.lookups()
     ownerToken ??= await apiAccess(owner)
     return forgeTools(send, ownerToken)(name, args)
   }
@@ -310,6 +317,7 @@ export async function scenario() {
     if (url.origin !== manage && url.origin !== read)
       throw new Error(`Unexpected visual scenario origin: ${url.origin}`)
     mode = selected
+    if (mode === 'delegated') return delegated.send(url, init)
     return (url.origin === manage ? member : visitor).request(url, init)
   }
 

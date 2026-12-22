@@ -8,7 +8,7 @@ import { guestPath, roomPath, roomSessionPath } from '../../reading-room/paths'
 import { roomSessionMarker } from '../../reading-room/room-marker'
 import { manageError } from '../access'
 import { manageCsp } from '../origin'
-import { artefactBrowser } from './admin-browser'
+import { sessionOperation } from './admin-browser'
 import { artefactLabels } from './artefact-labels'
 import { CommentsPanel } from './comments-panel'
 import { page } from './page'
@@ -22,21 +22,29 @@ export const roomPages = new Hono<{ Bindings: Runtime }>({
 
 roomPages.get(
   '/view/:slug',
-  artefactBrowser(async (c, session, actor, t) => {
+  sessionOperation(async (c, session, t, run) => {
     const url = new URL(c.req.url)
     const slug = c.req.param('slug') ?? ''
     if (!artefactSlug.test(slug) || url.pathname !== roomPath(slug))
       return manageError(c.env.config, 404, t('not_found'), { home: '/artefacts' })
-    const artefact = await liveHead(c.env.env.DB, actor, slug, 'reader')
+    const { config } = c.env
+    const decide = () =>
+      run('manage.room', async ({ actor }, { env }) => ({
+        actor,
+        artefact: await liveHead(env.DB, actor, slug, 'reader'),
+      }))
 
     const markers = url.searchParams.getAll(roomSessionMarker)
     if (markers.length !== 1 || markers[0] !== '1') {
+      // Delegated, the round trip is the same for any slug and discloses nothing: the page it returns
+      // to makes the one decision.
+      if (config.authority.mode !== 'delegated') await decide()
       if (!isDocumentNavigation(c.req.raw))
-        return manageError(c.env.config, 404, t('not_found'), { home: '/artefacts' })
-      return c.redirect(`${c.env.config.readOrigin}${roomSessionPath(slug)}${url.search}`, 302)
+        return manageError(config, 404, t('not_found'), { home: '/artefacts' })
+      return c.redirect(`${config.readOrigin}${roomSessionPath(slug)}${url.search}`, 302)
     }
 
-    const { config } = c.env
+    const { actor, artefact } = await decide()
     const mode = url.searchParams.get('mode')
     const scripts =
       mode === 'presenter'
@@ -126,9 +134,10 @@ roomPages.get(
             </a>
           </>
         ),
+        actor,
       },
     )
-  }),
+  }, true),
 )
 
 roomPages.get('/view/:slug/notes', presenterNotes)

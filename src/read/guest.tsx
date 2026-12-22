@@ -1,8 +1,10 @@
 import { raw } from 'hono/html'
 import type { Runtime } from '../config'
 import { ArtefactError } from '../core/artefact-error'
-import { type ArtefactHead, liveHead } from '../core/artefact-head'
+import { type ArtefactHead, arrivalId, liveHead } from '../core/artefact-head'
 import { readBoundSession } from '../core/handoffs'
+import type { BrowserSession } from '../core/index'
+import { decideRead } from '../core/openings'
 import { entryUrl, revisionEntry } from '../core/revision-entry'
 import { readCookie } from '../http'
 import { messages } from '../i18n'
@@ -10,26 +12,44 @@ import inlineScripts from '../reading-room/generated/inline-scripts.json'
 import { framedSlug, guestPrefix, roomPath } from '../reading-room/paths'
 import { readSessionCookie } from './handoff'
 import { readHeaders } from './headers'
+import { openingRefusal } from './opening'
 import { notFound } from './pages'
 
 const guestStyle = 'html,body,main{height:100%;margin:0}iframe{display:block;width:100%;height:100%;border:0}'
 const styleSource = "'sha256-g8Jdihs+VhNuIgFAEyIi8B5TVnchwalFhf8RQhNCdGQ='"
 
-export async function guest(request: Request, pathname: string, runtime: Runtime, head: boolean) {
+// The entry of the document to frame. The frame loads it as any navigation does, with its own check.
+async function framedEntry(runtime: Runtime, session: BrowserSession, slug: string) {
   const { config, env } = runtime
+  const entry = async (db: D1Database, { id, revision }: ArtefactHead) => {
+    const path = await revisionEntry(db, id, revision, { cache: false })
+    return path === null ? null : { path, revision }
+  }
+  if (config.authority.mode === 'delegated') {
+    const document = { slug, id: await arrivalId(env.DB, slug) }
+    return decideRead(runtime, session, 'read.room', document, entry)
+  }
+  return entry(env.DB, await liveHead(env.DB, session.member, slug, 'reader'))
+}
+
+export async function guest(request: Request, pathname: string, runtime: Runtime, head: boolean) {
+  const { config } = runtime
+  const delegated = config.authority.mode === 'delegated'
   const slug = framedSlug(pathname, guestPrefix)
   if (!slug) return notFound(config, head)
-  const session = await readBoundSession(runtime, readCookie(request, readSessionCookie), Date.now())
-  if (!session?.fresh || session.member.status !== 'active') return notFound(config, head)
-  let artefact: ArtefactHead
+  const current = await readBoundSession(runtime, readCookie(request, readSessionCookie), Date.now())
+  if (!current?.fresh || (!delegated && current.session.member.status !== 'active'))
+    return notFound(config, head)
+  let entry: Awaited<ReturnType<typeof framedEntry>>
   try {
-    artefact = await liveHead(env.DB, session.member, slug, 'reader')
+    entry = await framedEntry(runtime, current.session, slug)
   } catch (error) {
+    if (delegated) return openingRefusal(runtime, error, head)
     if (error instanceof ArtefactError && error.code === 'not_found') return notFound(config, head)
     throw error
   }
-  const path = await revisionEntry(env.DB, artefact.id, artefact.revision, { cache: false })
-  if (!path) return notFound(config, head)
+  if (!entry) return notFound(config, head)
+  const { path, revision } = entry
 
   const title = messages(config).read.openRoom
   const headers = readHeaders()
@@ -55,7 +75,7 @@ export async function guest(request: Request, pathname: string, runtime: Runtime
                 id="forge-guest"
                 data-manage-origin={config.manageOrigin}
                 data-path={path}
-                data-revision={artefact.revision}
+                data-revision={revision}
                 data-slide-classes={config.slideCurrentClasses.join(',')}
               >
                 <a href={`${config.manageOrigin}${roomPath(slug)}`}>{title}</a>

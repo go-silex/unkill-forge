@@ -1,7 +1,6 @@
 import { exportJWK, generateKeyPair, SignJWT } from 'jose'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { type Runtime, validateConfiguration } from '../src/config'
-import { readBoundSession } from '../src/core/handoffs'
 import { runOperation } from '../src/core/operation'
 import { publicHome } from '../src/core/read-path'
 import { loginRoute } from '../src/manage/login'
@@ -184,8 +183,6 @@ describe('a Manage catalogue page is one operation', () => {
       body: 'slug=team&saved=1',
     })
     expect(favourite.status).toBe(400)
-    // The read origin treats the visitor as anonymous: public and share-link delivery are unchanged.
-    expect(await readBoundSession(runtime, 'anything', Date.now())).toBeNull()
     expect(application.calls).toEqual([])
     expect(await audits()).toEqual([])
   })
