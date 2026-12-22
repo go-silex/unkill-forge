@@ -1,3 +1,5 @@
+import type { SearchPage } from './actor-confirmation'
+import type { ContextualProjection } from './actor-projection'
 import { requireMember } from './artefact-access'
 import { ArtefactError } from './artefact-error'
 import { AuthorityUnavailable, type OperationContext } from './operation'
@@ -17,20 +19,41 @@ export async function describeGroups(query: Pick<GroupQuery, 'describe'> | null,
   return usable(await query.describe(refs)).groups
 }
 
+// The descriptor of each reference, asked in one description, or without a query when there is none.
+export async function describeByReference(query: Pick<GroupQuery, 'describe'> | null, refs: string[]) {
+  const groups = refs.length ? await describeGroups(query, refs) : []
+  return new Map(groups.map((group) => [group.ref, group]))
+}
+
 // One page of the groups the application lets this actor discover, active or not. Discovery confers
 // nothing: choosing a group still goes through the audience decision, which describes it again.
 export async function discoverGroups({ actor, groups: query }: OperationContext, text = '', cursor?: string) {
   requireMember(actor, 'internal')
   if (!query) throw new Error('A delegated operation has its group query')
   const { groups, next } = usable(await query.search(text, cursor))
+  return { groups: groups.map(listed), nextCursor: next ?? undefined }
+}
+
+type Found = Extract<SearchPage, { outcome: 'found' }>['groups'][number]
+const listed = ({ ref, label, kind, affiliation, active }: Found) => ({
+  reference: ref,
+  label,
+  kind,
+  affiliation,
+  active,
+})
+
+// The same page under contract version 2, in the context of the operation. A group this actor may see
+// but not add there is listed with `eligible: false`; one hidden from this actor is not listed at all.
+export async function discoverTargets(
+  { actor, groups: query }: { actor: ContextualProjection; groups: Pick<GroupQuery, 'search'> },
+  text = '',
+  cursor?: string,
+) {
+  if (actor.affiliation !== 'internal') throw new ArtefactError('forbidden', 'This identity has no access')
+  const { groups, next } = usable(await query.search(text, cursor))
   return {
-    groups: groups.map(({ ref, label, kind, affiliation, active }) => ({
-      reference: ref,
-      label,
-      kind,
-      affiliation,
-      active,
-    })),
+    groups: groups.map((group) => ({ ...listed(group), eligible: group.eligible === true })),
     nextCursor: next ?? undefined,
   }
 }

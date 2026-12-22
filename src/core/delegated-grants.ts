@@ -37,6 +37,12 @@ export function prepareDelegatedGrants(grants: DelegatedGrant[]): string {
   )
 }
 
+// Shape checks of requested grants before any query. The affiliation to record comes from the
+// application's description, never from the request.
+export function checkRequestedGrants(groups: Omit<DelegatedGrant, 'affiliation'>[]) {
+  prepareDelegatedGrants(groups.map((grant) => ({ ...grant, affiliation: 'internal' })))
+}
+
 // The artefact's grants for the instance, by reference.
 export function delegatedGrantsSql(artefact: string, instance: string) {
   return `(SELECT json_group_array(json_object('reference', delegated_group,

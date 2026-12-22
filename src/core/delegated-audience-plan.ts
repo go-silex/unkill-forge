@@ -54,6 +54,15 @@ export function classify(grants: StoredGrant[], described: Map<string, Descripto
   return { visible, hidden, summary }
 }
 
+// Whether a group may become a new recipient: visible to this actor, active and, under contract version
+// 2, eligible in the context of the description. A group the actor may see is not always one they may
+// add. An existing grant never needs it (contextual-authority-v2 §4, S8).
+export function mayReceive(
+  descriptor: Descriptor,
+): descriptor is Extract<Descriptor, { discoverable: true }> {
+  return descriptor.discoverable && descriptor.active && descriptor.eligible !== false
+}
+
 // A presentation is a MAC over the grants shown for one artefact to one acting identity, each with what
 // makes it the same grant and whether it was shown or hidden. A grant change must carry it, so a
 // visible edit removes only grants the caller saw as visible, and a collective removal confirms
@@ -137,7 +146,7 @@ export async function plan(
       // A hidden group gets no new grant and no role change, not even the one it holds.
       if (!descriptor.discoverable) throw new GroupGrantWriteError()
       if (previous?.access === access) continue
-      if (!descriptor.active) throw new GroupGrantWriteError()
+      if (previous ? !descriptor.active : !mayReceive(descriptor)) throw new GroupGrantWriteError()
       if (!previous) added += 1
       // A recipient keeps the affiliation recorded when it was first granted.
       writes.push({ reference, access, affiliation: previous?.affiliation ?? descriptor.affiliation })

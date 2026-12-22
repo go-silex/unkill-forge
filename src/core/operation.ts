@@ -1,5 +1,5 @@
 import type { Runtime } from '../config'
-import type { ContextualConfirmation, ContractVersion } from './actor-confirmation'
+import type { ContractVersion } from './actor-confirmation'
 import {
   type Actor,
   type ContextualProjection,
@@ -18,6 +18,8 @@ import { type Member, randomSecret } from './index'
 import { McpCredentialRevoked, unguarded } from './mcp-authority'
 import {
   type ActorLookup,
+  type ContextualLookup,
+  type DirectoryExchange,
   type GroupQuery,
   lookupContextualOperation,
   lookupOperation,
@@ -43,6 +45,16 @@ export type OperationContext = {
   recipients?: RecipientQuery
   operationId?: string
 }
+// What an operation under contract version 2 sees. It concerns one context at most: the one it was opened
+// with, or the one `bindContext` sets once the facts are known, such as the context of a creation.
+// `groups` always asks about that context, and the audit entry names it. Binding checks no power, and
+// another context than the bound one is a programming error.
+export type ContextualOperation = {
+  actor: ContextualProjection
+  operationId: string
+  bindContext: (ref: string) => void
+  groups: GroupQuery
+}
 // `failed`: the operation ended after its decision for another reason, such as invalid input.
 type Outcome = 'allowed' | 'denied' | 'unavailable' | 'failed'
 // What the application said about the identity, whatever the facts then decide.
@@ -60,9 +72,11 @@ export const lookupAuditAction = 'authority.lookup'
 const noAccess = 'This identity has no access'
 
 // The operation's outcome, distinct from the confirmation: confirmed facts can still be refused by
-// the document policy, which answers forbidden or, for an artefact without access, not found.
-function outcomeOf(error: unknown): Outcome {
+// the document policy, which answers forbidden or, for an artefact without access, not found. Version 2
+// also counts invalid input and a stale audience as denied (contextual-authority-v2 §7).
+function outcomeOf(error: unknown, version: ContractVersion): Outcome {
   if (error instanceof AuthorityUnavailable) return 'unavailable'
+  if (version === '2' && error instanceof ArtefactError) return 'denied'
   if (
     error instanceof HiddenArtefactError ||
     (error instanceof ArtefactError && (error.code === 'forbidden' || error.code === 'not_found'))
@@ -155,30 +169,52 @@ export async function runOperation<T>(
 // One protected operation under contract version 2 (docs/proposals/contextual-authority-v2). No request
 // surface calls it: they move to it together with the document rules by context, and until then a
 // deployment cannot start this version. `context` is the context of the document the operation names,
-// or `null` when none applies, for the audit entry alone; it neither selects nor grants a power.
+// or `null` when none applies or the operation has yet to resolve it; it neither selects nor grants a
+// power.
 export async function runContextualOperation<T>(
   runtime: Runtime,
   operation: string,
   context: string | null,
   caller: OperationCaller,
-  run: (operation: { actor: ContextualProjection; operationId: string }) => Promise<T>,
+  run: (operation: ContextualOperation) => Promise<T>,
 ): Promise<T> {
-  const audit = { contract_version: '2' as const, context, directory: null }
+  // Read when the entry is recorded, so it names what the operation bound and sent.
+  const audit: LookupAudit & { context: string | null } = { contract_version: '2', context, directory: null }
   const contract = { audit, lookup: lookupContextualOperation }
-  return runDelegated<Settled<ContextualConfirmation>, T>(
+  const bindContext = (ref: string) => {
+    if (audit.context !== null && audit.context !== ref)
+      throw new Error('An operation concerns one context only')
+    audit.context = ref
+  }
+  return runDelegated<Settled<ContextualLookup>, T>(
     runtime,
     operation,
     caller,
     contract,
     async (confirmed) => {
-      const { bound, lookup, operationId } = confirmed
+      const { bound, lookup, operationId, stillValid } = confirmed
       const actor = await projectContextualActor(runtime.env.DB, bound, lookup)
       if (!actor) throw new ArtefactError('forbidden', noAccess)
-      return run({ actor, operationId })
+      const inContext = () => {
+        if (audit.context === null) throw new Error('A group query needs the context of its operation')
+        return lookup.groupsIn(audit.context, (exchange) => {
+          audit.directory = exchange
+        })
+      }
+      const groups: GroupQuery = {
+        describe: async (refs) => stillValid(await inContext().describe(refs)),
+        search: async (text, cursor) => stillValid(await inContext().search(text, cursor)),
+      }
+      return run({ actor, operationId, bindContext, groups })
     },
   )
 }
 
+type LookupAudit = {
+  contract_version: ContractVersion
+  context?: string | null
+  directory?: DirectoryExchange | null
+}
 type Settled<Lookup> = Extract<Lookup, { outcome: 'confirmed' }>
 type Refusal = { outcome: 'unavailable' } | { outcome: 'refused'; reason: string }
 type Confirmed<L> = {
@@ -194,7 +230,7 @@ async function runDelegated<L extends { outcome: 'confirmed' }, T>(
   operation: string,
   caller: OperationCaller,
   contract: {
-    audit: { contract_version: ContractVersion; context?: string | null; directory?: null }
+    audit: LookupAudit
     lookup: (provider: Provider, bound: BoundActor) => Promise<{ operationId: string; lookup: L | Refusal }>
   },
   run: (confirmed: Confirmed<L>) => Promise<T>,
@@ -214,16 +250,16 @@ async function runDelegated<L extends { outcome: 'confirmed' }, T>(
   const provider = { application: authority.application, channel: authorityChannel }
   const { operationId, lookup } = await contract.lookup(provider, bound)
   const at = Date.now()
-  const entry = { operation_id: operationId, ...auditAttribution(bound), ...contract.audit }
+  const entry = () => ({ operation_id: operationId, ...auditAttribution(bound), ...contract.audit })
   if (lookup.outcome === 'unavailable') {
-    await record(db, at, entry, operation, 'unavailable', 'unavailable')
+    await record(db, at, entry(), operation, 'unavailable', 'unavailable')
     throw new AuthorityUnavailable()
   }
   if (lookup.outcome !== 'confirmed') {
     // Only an identity mismatch refuses the identity; inactive or otherwise unusable facts were
     // confirmed and deny the operation.
     const mismatch = lookup.outcome === 'refused' && lookup.reason === 'identity_mismatch'
-    await record(db, at, entry, operation, mismatch ? 'refused' : 'confirmed', 'denied')
+    await record(db, at, entry(), operation, mismatch ? 'refused' : 'confirmed', 'denied')
     throw new ArtefactError('forbidden', noAccess)
   }
   // After each answer of the application, a credential ended while Forge waited is refused before
@@ -239,13 +275,14 @@ async function runDelegated<L extends { outcome: 'confirmed' }, T>(
     await stillValid(null)
     result = await run({ bound, lookup, operationId, stillValid })
   } catch (error) {
-    await record(db, at, entry, operation, 'confirmed', outcomeOf(error))
+    const outcome = outcomeOf(error, contract.audit.contract_version)
+    await record(db, at, entry(), operation, 'confirmed', outcome)
     throw error
   }
   // The operation completed, and its writes, if any, are committed: a failed entry must not report it as
   // a failure to repeat. Its loss is logged under the operation's ID, without identity or facts.
   try {
-    await record(db, at, entry, operation, 'confirmed', 'allowed')
+    await record(db, at, entry(), operation, 'confirmed', 'allowed')
   } catch (error) {
     console.error(
       'Forge lookup audit unavailable',

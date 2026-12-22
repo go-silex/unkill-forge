@@ -14,6 +14,9 @@ export type ActorQuery<V extends ContractVersion = '1'> = {
   operation_id: string
   actor: DelegatedActor
 }
+// A version 2 group query concerns exactly one context; an answer about any other establishes nothing.
+export type ContextualQuery = ActorQuery<'2'> & { context: string }
+type DirectoryQuery = ActorQuery | ContextualQuery
 // A timeout, transport or mutual-authentication failure, or an answer past the deadline, is `failure`.
 export type ProviderAnswer = { status: number; body: unknown } | { failure: true }
 type Unavailable = { outcome: 'unavailable' }
@@ -85,11 +88,12 @@ export function actorQuery(
   return { contract_version: version, instance, operation_id: `op-${randomSecret()}`, actor }
 }
 
-// Every answer, success or error, applies only when it echoes this exact operation and identity.
+// Every answer, success or error, applies only when it echoes this exact operation and identity, and
+// the context when the query has one.
 // Only a correlated 403 `identity_mismatch` is definitive; anything else but a correlated 200 is
 // unavailable.
 function correlate(
-  query: ActorQuery<ContractVersion>,
+  query: ActorQuery<ContractVersion> & { context?: string },
   answer: ProviderAnswer,
 ): { body: z.output<typeof echo> } | Mismatch | Unavailable {
   if ('failure' in answer) return unavailable
@@ -99,12 +103,14 @@ function correlate(
     body.data.contract_version !== query.contract_version ||
     body.data.instance !== query.instance ||
     body.data.operation_id !== query.operation_id ||
-    !isDeepStrictEqual(body.data.actor, query.actor)
+    !isDeepStrictEqual(body.data.actor, query.actor) ||
+    (query.context !== undefined && body.data.context !== query.context)
   )
     return unavailable
   if (answer.status === 403 && body.data.error?.class === 'identity_mismatch') {
-    // Version 2: an error beside facts contradicts itself, so it settles nothing.
-    return query.contract_version === '2' && 'facts' in body.data ? unavailable : mismatch
+    // Version 2: an error beside facts or groups contradicts itself, so it settles nothing.
+    const contradicted = 'facts' in body.data || 'groups' in body.data
+    return query.contract_version === '2' && contradicted ? unavailable : mismatch
   }
   if (answer.status !== 200 || body.data.error) return unavailable
   return { body: body.data }
@@ -170,12 +176,20 @@ const visibleGroup = z.strictObject({
   kind: z.string().min(1),
   affiliation: z.enum(['internal', 'external']),
 })
+// Version 2 also says whether a visible group may become a new recipient in the context of the query. An
+// inactive group never may.
+const targetGroup = visibleGroup
+  .extend({ eligible: z.boolean() })
+  .refine(({ active, eligible }) => active || !eligible)
+// `eligible` is present exactly in version 2: version 1 answers with it, and version 2 answers without
+// it, are unavailable.
 type GroupDescriptor = z.output<typeof hiddenGroup> | VisibleGroup
-type VisibleGroup = z.output<typeof visibleGroup>
-const described = z.object({
-  groups: z.array(z.discriminatedUnion('discoverable', [hiddenGroup, visibleGroup])),
+type VisibleGroup = z.output<typeof visibleGroup> & { eligible?: boolean }
+const groupAnswers = (visible: typeof visibleGroup | typeof targetGroup) => ({
+  described: z.object({ groups: z.array(z.discriminatedUnion('discoverable', [hiddenGroup, visible])) }),
+  found: z.object({ groups: z.array(visible), next_cursor: reference.nullable() }),
 })
-const found = z.object({ groups: z.array(visibleGroup), next_cursor: reference.nullable() })
+const groupSchemas = { '1': groupAnswers(visibleGroup), '2': groupAnswers(targetGroup) }
 
 export type Description = { outcome: 'described'; groups: GroupDescriptor[] } | Mismatch | Unavailable
 export type SearchPage =
@@ -186,13 +200,13 @@ export type SearchPage =
 // One descriptor for each requested reference, in request order. A missing, duplicate or extra
 // descriptor makes the whole answer unavailable, so no grant can drop out of a partial answer.
 export function describedGroups(
-  query: ActorQuery,
+  query: DirectoryQuery,
   refs: readonly string[],
   answer: ProviderAnswer,
 ): Description {
   const correlated = correlate(query, answer)
   if ('outcome' in correlated) return correlated
-  const body = described.safeParse(correlated.body)
+  const body = groupSchemas[query.contract_version].described.safeParse(correlated.body)
   if (!body.success) return unavailable
   const byRef = new Map(body.data.groups.map((group) => [group.ref, group]))
   if (byRef.size !== body.data.groups.length || byRef.size !== refs.length) return unavailable
@@ -244,10 +258,10 @@ export function confirmedRecipient(
 }
 
 // A search lists discoverable groups only: one hidden entry makes the page unavailable.
-export function foundGroups(query: ActorQuery, limit: number, answer: ProviderAnswer): SearchPage {
+export function foundGroups(query: DirectoryQuery, limit: number, answer: ProviderAnswer): SearchPage {
   const correlated = correlate(query, answer)
   if ('outcome' in correlated) return correlated
-  const body = found.safeParse(correlated.body)
+  const body = groupSchemas[query.contract_version].found.safeParse(correlated.body)
   if (!body.success) return unavailable
   const { groups, next_cursor } = body.data
   if (groups.length > limit || new Set(groups.map((group) => group.ref)).size !== groups.length)

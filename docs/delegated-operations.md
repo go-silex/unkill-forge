@@ -99,10 +99,22 @@ no deployment can start it. `runContextualOperation` in [`operation.ts`](../src/
 an operation under it with the lifecycle of `runOperation`: the same credential checks, one lookup and
 one audit entry. It sends version 2 only and treats an answer in version 1 as unavailable.
 
+- An operation concerns one context at most: the one it was opened with, or the one it resolves from the
+  facts and binds with `bindContext`. The group query asks about that context only, and an answer
+  about another one is unavailable. The audit entry names the context and the kind of group exchange, if
+  any, never the groups or their eligibility.
+- A visible group can be active and still not `eligible` in that context. `discoverTargets`
+  ([`group-query.ts`](../src/core/group-query.ts)) lists it as such; a group hidden from the actor is
+  not listed. Neither can become a new recipient, and both get the same refusal, decided on
+  the description made by the writing operation. An existing grant needs no eligibility.
+- The [audience plan](../src/core/delegated-audience-plan.ts) applies that rule to both versions.
+  [`initial-grants.ts`](../src/core/initial-grants.ts) prepares the explicit grants of a new
+  artefact with it. Neither checks the power to open an external route.
+
 - The callback receives every context the actor is attached to. `contextFacts` returns the facts of one
   context, or nothing when the actor is not attached to it.
 - These facts are not an `Actor`, so the version 1 document rules cannot read them. Document rules by
-  context, directory queries and startup settings are still to come.
+  context, opening powers, the ownership directory and startup settings are still to come.
 
 ## Document settings and favourites
 
