@@ -8,6 +8,7 @@ import type { OperationCaller } from '../../core/operation'
 import { delegatedAudienceTools } from './audience'
 import { listArtefactsTool, listGroupsTool } from './catalogue'
 import { commentTools } from './comments'
+import { creationTools } from './creation'
 import { notesTools } from './notes'
 import { redirectsTool } from './redirects'
 import { revisionTools } from './revisions'
@@ -42,7 +43,13 @@ export async function handleMcp(
   const { tools, allowed } =
     runtime.config.authority.mode !== 'delegated' && member
       ? memberTools(runtime, caller, member, ctx)
-      : { tools: operationTools(runtime, caller, ctx), allowed: () => true }
+      : {
+          tools:
+            runtime.config.contractVersion === '2'
+              ? creationTools(runtime, caller, ctx)
+              : operationTools(runtime, caller, ctx),
+          allowed: () => true,
+        }
   server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: tools.map((tool) => tool.definition) }))
   server.setRequestHandler(CallToolRequestSchema, ({ params }) => {
     const entry = tools.find((tool) => tool.definition.name === params.name)
@@ -54,8 +61,8 @@ export async function handleMcp(
   return serveMcp(request, prepared)
 }
 
-// The tools of delegated mode: every call is one operation. Standalone shares all but the audience
-// tools, whose references and presentations only an application's groups have.
+// The tools of delegated mode under contract version 1: every call is one operation. Standalone shares all
+// but the audience tools, whose references and presentations only an application's groups have.
 function operationTools(runtime: Runtime, caller: McpCaller, ctx: ExecutionContext) {
   return [
     listArtefactsTool(runtime, caller, cursor, tag),

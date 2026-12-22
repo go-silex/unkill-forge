@@ -8,7 +8,14 @@ import { AccessConfirmationError } from '../../core/artefacts'
 import { ExternalSharingError } from '../../core/external-sharing'
 import type { BrowserSession, Member } from '../../core/index'
 import { sessionRuntime } from '../../core/mcp-authority'
-import { AuthorityUnavailable, type OperationContext, runOperation } from '../../core/operation'
+import {
+  AuthorityUnavailable,
+  type ContextualOperation,
+  type OperationCaller,
+  type OperationContext,
+  runContextualOperation,
+  runOperation,
+} from '../../core/operation'
 import type { DelegatedLinkNotice } from '../../core/ui-flash'
 import { readForm } from '../../http'
 import { type AdminMessage, type AdminTranslate, adminMessages, messages } from '../../i18n'
@@ -100,18 +107,16 @@ function browserRoute(minimum: MemberRequirement, handler: BrowserHandler, hideF
   }
 }
 
-// One request is one protected operation (ADR-0002 §5): its actor decides every row of the page or
-// the whole action. Delegated, the session only authenticates; its member's status, role and
-// affiliation decide nothing. The handler validates the request before `run`, so a malformed one
-// makes no lookup, and calls `run` at most once.
-export function sessionOperation(
+// Signs the request in for its one operation, with the database its session guards.
+function sessionRoute(
   handler: (
     c: UiContext,
     session: BrowserSession,
     t: AdminTranslate,
-    run: OperationRunner,
+    runtime: Runtime,
+    caller: OperationCaller,
   ) => Promise<Response>,
-  hideForbidden = false,
+  hideForbidden: boolean,
 ) {
   return async (c: UiContext) => {
     const t = adminMessages(c.env.config.locale)
@@ -125,18 +130,54 @@ export function sessionOperation(
     )
       return c.redirect('/', 303)
     const caller = { credential: { type: 'session' as const, session }, member: session.member }
-    const runtime = sessionRuntime(c.env, session)
+    try {
+      return await handler(c, session, t, sessionRuntime(c.env, session), caller)
+    } catch (error) {
+      return refusal(c, t, error, hideForbidden)
+    }
+  }
+}
+
+// One request is one protected operation (ADR-0002 §5): its actor decides every row of the page or
+// the whole action. Delegated, the session only authenticates; its member's status, role and
+// affiliation decide nothing. The handler validates the request before `run`, so a malformed one
+// makes no lookup, and calls `run` at most once.
+export function sessionOperation(
+  handler: (
+    c: UiContext,
+    session: BrowserSession,
+    t: AdminTranslate,
+    run: OperationRunner,
+  ) => Promise<Response>,
+  hideForbidden = false,
+) {
+  return sessionRoute((c, session, t, runtime, caller) => {
     const run: OperationRunner = (operation, decide, minimum = 'member') =>
       runOperation(runtime, operation, caller, (context) => {
         requireMember(context.actor, minimum)
         return decide(context, runtime)
       })
-    try {
-      return await handler(c, session, t, run)
-    } catch (error) {
-      return refusal(c, t, error, hideForbidden)
-    }
-  }
+    return handler(c, session, t, run)
+  }, hideForbidden)
+}
+
+// The same under contract version 2. In any other installation the page does not exist.
+export function contextualBrowser(
+  handler: (
+    c: UiContext,
+    session: BrowserSession,
+    t: AdminTranslate,
+    run: <T>(operation: string, decide: (context: ContextualOperation) => T | Promise<T>) => Promise<T>,
+  ) => Promise<Response>,
+) {
+  const route = sessionRoute(
+    (c, session, t, runtime, caller) =>
+      handler(c, session, t, (operation, decide) =>
+        runContextualOperation(runtime, operation, null, caller, async (context) => decide(context)),
+      ),
+    false,
+  )
+  return (c: UiContext) => (c.env.config.contractVersion === '2' ? route(c) : c.notFound())
 }
 
 export function operationBrowser(

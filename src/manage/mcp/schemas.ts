@@ -33,11 +33,13 @@ export const audienceFields = {
     ),
 }
 // Delegated groups are the application's opaque references, never local slugs or bindings.
+export const groupReferences = z.array(
+  z.strictObject({ reference: z.string().min(1).max(256), access: groupAccess }),
+)
 export const delegatedAudienceFields = {
   visibility: z.enum(['private', 'public']).optional(),
   internalAccess: z.enum(internalAccessValues).optional(),
-  groups: z
-    .array(z.strictObject({ reference: z.string().min(1).max(256), access: groupAccess }))
+  groups: groupReferences
     .max(maxGroupGrants)
     .optional()
     .describe(
