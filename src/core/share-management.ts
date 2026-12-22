@@ -4,6 +4,7 @@ import { requireArtefactAccess, requireMember } from './artefact-access'
 import { ArtefactError } from './artefact-error'
 import { checkArtefactId, checkSlug, guardedActor, liveHead, tooLarge } from './artefact-head'
 import { auditGuarded, refusedChange } from './audit'
+import { ExternalSharingError, externalOpeningGuard, refusedOpening } from './external-sharing'
 import { hashSecret } from './index'
 import { generateShareKey, sealShareKey, unsealShareKey, validShareKey } from './share-keys'
 import { type ShareLinkMetadata, shareLinkColumns } from './share-usage'
@@ -68,6 +69,8 @@ export async function createShareLink(
     sealShareKey(config.sealKey, id, artefact.id, key),
   ])
   const guarded = guardedActor(actor, 'a', 10)
+  // After the guarded insert and its entry: every new share link is a new route.
+  const opening = externalOpeningGuard(db, config, actor, artefact.id, { link: true })
   try {
     await db.batch([
       ...guarded.first,
@@ -97,9 +100,11 @@ export async function createShareLink(
           ...guarded.values,
         ),
       auditGuarded(db, now, actor.id, 'share.create', { id }, artefact.id),
+      ...(opening ? [opening] : []),
     ])
     return { id, url: shareUrl(config.readOrigin, slug, key) }
   } catch (error) {
+    if (refusedOpening(error)) throw new ExternalSharingError()
     if (!refusedChange(error)) throw error
   }
   await liveHead(db, actor, slug, 'manager', artefact.id)

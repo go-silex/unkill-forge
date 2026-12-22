@@ -25,6 +25,7 @@ import {
   removeDelegatedGrants,
   upsertDelegatedGrants,
 } from './delegated-grants'
+import { ExternalSharingError, externalOpeningGuard, refusedOpening } from './external-sharing'
 import { describeGroups } from './group-query'
 import type { Affiliation } from './index'
 import type { GroupQuery } from './provider-client'
@@ -236,8 +237,15 @@ export async function setDelegatedAudience(
     audits.push(['artefact.audience', auditDetail(access, decided)])
   }
   if (visibilityChanged) audits.push(['artefact.visibility', { visibility }])
+  const prepared = writes.length ? prepareDelegatedGrants(writes) : null
   // A change writes the actor's reference, so `ensure` runs first, but only for a change.
   const statements = audits.length ? [ensure] : []
+  // Before the guard below reads its own `changes()`, against the audience it compares.
+  const opening = externalOpeningGuard(db, runtime.config, actor, id, {
+    visibility,
+    ...(prepared && { delegatedGroups: { instance, writes: prepared } }),
+  })
+  if (opening) statements.push(opening)
   statements.push(
     db
       .prepare(guardSql)
@@ -262,16 +270,17 @@ export async function setDelegatedAudience(
   )
   // Removals first, so a replacement at the 50-grant cap makes room before it adds.
   if (removed.length) statements.push(removeDelegatedGrants(db, id, instance, removed))
-  if (writes.length)
-    statements.push(
-      upsertDelegatedGrants(db, { id, actorId: actor.id, now }, instance, prepareDelegatedGrants(writes)),
-    )
+  if (prepared) statements.push(upsertDelegatedGrants(db, { id, actorId: actor.id, now }, instance, prepared))
   statements.push(db.prepare(resultSql).bind(id, actor.id, facts))
   let updated: Row | undefined
   try {
     updated = (await db.batch<Row>(statements)).at(-1)?.results[0]
   } catch (error) {
     checkDelegatedGrantWrite(error)
+    if (refusedOpening(error)) {
+      await readState(db, actor, slug, id)
+      throw new ExternalSharingError()
+    }
     if (
       !/NOT NULL constraint failed: (artefacts\.internal_access|audit_log\.detail_json)\b/.test(
         diagnostic(error),

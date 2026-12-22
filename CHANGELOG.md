@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Instance operators can restrict who opens new external access with `EXTERNAL_SHARING` ([ADR-0003](docs/adr/0003-restricted-external-sharing.md)). When on, making an artefact public, granting an external group, creating a share link, pointing a short link at one or restoring an exposed artefact from trash also needs membership of one designated internal group; the whole operation is refused otherwise. Off by default: existing instances are unchanged.
 - In the reading room, readers can comment on selected text in a scrolling page without slides. The passage shows before posting, and choosing the thread later scrolls to and highlights it, or lists it as orphaned if a revision removed it.
 - Selecting a document in the Manage catalogue now opens it in the reading room, in list and grid views. Its files, history, access and canonical address remain one click away under **Details**.
 - Removing a redirect in Manage is refused as a conflict when its destination changed since the page was shown. Reload a redirects page opened before the upgrade to remove an entry from it.

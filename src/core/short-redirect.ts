@@ -1,6 +1,6 @@
 import type { Runtime } from '../config'
 import { unsealShareKey } from './share-keys'
-import { isShortCode } from './short-links'
+import { isShortCode } from './short-codes'
 import type { Visit } from './visits'
 
 export async function resolveShortLink({ env: { DB: db }, config }: Runtime, code: string) {

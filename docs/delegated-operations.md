@@ -237,12 +237,31 @@ continuation. An image is part of that page's response, never a new operation:
 Standalone, the member's browser still asks for each cover with its session and the address
 carries no continuation. Public gallery covers are unchanged.
 
+## External sharing
+
+With `EXTERNAL_SHARING` restricted ([spec §6](spec.md#6-access-model), go-silex/unkill-forge#302),
+[`external-sharing.ts`](../src/core/external-sharing.ts) alone decides whether an operation opens a
+new external route. Delegated, the capability is the operation's `external_sharing` fact, from the
+same single lookup: no second lookup, group query or local group.
+
+- **Where.** The guard is one statement of the operation's own batch, so it reads the live artefact
+  and, standalone, the live designated group. It covers `set_visibility`, `set_audience` and the
+  Manage access form, `publish` with an audience, share-link creation, short-link creation or a
+  move to another share link, and restoring from trash.
+- **Order.** The ordinary checks of the operation keep their answers: a lost rank answers
+  `not_found` or `forbidden`, and a revision or link that changed answers as a conflict, before the
+  capability is reported.
+- **Refusal.** Without the capability, the whole batch aborts: no revision, grant, visibility,
+  link, audit entry or attribution reference. The operation answers `forbidden`, and its lookup
+  entry records `denied`. The guard writes no entry of its own; an allowed operation keeps the
+  entries it already writes.
+
 ## Inventory
 
-Every ordinary document and link operation is served through the operation context. Three subjects
-remain, each with its own issue: revision-bound openings (go-silex/unkill-forge#310), retirement of
-local administration (go-silex/unkill-forge#311) and the external sharing rule
-(go-silex/unkill-forge#302). Until they land, browser routes still on the local member go through
+Every ordinary document and link operation is served through the operation context, including the
+external sharing rule (go-silex/unkill-forge#302). Two subjects remain, each with its own issue:
+revision-bound openings (go-silex/unkill-forge#310) and retirement of local administration
+(go-silex/unkill-forge#311). Until they land, browser routes still on the local member go through
 `requireBrowserSession`, which answers 404 in delegated mode; MCP offers only operation tools; the
 read origin treats every visitor as anonymous.
 

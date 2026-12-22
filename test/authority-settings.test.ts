@@ -84,6 +84,33 @@ describe('authority mode', () => {
 
   it('accepts explicit values that agree with delegated mode', () => {
     expect(errorsOf({ ALLOW_MANUAL_GROUPS: 'false' }, { ...source, accessRequests: false })).toEqual([])
+    expect(errorsOf({ EXTERNAL_SHARING: JSON.stringify({ restricted: true }) })).toEqual([])
+  })
+})
+
+describe('external sharing setting', () => {
+  const parsed = (value?: string) => {
+    const result = validateConfiguration(
+      configuredEnv(value === undefined ? {} : { EXTERNAL_SHARING: value }),
+    )
+    return 'config' in result ? result.config.externalSharing : result.errors
+  }
+
+  it('is off when omitted and names at most one standalone group', () => {
+    expect(parsed()).toEqual({ restricted: false })
+    expect(parsed('{"restricted":true}')).toEqual({ restricted: true })
+    expect(parsed('{"restricted":true,"group":"sharing"}')).toEqual({ restricted: true, group: 'sharing' })
+  })
+
+  it.each([
+    ['a group while off', '{"restricted":false,"group":"sharing"}'],
+    ['an empty group', '{"restricted":true,"group":" "}'],
+    ['several groups', '{"restricted":true,"group":["a","b"]}'],
+    ['an unknown key', '{"restricted":true,"allow":["owner"]}'],
+    ['a string flag', '{"restricted":"true"}'],
+    ['malformed JSON', 'true'],
+  ])('rejects %s', (_, value) => {
+    expect(parsed(value)).toEqual(expect.arrayContaining([expect.stringMatching(/^EXTERNAL_SHARING/)]))
   })
 
   it.each([
@@ -118,6 +145,11 @@ describe('authority mode', () => {
       'manual groups',
       { ALLOW_MANUAL_GROUPS: 'true' },
       ['ALLOW_MANUAL_GROUPS: Must be omitted or false in delegated mode'],
+    ],
+    [
+      'a local external-sharing group',
+      { EXTERNAL_SHARING: JSON.stringify({ restricted: true, group: 'sharing' }) },
+      ['EXTERNAL_SHARING.group: Not allowed in delegated mode'],
     ],
   ])('rejects %s', (_, overrides, expected) => {
     expect(errorsOf(overrides)).toEqual(expected)

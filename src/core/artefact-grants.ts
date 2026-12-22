@@ -113,7 +113,7 @@ export const audienceStateSql = 'SELECT a.internal_access AS internalAccess, a.v
   ' AS groupsJson FROM artefacts a WHERE a.id = ?',
 )
 
-function resolveGroupGrantsSql(input: string) {
+export function resolveGroupGrantsSql(input: string) {
   return 'FROM json_each('.concat(
     input,
     `) entry

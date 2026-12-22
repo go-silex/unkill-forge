@@ -24,6 +24,12 @@ import {
 } from './artefact-head'
 import { refusedChange } from './audit'
 import { blobText, contentType, MAX_TEXT_BYTES, storeBlobs } from './blobs'
+import {
+  ExternalSharingError,
+  externalOpeningGuard,
+  refusedOpening,
+  requireExternalOpening,
+} from './external-sharing'
 import { auditChange, type Member } from './index'
 import { trimLookahead } from './pagination'
 import { redirectPrefix } from './read-path'
@@ -233,6 +239,8 @@ export async function publish(
     if (count > maxFiles) throw tooLarge('File count', maxFiles)
 
     if (pending.length > 0) {
+      // A refused batch cannot remove staged blobs, so a refused opening stops before them.
+      await requireExternalOpening(db, config, actor, id, { localGroups: audience?.groupsJson })
       // Snapshot before storage: a claim that came and went since dedup still invalidates this write.
       epoch =
         (await db.prepare('SELECT epoch FROM blob_purge_epoch WHERE singleton = 1').first<number>('epoch')) ??
@@ -492,7 +500,7 @@ export async function listDeletedArtefacts(
 }
 
 export async function restoreDeletedArtefact(
-  { env: { DB: db } }: Runtime,
+  { env: { DB: db }, config }: Runtime,
   member: Member,
   slug: string,
   expectedId?: string,
@@ -504,19 +512,26 @@ export async function restoreDeletedArtefact(
     throw new ArtefactError('not_found', 'Deleted artefact not found')
   checkArtefactId(artefact, expectedId)
   const now = Date.now()
-  const [restored] = await db.batch([
-    db
-      .prepare(
-        `UPDATE artefacts SET deleted_at = NULL, updated_at = MAX(?1, updated_at)
+  // After the restore and its entry, against the routes it resumes.
+  const opening = externalOpeningGuard(db, config, member, artefact.id, { restore: true })
+  const [restored] = await db
+    .batch([
+      db
+        .prepare(
+          `UPDATE artefacts SET deleted_at = NULL, updated_at = MAX(?1, updated_at)
         WHERE id = ?2 AND deleted_at = ?3 AND deleted_at > ?4 AND slug = ?5 AND `.concat(
-          liveAdminSql('?6'),
-          `
+            liveAdminSql('?6'),
+            `
         AND NOT EXISTS (SELECT 1 FROM artefact_purges WHERE artefact_id = ?2)`,
-        ),
-      )
-      .bind(now, artefact.id, artefact.deletedAt, now - deletedRetentionMs, slug, member.id),
-    auditChange(db, now, member.id, 'artefact.restore_deleted', {}, artefact.id),
-  ])
+          ),
+        )
+        .bind(now, artefact.id, artefact.deletedAt, now - deletedRetentionMs, slug, member.id),
+      auditChange(db, now, member.id, 'artefact.restore_deleted', {}, artefact.id),
+      ...(opening ? [opening] : []),
+    ])
+    .catch((error: unknown) => {
+      throw refusedOpening(error) ? new ExternalSharingError() : error
+    })
   if (restored.meta.changes !== 1) throw new ArtefactError('conflict', 'The artefact is no longer restorable')
   return {}
 }

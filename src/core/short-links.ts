@@ -6,7 +6,9 @@ import { requireMember } from './artefact-access'
 import { ArtefactError } from './artefact-error'
 import { decodeCursor, guardedActor } from './artefact-head'
 import { auditGuarded, refusedChange } from './audit'
+import { ExternalSharingError, externalOpeningGuard, refusedOpening } from './external-sharing'
 import { trimLookahead } from './pagination'
+import { checkCode, generateCode } from './short-codes'
 import {
   accessibleShortLinkSql,
   type LinkRow,
@@ -24,16 +26,6 @@ import { maxStatsDays, shortLinkVisits, type Visit, visitStats } from './visits'
 // rank on the submitted share target. A refused write aborts its whole batch (`auditGuarded`), and the
 // decision is read again to report it. Public redirects (`short-redirect.ts`) never come through here.
 
-const codePattern = /^[A-Za-z0-9][A-Za-z0-9._~-]{0,63}$/
-const reservedCodes = [
-  'favicon.ico',
-  'apple-touch-icon.png',
-  'favicon.svg',
-  'logo.svg',
-  'style.css',
-  'robots.txt',
-]
-const codeAlphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'
 export const maxShortLinkQuery = 200
 const pageSize = 50
 const visitPageSize = 500
@@ -42,28 +34,6 @@ const listCursor = z.tuple([z.string(), z.string()])
 const visitCursor = z.tuple([z.string().nullable(), z.int().nonnegative().nullable(), z.int(), z.int()])
 const visitSelect = `SELECT v.id AS id, l.code, v.at AS at, v.country, v.referrer_host AS referrerHost, v.bot,
   v.browser FROM short_link_visits v JOIN short_links l ON l.id = v.short_link_id WHERE`
-
-export function isShortCode(code: string) {
-  return codePattern.test(code) && !reservedCodes.includes(code.toLowerCase())
-}
-
-function checkCode(code: string) {
-  if (!isShortCode(code))
-    throw new ArtefactError(
-      'invalid_input',
-      'A code has 1–64 characters from A–Z a–z 0–9 . _ ~ -, starts with a letter or digit, and is not a reserved file name',
-    )
-}
-
-function generateCode() {
-  let code = ''
-  while (code.length < 7) {
-    // 248 = 4 × 62: rejecting higher bytes keeps every character equally likely.
-    for (const byte of crypto.getRandomValues(new Uint8Array(8)))
-      if (byte < 248 && code.length < 7) code += codeAlphabet[byte % 62]
-  }
-  return code
-}
 
 function auditDetail(code: string, { url, shareLinkId }: { url: string | null; shareLinkId: string | null }) {
   return url === null ? { code, shareLinkId } : { code, url }
@@ -79,6 +49,8 @@ export async function createShortLink(
   if (input.code !== undefined) checkCode(input.code)
   const target = await resolveTarget(db, runtime.config, actor, input.target)
   const guarded = guardedActor(actor, 'a', 7)
+  // After the guarded insert and its entry: a short link to a share link is a new route.
+  const opening = externalOpeningGuard(db, runtime.config, actor, target.artefactId, { link: true })
   for (let attempt = 0; attempt < 5; attempt++) {
     const code = input.code ?? generateCode()
     const now = Date.now()
@@ -99,10 +71,12 @@ export async function createShortLink(
           )
           .bind(id, code, target.url, target.shareLinkId, now, target.slug, ...guarded.values),
         auditGuarded(db, now, actor.id, 'short.create', auditDetail(code, target), target.artefactId),
+        ...(opening ? [opening] : []),
         db.prepare(['SELECT', linkColumns, 'WHERE l.id = ?'].join(' ')).bind(id),
       ])
       return shortLink(runtime.config, created[created.length - 1].results[0])
     } catch (error) {
+      if (refusedOpening(error)) throw new ExternalSharingError()
       if (!refusedChange(error)) throw error
     }
     const current = guardedActor(actor, 'a', 1)
@@ -130,6 +104,9 @@ export async function updateShortLink(
   const target = await resolveTarget(db, runtime.config, actor, input.target)
   const now = Date.now()
   const guarded = guardedActor(actor, 'a', 9)
+  // The update compares the current destination, so moving to another share link is a new route.
+  const moved = target.shareLinkId !== link.shareLinkId
+  const opening = externalOpeningGuard(db, runtime.config, actor, target.artefactId, { link: moved })
   try {
     // The final read returns the row as this batch left it, before any later write.
     const updated = await db.batch<LinkRow>([
@@ -156,10 +133,12 @@ export async function updateShortLink(
           ...guarded.values,
         ),
       auditGuarded(db, now, actor.id, 'short.update', auditDetail(input.code, target), target.artefactId),
+      ...(opening ? [opening] : []),
       db.prepare(['SELECT', linkColumns, 'WHERE l.id = ?'].join(' ')).bind(link.id),
     ])
     return shortLink(runtime.config, updated[updated.length - 1].results[0])
   } catch (error) {
+    if (refusedOpening(error)) throw new ExternalSharingError()
     if (!refusedChange(error)) throw error
   }
   await requireUnchangedShortLink(db, actor, input.code, link)
