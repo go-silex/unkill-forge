@@ -26,7 +26,7 @@ const slug = 'doc'
 const id = crypto.randomUUID()
 const page = { path: 'index.html', content: 'hello' }
 const release = { slug, mode: 'replace' as const, files: [page] }
-const tools: [string, object][] = [
+const tools: [name: string, args: object, variant?: string][] = [
   ['list_comments', { slug }],
   ['add_comment', { slug, body: 'Late' }],
   ['reply_comment', { slug, id, body: 'Late' }],
@@ -35,9 +35,13 @@ const tools: [string, object][] = [
   ['delete_comment', { slug, id }],
   ['get_notes', { slug }],
   ['edit_notes', { slug, notes: { global: 'Speak' }, expectedRevision: 1 }],
-  ['publish', release],
-  ['publish', { ...release, expectedRevision: 1 }],
-  ['publish', { ...release, audience: { groups: [{ group: 'team', access: 'reader' }] } }],
+  ['publish', release, 'without an expected revision'],
+  ['publish', { ...release, expectedRevision: 1 }, 'with an expected revision'],
+  [
+    'publish',
+    { ...release, audience: { groups: [{ group: 'team', access: 'reader' }] } },
+    'with an audience',
+  ],
   ['edit_file', { slug, path: 'index.html', oldText: 'hello', newText: 'world', expectedRevision: 1 }],
   ['restore_revision', { slug, revision: 1 }],
 ]
@@ -70,47 +74,53 @@ function written() {
     .first()
 }
 
-describe('a hidden document whose slug moves during the lookup', () => {
-  // The caller sees neither document: whatever happens to the slug, each request answers the same.
-  it.each([
-    ['an internal caller without access', {}, false],
-    ['an external caller', { affiliation: 'external' }, false],
-    ['a caller whose credential ends meanwhile', {}, true],
-  ])('answers %s as if it had stayed', async (_caller, facts, ends) => {
+type Send = (bearer: string, session: { cookie: string }) => Promise<unknown>
+const journeys: [string, Send][] = [
+  ...tools.map(([name, args, variant]): [string, Send] => [
+    variant ? `${name} ${variant}` : name,
+    async (bearer) => toolResult(await mcp(bearer, name, args)),
+  ]),
+  ...room.map(([path, init]): [string, Send] => [
+    `${init.method ?? 'GET'} ${path}`,
+    async (_bearer, session) => {
+      const response = await visit(session, path, init)
+      return [response.status, await response.json()]
+    },
+  ]),
+]
+
+describe.each([
+  ['an internal caller without access', {}, false],
+  ['an external caller', { affiliation: 'external' }, false],
+  ['a caller whose credential ends meanwhile', {}, true],
+])('a hidden document whose slug moves during the lookup, for %s', (_caller, facts, ends) => {
+  // The caller sees neither document: whatever happens to the slug, the request answers the same.
+  it.each(journeys)('answers %s as if it had stayed', async (_journey, send) => {
     await artefact({ slug, internal: 'none' })
     await artefact({ slug: 'other', internal: 'none' })
     const bearer = await token('user-outside')
     const session = await signedIn('outside', 'user-outside-room')
     application.answer = confirm(facts)
     const before = await written()
-    const requests = [
-      ...tools.map(([name, args]) => async () => [name, await toolResult(await mcp(bearer, name, args))]),
-      ...room.map(([path, init]) => async () => {
-        const response = await visit(session, path, init)
-        return [path, response.status, await response.json()]
-      }),
-    ]
-    for (const send of requests) {
-      const answers = []
-      for (const change of [[], free, replace]) {
-        application.during = async () => {
-          application.during = undefined
-          if (change.length) await db.batch(change)
-          if (!ends) return
-          await db.prepare('UPDATE api_tokens SET revoked_at = 1').run()
-          await db.prepare('UPDATE sessions SET revoked_at = 1').run()
-        }
-        answers.push(await send())
-        await db.prepare('UPDATE api_tokens SET revoked_at = NULL').run()
-        await db.prepare('UPDATE sessions SET revoked_at = NULL').run()
-        if (change === replace) await db.batch(reset)
-        else if (change === free) await rename('away', slug).run()
+    const answers = []
+    for (const change of [[], free, replace]) {
+      application.during = async () => {
+        application.during = undefined
+        if (change.length) await db.batch(change)
+        if (!ends) return
+        await db.prepare('UPDATE api_tokens SET revoked_at = 1').run()
+        await db.prepare('UPDATE sessions SET revoked_at = 1').run()
       }
-      expect(answers).toEqual([answers[0], answers[0], answers[0]])
+      answers.push(await send(bearer, session))
+      await db.prepare('UPDATE api_tokens SET revoked_at = NULL').run()
+      await db.prepare('UPDATE sessions SET revoked_at = NULL').run()
+      if (change === replace) await db.batch(reset)
+      else if (change === free) await rename('away', slug).run()
     }
+    expect(answers).toEqual([answers[0], answers[0], answers[0]])
     expect(await written()).toEqual(before)
     const outcomes = (await audits()).map(({ detail }) => detail.outcome)
-    expect(outcomes).toHaveLength(requests.length * 3)
+    expect(outcomes).toHaveLength(answers.length)
     expect(outcomes).not.toContain('allowed')
   })
 })
