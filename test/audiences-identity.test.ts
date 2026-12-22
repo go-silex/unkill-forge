@@ -2,21 +2,14 @@ import { env } from 'cloudflare:test'
 import { expect, it } from 'vitest'
 import { configuration, type Runtime } from '../src/config'
 import { activeMember, hashSecret, readSession } from '../src/core'
-import {
-  changeMember,
-  createApiToken,
-  createBot,
-  createOwnToken,
-  listMembers,
-  listOwnTokens,
-  revokeOwnToken,
-  useApiToken,
-} from '../src/core/admin'
+import { changeMember, createApiToken, createBot, listMembers, useApiToken } from '../src/core/admin'
 import { startIdentitySession } from '../src/core/admission'
 import { createInvite, listInvites } from '../src/core/invites'
 import { grantMember } from '../src/core/oauth-grants'
+import { createOwnToken, listOwnTokens, revokeOwnToken } from '../src/core/own-tokens'
 import { putUiFlash, takeUiFlash } from '../src/core/ui-flash'
 import { configuredEnv, setupStorage } from './http'
+import { localRuntime } from './local-runtime'
 
 setupStorage()
 const { DB: db } = env as typeof env & { DB: D1Database }
@@ -29,7 +22,7 @@ async function signIn(
   sessionHash = crypto.randomUUID(),
 ) {
   const now = Date.now()
-  const member = await startIdentitySession(db, {
+  const member = await startIdentitySession(localRuntime(db), {
     provider,
     subject,
     name: subject,
@@ -90,7 +83,16 @@ it('keeps normalized roles and updates live sessions, OAuth grants and tokens on
 
   const now = Date.now()
   expect(
-    await changeMember(db, owner.id, legacy.id, 'affiliation', undefined, now, 'active', 'external'),
+    await changeMember(
+      localRuntime(db),
+      owner.id,
+      legacy.id,
+      'affiliation',
+      undefined,
+      now,
+      'active',
+      'external',
+    ),
   ).toBe(true)
   expect(await storedRole(legacy.id)).toBe('viewer')
   expect(await useApiToken(db, token, now)).toBeNull()
@@ -106,13 +108,31 @@ it('keeps normalized roles and updates live sessions, OAuth grants and tokens on
       .prepare("SELECT detail_json FROM audit_log WHERE action = 'member.affiliation'")
       .first('detail_json'),
   ).toBe(JSON.stringify({ id: legacy.id, affiliation: 'external' }))
-  expect(await changeMember(db, owner.id, legacy.id, 'role', 'admin', now)).toBe(false)
+  expect(await changeMember(localRuntime(db), owner.id, legacy.id, 'role', 'admin', now)).toBe(false)
   expect(
-    await changeMember(db, owner.id, owner.id, 'affiliation', undefined, now, 'active', 'external'),
+    await changeMember(
+      localRuntime(db),
+      owner.id,
+      owner.id,
+      'affiliation',
+      undefined,
+      now,
+      'active',
+      'external',
+    ),
   ).toBe(false)
 
   expect(
-    await changeMember(db, owner.id, legacy.id, 'affiliation', undefined, now, 'active', 'internal'),
+    await changeMember(
+      localRuntime(db),
+      owner.id,
+      legacy.id,
+      'affiliation',
+      undefined,
+      now,
+      'active',
+      'internal',
+    ),
   ).toBe(true)
   expect(await storedRole(legacy.id)).toBe('publisher')
   expect(await useApiToken(db, token, now)).toBeNull()
@@ -148,7 +168,17 @@ it.each([
       generation: session.generation,
     }
     expect(
-      await changeMember(db, owner.id, member.id, 'role', 'admin', now, 'active', undefined, githubProviders),
+      await changeMember(
+        localRuntime(db),
+        owner.id,
+        member.id,
+        'role',
+        'admin',
+        now,
+        'active',
+        undefined,
+        githubProviders,
+      ),
     ).toBe(true)
     expect(await storedRole(member.id)).toBe('admin')
     const retainedSession = await readSession(db, session.idHash, now)
@@ -174,7 +204,7 @@ it('keeps already-admin credentials when submitting the same role again', async 
   const now = Date.now()
   const token = await createOwnToken(db, issuer, 'Admin token', now)
   if (!token) throw new Error('Expected an admin token')
-  await changeMember(db, owner.id, owner.id, 'role', 'admin', now)
+  await changeMember(localRuntime(db), owner.id, owner.id, 'role', 'admin', now)
   expect((await readSession(db, session.idHash, now))?.member.role).toBe('admin')
   expect(await useApiToken(db, token, now)).toMatchObject({
     memberId: owner.id,
@@ -186,15 +216,15 @@ it('admits with semantic role and affiliation, and refuses external admins and b
   const owner = await signIn('owner')
   const pending = await signIn('pending')
   const now = Date.now()
-  expect(await changeMember(db, owner.id, pending.id, 'admit', 'admin', now, 'pending', 'external')).toBe(
-    false,
-  )
-  expect(await changeMember(db, owner.id, pending.id, 'admit', 'member', now, 'pending', 'external')).toBe(
-    true,
-  )
+  expect(
+    await changeMember(localRuntime(db), owner.id, pending.id, 'admit', 'admin', now, 'pending', 'external'),
+  ).toBe(false)
+  expect(
+    await changeMember(localRuntime(db), owner.id, pending.id, 'admit', 'member', now, 'pending', 'external'),
+  ).toBe(true)
   expect(await activeMember(db, pending.id)).toMatchObject({ role: 'member', affiliation: 'external' })
-  expect(await createInvite(db, owner.id, 'admin', 'external', now)).toBeNull()
-  const invite = await createInvite(db, owner.id, 'member', 'external', now)
+  expect(await createInvite(localRuntime(db), owner.id, 'admin', 'external', now)).toBeNull()
+  const invite = await createInvite(localRuntime(db), owner.id, 'member', 'external', now)
   if (!invite) throw new Error('Expected an invite for an external member')
   const inviteHash = await hashSecret(invite)
   expect((await listInvites(db, owner.id)).invites).toMatchObject([
@@ -205,21 +235,37 @@ it('admits with semantic role and affiliation, and refuses external admins and b
   expect(await storedRole(admitted.id)).toBe('viewer')
   expect((await signIn('another-guest', inviteHash)).status).toBe('pending')
 
-  expect(await createBot(db, owner.id, 'Test bot', now)).toBe(true)
+  expect(await createBot(localRuntime(db), owner.id, 'Test bot', now)).toBe(true)
   const {
     members: [bot],
   } = await listMembers(db, owner.id, { kind: 'bot' })
   expect(bot).toMatchObject({ role: 'member', affiliation: 'internal' })
   if (!bot) throw new Error('Expected the new bot')
-  expect(await changeMember(db, owner.id, bot.id, 'affiliation', undefined, now, 'active', 'external')).toBe(
-    false,
-  )
+  expect(
+    await changeMember(
+      localRuntime(db),
+      owner.id,
+      bot.id,
+      'affiliation',
+      undefined,
+      now,
+      'active',
+      'external',
+    ),
+  ).toBe(false)
   expect(await storedRole(bot.id)).toBe('publisher')
   const expected = { role: 'member', generation: 0 } as const
   expect(
-    await createApiToken(db, await browserSession('pending'), bot.id, 'Denied', now, expected),
+    await createApiToken(localRuntime(db), await browserSession('pending'), bot.id, 'Denied', now, expected),
   ).toBeNull()
-  const botToken = await createApiToken(db, await browserSession('owner'), bot.id, 'Bot token', now, expected)
+  const botToken = await createApiToken(
+    localRuntime(db),
+    await browserSession('owner'),
+    bot.id,
+    'Bot token',
+    now,
+    expected,
+  )
   if (!botToken) throw new Error('Expected an admin-issued bot token')
   expect(await useApiToken(db, botToken.token, now)).toMatchObject({ memberId: bot.id })
 })
@@ -257,7 +303,16 @@ it('does not reveal a sealed artefact flash to a different artefact or after the
 
   const internalNotice = await putUiFlash(core, session, '/tokens', 'Token created', crypto.randomUUID())
   expect(
-    await changeMember(db, owner.id, member.id, 'affiliation', undefined, Date.now(), 'active', 'external'),
+    await changeMember(
+      localRuntime(db),
+      owner.id,
+      member.id,
+      'affiliation',
+      undefined,
+      Date.now(),
+      'active',
+      'external',
+    ),
   ).toBe(true)
   expect(await takeUiFlash(core, session, internalNotice, '/tokens')).toBeNull()
   const externalSession = await readSession(db, session.idHash, Date.now())

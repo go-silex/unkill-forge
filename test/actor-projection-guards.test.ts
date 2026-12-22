@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { configuration } from '../src/config'
 import { type Actor, projectDelegatedActor } from '../src/core/actor-projection'
-import { createOwnToken, useApiToken } from '../src/core/admin'
+import { useApiToken } from '../src/core/admin'
 import { catalogueCounts, searchArtefacts } from '../src/core/catalogue'
 import { McpCredentialRevoked, mcpDatabase } from '../src/core/mcp-authority'
+import { createOwnToken } from '../src/core/own-tokens'
 import { commitRevision, revisionCommitConflict } from '../src/core/revision-commit'
 import {
   artefact,

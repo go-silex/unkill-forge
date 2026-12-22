@@ -3,6 +3,7 @@ import { artefactSlug } from './artefact-head'
 import { auditChange } from './audit'
 import { type DirectoryGroupKey, validDirectoryPathKey } from './directory-groups'
 import { groupAdminSql } from './group-access'
+import { type LocalRuntime, localAdministration } from './local-authority'
 
 type GroupKey = { id: string; slug: string }
 export type BindingSnapshot = { provider: string | null; binding: DirectoryGroupKey | null; version: string }
@@ -64,7 +65,7 @@ function snapshotArgs(snapshot?: BindingSnapshot) {
 }
 
 export async function linkGroup(
-  db: D1Database,
+  runtime: LocalRuntime,
   actor: string,
   group: GroupKey,
   binding: DirectoryGroupKey,
@@ -72,6 +73,7 @@ export async function linkGroup(
   now: number,
   snapshot?: BindingSnapshot,
 ): Promise<boolean> {
+  const db = localAdministration(runtime)
   if (
     !validDirectoryPathKey(binding) ||
     !providers.some((p) => p.id === binding.source && p.type === 'oidc' && p.directorySync)
@@ -114,12 +116,13 @@ export async function linkGroup(
 }
 
 export async function unlinkGroup(
-  db: D1Database,
+  runtime: LocalRuntime,
   actor: string,
   group: GroupKey,
   now: number,
   snapshot?: BindingSnapshot,
 ): Promise<boolean> {
+  const db = localAdministration(runtime)
   const event = marker(db, actor, group, now, 'unlink', undefined, snapshot)
   const [result] = await db.batch([
     event.statement,
@@ -143,13 +146,14 @@ export async function unlinkGroup(
 }
 
 export async function rekeyGroup(
-  db: D1Database,
+  runtime: LocalRuntime,
   actor: string,
   group: GroupKey,
   slug: string,
   now: number,
   snapshot?: BindingSnapshot,
 ): Promise<boolean> {
+  const db = localAdministration(runtime)
   if (!artefactSlug.test(slug)) return false
   const [result] = await db.batch([
     db

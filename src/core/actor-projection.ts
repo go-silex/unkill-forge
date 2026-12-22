@@ -16,6 +16,8 @@ export type DelegatedProjection = {
     facts: string
     // The instance of the facts, for writes scoped to it.
     instance: string
+    // Whether the acting identity is a person in their own browser session, not an agent or a service.
+    human: boolean
     // The acting identity: the instance and the actor, an agent with the human it represents. Unlike
     // `id`, it tells a human's own operations from each of their agents'.
     identity: string
@@ -53,6 +55,7 @@ export async function projectDelegatedActor(
         groups: [...new Set(groups)].sort(),
       }),
       instance: bound.instance,
+      human: bound.actor.kind === 'human',
       identity: JSON.stringify([bound.instance, bound.actor]),
       affiliation,
       admin,

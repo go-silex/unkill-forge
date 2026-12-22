@@ -1,6 +1,7 @@
 import { artefactSlug } from './artefact-head'
 import { isDirectoryDotSegment, validDirectoryString } from './directory-keys'
 import type { Affiliation } from './index'
+import { type LocalRuntime, localAdministration } from './local-authority'
 
 export type DirectoryGroupKey = { source: string; externalType: string; externalId: string }
 export type DirectoryGroupInput = {
@@ -64,11 +65,12 @@ type GroupRow = {
 }
 
 export async function upsertDirectoryGroup(
-  db: D1Database,
+  runtime: LocalRuntime,
   key: DirectoryGroupKey,
   input: DirectoryGroupInput,
   now: number,
 ): Promise<DirectoryGroupResult> {
+  const db = localAdministration(runtime)
   const name = input.name.trim()
   const kind = input.kind ?? null
   const status = input.status ?? 'active'

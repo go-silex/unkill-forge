@@ -1,4 +1,5 @@
 import type { Affiliation, BrowserSession, Member, Role } from './index'
+import { type LocalRuntime, localAdministration } from './local-authority'
 import {
   activeInternalHumanAdmin,
   effectiveHumanAdminSession,
@@ -8,7 +9,7 @@ import {
 export type MemberChange = 'admit' | 'role' | 'affiliation' | 'remove' | 'reinstate'
 
 export async function applyMemberChange(
-  db: D1Database,
+  runtime: LocalRuntime,
   source: { kind: 'human'; actor: string } | { kind: 'bot'; session: BrowserSession },
   id: string,
   action: MemberChange,
@@ -19,6 +20,7 @@ export async function applyMemberChange(
   affiliation?: Affiliation,
   githubProviders: readonly string[] = [],
 ): Promise<boolean> {
+  const db = localAdministration(runtime)
   const actor = source.kind === 'human' ? source.actor : source.session.member.id
   const session = source.kind === 'bot' ? source.session : undefined
   const auditId = crypto.randomUUID()
