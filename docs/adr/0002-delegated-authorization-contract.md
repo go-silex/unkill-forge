@@ -385,7 +385,7 @@ Runtime guarantees, which hold for every operation once the mode is enabled:
 
 ### 10. Conformance
 
-The scenarios of [go-silex/unkill-forge#299](https://github.com/go-silex/unkill-forge/issues/299) and the controls below check this contract.
+The scenarios of [go-silex/unkill-forge#299](https://github.com/go-silex/unkill-forge/issues/299) and the controls below check this contract. [Delegated conformance evidence](../delegated-conformance.md) maps each one to its tests and limits.
 
 | #   | Scenario                    | Provider obligation                                                                                                                                             | Forge guarantee                                                                                                                                                                                                                                                 |
 | --- | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
