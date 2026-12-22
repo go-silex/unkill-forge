@@ -12,9 +12,11 @@ import {
 import { createArtefact, type InitialAudience, prepareCreation } from '../src/core/contextual-creation'
 import { type ContextBinding, type ContextRefusal, checkOwnedContext } from '../src/core/creation-context'
 import type { BoundActor, DelegatedActor } from '../src/core/delegated-identity'
+import { type ContextualOperation, lookupAuditAction, runContextualOperation } from '../src/core/operation'
 import { receiveUpload } from '../src/core/upload-receive'
 import { db, delegated } from './actor-projection-helpers'
-import { racing, runtime, setupDelegatedOperations } from './delegated-operation-harness'
+import { callerFor, contextual, type Sent, instance as v2Instance } from './contextual-operation-harness'
+import { audits, racing, runtime, setupDelegatedOperations } from './delegated-operation-harness'
 import { setupStorage } from './http'
 
 setupStorage()
@@ -39,18 +41,27 @@ type Scenario = {
         audience?: {
           internal_access?: InitialAudience['internalAccess']
           visibility?: 'public'
-          groups?: object[]
+          groups?: { group: string; access: 'reader' }[]
         }
       }
     }
   }
-  wire: { response: { body: { facts: Facts } } }[]
+  wire: {
+    path: string
+    request: { operation_id: string; actor: DelegatedActor }
+    response: { status: number; body: { facts: Facts } }
+  }[]
   expected: {
     outcome: string
     reason?: string
     context?: string
-    after: { visibility: string; internal_access: string; owner: { subject: string } }
-    audit: { context: string | null }[]
+    after: {
+      visibility: string
+      internal_access: string
+      owner: { subject: string }
+      grants: { group: string; affiliation: string; access: string }[]
+    }
+    audit: { operation: string; outcome: string; context: string | null; directory: string | null }[]
   }
 }
 const scenarios = creation as unknown as Scenario[]
@@ -94,11 +105,18 @@ async function operation(actor: DelegatedActor, facts: object) {
   )
   if (!projected) throw new Error('Expected confirmed facts')
   const settled = new Set<string>()
-  return { actor: projected, settled, bindContext: (ref: string) => void settled.add(ref) }
+  const unexpected = () => Promise.reject(new Error('Unexpected group query'))
+  return {
+    actor: projected,
+    settled,
+    bindContext: (ref: string) => void settled.add(ref),
+    groups: { describe: unexpected, search: unexpected },
+  }
 }
 const human = (...contexts: ContextFacts[]) => operation({ kind: 'human', subject: 'user-1' }, { contexts })
 const page = { path: 'index.html', content: '<p>Synthetic</p>' }
-const create = (by: ContextBinding, slug: string, more: object = {}, target = runtime) =>
+type Creation = Pick<ContextualOperation, 'actor' | 'bindContext' | 'groups'>
+const create = (by: Creation, slug: string, more: object = {}, target = runtime) =>
   createArtefact(target, by, { slug, files: [page], ...more })
 const reason = (attempt: Promise<unknown>) =>
   attempt.then(
@@ -113,12 +131,24 @@ const document = (slug: string) =>
       FROM artefacts a JOIN members o ON o.id = a.owner_id WHERE a.slug = ?`)
     .bind(slug)
     .first<Record<string, string | number>>()
-// Everything a creation may write.
-const tables = ['artefacts', 'revisions', 'files', 'uploads', 'artefact_grants', 'audit_log', 'members']
+// Everything a creation may write, besides the entry of its lookup.
+const tables = ['artefacts', 'revisions', 'files', 'uploads', 'artefact_grants', 'members']
 const state = async () =>
-  (await db.batch(tables.map((table) => db.prepare(`SELECT * FROM ${table} ORDER BY rowid`)))).map(
-    ({ results }) => results,
-  )
+  (
+    await db.batch([
+      ...tables.map((table) => db.prepare(`SELECT * FROM ${table} ORDER BY rowid`)),
+      db.prepare('SELECT * FROM audit_log WHERE action <> ? ORDER BY rowid').bind(lookupAuditAction),
+    ])
+  ).map(({ results }) => results)
+const grantsOf = async (slug: string) =>
+  (
+    await db
+      .prepare(`SELECT delegated_group AS "group", delegated_affiliation AS affiliation, access
+        FROM artefact_grants WHERE delegated_instance = ? AND artefact_id = (
+          SELECT id FROM artefacts WHERE slug = ?) ORDER BY delegated_group`)
+      .bind(v2Instance, slug)
+      .all()
+  ).results
 
 const bytes = new TextEncoder().encode('<p>Uploaded</p>')
 async function file(path = 'index.html') {
@@ -127,12 +157,18 @@ async function file(path = 'index.html') {
   return { path, size: bytes.length, sha256 }
 }
 // Prepares and stores one upload, and returns it as a file to publish.
-async function prepared(by: ContextBinding, slug: string, choice?: string, path = 'index.html') {
-  const ready = await prepareCreation(runtime, by, { slug, context: choice, files: [await file(path)] })
+async function prepared(
+  by: ContextBinding,
+  slug: string,
+  choice?: string,
+  path = 'index.html',
+  target = runtime,
+) {
+  const ready = await prepareCreation(target, by, { slug, context: choice, files: [await file(path)] })
   const [receipt] = ready.files
   if (!('url' in receipt)) throw new Error('Expected an upload URL')
   const token = new URL(receipt.url).pathname.split('/').at(-1) as string
-  const status = await receiveUpload(runtime, token, String(bytes.length), new Response(bytes).body)
+  const status = await receiveUpload(target, token, String(bytes.length), new Response(bytes).body)
   expect(status).toBe(204)
   return { context: ready.context, file: { path, uploadId: receipt.uploadId } }
 }
@@ -142,29 +178,257 @@ const uploads = () =>
     .all()
     .then(({ results }) => results)
 
-describe('the adopted creation examples', () => {
-  // C08 and C14 have their own cases below; C15 names a group.
-  const ids = scenarios.map(({ id }) => id).filter((id) => !['CTX-C08', 'CTX-C14', 'CTX-C15'].includes(id))
-  it.each(ids)('%s', async (id) => {
-    const { engine, wire, expected } = scenario(id)
-    const { actor, input } = engine.operation
-    const by = await operation(actor, wire[0].response.body.facts)
-    const { internal_access, ...others } = input.audience ?? {}
-    const audience = { ...others, ...(internal_access && { internalAccess: internal_access }) }
-    const before = await state()
-    const result = await reason(create(by, input.slug, { context: input.context, audience }))
+const groupsPath = '/forge-authority/v2/groups'
+type Run = (by: ContextualOperation, target: typeof runtime) => Promise<unknown>
+// Runs one real operation against `reply` and returns its result, its calls and its audit entry.
+async function operate(reply: (sent: Sent) => object, name: string, actor: DelegatedActor, run: Run) {
+  const { target, sent } = contextual(reply)
+  const result = await reason(
+    runContextualOperation(target, name, null, callerFor(actor), (by) => run(by, target)),
+  )
+  return { result, sent, audit: (await audits()).at(-1)?.detail }
+}
+
+describe('the adopted creation examples, through the real operation', () => {
+  // Plays the exchanges of an example. Forge mints the operation ID and the agent reference.
+  async function play({ wire, expected, engine }: Scenario, run: Run) {
+    const { request } = wire[0]
+    const actual = (value: unknown, { body }: Sent) =>
+      JSON.parse(
+        JSON.stringify(value)
+          .replaceAll(request.operation_id, body.operation_id)
+          .replaceAll(request.actor.subject, body.actor.subject),
+      )
+    const exchange = ({ path }: Sent) => {
+      const found = wire.find((entry) => entry.path === path)
+      if (!found) throw new Error(`Unexpected exchange ${path}`)
+      return found
+    }
+    const [entry] = expected.audit
+    const { result, sent, audit } = await operate(
+      (call) => {
+        const { status, body } = exchange(call).response
+        return { status, body: actual(body, call) }
+      },
+      entry.operation,
+      engine.operation.actor,
+      run,
+    )
+    expect(sent.map(({ path }) => path)).toEqual(wire.map(({ path }) => path))
+    for (const call of sent) expect(call.body).toEqual(actual(exchange(call).request, call))
+    expect(audit).toMatchObject({ contract_version: '2', confirmation: 'confirmed', ...entry })
     expect(result).toBe(expected.reason ?? 'allowed')
-    expect([...by.settled]).toEqual(expected.audit.flatMap((entry) => entry.context ?? []))
-    if (expected.outcome !== 'allowed') return expect(await state()).toEqual(before)
+  }
+
+  const ids = scenarios.map(({ id }) => id).filter((id) => !['CTX-C08', 'CTX-C14'].includes(id))
+  it.each(ids)('%s', async (id) => {
+    const entry = scenario(id)
+    const { input } = entry.engine.operation
+    const { internal_access, groups, ...others } = input.audience ?? {}
+    const audience = {
+      ...others,
+      ...(internal_access && { internalAccess: internal_access }),
+      ...(groups && { groups: groups.map(({ group, access }) => ({ reference: group, access })) }),
+    }
+    const before = await state()
+    await play(entry, (by, target) => create(by, input.slug, { context: input.context, audience }, target))
+    const { outcome, context: chosen, after } = entry.expected
+    if (outcome !== 'allowed') return expect(await state()).toEqual(before)
     expect(await document(input.slug)).toMatchObject({
-      context_instance: instance,
-      context_ref: expected.context,
-      visibility: expected.after.visibility,
-      internal_access: expected.after.internal_access,
+      context_instance: v2Instance,
+      context_ref: chosen,
+      visibility: after.visibility,
+      internal_access: after.internal_access,
       owner_kind: 'human',
-      owner: expected.after.owner.subject,
+      owner: after.owner.subject,
       current_revision: 1,
     })
+    expect(await grantsOf(input.slug)).toEqual(after.grants)
+  })
+
+  const holding = (...contexts: ContextFacts[]) => {
+    const administration = { global: false, scopes: [] }
+    const facts = { status: 'active', affiliation: 'internal', administration, groups: [], contexts }
+    return ({ body }: Sent) => ({ body: { ...body, facts } })
+  }
+
+  it('CTX-C08', async () => {
+    const entry = scenario('CTX-C08')
+    const { actor, input } = entry.engine.operation
+    let ready: Awaited<ReturnType<typeof prepared>> | undefined
+    await operate(holding(A, B), 'upload.prepare', actor, async (by, target) => {
+      ready = await prepared(by, input.slug, A.ref, 'index.html', target)
+    })
+    if (!ready) throw new Error('Expected a prepared upload')
+    const files = [ready.file]
+    const before = await state()
+    await play(entry, (by, target) => create(by, input.slug, { files }, target))
+    expect(await state()).toEqual(before)
+    expect(await uploads()).toEqual([{ state: 'stored', context_ref: A.ref }])
+  })
+
+  it('CTX-C14, on the existing document by ID and by slug', async () => {
+    const entry = scenario('CTX-C14')
+    const { actor, input } = entry.engine.operation
+    const created = await operate(holding(A), 'artefact.create', actor, (by, target) =>
+      create(by, 'doc', {}, target),
+    )
+    expect(created).toMatchObject({ result: 'allowed', audit: { outcome: 'allowed', context: A.ref } })
+    const { id } = (await document('doc')) as { id: string }
+    const before = await state()
+    await play(entry, ({ actor: by, bindContext }) =>
+      checkOwnedContext(db, { actor: by, bindContext }, id, input.context),
+    )
+    await play(entry, (by, target) => create(by, 'doc', { context: input.context }, target))
+    expect(await state()).toEqual(before)
+  })
+})
+
+describe('initial groups', () => {
+  const neutral = /^invalid_input: /
+  const directory: Record<string, object> = {
+    team: { active: true, eligible: true, affiliation: 'internal' },
+    partners: { active: true, eligible: true, affiliation: 'external' },
+    outsiders: { active: true, eligible: false, affiliation: 'external' },
+    former: { active: false, eligible: false, affiliation: 'internal' },
+  }
+  const describeGroup = (ref: string) =>
+    directory[ref]
+      ? { ref, discoverable: true, label: `Label ${ref}`, kind: 'team', ...directory[ref] }
+      : { ref, discoverable: false, active: true }
+  // Creates `doc` in A for `named` groups; B always holds the power that A may lack.
+  async function attempt(
+    named: (string | { reference: string; access: string })[],
+    {
+      held = {},
+      audience = {},
+      reply,
+    }: { held?: Partial<ContextFacts>; audience?: object; reply?: (sent: Sent) => object } = {},
+  ) {
+    const contexts = [
+      { ...A, ...held },
+      { ...B, open_identified: true },
+    ]
+    const facts = {
+      status: 'active',
+      affiliation: 'internal',
+      administration: { global: true, scopes: [] },
+      groups: ['partners', 'outsiders'],
+      contexts,
+    }
+    const groups = named.map((entry) =>
+      typeof entry === 'string' ? { reference: entry, access: 'reader' } : entry,
+    )
+    const before = await state()
+    const done = await operate(
+      (sent) =>
+        sent.path !== groupsPath
+          ? { body: { ...sent.body, facts } }
+          : (reply?.(sent) ?? {
+              body: { ...sent.body, groups: (sent.body.describe as string[]).map(describeGroup) },
+            }),
+      'artefact.create',
+      { kind: 'human', subject: 'user-1' },
+      (by, target) => create(by, 'doc', { context: A.ref, audience: { ...audience, groups } }, target),
+    )
+    if (done.result !== 'allowed') expect(await state()).toEqual(before)
+    const asked = done.sent.filter(({ path }) => path === groupsPath)
+    for (const { body } of asked) expect(body.context).toBe(A.ref)
+    return { ...done, exchanges: asked.length }
+  }
+  const external = { open_identified: true }
+
+  it.each([
+    [['outsiders', 'team']],
+    [['team', 'outsiders']],
+    [['partners', 'outsiders']],
+    [['outsiders', 'partners']],
+    [['hidden', 'partners']],
+    [['partners', 'hidden']],
+    [['former', 'outsiders']],
+    [['outsiders', 'former']],
+  ])('%j need the power for a visible external group before any eligibility', async (named) => {
+    const { result, exchanges, audit } = await attempt(named)
+    expect(result).toBe('power_missing')
+    expect(exchanges).toBe(1)
+    expect(audit).toMatchObject({ outcome: 'denied', context: A.ref, directory: 'groups.describe' })
+  })
+
+  it('refuses a hidden, inactive or ineligible group alike, naming none', async () => {
+    const results = []
+    for (const [named, held] of [
+      [['hidden'], {}],
+      [['former'], {}],
+      [['outsiders'], external],
+      [['partners', 'outsiders'], external],
+      [['outsiders', 'partners'], external],
+    ] as const) {
+      const { result, exchanges } = await attempt([...named], { held })
+      expect(exchanges).toBe(1)
+      results.push(result)
+    }
+    expect(new Set(results).size).toBe(1)
+    expect(results[0]).toMatch(neutral)
+    expect(results[0]).not.toMatch(/hidden|former|outsiders|partners/)
+  })
+
+  it('grants an internal group without another power, and mixed groups with it', async () => {
+    expect((await attempt([{ reference: 'team', access: 'editor' }])).result).toBe('allowed')
+    expect(await grantsOf('doc')).toEqual([{ group: 'team', affiliation: 'internal', access: 'editor' }])
+    await db.prepare("UPDATE artefacts SET slug = 'earlier'").run()
+    const named = ['partners', { reference: 'team', access: 'manager' }]
+    expect((await attempt(named, { held: external })).result).toBe('allowed')
+    expect(await grantsOf('doc')).toEqual([
+      { group: 'partners', affiliation: 'external', access: 'reader' },
+      { group: 'team', affiliation: 'internal', access: 'manager' },
+    ])
+    const { results } = await db
+      .prepare("SELECT detail_json FROM audit_log WHERE action = 'artefact.audience' ORDER BY rowid")
+      .all<{ detail_json: string }>()
+    expect(JSON.parse(results[1].detail_json)).toEqual({
+      before: { internalAccess: 'none', groups: [], hiddenGroups: 0 },
+      after: {
+        internalAccess: 'none',
+        groups: [
+          { reference: 'partners', access: 'reader' },
+          { reference: 'team', access: 'manager' },
+        ],
+        hiddenGroups: 0,
+      },
+    })
+  })
+
+  it('holds an external group to Reader', async () => {
+    const editor = { reference: 'partners', access: 'editor' }
+    expect((await attempt([editor], { held: external })).result).toMatch(neutral)
+  })
+
+  it('asks nothing when an earlier step refuses', async () => {
+    const cases: [Parameters<typeof attempt>, string | RegExp][] = [
+      [[['partners'], { held: external, audience: { visibility: 'public' } }], 'power_missing'],
+      [[['team'], { audience: { internalAccess: 'reader' } }], 'power_missing'],
+      [[['team'], { held: { create: false } }], 'context_not_allowed'],
+      [[['team', 'team']], neutral],
+      [[Array.from({ length: 51 }, (_, index) => `team-${index}`)], neutral],
+    ]
+    for (const [args, expected] of cases) {
+      const { result, exchanges, audit } = await attempt(...args)
+      expect(result).toMatch(expected)
+      expect(exchanges).toBe(0)
+      expect(audit).toMatchObject({ outcome: 'denied', directory: null })
+    }
+  })
+
+  it('writes nothing when the description fails or names another context', async () => {
+    for (const reply of [
+      () => ({ status: 503, body: {} }),
+      ({ body }: Sent) => ({ body: { ...body, context: B.ref, groups: [describeGroup('team')] } }),
+      ({ body }: Sent) => ({ body: { ...body, groups: [] } }),
+    ]) {
+      const { result, audit } = await attempt(['team'], { reply })
+      expect(result).toMatch(/temporarily unavailable/)
+      expect(audit).toMatchObject({ outcome: 'unavailable', context: A.ref, directory: 'groups.describe' })
+    }
   })
 })
 
@@ -199,6 +463,7 @@ describe('the initial audience', () => {
     expect((await create(await human(facts, B), 'doc', { context: A.ref })).audience).toEqual({
       internalAccess: access,
       visibility: 'private',
+      groups: [],
     })
     expect(await document('doc')).toMatchObject({ internal_access: access, visibility: 'private' })
   })
@@ -342,8 +607,8 @@ describe('a slug that is taken', () => {
     const before = await state()
     const { facts } = wire[0].response.body
     const attempts = [
-      (by: ContextBinding) => create(by, 'doc', { context: input.context }),
-      async (by: ContextBinding) =>
+      (by: Creation) => create(by, 'doc', { context: input.context }),
+      async (by: Creation) =>
         prepareCreation(runtime, by, { slug: 'doc', context: input.context, files: [await file()] }),
     ]
     for (const attempt of attempts) {

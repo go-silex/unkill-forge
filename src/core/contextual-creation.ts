@@ -1,7 +1,7 @@
 import type { Runtime } from '../config'
 import type { ContextFacts } from './actor-confirmation'
 import type { ContextualProjection } from './actor-projection'
-import type { InternalAccess } from './artefact-access'
+import type { ArtefactAccess, InternalAccess } from './artefact-access'
 import { ArtefactError } from './artefact-error'
 import { prepareAudience } from './artefact-grants'
 import { checkSlug, conflict, diagnostic, normaliseTags, tooLarge, type Visibility } from './artefact-head'
@@ -12,6 +12,10 @@ import {
   checkOwnedContext,
   creationContext,
 } from './creation-context'
+import { planInitialGrants } from './delegated-audience-plan'
+import { checkDelegatedGrantWrite, checkRequestedGrants } from './delegated-grants'
+import { describeByReference } from './group-query'
+import type { ContextualOperation } from './operation'
 import { type PublicationFile, readFiles, stageFiles } from './publication-files'
 import { commitRevision, revisionCommitConflict } from './revision-commit'
 import { normaliseNotes, type RevisionNotesInput } from './revision-notes'
@@ -29,7 +33,12 @@ import {
 // stays as it is. Its effective owner, who knows it, learns that its context cannot change; anyone else
 // gets the same answer whether or not they may see it.
 
-export type InitialAudience = { internalAccess?: InternalAccess; visibility?: Visibility }
+type RequestedGrant = { reference: string; access: ArtefactAccess }
+export type InitialAudience = {
+  internalAccess?: InternalAccess
+  visibility?: Visibility
+  groups?: RequestedGrant[]
+}
 type NewDocument = {
   slug: string
   // Needed when no sole unit can be chosen; may repeat what the preparation settled, never replace it.
@@ -124,8 +133,9 @@ async function preparedContext(
 const uploadNotFound = () => new ArtefactError('not_found', 'Stored upload not found for this file')
 
 // §6.3 against an empty document. A field that is not named keeps the default: private, and internal
-// Editor only for someone who both receives this context's internal audience and may open it.
-function initialAudience(facts: ContextFacts, requested: InitialAudience = {}) {
+// Editor only for someone who both receives this context's internal audience and may open it. Groups are
+// decided afterwards, on their description.
+function initialAudience(facts: ContextFacts, requested: Omit<InitialAudience, 'groups'>) {
   const { internalAccess, visibility } = prepareAudience(requested)
   const byDefault = facts.receive_internal && facts.target_internal ? 'editor' : 'none'
   const audience = {
@@ -137,9 +147,26 @@ function initialAudience(facts: ContextFacts, requested: InitialAudience = {}) {
   return audience
 }
 
+// The explicit groups, on their one description in the bound context. Every visible external group needs the
+// power to open to it before the eligibility of any; a hidden one is only ever refused as not eligible.
+async function initialGrants(
+  query: ContextualOperation['groups'],
+  facts: ContextFacts,
+  requested: RequestedGrant[],
+): Promise<string> {
+  const described = await describeByReference(
+    query,
+    requested.map(({ reference }) => reference),
+  )
+  for (const group of described.values())
+    if (group.discoverable && group.affiliation === 'external' && !facts.open_identified)
+      throw new ContextRefusal('power_missing')
+  return planInitialGrants(requested, described)
+}
+
 export async function createArtefact(
   runtime: Runtime,
-  operation: ContextBinding,
+  operation: ContextBinding & Pick<ContextualOperation, 'groups'>,
   input: NewDocument,
   ctx?: ExecutionContext,
 ) {
@@ -167,10 +194,13 @@ export async function createArtefact(
   )
   const { ref } = facts
   bindContext(ref)
-  const { internalAccess, visibility } = initialAudience(facts, input.audience)
+  const { groups: requested = [], ...opening } = input.audience ?? {}
+  const { internalAccess, visibility } = initialAudience(facts, opening)
+  checkRequestedGrants(requested)
   const tags = input.tags === undefined ? undefined : normaliseTags(input.tags)
   const notes = input.notes === undefined ? undefined : normaliseNotes(input.notes)
   if (held) throw slugTaken()
+  const grants = await initialGrants(operation.groups, facts, requested)
   const staged = pending.length
     ? await stageFiles(db, blobs, pending, config.maxBlobWritesPerCall)
     : { epoch: undefined, newFiles: [] }
@@ -178,14 +208,13 @@ export async function createArtefact(
   try {
     const { url, revision } = await commitRevision(
       runtime,
-      { id, ensure, instance, context: ref, visibility },
+      { id, ensure, instance, context: ref, visibility, internalAccess, grants },
       {
         id: crypto.randomUUID(),
         slug,
         current: 0,
         title: input.title,
         tags,
-        audience: { internalAccess, groupsJson: null, visibility },
         message: input.message,
         action: 'artefact.publish',
         mode: 'replace',
@@ -196,8 +225,9 @@ export async function createArtefact(
       },
       ctx,
     )
-    return { url, revision, context: ref, audience: { internalAccess, visibility } }
+    return { url, revision, context: ref, audience: { internalAccess, visibility, groups: requested } }
   } catch (error) {
+    checkDelegatedGrantWrite(error)
     if (/NOT NULL constraint failed: files\.sha256\b/.test(diagnostic(error))) throw uploadNotFound()
     if (/(?:UNIQUE|NOT NULL) constraint failed: artefacts\.slug\b/.test(diagnostic(error))) throw slugTaken()
     if (revisionCommitConflict(error)) throw conflict(0)

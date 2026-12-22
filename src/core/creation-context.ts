@@ -1,6 +1,7 @@
 import type { ContextFacts } from './actor-confirmation'
 import { type ContextualProjection, contextFacts } from './actor-projection'
 import { ArtefactError } from './artefact-error'
+import type { ContextualOperation } from './operation'
 
 // Which context a write concerns (docs/proposals/contextual-authority-v2 §6.1): the one a new document
 // is created in, or the one a document already has.
@@ -46,9 +47,7 @@ export function creationContext(actor: ContextualProjection, named?: ContextChoi
   throw new ContextRefusal(creatable.length ? 'context_required' : 'no_creation_context')
 }
 
-// What a contextual operation gives (`runContextualOperation`). `bindContext` names its one context for the
-// audit; it checks no power.
-export type ContextBinding = { actor: ContextualProjection; bindContext: (ref: string) => void }
+export type ContextBinding = Pick<ContextualOperation, 'actor' | 'bindContext'>
 
 // A write that names a context for the existing document `id`: refused unless it is the stored one. Returns
 // whether the actor is the effective owner (§6.2: recorded owner, internal, attached to that context), the

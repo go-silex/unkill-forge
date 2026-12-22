@@ -1,6 +1,9 @@
 import { type Actor, actorFacts } from './actor-projection'
-import { activeInternalSql } from './artefact-access'
+import { activeInternalSql, type InternalAccess } from './artefact-access'
 import type { Visibility } from './artefact-head'
+import { auditChange } from './audit'
+import { auditDetail } from './delegated-audience-plan'
+import { parseDelegatedGrants, upsertDelegatedGrants } from './delegated-grants'
 
 // The person a contract version 2 operation creates a document for, with the one context it settled
 // (`contextual-creation.ts`). Not an `Actor`: it has no rank on any existing document.
@@ -9,42 +12,60 @@ export type ContextualCreator = {
   ensure: D1PreparedStatement
   instance: string
   context: string
+  // The initial audience the operation decided; `grants` as `planInitialGrants` prepared them.
   visibility: Visibility
+  internalAccess: InternalAccess
+  grants: string
 }
 
 export function isCreator(author: Actor | ContextualCreator): author is ContextualCreator {
   return 'context' in author
 }
 
-// The row of a new document. A slug that is reserved, or an actor who may not create, gives a NULL slug,
-// which aborts the batch.
+// The statements that insert a new document, with a creator's initial audience. A slug that is reserved, or
+// an actor who may not create, gives a NULL slug, which aborts the batch.
 export function insertArtefact(
   db: D1Database,
   author: Actor | ContextualCreator,
   { id, slug, title, now }: { id: string; slug: string; title: string; now: number },
 ) {
   if (isCreator(author)) {
-    // Starts closed; the batch then raises internal access through the audited audience write.
-    return db
-      .prepare(`INSERT INTO artefacts
+    const { id: actorId, instance, context, visibility, internalAccess, grants } = author
+    const statements = [
+      db
+        .prepare(`INSERT INTO artefacts
         (id, slug, title, visibility, current_revision, created_by, created_at, updated_at, owner_id,
           internal_access, context_instance, context_ref)
         VALUES (?1, CASE WHEN NOT EXISTS (
           SELECT 1 FROM reserved_lifecycle_slugs WHERE slug = ?2
-        ) THEN ?2 END, ?3, ?6, 0, ?4, ?5, ?5, ?4, 'none', ?7, ?8)`)
-      .bind(id, slug, title, author.id, now, author.visibility, author.instance, author.context)
+        ) THEN ?2 END, ?3, ?6, 0, ?4, ?5, ?5, ?4, ?7, ?8, ?9)`)
+        .bind(id, slug, title, actorId, now, visibility, internalAccess, instance, context),
+    ]
+    // Openings are recorded against an empty document: private, no internal access and no group.
+    if (visibility === 'public')
+      statements.push(auditChange(db, now, actorId, 'artefact.visibility', { visibility }, id))
+    const writes = parseDelegatedGrants(grants)
+    if (internalAccess !== 'none' || writes.length) {
+      const access = { before: 'none', after: internalAccess } as const
+      const detail = auditDetail(access, { removed: [], writes, before: [], hidden: [] })
+      statements.push(auditChange(db, now, actorId, 'artefact.audience', detail, id))
+    }
+    if (writes.length) statements.push(upsertDelegatedGrants(db, { id, actorId, now }, instance, grants))
+    return statements
   }
   const facts = actorFacts(author)
-  return db
-    .prepare(
-      `INSERT INTO artefacts
+  return [
+    db
+      .prepare(
+        `INSERT INTO artefacts
           (id, slug, title, visibility, current_revision, created_by, created_at, updated_at, owner_id)
           VALUES (?1, CASE WHEN NOT EXISTS (
             SELECT 1 FROM reserved_lifecycle_slugs WHERE slug = ?2
           ) AND `.concat(
-        activeInternalSql('?4', facts === undefined ? undefined : '?6'),
-        ` THEN ?2 END, ?3, 'private', 0, ?4, ?5, ?5, ?4)`,
-      ),
-    )
-    .bind(id, slug, title, author.id, now, ...(facts === undefined ? [] : [facts]))
+          activeInternalSql('?4', facts === undefined ? undefined : '?6'),
+          ` THEN ?2 END, ?3, 'private', 0, ?4, ?5, ?5, ?4)`,
+        ),
+      )
+      .bind(id, slug, title, author.id, now, ...(facts === undefined ? [] : [facts])),
+  ]
 }

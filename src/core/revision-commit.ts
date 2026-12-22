@@ -119,9 +119,7 @@ function revisionBatch(
     if (groupsJson !== null) throw new ArtefactError('invalid_input', 'Local group grants are unavailable')
     statements.push(member.delegated.ensure)
   }
-  if (current === 0) statements.push(insertArtefact(db, member, { id, slug, title: title ?? slug, now }))
-  if (creator && member.visibility === 'public')
-    statements.push(auditChange(db, now, member.id, 'artefact.visibility', { visibility: 'public' }, id))
+  if (current === 0) statements.push(...insertArtefact(db, member, { id, slug, title: title ?? slug, now }))
   // A failed guard aborts the entire batch via the NOT NULL constraint, before any files are inserted.
   statements.push(
     db
@@ -248,8 +246,8 @@ export async function commitRevision(
   const state = results[entryIndex + 1]?.results[0]
   if (!state || !('groupsJson' in state)) throw new Error('Committed revision has no audience')
   // Local grants confer nothing on a delegated actor and are never shown to one (as `get_artefact`).
-  if (isCreator(member) || isDelegated(member))
-    return { ...result, audience: { internalAccess: state.internalAccess } }
+  if (isCreator(member)) throw new Error('A contextual creator has its own audience')
+  if (isDelegated(member)) return { ...result, audience: { internalAccess: state.internalAccess } }
   return {
     ...result,
     audience: { internalAccess: state.internalAccess, groups: parseGroupGrants(state.groupsJson) },
