@@ -131,6 +131,95 @@ test('a delegated Manager finds a group and saves the audience with the keyboard
   await shot('after-own-removal')
 })
 
+test('a delegated reader finds a group to filter the catalogue with the keyboard', async ({
+  page,
+  forge,
+}, testInfo) => {
+  await forge.demo('delegated')
+  forge.mode('delegated')
+  const french = testInfo.project.name === 'mobile'
+  const shot = (name: string) => page.screenshot({ path: testInfo.outputPath(`${name}.png`), fullPage: true })
+  const filters = page.locator('.forge-catalogue-filters')
+  const find = filters.getByRole('button', { name: french ? 'Rechercher un groupe' : 'Find a group' })
+  const choose = (label: string) =>
+    page.getByRole('link', { name: `${french ? 'Filtrer' : 'Filter'} ${label}`, exact: true })
+  const group = filters.locator('select[name="group"]')
+  const guideRow = page.locator('[data-artefact-id]', { hasText: 'Field guide' })
+  const search = async () => {
+    if (!(await find.isVisible())) await filters.locator('summary').press('Enter')
+    await focused(find, page)
+    await noOverflow(page)
+  }
+
+  await page.goto(`${manage}/artefacts`)
+  await expect(guideRow).toBeVisible()
+  await page.locator('input[name="q"]').focus()
+  await page.keyboard.type('field')
+  await expect(page).toHaveURL((url) => url.searchParams.get('q') === 'field')
+  await search()
+  await expect(group).toHaveCount(0)
+  await shot('catalogue')
+  await page.keyboard.press('Enter')
+
+  // The search keeps the filters; an archived group is listed without a choice.
+  await expect(page).toHaveURL((url) => url.pathname === '/groups' && url.searchParams.get('q') === 'field')
+  await expect(choose('Editorial team')).toBeVisible()
+  await noOverflow(page)
+  await shot('groups')
+  const next = page.locator('.forge-page-link[href*="cursor="], .forge-page-link a[href*="cursor="]')
+  await focused(next, page)
+  await page.keyboard.press('Enter')
+  await expect(page.locator('.forge-table tbody tr', { hasText: 'Archived reviewers' })).toBeVisible()
+  await expect(choose('Archived reviewers')).toHaveCount(0)
+  await shot('groups-next')
+
+  // A visible group may have no document to read.
+  await focused(choose('Partner reviewers'), page)
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(
+    (url) => url.searchParams.get('group') === 'grp-1f20' && url.searchParams.get('q') === 'field',
+  )
+  await expect(filters.locator('summary')).toContainText('Partner reviewers')
+  await expect(guideRow).toHaveCount(0)
+  await search()
+  await expect(group.locator('option:checked')).toHaveText('Partner reviewers')
+  await shot('empty')
+
+  await page.keyboard.press('Enter')
+  const field = page.locator('.forge-content input[name="query"]')
+  await field.focus()
+  await page.keyboard.type('editorial')
+  await page.keyboard.press('Enter')
+  await expect(page.locator('.forge-table tbody tr')).toHaveCount(1)
+  await focused(choose('Editorial team'), page)
+  await page.keyboard.press('Enter')
+  await expect(guideRow).toBeVisible()
+  await search()
+  await expect(group.locator('option:checked')).toHaveText('Editorial team')
+  await shot('filtered')
+
+  await pick(page, group, french ? 'Tous les groupes' : 'All groups')
+  await expect(page).toHaveURL(
+    (url) => !url.searchParams.has('group') && url.searchParams.get('q') === 'field',
+  )
+  await expect(guideRow).toBeVisible()
+  await expect(group).toHaveCount(0)
+
+  // A refresh keeps an opaque reference exactly, even one that differs by a space.
+  await page.goto(`${manage}/groups?for=catalogue&query=survey`)
+  await focused(choose('Survey crew'), page)
+  await page.keyboard.press('Enter')
+  const notes = page.locator('[data-artefact-id]', { hasText: 'Survey notes' })
+  await expect(notes).toBeVisible()
+  await search()
+  await pick(page, filters.locator('select[name="sort"]'), french ? 'Titre' : 'Title')
+  await expect(page).toHaveURL((url) => url.searchParams.get('sort') === 'title')
+  expect(new URL(page.url()).searchParams.get('group')).toBe('grp-7c41 ')
+  await expect(group.locator('option:checked')).toHaveText('Survey crew')
+  await expect(notes).toBeVisible()
+  await expect(guideRow).toHaveCount(0)
+})
+
 test('a delegated Manager creates, copies and revokes a share link with the keyboard', async ({
   page,
   forge,
