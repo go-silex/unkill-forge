@@ -226,6 +226,17 @@ describe.each(Object.entries(bearers))('MCP with %s', (_, connect) => {
     })
     expect((await answer('list_artefacts', { group: 'grp-team' })).artefacts).toEqual([])
     expect(sent.every(({ path }) => path.endsWith('/actor'))).toBe(true)
+    // An existing link is revoked by its own ID, in the context of its document.
+    const link = crypto.randomUUID()
+    await db
+      .prepare(
+        `INSERT INTO share_links (id, artefact_id, key_hash, key_sealed, created_by, created_at)
+         SELECT ?1, id, 'hash', 'sealed', created_by, 1 FROM artefacts`,
+      )
+      .bind(link)
+      .run()
+    expect(await answer('revoke_share_link', { id: link })).not.toBe('not_found')
+    expect(await lastAudit()).toEqual(['mcp.revoke_share_link', 'allowed', a, null])
     state.facts = { groups: ['grp-team'] }
     expect((await answer('get_artefact', { slug: 'doc' })).access).toBe('reader')
   })
@@ -328,6 +339,10 @@ describe('Manage and the reading room', () => {
     const tags = new URLSearchParams({ action: 'tags', artefactId: id, tags: 'kept' })
     expect((await visit(session, '/artefacts/doc', { method: 'POST', body: tags }, target)).status).toBe(303)
     expect(await db.prepare('SELECT tag FROM artefact_tags').first('tag')).toBe('kept')
+    // A favourite names its document by ID, so its entry names the context as well.
+    const save = new URLSearchParams({ save: id })
+    expect((await visit(session, '/artefacts', { method: 'POST', body: save }, target)).status).toBe(303)
+    expect(await lastAudit()).toEqual(['manage.favourite', 'allowed', a, null])
     // Detached, the same form is about a document that does not exist.
     state.facts = { contexts: [attached(b)] }
     expect((await visit(session, '/artefacts/doc', { method: 'POST', body: tags }, target)).status).toBe(404)

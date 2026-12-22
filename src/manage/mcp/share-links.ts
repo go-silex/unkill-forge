@@ -56,8 +56,12 @@ export function shareLinkTools(runtime: Runtime, caller: McpCaller) {
       'Reveal the full bearer URL of an active share link by ID so an intended recipient can use it.',
       z.strictObject({ id: z.uuid() }),
       (input) =>
-        runOperation(runtime, 'mcp.get_share_link', caller, ({ actor }) =>
-          getShareLink(runtime, actor, input.id),
+        runOperation(
+          runtime,
+          'mcp.get_share_link',
+          caller,
+          ({ actor }) => getShareLink(runtime, actor, input.id),
+          { shareLink: input.id },
         ),
       true,
     ),
@@ -66,8 +70,12 @@ export function shareLinkTools(runtime: Runtime, caller: McpCaller) {
       'Disable a share link by ID without changing access at the canonical artefact URL.',
       z.strictObject({ id: z.uuid() }),
       (input) =>
-        runOperation(runtime, 'mcp.revoke_share_link', caller, ({ actor }) =>
-          revokeShareLink(runtime, actor, input.id),
+        runOperation(
+          runtime,
+          'mcp.revoke_share_link',
+          caller,
+          ({ actor }) => revokeShareLink(runtime, actor, input.id),
+          { shareLink: input.id },
         ),
     ),
   ]

@@ -202,6 +202,7 @@ export function registerOwnerAndDeletedPages(app: Hono<{ Bindings: Runtime }>) {
             return { message: done ? 'purgeDone' : 'purgePending', recorded: false }
           },
           'admin',
+          { id: input.action === 'restore' ? input.artefactId : input.id },
         ),
       )
     }),

@@ -122,16 +122,19 @@ export async function checkStoredContext(
   return stored
 }
 
-export type DocumentName = { id: string } | { slug: string }
+export type DocumentName = { id: string } | { slug: string } | { shareLink: string }
 
 // The stored context of the document an operation names, or `null` without one in this instance. Read
 // before the lookup and for the audit entry only: it says nothing to the caller.
 export async function documentContext({ config, env }: Runtime, name: DocumentName): Promise<string | null> {
   if (config.authority.mode !== 'delegated') return null
-  const [column, value] = 'id' in name ? ['id', name.id] : ['slug', name.slug]
-  return env.DB.prepare(
-    'SELECT context_ref AS ref FROM artefacts WHERE '.concat(column, ' = ?1 AND context_instance = ?2'),
-  )
+  const [named, value] =
+    'id' in name
+      ? ['id = ?1', name.id]
+      : 'slug' in name
+        ? ['slug = ?1', name.slug]
+        : ['id = (SELECT artefact_id FROM share_links WHERE id = ?1)', name.shareLink]
+  return env.DB.prepare(`SELECT context_ref AS ref FROM artefacts WHERE ${named} AND context_instance = ?2`)
     .bind(value, config.authority.instance)
     .first<string>('ref')
 }
