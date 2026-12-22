@@ -130,8 +130,7 @@ function signedHost(cookie: string) {
 }
 
 // A browser of its own on the read origin, for whoever is signed in on Manage.
-async function arrive(host: Browser, path: string) {
-  const browser = new Browser(send)
+async function arrive(host: Browser, path: string, browser = new Browser(send)) {
   const handoff = location(await go(browser, path))
   expect(handoff.pathname).toBe('/auth/handoff')
   const form = await (await host.request(handoff, { headers: navigation })).text()
@@ -742,15 +741,52 @@ describe('a protected opening', () => {
     await setRedirects(kept, await administrator(), { add: [], remove: ['/a/doc/'] })
     await document('doc')
     expect(await sheet()).toMatchObject({ status: 409, text: '' })
-    // The new holder of the address is a neighbour, with its own decision.
-    expect(await load(browser, '/a/doc/style.css', resource(page.url))).toMatchObject({
-      status: 200,
-      text: 'r2',
-    })
+    // The address names its new holder too: published since, it may have a page of its own there.
+    expect(await load(browser, '/a/doc/style.css', resource(page.url))).toMatchObject({ status: 409 })
+    expect(await load(browser, '/a/doc/')).toMatchObject({ status: 200, text: '<p>r2</p>' })
     expect(await load(browser, '/a/moved/')).toMatchObject({ status: 200, text: '<p>r3</p>' })
     application.answer = confirm()
     expect((await sheet()).status).toBe(404)
   })
+
+  it.each(['private', 'public'] as const)(
+    'keeps a page to its revision once another session opens a neighbour there: %s',
+    async (visibility) => {
+      const id = await document('doc')
+      await alias('/a/sheets/', id)
+      await document('other')
+      await document('aside')
+      vi.setSystemTime(start + 1000)
+      const { browser } = await reader('/a/doc/')
+      const page = await load(browser, '/a/doc/')
+      await db.prepare("UPDATE sessions SET revoked_at = 1 WHERE member_id = 'ada'").run()
+      const { cookie } = await signedIn('bea', 'user-bea')
+      await arrive(signedHost(cookie), '/a/other/', browser)
+      vi.setSystemTime(start + 2000)
+      const other = await load(browser, css(page, '../other/'))
+      expect(other).toMatchObject({ status: 200, url: css(page, '../other/').href })
+      if (visibility === 'public') await setVisibility(kept, await editor(), 'doc', 'public', id)
+      vi.setSystemTime(start + 3000)
+      for (const slug of ['doc', 'other', 'aside']) await release(slug, 3)
+
+      const sheets = [css(page), css(page, '../sheets/main.css')]
+      for (const sheet of sheets)
+        expect(await load(browser, sheet, resource(page.url))).toMatchObject({ status: 409, text: '' })
+      // Each neighbour keeps its own rule: the opened one its revision, the other its own decision.
+      expect((await load(browser, css(other), resource(other.url))).text).toBe('r2')
+      expect(await load(browser, css(page, '../aside/style.css'), resource(page.url))).toMatchObject({
+        status: 200,
+        text: 'r3',
+      })
+      // The address allows nothing: a withdrawn reader finishes only what this session opened.
+      application.answer = confirm()
+      for (const sheet of sheets)
+        expect((await load(browser, sheet, resource(page.url))).status).toBe(
+          visibility === 'public' ? 409 : 404,
+        )
+      expect((await load(browser, css(other), resource(other.url))).text).toBe('r2')
+    },
+  )
 
   it('reports an unavailable application without a fallback', async () => {
     await document('doc')

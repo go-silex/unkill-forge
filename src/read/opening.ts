@@ -202,12 +202,14 @@ export async function pinnedRead(request: Request, url: URL, runtime: Runtime) {
     if (bound === 'ambiguous') return refused(409)
     if (bound?.kind === 'moved') return readRedirect(bound.location)
     if (bound) return await serveOpened(request, url, runtime, bound)
-    // Only the document opened here has a page that may show an earlier revision. Its signed opening
-    // names it even once ended; the slug, which another document can take, only stands in without one.
+    // Only a document opened here has a page that may show an earlier revision. A signed opening, even
+    // ended, or the slug of the address names one. Neither proves that no other document has a page
+    // here: another session's openings do not show, and the slug can change hands. So each only adds
+    // the revision check, and allows nothing.
     const own =
-      openings.length > 0
-        ? openings.some(({ artefactId }) => artefactId === id)
-        : at.slug === slug || (await documentAt(runtime, `/a/${at.slug}/`))?.id === id
+      at.slug === slug ||
+      openings.some(({ artefactId }) => artefactId === id) ||
+      (await documentAt(runtime, `/a/${at.slug}/`))?.id === id
     // A public file needs no actor, so neither an ended session nor an outage withholds it.
     if (isPublic) return !own || (await headSettled(env.DB, id, at.openedAt)) ? startOver : refused(409)
     if (!session) return refused(401)
