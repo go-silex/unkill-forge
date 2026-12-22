@@ -108,8 +108,9 @@ one audit entry. It sends version 2 only and treats an answer in version 1 as un
   not listed. Neither can become a new recipient, and both get the same refusal, decided on
   the description made by the writing operation. An existing grant needs no eligibility.
 - The [audience plan](../src/core/delegated-audience-plan.ts) applies that rule to both versions.
-  [`initial-grants.ts`](../src/core/initial-grants.ts) prepares the explicit grants of a new
-  artefact with it. Neither checks the power to open an external route.
+  `planInitialGrants` prepares the explicit grants of a new artefact with it, from a description the
+  caller already made: the caller checks its powers on that description first. The plan checks no
+  power to open an external route.
 
 - The callback receives every context the actor is attached to. `contextFacts` returns the facts of one
   context, or nothing when the actor is not attached to it.

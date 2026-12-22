@@ -4,10 +4,10 @@ import { type ContextualProjection, contextFacts, projectDelegatedActor } from '
 import type { ArtefactAccess } from '../src/core/artefact-access'
 import { ArtefactError } from '../src/core/artefact-error'
 import { delegatedAudience, setDelegatedAudience } from '../src/core/delegated-audience'
-import { upsertDelegatedGrants } from '../src/core/delegated-grants'
-import { discoverTargets } from '../src/core/group-query'
+import { type Descriptor, planInitialGrants } from '../src/core/delegated-audience-plan'
+import { checkRequestedGrants, upsertDelegatedGrants } from '../src/core/delegated-grants'
+import { describeByReference, discoverTargets } from '../src/core/group-query'
 import type { Affiliation } from '../src/core/index'
-import { initialGrants } from '../src/core/initial-grants'
 import {
   type ContextualOperation,
   type OperationCaller,
@@ -252,13 +252,21 @@ describe('the adopted examples of an audience change, through the real write', (
 
 describe('the initial grants of a new artefact', () => {
   // The caller resolves the context from the facts, then writes the grants in its own batch.
-  async function create(reply: Reply, requested: Grant[], context = unitA) {
+  async function create(
+    reply: Reply,
+    requested: Grant[],
+    checkPowers: (described: Map<string, Descriptor>) => void = () => {},
+  ) {
     const { target, sent } = contextual(reply)
     const id = await artefact()
     const result = await outcome(
       run(target, 'artefact.create', null, 'user-2001', async ({ bindContext, groups }) => {
-        bindContext(context)
-        const prepared = await initialGrants(groups, requested)
+        bindContext(unitA)
+        checkRequestedGrants(requested)
+        const refs = requested.map(({ reference }) => reference)
+        const described = await describeByReference(groups, refs)
+        checkPowers(described)
+        const prepared = planInitialGrants(requested, described)
         await db.batch([upsertDelegatedGrants(db, { id, actorId: 'founder', now: 1 }, instance, prepared)])
       }),
     )
@@ -296,6 +304,31 @@ describe('the initial grants of a new artefact', () => {
     ])
     expect(editor.result).toBe('refused: invalid_input')
     expect(await grants(editor.id)).toEqual([])
+  })
+
+  it('lets the caller refuse a missing power before any eligibility, whatever the order', async () => {
+    const directory: Directory = {
+      'grp-ext': { affiliation: 'external', eligibleIn: [unitB] },
+      'grp-int': { eligibleIn: [unitB] },
+      'grp-hidden': { affiliation: 'external', hiddenFrom: ['user-2001'] },
+    }
+    const requested = ['grp-hidden', 'grp-int', 'grp-ext'].map(reader)
+    const needsIdentified = (described: Map<string, Descriptor>) => {
+      expect(described.get('grp-hidden')).toEqual({ ref: 'grp-hidden', discoverable: false, active: true })
+      for (const group of described.values())
+        if (group.discoverable && group.affiliation === 'external')
+          throw new ArtefactError('forbidden', 'Power missing')
+    }
+    for (const order of [requested, requested.toReversed()]) {
+      const { id, result, sent } = await create(application(directory), order, needsIdentified)
+      expect(result).toBe('refused: forbidden')
+      expect(sent).toHaveLength(2)
+      expect(await grants(id)).toEqual([])
+      expect(await lastAudit()).toEqual({ context: unitA, directory: 'groups.describe', outcome: 'denied' })
+    }
+    // Without a visible external group, no power is missing and the refusal is the neutral one.
+    const neutral = await create(application(directory), requested.slice(0, 2), needsIdentified)
+    expect(neutral.result).toBe('refused: invalid_input')
   })
 
   it('asks nothing for no group, a duplicate or more than 50', async () => {

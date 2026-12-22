@@ -4,7 +4,7 @@ import type { Description } from './actor-confirmation'
 import type { ArtefactAccess, InternalAccess } from './artefact-access'
 import { ArtefactError } from './artefact-error'
 import { GroupGrantWriteError, maxGroupGrants } from './artefact-grants'
-import type { DelegatedGrant } from './delegated-grants'
+import { type DelegatedGrant, prepareDelegatedGrants } from './delegated-grants'
 import type { Affiliation } from './index'
 
 // The decision of a delegated audience change (#319), given the stored grants and this operation's
@@ -155,6 +155,23 @@ export async function plan(
       throw new ArtefactError('invalid_input', `An artefact can have at most ${maxGroupGrants} group grants`)
   }
   return { removed, writes, before: visible.map(([grant]) => grant), hidden }
+}
+
+// The explicit grants of an artefact being created, prepared for `upsertDelegatedGrants` in the batch
+// that creates it. It has no grant to present, keep or remove, so every group is a new recipient. The
+// caller checks the shape of the request (`checkRequestedGrants`), describes it once
+// (`describeByReference`), then checks its own powers on that whole description before this call: a
+// missing power is refused before any eligibility (contextual-authority-v2 §6.3).
+export function planInitialGrants(
+  requested: { reference: string; access: ArtefactAccess }[],
+  described: Map<string, Descriptor>,
+): string {
+  const grants = requested.map(({ reference, access }) => {
+    const descriptor = described.get(reference) as Descriptor
+    if (!mayReceive(descriptor)) throw new GroupGrantWriteError()
+    return { reference, access, affiliation: descriptor.affiliation }
+  })
+  return prepareDelegatedGrants(grants)
 }
 
 // The audit entry names only visible references and roles; hidden grants appear as counts. A change
