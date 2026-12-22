@@ -24,7 +24,12 @@ import {
 } from './artefact-head'
 import { refusedChange } from './audit'
 import { blobText, contentType, MAX_TEXT_BYTES, storeBlobs } from './blobs'
-import { ExternalSharingError, externalOpeningGuard, refusedOpening } from './external-sharing'
+import {
+  ExternalSharingError,
+  externalOpeningGuard,
+  refusedOpening,
+  requireExternalOpening,
+} from './external-sharing'
 import { auditChange, type Member } from './index'
 import { trimLookahead } from './pagination'
 import { redirectPrefix } from './read-path'
@@ -234,6 +239,8 @@ export async function publish(
     if (count > maxFiles) throw tooLarge('File count', maxFiles)
 
     if (pending.length > 0) {
+      // A refused batch cannot remove staged blobs, so a refused opening stops before them.
+      await requireExternalOpening(db, config, actor, id, { localGroups: audience?.groupsJson })
       // Snapshot before storage: a claim that came and went since dedup still invalidates this write.
       epoch =
         (await db.prepare('SELECT epoch FROM blob_purge_epoch WHERE singleton = 1').first<number>('epoch')) ??

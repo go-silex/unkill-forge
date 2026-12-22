@@ -63,16 +63,15 @@ function predicates(opening: Opening, bind: (value: unknown) => string) {
   return opened
 }
 
-// The guard of one operation on `artefactId`, or null when nothing it requests can need the
-// capability; without an artefact, such as a short link to another URL, nothing is shared. It must
-// not separate a mutation from an entry that reads `changes()`.
-export function externalOpeningGuard(
-  db: D1Database,
+// The rows that refuse the operation on `artefactId`, one at most, or null when nothing it requests
+// can need the capability; without an artefact, such as a short link to another URL, nothing is
+// shared. An artefact the operation creates has no row yet, so it holds no route.
+function refusal(
   { externalSharing: policy }: Pick<Config, 'externalSharing'>,
   actor: Actor,
   artefactId: string | null,
   opening: Opening,
-): D1PreparedStatement | null {
+) {
   if (!policy.restricted || artefactId === null) return null
   if (isDelegated(actor) && actor.delegated.externalSharing) return null
   const values: unknown[] = [artefactId]
@@ -82,18 +81,52 @@ export function externalOpeningGuard(
   const capable = isDelegated(actor)
     ? '0'
     : externalSharingSql(actor, bind(actor.id), bind(policy.group ?? null))
-  // Only a refusal selects a row, and its NULL action aborts the batch.
+  const rows = 'FROM (SELECT ?1 AS id) x LEFT JOIN artefacts a ON a.id = x.id WHERE NOT '.concat(
+    capable,
+    ' AND (',
+    opened.map((predicate) => `(${predicate})`).join(' OR '),
+    ')',
+  )
+  return { rows, values }
+}
+
+// The guard in the operation's batch, the decision itself. It must not separate a mutation from an
+// entry that reads `changes()`. Only a refusal selects a row, and its NULL action aborts the batch.
+export function externalOpeningGuard(
+  db: D1Database,
+  config: Pick<Config, 'externalSharing'>,
+  actor: Actor,
+  artefactId: string | null,
+  opening: Opening,
+): D1PreparedStatement | null {
+  const refused = refusal(config, actor, artefactId, opening)
+  if (!refused) return null
   return db
     .prepare(
       `INSERT INTO audit_log (id, at, member_id, action, artefact_id, detail_json)
-      SELECT a.id, 0, NULL, NULL, a.id, '{}' FROM artefacts a WHERE a.id = ?1 AND NOT `.concat(
-        capable,
-        ' AND (',
-        opened.map((predicate) => `(${predicate})`).join(' OR '),
-        ')',
-      ),
+      SELECT x.id, 0, NULL, NULL, x.id, '{}' `.concat(refused.rows),
     )
-    .bind(...values)
+    .bind(...refused.values)
+}
+
+// The same decision read before an effect outside the batch, such as staging blobs, so a refused
+// operation stores nothing. The guard in the batch still decides with what holds at the write.
+export async function requireExternalOpening(
+  db: D1Database,
+  config: Pick<Config, 'externalSharing'>,
+  actor: Actor,
+  artefactId: string | null,
+  opening: Opening,
+) {
+  const refused = refusal(config, actor, artefactId, opening)
+  if (
+    refused &&
+    (await db
+      .prepare('SELECT 1 '.concat(refused.rows))
+      .bind(...refused.values)
+      .first())
+  )
+    throw new ExternalSharingError()
 }
 
 export class ExternalSharingError extends ArtefactError {

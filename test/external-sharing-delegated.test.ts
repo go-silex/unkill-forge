@@ -120,6 +120,15 @@ describe('delegated external routes', () => {
     expect((await snapshot(id))[1]).toEqual([{ delegated_group: team, access: 'manager' }])
   })
 
+  it('applies a withdrawal to the next operation and keeps the link already open', async () => {
+    const id = await document()
+    const before = await delegated('user-4', { groups: [team], external_sharing: true })
+    const link = await createShareLink(runtime, before, { slug: 'doc' }, id)
+    const after = await delegated('user-4', { groups: [team] })
+    await refused(id, () => createShareLink(runtime, after, { slug: 'doc' }, id))
+    expect((await snapshot(id))[2]).toEqual([{ id: link.id }])
+  })
+
   it('refuses a service identity without the capability, and allows one with it', async () => {
     const id = await document()
     const robot = await delegated('robot-1', { groups: [team] }, 'service')

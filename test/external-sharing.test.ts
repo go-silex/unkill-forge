@@ -11,6 +11,7 @@ import {
   setAudience,
   setVisibility,
 } from '../src/core/artefacts'
+import { hexChecksum } from '../src/core/blobs'
 import type { Member } from '../src/core/index'
 import { createShortLink, updateShortLink } from '../src/core/short-links'
 import { db, localGroup, localMember, seedFounder } from './actor-projection-helpers'
@@ -51,10 +52,37 @@ beforeEach(async () => {
 })
 
 const page = (content = '<p>Synthetic</p>') => [{ path: 'index.html', content }]
+
+async function stored(content: string) {
+  const hash = hexChecksum(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(content)))
+  return (await restricted.env.BLOBS.head(`blobs/${hash}`)) !== null
+}
+
+// The restricted instance, running `change` right before the operation's first write batch.
+function racing(change: () => Promise<unknown>): Runtime {
+  let raced = false
+  const DB = new Proxy(db, {
+    get(target, property) {
+      if (property !== 'batch') {
+        const value = Reflect.get(target, property)
+        return typeof value === 'function' ? value.bind(target) : value
+      }
+      return async (statements: D1PreparedStatement[]) => {
+        if (!raced) {
+          raced = true
+          await change()
+        }
+        return target.batch(statements)
+      }
+    },
+  })
+  return { ...restricted, env: { ...restricted.env, DB } }
+}
 const reader = (group: string) => ({ group, access: 'reader' as const })
 
 // A document of `owner`, published off the restriction, where `sharer` is a Manager through `team`.
-async function document(slug = 'doc', groups = [reader('client-a')]) {
+type Grant = { group: string; access: 'reader' | 'editor' | 'manager' }
+async function document(slug = 'doc', groups: Grant[] = [reader('client-a')]) {
   await publish(unrestricted, owner, {
     slug,
     mode: 'replace',
@@ -146,10 +174,11 @@ describe('opening a new external route', () => {
     )
   })
 
-  it('refuses an initial publication or a publication that adds an external group, without a revision', async () => {
+  it('refuses an initial publication or a publication that adds an external group, storing nothing', async () => {
     const audience = { groups: [reader('client-a')] }
+    const fresh = '<p>Never stored</p>'
     await expect(
-      publish(restricted, owner, { slug: 'new', mode: 'replace', files: page(), audience }),
+      publish(restricted, owner, { slug: 'new', mode: 'replace', files: page(fresh), audience }),
     ).rejects.toMatchObject({ code: 'forbidden' })
     expect(await db.prepare("SELECT 1 FROM artefacts WHERE slug = 'new'").first()).toBeNull()
     const id = await document('doc', [])
@@ -157,11 +186,28 @@ describe('opening a new external route', () => {
       publish(restricted, owner, {
         slug: 'doc',
         mode: 'replace',
-        files: page('<p>Changed</p>'),
+        files: page(fresh),
         audience: { groups: [{ group: 'team', access: 'manager' }, reader('client-a')] },
       }),
     )
-    await publish(restricted, sharer, { slug: 'new', mode: 'replace', files: page(), audience })
+    expect(await stored(fresh)).toBe(false)
+    await publish(restricted, sharer, { slug: 'new', mode: 'replace', files: page(fresh), audience })
+    expect(await stored(fresh)).toBe(true)
+  })
+
+  it('decides with the live audience when a kept external grant is removed meanwhile', async () => {
+    const id = await document()
+    const removed = racing(() =>
+      db
+        .prepare("DELETE FROM artefact_grants WHERE artefact_id = ? AND group_id = 'client-a'")
+        .bind(id)
+        .run(),
+    )
+    const groups = [{ group: 'team', access: 'manager' as const }, reader('client-a')]
+    await expect(setAudience(removed, owner, 'doc', { groups }, id)).rejects.toMatchObject({
+      code: 'forbidden',
+    })
+    expect((await snapshot(id))[1]).toEqual([{ group_id: 'team', access: 'manager' }])
   })
 
   it('checks capability and document rights together', async () => {
@@ -197,26 +243,8 @@ describe('opening a new external route', () => {
   it('reads the capability at the write, not when the operation read the document', async () => {
     const id = await document()
     // The membership ends between the operation's reads and its batch.
-    const inner = restricted.env.DB
-    let raced = false
-    const DB = new Proxy(inner, {
-      get(target, property) {
-        if (property !== 'batch') {
-          const value = Reflect.get(target, property)
-          return typeof value === 'function' ? value.bind(target) : value
-        }
-        return async (statements: D1PreparedStatement[]) => {
-          if (!raced) {
-            raced = true
-            await inner.prepare("DELETE FROM group_members WHERE group_id = 'sharing'").run()
-          }
-          return inner.batch(statements)
-        }
-      },
-    })
-    await refused(id, () =>
-      setVisibility({ ...restricted, env: { ...restricted.env, DB } }, sharer, 'doc', 'public', id),
-    )
+    const withdrawn = racing(() => db.prepare("DELETE FROM group_members WHERE group_id = 'sharing'").run())
+    await refused(id, () => setVisibility(withdrawn, sharer, 'doc', 'public', id))
   })
 
   it('creates or moves a short link to a share link only with the capability', async () => {
@@ -241,6 +269,22 @@ describe('opening a new external route', () => {
 })
 
 describe('changing what is already exposed', () => {
+  it('lets an Editor publish files and restore a revision of an exposed document', async () => {
+    const editor = await localMember('editor')
+    await localGroup('editors', ['editor'])
+    const id = await document('doc', [reader('client-a'), { group: 'editors', access: 'editor' }])
+    await setVisibility(restricted, sharer, 'doc', 'public', id)
+    await createShareLink(restricted, sharer, { slug: 'doc' }, id)
+    await publish(restricted, editor, {
+      slug: 'doc',
+      mode: 'replace',
+      title: 'Edited',
+      files: page('<p>Edited</p>'),
+    })
+    await restoreRevision(restricted, editor, 'doc', 1)
+    const [[head]] = await snapshot(id)
+    expect(head).toMatchObject({ current_revision: 3, visibility: 'public' })
+  })
   it('lets an Editor or Manager keep, edit, restore and reduce without the capability', async () => {
     const id = await document()
     await setVisibility(restricted, sharer, 'doc', 'public', id)
