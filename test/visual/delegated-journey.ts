@@ -34,6 +34,10 @@ export function delegatedJourney(assets: Handle) {
           VALUES (?1, 1, 'index.html', ?2, 1, 'text/html')`)
         .bind(id, '0'.repeat(64)),
     ])
+    // References are opaque: this one differs from the team's by a space.
+    const notes = await artefact({ slug: 'survey-notes', internal: 'reader' })
+    await db.prepare("UPDATE artefacts SET title = 'Survey notes' WHERE id = ?").bind(notes).run()
+    await grantReference(notes, 'grp-7c41 ', 'reader')
     await grantReference(id, 'grp-7c41', 'manager')
     await grantReference(id, 'grp-55b0', 'reader')
     await grantReference(id, 'grp-90aa', 'editor')
@@ -45,6 +49,7 @@ export function delegatedJourney(assets: Handle) {
       'grp-90aa': { label: 'Archived reviewers', active: false },
       'grp-1f20': { label: 'Partner reviewers', affiliation: 'external' },
       'grp-3e77': { label: 'Print team' },
+      'grp-7c41 ': { label: 'Survey crew' },
       'grp-hidden-1': {},
       'grp-hidden-2': { active: false },
     })

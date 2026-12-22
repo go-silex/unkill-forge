@@ -69,8 +69,18 @@ never decide an operation. Sign-in and revalidation record the verified identity
 admission; only a removed local row, like any revocation, ends its sessions.
 
 A delegated group filter names the application's opaque reference. It goes through the operation's
-group query, which on a Manage page is also the description of the offered groups. A hidden or
-inactive group selects nothing, so a filter never tells which documents carry its grant.
+group query, which on a Manage page describes the selected group alone, to name it. A hidden,
+inactive or unknown group selects nothing and is shown as unavailable, so a filter never tells which
+documents carry its grant.
+
+At any size, the delegated catalogue lists no groups by itself. References are chosen before the
+application says which are visible, so with more granted groups than one description holds, hidden
+ones could displace a visible choice. Internal members use **Find a group** instead. It opens
+`/groups` with the current filters. Each page of results is its own operation, with one actor lookup
+and one search of at most 20 groups. Only an active group can be chosen, and it returns to the
+catalogue in the page address, which is no authorization. The choice does not depend on grants: a
+group may have no document the reader can see, and no count is shown. Over MCP, `list_groups` finds
+the reference that `list_artefacts` takes.
 
 ## Revisions, reads and comments
 
@@ -150,7 +160,7 @@ audience ([spec §6](spec.md#6-access-model)). Three kinds of operation use it
   its choice: one that is neither kept nor explicitly removed refuses the save. Hidden grants go only with
   the collective checkbox or `removeHiddenGroups`, against the presentation that counted them.
 - **Finding groups.** MCP `list_groups` and the read-only Manage `/groups` page make one search each;
-  every page of results is a new operation. A group chosen there, one at a time, returns to the
+  every page of results is a new operation. A group chosen there for a document, one at a time, returns to the
   document's form in the page address. That address is no authorization: the form's page describes the choice with the
   stored groups, offers it only when it is discoverable and active, and preselects no level. A choice
   that cannot be offered gets one message, whether the group is hidden, archived, unknown or already
