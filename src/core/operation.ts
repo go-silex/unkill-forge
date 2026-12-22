@@ -1,11 +1,29 @@
 import type { Runtime } from '../config'
-import { type Actor, projectDelegatedActor } from './actor-projection'
+import type { ContextualConfirmation, ContractVersion } from './actor-confirmation'
+import {
+  type Actor,
+  type ContextualProjection,
+  projectContextualActor,
+  projectDelegatedActor,
+} from './actor-projection'
 import { ArtefactError, HiddenArtefactError } from './artefact-error'
 import { arrivalId } from './artefact-head'
-import { type AuthenticatedCredential, auditAttribution, bindIdentity } from './delegated-identity'
+import {
+  type AuthenticatedCredential,
+  auditAttribution,
+  type BoundActor,
+  bindIdentity,
+} from './delegated-identity'
 import { type Member, randomSecret } from './index'
 import { McpCredentialRevoked, unguarded } from './mcp-authority'
-import { type GroupQuery, lookupOperation, type RecipientQuery } from './provider-client'
+import {
+  type ActorLookup,
+  type GroupQuery,
+  lookupContextualOperation,
+  lookupOperation,
+  type Provider,
+  type RecipientQuery,
+} from './provider-client'
 
 // The trusted caller of one protected operation, as Forge's authentication accepted it. Standalone
 // decides with the local member; delegated mode binds the credential and ignores the member's
@@ -60,12 +78,12 @@ function outcomeOf(error: unknown): Outcome {
 function record(
   db: D1Database,
   at: number,
-  entry: { operation_id: string; subject: object; kind?: string },
+  entry: { operation_id: string; subject: object; kind?: string; contract_version: ContractVersion },
   operation: string,
   confirmation: Confirmation,
   outcome: Outcome,
 ) {
-  const detail = { ...entry, operation, confirmation, outcome, contract_version: '1' }
+  const detail = { ...entry, operation, confirmation, outcome }
   return unguarded(db)
     .prepare(`INSERT INTO audit_log (id, at, member_id, action, artefact_id, detail_json)
       VALUES (?1, ?2, NULL, ?3, NULL, ?4)`)
@@ -112,23 +130,91 @@ export async function runOperation<T>(
   caller: OperationCaller,
   run: (context: OperationContext) => Promise<T>,
 ): Promise<T> {
-  const { authority, authorityChannel } = runtime.config
-  const db = runtime.env.DB
-  if (authority.mode !== 'delegated') {
+  if (runtime.config.authority.mode !== 'delegated') {
     if (!caller.member) throw new Error('A standalone operation runs as its local member')
     return run({ actor: caller.member, groups: null })
   }
-  if (!authorityChannel) throw new Error('Delegated authority requires its channel')
+  const contract = { audit: { contract_version: '1' as const }, lookup: lookupOperation }
+  return runDelegated<Settled<ActorLookup>, T>(runtime, operation, caller, contract, async (confirmed) => {
+    const { bound, lookup, operationId, stillValid } = confirmed
+    const actor = await projectDelegatedActor(runtime.env.DB, bound, lookup)
+    if (!actor) throw new ArtefactError('forbidden', noAccess)
+    const { groups: query, recipients: people } = lookup
+    const groups: GroupQuery = {
+      describe: async (refs) => stillValid(await query.describe(refs)),
+      search: async (text, cursor) => stillValid(await query.search(text, cursor)),
+    }
+    const recipients: RecipientQuery = {
+      search: async (text, cursor) => stillValid(await people.search(text, cursor)),
+      confirm: async (subject) => stillValid(await people.confirm(subject)),
+    }
+    return run({ actor, groups, recipients, operationId })
+  })
+}
+
+// One protected operation under contract version 2 (docs/proposals/contextual-authority-v2). No request
+// surface calls it: they move to it together with the document rules by context, and until then a
+// deployment cannot start this version. `context` is the context of the document the operation names,
+// or `null` when none applies, for the audit entry alone; it neither selects nor grants a power.
+export async function runContextualOperation<T>(
+  runtime: Runtime,
+  operation: string,
+  context: string | null,
+  caller: OperationCaller,
+  run: (operation: { actor: ContextualProjection; operationId: string }) => Promise<T>,
+): Promise<T> {
+  const audit = { contract_version: '2' as const, context, directory: null }
+  const contract = { audit, lookup: lookupContextualOperation }
+  return runDelegated<Settled<ContextualConfirmation>, T>(
+    runtime,
+    operation,
+    caller,
+    contract,
+    async (confirmed) => {
+      const { bound, lookup, operationId } = confirmed
+      const actor = await projectContextualActor(runtime.env.DB, bound, lookup)
+      if (!actor) throw new ArtefactError('forbidden', noAccess)
+      return run({ actor, operationId })
+    },
+  )
+}
+
+type Settled<Lookup> = Extract<Lookup, { outcome: 'confirmed' }>
+type Refusal = { outcome: 'unavailable' } | { outcome: 'refused'; reason: string }
+type Confirmed<L> = {
+  bound: BoundActor
+  lookup: L
+  operationId: string
+  stillValid: <A>(answer: A) => Promise<A>
+}
+
+// The lifecycle both contract versions share: binding, one lookup, credential checks and audit.
+async function runDelegated<L extends { outcome: 'confirmed' }, T>(
+  runtime: Runtime,
+  operation: string,
+  caller: OperationCaller,
+  contract: {
+    audit: { contract_version: ContractVersion; context?: string | null; directory?: null }
+    lookup: (provider: Provider, bound: BoundActor) => Promise<{ operationId: string; lookup: L | Refusal }>
+  },
+  run: (confirmed: Confirmed<L>) => Promise<T>,
+): Promise<T> {
+  const { authority, authorityChannel } = runtime.config
+  const db = runtime.env.DB
+  if (authority.mode !== 'delegated' || !authorityChannel)
+    throw new Error('Delegated authority requires its channel')
   const binding = await bindIdentity(db, authority, caller.credential)
   if ('refused' in binding) {
-    const entry = { operation_id: `op-${randomSecret()}`, subject: { instance: authority.instance } }
+    const subject = { instance: authority.instance }
+    const entry = { operation_id: `op-${randomSecret()}`, subject, ...contract.audit }
     await record(db, Date.now(), entry, operation, 'unbound', 'denied')
     throw new ArtefactError('forbidden', noAccess)
   }
+  const { bound } = binding
   const provider = { application: authority.application, channel: authorityChannel }
-  const { operationId, lookup } = await lookupOperation(provider, binding.bound)
+  const { operationId, lookup } = await contract.lookup(provider, bound)
   const at = Date.now()
-  const entry = { operation_id: operationId, ...auditAttribution(binding.bound) }
+  const entry = { operation_id: operationId, ...auditAttribution(bound), ...contract.audit }
   if (lookup.outcome === 'unavailable') {
     await record(db, at, entry, operation, 'unavailable', 'unavailable')
     throw new AuthorityUnavailable()
@@ -143,26 +229,15 @@ export async function runOperation<T>(
   // After each answer of the application, a credential ended while Forge waited is refused before
   // anything is read, shown or written. Any statement of a guarded database checks what it guards.
   const { live } = caller
-  const { groups: query, recipients: people } = lookup
   const stillValid = async <A>(answer: A): Promise<A> => {
     await db.prepare('SELECT 1').first()
     if (live && !(await live())) throw new McpCredentialRevoked()
     return answer
   }
-  const groups: GroupQuery = {
-    describe: async (refs) => stillValid(await query.describe(refs)),
-    search: async (text, cursor) => stillValid(await query.search(text, cursor)),
-  }
-  const recipients: RecipientQuery = {
-    search: async (text, cursor) => stillValid(await people.search(text, cursor)),
-    confirm: async (subject) => stillValid(await people.confirm(subject)),
-  }
   let result: T
   try {
     await stillValid(null)
-    const actor = await projectDelegatedActor(db, binding.bound, lookup)
-    if (!actor) throw new ArtefactError('forbidden', noAccess)
-    result = await run({ actor, groups, recipients, operationId })
+    result = await run({ bound, lookup, operationId, stillValid })
   } catch (error) {
     await record(db, at, entry, operation, 'confirmed', outcomeOf(error))
     throw error
