@@ -99,7 +99,8 @@ export function canTransferSql(artefact: string, memberId: string) {
 }
 
 // The actor in a guarded statement: its rank and administration, read from the member at parameter `at`
-// and, delegated, its facts at the next one; and its statements that must run first in the batch.
+// and, delegated, its facts at the next one; its internal affiliation; and its statements that must run
+// first in the batch.
 export function guardedActor(actor: Actor, artefact: string, at: number) {
   const facts = actorFacts(actor)
   const member = `?${at}`
@@ -107,6 +108,7 @@ export function guardedActor(actor: Actor, artefact: string, at: number) {
   return {
     rank: accessRankSql(artefact, member, parameter),
     admin: liveAdminSql(member, parameter),
+    internal: activeInternalSql(member, parameter),
     values: facts === undefined ? [actor.id] : [actor.id, facts],
     first: isDelegated(actor) ? [actor.delegated.ensure] : [],
   }
@@ -137,12 +139,14 @@ export function head(db: D1Database, slug: string, actor: Actor) {
   ).first<ArtefactHead>()
 }
 
+export const noDocument = 'none'
+
 // The document a slug named when a slug-only request arrived, before its lookup: passed as the
 // expected ID, a document that took the slug meanwhile is refused as a conflict. A slug that named
 // nothing pins an ID no document has. Discloses nothing: only the later decision answers.
 export async function arrivalId(db: D1Database, slug: string): Promise<string> {
   return (
-    (await db.prepare('SELECT id FROM artefacts WHERE slug = ?').bind(slug).first<string>('id')) ?? 'none'
+    (await db.prepare('SELECT id FROM artefacts WHERE slug = ?').bind(slug).first<string>('id')) ?? noDocument
   )
 }
 

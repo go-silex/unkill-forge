@@ -19,12 +19,12 @@ export function notesPresenceSql(facts?: string) {
 const notesSelect = `SELECT r.number AS revision, COALESCE(n.global_md, '') AS global, n.slides_json AS slidesJson
       FROM artefacts a JOIN revisions r ON r.artefact_id = a.id AND r.number = COALESCE(?3, a.current_revision)
       LEFT JOIN revision_notes n ON n.artefact_id = a.id AND n.revision = r.number
-      WHERE a.slug = ?1 AND a.deleted_at IS NULL AND `
+      WHERE a.slug = ?1 AND a.id = COALESCE(?4, a.id) AND a.deleted_at IS NULL AND `
 const notesReadSql = notesSelect.concat(activeInternalSql('?2'), ' AND ', accessRankSql('a', '?2'), ' > 0')
 const delegatedNotesReadSql = notesSelect.concat(
-  activeInternalSql('?2', '?4'),
+  activeInternalSql('?2', '?5'),
   ' AND ',
-  accessRankSql('a', '?2', '?4'),
+  accessRankSql('a', '?2', '?5'),
   ' > 0',
 )
 
@@ -75,7 +75,13 @@ export function normaliseNotes(input: RevisionNotesInput | null): StoredNotes | 
   return { global: globalMd, slidesJson: `[${slides.join(',')}]` }
 }
 
-export async function getNotes(runtime: Runtime, actor: Actor, slug: string, revision?: number) {
+export async function getNotes(
+  runtime: Runtime,
+  actor: Actor,
+  slug: string,
+  revision?: number,
+  expectedId?: string,
+) {
   const { DB: db } = runtime.env
   requireMember(actor, 'internal')
   checkSlug(slug)
@@ -83,7 +89,7 @@ export async function getNotes(runtime: Runtime, actor: Actor, slug: string, rev
   // Without a revision, the head's notes; otherwise those of that retained revision.
   const row = await db
     .prepare(facts === undefined ? notesReadSql : delegatedNotesReadSql)
-    .bind(slug, actor.id, revision ?? null, ...(facts === undefined ? [] : [facts]))
+    .bind(slug, actor.id, revision ?? null, expectedId ?? null, ...(facts === undefined ? [] : [facts]))
     .first<{ revision: number; global: string; slidesJson: string | null }>()
   if (!row)
     throw new ArtefactError('not_found', revision === undefined ? 'Artefact not found' : 'Revision not found')

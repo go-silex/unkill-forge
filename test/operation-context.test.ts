@@ -216,7 +216,7 @@ describe('a Manage catalogue page is one operation', () => {
   it('serves no route that would decide with the local member', async () => {
     const session = await signedIn('alice', 'user-1')
     await artefact({ slug: 'team', internal: 'manager' })
-    for (const path of ['/tokens', '/admin/redirects']) expect((await visit(session, path)).status).toBe(404)
+    for (const path of ['/tokens', '/admin/deleted']) expect((await visit(session, path)).status).toBe(404)
     // Document settings and favourites are operations (#353): a malformed form makes no lookup.
     const settings = await visit(session, '/artefacts/team', {
       method: 'POST',
@@ -309,6 +309,13 @@ describe('an MCP tool call is one operation', () => {
       'revoke_share_link',
       'set_audience',
       'list_groups',
+      'set_redirects',
+      'create_short_link',
+      'update_short_link',
+      'delete_short_link',
+      'list_short_links',
+      'get_short_link_stats',
+      'list_short_link_visits',
     ])
     expect(await toolResult(await mcp(bearer, 'whoami'))).toMatchObject({ isError: true })
     expect(application.calls).toEqual([])
@@ -366,11 +373,25 @@ describe('an MCP tool call is one operation', () => {
       kind: 'service',
     })
 
+    // It reaches the other tools too, until its token expires, even while the application answers.
+    const short = { code: 'Promo', target: 'https://example.com/landing' }
+    expect((await toolResult(await mcp(bearer, 'create_short_link', short))).isError).toBe(false)
+    const clock = vi.spyOn(Date, 'now').mockReturnValue((now + 299) * 1000)
+    application.during = async () => {
+      application.during = undefined
+      clock.mockReturnValue((now + 300) * 1000)
+    }
+    const expired = await toolResult(await mcp(bearer, 'delete_short_link', { code: 'Promo' }))
+    vi.restoreAllMocks()
+    expect(expired).toMatchObject({ value: { error: 'forbidden' } })
+    expect(await db.prepare('SELECT COUNT(*) AS n FROM short_links').first('n')).toBe(1)
+    expect((await audits()).map(({ detail }) => detail.outcome)).toEqual(['allowed', 'allowed', 'denied'])
+
     // A service token that cannot be checked now is a temporary refusal, not a local decision.
     reachable = false
     const refused = await mcp(bearer, 'list_artefacts')
     expect(refused.status).toBe(503)
-    expect(lookups()).toHaveLength(1)
+    expect(lookups()).toHaveLength(3)
   })
 })
 

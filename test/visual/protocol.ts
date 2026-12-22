@@ -28,6 +28,7 @@ export type Command =
         | 'paginated'
         | 'bindings'
         | 'delegated'
+        | 'delegated-admin'
     }
   | { op: 'first-use'; identity: 'publisher' | 'reader' }
   | { op: 'confirm-first-publish' }

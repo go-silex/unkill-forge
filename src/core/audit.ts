@@ -7,7 +7,7 @@ export function auditGuarded(
   memberId: string,
   action: string,
   detail: object,
-  artefactId: string,
+  artefactId: string | null,
   changed = 1,
 ): D1PreparedStatement {
   return db

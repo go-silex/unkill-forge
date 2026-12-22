@@ -6,7 +6,7 @@ import { ArtefactError } from '../../core/artefact-error'
 import { GroupGrantWriteError } from '../../core/artefact-grants'
 import { AccessConfirmationError } from '../../core/artefacts'
 import type { BrowserSession, Member } from '../../core/index'
-import { sessionDatabase } from '../../core/mcp-authority'
+import { sessionRuntime } from '../../core/mcp-authority'
 import { AuthorityUnavailable, type OperationContext, runOperation } from '../../core/operation'
 import type { DelegatedLinkNotice } from '../../core/ui-flash'
 import { readForm } from '../../http'
@@ -108,12 +108,7 @@ export function sessionOperation(
     )
       return c.redirect('/', 303)
     const caller = { credential: { type: 'session' as const, session }, member: session.member }
-    // Delegated, the operation's statements run behind the session's credential guard, so a session
-    // ended during the lookup commits and reads nothing.
-    const runtime =
-      c.env.config.authority.mode === 'delegated'
-        ? { ...c.env, env: { ...c.env.env, DB: sessionDatabase(c.env.env.DB, session.idHash) } }
-        : c.env
+    const runtime = sessionRuntime(c.env, session)
     const run: OperationRunner = (operation, decide, minimum = 'member') =>
       runOperation(runtime, operation, caller, (context) => {
         requireMember(context.actor, minimum)

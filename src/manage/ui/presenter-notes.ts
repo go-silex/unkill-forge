@@ -1,5 +1,6 @@
 import { ArtefactError } from '../../core/artefact-error'
-import { AuthorityUnavailable, runOperation } from '../../core/operation'
+import { sessionRuntime } from '../../core/mcp-authority'
+import { AuthorityUnavailable, runDocumentOperation } from '../../core/operation'
 import { getNotes } from '../../core/revision-notes'
 import { authenticateBrowser } from '../login'
 import { renderNotes } from './notes-markdown'
@@ -14,12 +15,15 @@ export async function presenterNotes(c: UiContext) {
   if (session instanceof Response) return session
   const value = c.req.query('revision') ?? ''
   if (!/^[1-9]\d{0,8}$/.test(value)) return c.json({ error: 'invalid_input' }, 400)
+  const slug = c.req.param('slug') ?? ''
+  const runtime = sessionRuntime(c.env, session)
   try {
-    const { revision, notes } = await runOperation(
-      c.env,
+    const { revision, notes } = await runDocumentOperation(
+      runtime,
       'room.notes',
       { credential: { type: 'session', session }, member: session.member },
-      ({ actor }) => getNotes(c.env, actor, c.req.param('slug') ?? '', Number(value)),
+      slug,
+      ({ actor }, id) => getNotes(runtime, actor, slug, Number(value), id),
     )
     return c.json({
       revision,

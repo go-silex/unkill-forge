@@ -1,22 +1,18 @@
 import { z } from 'zod'
 import type { Runtime } from '../../config'
-import { arrivalId } from '../../core/artefact-head'
 import { deleteArtefact, renameArtefact, setArtefactTags, setVisibility } from '../../core/artefacts'
-import { type OperationContext, runOperation } from '../../core/operation'
+import { type OperationCaller, type OperationContext, runDocumentOperation } from '../../core/operation'
 import type { McpCaller } from './index'
 import { slug, tags } from './schemas'
 import { tool } from './tool'
 
 // One call on the document its slug named on arrival, never one that took the slug during the lookup.
-export function documentOperation(runtime: Runtime, caller: McpCaller) {
-  return async <T>(
+export function documentOperation(runtime: Runtime, caller: OperationCaller) {
+  return <T>(
     operation: string,
     target: string,
     decide: (context: OperationContext, expectedId: string) => Promise<T>,
-  ) => {
-    const expectedId = await arrivalId(runtime.env.DB, target)
-    return runOperation(runtime, `mcp.${operation}`, caller, (context) => decide(context, expectedId))
-  }
+  ) => runDocumentOperation(runtime, `mcp.${operation}`, caller, target, decide)
 }
 
 // Document settings outside combined audience changes (#353). Each call is one operation: a fresh
