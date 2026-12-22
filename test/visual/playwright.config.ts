@@ -16,6 +16,7 @@ const visualSpec =
           'delegated-access.spec.ts',
           'delegated-openings.spec.ts',
           'page-anchors.spec.ts',
+          'sharing.spec.ts',
         ]
 
 export default defineConfig({

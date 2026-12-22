@@ -20,7 +20,8 @@ type Forge = {
       | 'bindings'
       | 'delegated'
       | 'delegated-admin'
-      | 'delegated-opening',
+      | 'delegated-opening'
+      | 'sharing',
   ): Promise<void>
   firstUse(identity: 'publisher' | 'reader'): Promise<void>
   confirmFirstPublish(): Promise<void>

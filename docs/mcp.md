@@ -93,6 +93,12 @@ The artefact must be readable by you, carry **every** requested tag and have a d
 
 `list_artefacts` uses the same search as Manage: whitespace-trimmed, case-insensitive Unicode matching that preserves accents. Follow `nextCursor` even when a sparse search page has no results; the absence of `nextCursor` marks the end.
 
+### Refused external sharing
+
+When the instance restricts external sharing, a call that would open new external access without the External sharing capability returns `forbidden` with `"reason": "external_sharing"` and changes no artefact, access or link. If the capability is withdrawn while a `publish` is running, file bytes already sent can stay in storage without being part of any revision ([known limit](security.md#storage-and-purge)). A `forbidden` without this reason is about other access rules. `unavailable` with `"retryable": true` is not a refusal: the access could not be confirmed. Both carry an `explanation` in English (`en`) and French (`fr`) to show the user.
+
+Without the capability, Editors can still publish to the existing audience, and Managers can change internal access, reduce or revoke external access and retrieve an active link with `get_share_link`. A new revision reaches existing readers, and a Manager may forward an active link.
+
 ### Group grants
 
 `list_groups` searches `query` (up to 100 characters) as a trimmed substring of the slug or name, ignoring case for ASCII letters only. It filters by exact `kind`, `status`, `source`, `externalType` and `externalId`. Status defaults to `active`; use `archived` or `all` to include archived groups. Keep all filters unchanged when following `nextCursor`. Each result includes `slug`, `name`, `affiliation`, `kind`, `status`, `synced` and `binding`: either `null` or `{source, externalType, externalId}`. `synced` is true only when a binding exists. Group administration and invitations are available only in Manage; provider-owned membership is read-only there.

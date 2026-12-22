@@ -20,6 +20,7 @@ import {
   transferArtefact,
 } from '../../core/artefacts'
 import { setDelegatedAudience } from '../../core/delegated-audience'
+import { externalSharingCapability } from '../../core/external-sharing'
 import type { Member } from '../../core/index'
 import { pagePreviews } from '../../core/page-previews'
 import { readForm } from '../../http'
@@ -83,13 +84,16 @@ export function registerArtefactPages(app: Hono<{ Bindings: Runtime }>) {
           choice: chosen?.data,
         })
         const query = ownerQuery(c.req.query('ownerQuery'))
-        const [history, previews, eligible, groupOptions] = await Promise.all([
+        const [history, previews, eligible, groupOptions, capable] = await Promise.all([
           listRevisions(runtime, actor, currentSlug, revisionCursor, artefact.id),
           pagePreviews(runtime, session, operation, [artefact]),
           !delegated && artefact.canTransfer
             ? listEligibleOwners(c.env, actor, currentSlug, artefact.id, query)
             : undefined,
           !delegated && artefact.grantSnapshot !== null ? artefactGroupOptions(c.env, actor) : [],
+          artefact.access === 'manager'
+            ? externalSharingCapability(runtime.env.DB, c.env.config, actor)
+            : null,
         ])
         const { config } = c.env
         const { detail: labels } = messages(config)
@@ -112,6 +116,7 @@ export function registerArtefactPages(app: Hono<{ Bindings: Runtime }>) {
             revisionsNext={nextPage(path, history.nextCursor, t('nextRevisions'), pageParams, 'revisions')}
             eligibleOwners={eligible?.owners}
             groupOptions={groupOptions}
+            capable={capable}
             customKeys={delegated ? actor.delegated.admin : actor.role === 'admin'}
           />,
           {

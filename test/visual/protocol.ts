@@ -15,6 +15,7 @@ export type Mode =
   | 'atlas-directory'
   | 'press-publication'
   | 'delegated'
+  | 'sharing'
   | Theme
 export type Command =
   | {
@@ -30,6 +31,7 @@ export type Command =
         | 'delegated'
         | 'delegated-admin'
         | 'delegated-opening'
+        | 'sharing'
     }
   | { op: 'first-use'; identity: 'publisher' | 'reader' }
   | { op: 'confirm-first-publish' }
