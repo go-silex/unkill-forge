@@ -87,7 +87,17 @@ export async function canonicalRead(
   return resolved.kind === 'serve' ? { ...resolved, public: target.visibility === 'public' } : resolved
 }
 
-export async function resolveReadFile(db: D1Database, artefactId: string, revision: number, path: string) {
+export type ResolvedFile =
+  | { kind: 'not-found' }
+  | { kind: 'slash' }
+  | { kind: 'serve'; artefactId: string; revision: number; file: ArtefactFile }
+
+export async function resolveReadFile(
+  db: D1Database,
+  artefactId: string,
+  revision: number,
+  path: string,
+): Promise<ResolvedFile> {
   const directory = path === '' || path.endsWith('/')
   const index = directory ? `${path}index.html` : `${path}/index.html`
   const file = await db
@@ -96,9 +106,9 @@ export async function resolveReadFile(db: D1Database, artefactId: string, revisi
       ORDER BY CASE path WHEN ?3 THEN 0 WHEN ?4 THEN 1 ELSE 2 END LIMIT 1`)
     .bind(artefactId, revision, directory ? null : path, index, directory ? null : `${path}.html`)
     .first<ArtefactFile>()
-  if (!file) return { kind: 'not-found' } as const
-  if (!directory && file.path === index) return { kind: 'slash' } as const
-  return { kind: 'serve', artefactId, revision, file } as const
+  if (!file) return { kind: 'not-found' }
+  if (!directory && file.path === index) return { kind: 'slash' }
+  return { kind: 'serve', artefactId, revision, file }
 }
 
 export async function shareRead(

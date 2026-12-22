@@ -1,16 +1,15 @@
 import { base64url } from 'jose'
 import type { Runtime } from '../config'
-import { canonicalTarget, resolveReadFile } from '../core/artefact-delivery'
+import { canonicalTarget, type ResolvedFile, resolveReadFile } from '../core/artefact-delivery'
 import { ArtefactError } from '../core/artefact-error'
 import { type ArtefactHead, arrivalId } from '../core/artefact-head'
 import { readBoundSession } from '../core/handoffs'
 import type { BrowserSession } from '../core/index'
 import {
-  boundRevision,
+  boundAnswer,
   decideRead,
   deletionCount,
   headSettled,
-  type Opening,
   openingsAt,
   signOpening,
 } from '../core/openings'
@@ -122,14 +121,7 @@ async function loadDocument(
   return served
 }
 
-async function serveOpened(
-  request: Request,
-  url: URL,
-  { config, env }: Runtime,
-  open: Opening,
-  path: string,
-) {
-  const found = await resolveReadFile(env.DB, open.artefactId, open.revision, path)
+function serveOpened(request: Request, url: URL, { config, env }: Runtime, found: ResolvedFile) {
   if (found.kind === 'slash') return readRedirect(`${url.pathname}/${url.search}`)
   if (found.kind !== 'serve') return notFound(config, request.method === 'HEAD')
   return serveFile(request, env.BLOBS, found.file, false, false)
@@ -204,11 +196,18 @@ export async function pinnedRead(request: Request, url: URL, runtime: Runtime) {
     }
     // A resource stays under this address, where the opening's cookie answers.
     const moved = alias && `/${at.address}${alias.slice(2)}${url.search}`
-    const bound = await boundRevision(runtime, openings, id)
+    const bound = await boundAnswer(runtime, openings, id, async (revision) =>
+      moved ? { kind: 'moved' as const, location: moved } : resolveReadFile(env.DB, id, revision, path),
+    )
     if (bound === 'ambiguous') return refused(409)
-    if (bound) return moved ? readRedirect(moved) : await serveOpened(request, url, runtime, bound, path)
-    // Only the document opened here has a page that may show an earlier revision.
-    const own = at.slug === slug || (await documentAt(runtime, `/a/${at.slug}/`))?.id === id
+    if (bound?.kind === 'moved') return readRedirect(bound.location)
+    if (bound) return await serveOpened(request, url, runtime, bound)
+    // Only the document opened here has a page that may show an earlier revision. Its signed opening
+    // names it even once ended; the slug, which another document can take, only stands in without one.
+    const own =
+      openings.length > 0
+        ? openings.some(({ artefactId }) => artefactId === id)
+        : at.slug === slug || (await documentAt(runtime, `/a/${at.slug}/`))?.id === id
     // A public file needs no actor, so neither an ended session nor an outage withholds it.
     if (isPublic) return !own || (await headSettled(env.DB, id, at.openedAt)) ? startOver : refused(409)
     if (!session) return refused(401)

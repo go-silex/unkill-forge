@@ -103,16 +103,19 @@ export async function openingsAt(
 
 // The one rule for a resource asked at an opening's address: a live signed opening of this document
 // stands for its decision until it ends. It names the session, the document and the revision, never the
-// page that asks: pages share an origin, so no request can prove which one sent it.
-export async function boundRevision(
+// page that asks: pages share an origin, so no request can prove which one sent it. The answer found at
+// its revision counts only if the opening still lives afterwards.
+export async function boundAnswer<T>(
   runtime: Runtime,
   openings: Opening[],
   artefactId: string,
-): Promise<Opening | 'ambiguous' | null> {
+  find: (revision: number) => Promise<T>,
+): Promise<T | 'ambiguous' | null> {
   const [opening, ...others] = openings.filter((candidate) => candidate.artefactId === artefactId)
   if (!opening) return null
   if (others.some(({ revision }) => revision !== opening.revision)) return 'ambiguous'
-  return (await openingLives(runtime, opening)) ? opening : null
+  const answer = await find(opening.revision)
+  return (await openingLives(runtime, opening)) ? answer : null
 }
 
 async function openingLives({ config, env }: Runtime, { artefactId, revision, deletions }: Opening) {

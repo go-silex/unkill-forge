@@ -7,6 +7,7 @@ import {
   renameArtefact,
   restoreDeletedArtefact,
   restoreRevision,
+  setRedirects,
   setVisibility,
 } from '../src/core/artefacts'
 import { hashSecret } from '../src/core/index'
@@ -690,6 +691,65 @@ describe('a protected opening', () => {
     application.answer = confirm()
     expect((await load(browser, css(page), resource(page.url))).status).toBe(404)
     expect(lookups()).toHaveLength(2)
+  })
+
+  it.each([
+    ['withdrawn', confirm(), 404],
+    ['still allowed', confirm({ groups: ['grp-7'] }), 200],
+  ])(
+    'decides again when a deletion lands while it looks for a file: reader %s',
+    async (_, answer, status) => {
+      const id = await document('doc')
+      vi.setSystemTime(start + 1000)
+      const { browser } = await reader('/a/doc/')
+      const page = await load(browser, '/a/doc/')
+      application.answer = answer
+      const prepare = db.prepare.bind(db)
+      let raced = false
+      const spy = vi.spyOn(db, 'prepare').mockImplementation((sql) => {
+        const statement = prepare(sql)
+        if (raced || !/FROM files\s+WHERE artefact_id = \?1 AND revision = \?2/.test(sql)) return statement
+        raced = true
+        const first = async (values: unknown[]) => {
+          await deleteArtefact(kept, await editor(), 'doc', id)
+          await restoreDeletedArtefact(kept, await administrator(), 'doc', id)
+          return statement.bind(...values).first()
+        }
+        return { bind: (...values: unknown[]) => ({ first: () => first(values) }) } as never
+      })
+      const style = await load(browser, css(page), resource(page.url)).finally(() => spy.mockRestore())
+      expect(raced).toBe(true)
+      expect(style.status).toBe(status)
+      expect(lookups()).toHaveLength(2)
+    },
+  )
+
+  it('knows its own document after another one takes its address', async () => {
+    const id = await document('doc')
+    await alias('/a/sheets/', id)
+    vi.setSystemTime(start + 1000)
+    const { browser } = await reader('/a/doc/')
+    const page = await load(browser, '/a/doc/')
+    const sheet = () => load(browser, '/a/sheets/main.css', resource(page.url))
+    expect((await sheet()).text).toBe('main r2')
+    await deleteArtefact(kept, await editor(), 'doc', id)
+    await restoreDeletedArtefact(kept, await administrator(), 'doc', id)
+    // Allowed again by a new decision, while its revision is still the head.
+    expect(await sheet()).toMatchObject({ status: 200, text: 'main r2' })
+    vi.setSystemTime(start + 2000)
+    await release('doc', 3)
+    await renameArtefact(kept, await editor(), 'doc', 'moved')
+    await setRedirects(kept, await administrator(), { add: [], remove: ['/a/doc/'] })
+    await document('doc')
+    expect(await sheet()).toMatchObject({ status: 409, text: '' })
+    // The new holder of the address is a neighbour, with its own decision.
+    expect(await load(browser, '/a/doc/style.css', resource(page.url))).toMatchObject({
+      status: 200,
+      text: 'r2',
+    })
+    expect(await load(browser, '/a/moved/')).toMatchObject({ status: 200, text: '<p>r3</p>' })
+    application.answer = confirm()
+    expect((await sheet()).status).toBe(404)
   })
 
   it('reports an unavailable application without a fallback', async () => {
