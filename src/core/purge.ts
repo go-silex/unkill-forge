@@ -33,20 +33,31 @@ export function registerPurge(
 
 type PurgeJob = { slug: string; deleted: number }
 
-function purgeJob(db: D1Database, id: string) {
+// The purge a request is about: the document's, under the slug its form showed when it names one.
+const requestedPurgeSql = 'FROM artefact_purges p WHERE p.artefact_id = ?1 AND (?2 IS NULL OR p.slug = ?2)'
+
+function purgeJob(db: D1Database, id: string, slug?: string) {
   return db
-    .prepare(`SELECT p.slug, a.id IS NULL AS deleted FROM artefact_purges p
-      LEFT JOIN artefacts a ON a.id = p.artefact_id WHERE p.artefact_id = ?`)
-    .bind(id)
+    .prepare(
+      'SELECT p.slug, NOT EXISTS (SELECT 1 FROM artefacts WHERE id = p.artefact_id) AS deleted '.concat(
+        requestedPurgeSql,
+      ),
+    )
+    .bind(id, slug ?? null)
 }
 
-// Without a job, the missing audit detail aborts the batch, so a refused purge leaves no actor reference.
-function requirePurgeJob(db: D1Database, id: string, actor: string) {
+// Without that purge, the missing audit detail aborts the whole batch (`refusedChange`): a refused
+// request writes nothing, not even its actor's reference.
+function requirePurgeJob(db: D1Database, id: string, actor: string, slug?: string) {
   return db
-    .prepare(`INSERT INTO audit_log (id, at, member_id, action, artefact_id, detail_json)
-      SELECT ?1, 0, ?2, 'artefact.purge_start', ?3, NULL
-      WHERE NOT EXISTS (SELECT 1 FROM artefact_purges WHERE artefact_id = ?3)`)
-    .bind(crypto.randomUUID(), actor, id)
+    .prepare(
+      `INSERT INTO audit_log (id, at, member_id, action, artefact_id, detail_json)
+        SELECT ?3, 0, ?4, 'artefact.purge_start', ?1, NULL WHERE NOT EXISTS (SELECT 1 `.concat(
+        requestedPurgeSql,
+        ')',
+      ),
+    )
+    .bind(id, slug ?? null, crypto.randomUUID(), actor)
 }
 
 /** Drive an explicit purge by stable artefact ID until `done`. A live artefact must be deleted first. */
@@ -54,41 +65,37 @@ export async function purgeArtefact(runtime: Runtime, actor: Actor, id: string, 
   requireMember(actor, 'admin')
   if (expectedSlug !== undefined) checkSlug(expectedSlug)
   const { DB: db } = runtime.env
-  const register = [...registerPurge(db, id, { actor: actor.id, slug: expectedSlug }), purgeJob(db, id)]
-  let job: PurgeJob | undefined
+  let job: PurgeJob
   try {
-    const results = await db.batch<PurgeJob>(
-      isDelegated(actor)
-        ? [actor.delegated.ensure, ...register, requirePurgeJob(db, id, actor.id)]
-        : register,
-    )
-    job = results[isDelegated(actor) ? register.length : register.length - 1].results[0]
+    const results = await db.batch<PurgeJob>([
+      ...(isDelegated(actor) ? [actor.delegated.ensure] : []),
+      ...registerPurge(db, id, { actor: actor.id, slug: expectedSlug }),
+      requirePurgeJob(db, id, actor.id, expectedSlug),
+      purgeJob(db, id, expectedSlug),
+    ])
+    job = results[results.length - 1].results[0]
   } catch (error) {
     if (!refusedChange(error)) throw error
+    if (expectedSlug !== undefined) throw new ArtefactError('conflict', 'The deleted artefact has changed')
+    if (await db.prepare('SELECT 1 FROM artefacts WHERE id = ?').bind(id).first())
+      throw new ArtefactError('conflict', 'Delete the artefact before purging')
+    return { done: true }
   }
-  return runPurgeStep(runtime, id, job, actor.id, expectedSlug)
+  return runPurgeStep(runtime, id, job, actor.id)
 }
 
 /** Advance a registered purge only; automatic work has no human audit actor. */
 export async function resumeArtefactPurge(runtime: Runtime, id: string) {
   const job = await purgeJob(runtime.env.DB, id).first<PurgeJob>()
-  return runPurgeStep(runtime, id, job, null)
+  return job ? runPurgeStep(runtime, id, job, null) : { done: true }
 }
 
 async function runPurgeStep(
   { env: { DB: db, BLOBS: blobs } }: Runtime,
   id: string,
-  pending: PurgeJob | null | undefined,
+  pending: PurgeJob,
   memberId: string | null,
-  expectedSlug?: string,
 ) {
-  if (expectedSlug !== undefined && pending?.slug !== expectedSlug)
-    throw new ArtefactError('conflict', 'The deleted artefact has changed')
-  if (!pending) {
-    if (memberId !== null && (await db.prepare('SELECT 1 FROM artefacts WHERE id = ?').bind(id).first()))
-      throw new ArtefactError('conflict', 'Delete the artefact before purging')
-    return { done: true }
-  }
   const { slug } = pending
   if (!pending.deleted) {
     const [, , , , , , , , , hardDelete] = await db.batch([

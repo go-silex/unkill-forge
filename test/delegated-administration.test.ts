@@ -31,6 +31,7 @@ import { oauthFetch } from '../src/manage/oauth'
 import { artefact, db, delegated, grantReference, localGroup, localMember } from './actor-projection-helpers'
 import {
   application,
+  audits,
   confirm,
   lookups,
   racing,
@@ -246,6 +247,30 @@ describe('delegated trash', () => {
       .prepare("SELECT member_id FROM audit_log WHERE action LIKE 'artefact.purge%'")
       .first<string>('member_id')
     expect(actor).toBe(await reference('user-chief'))
+  })
+
+  it('refuses a purge form that shows a former slug, even while that document is being purged', async () => {
+    const session = await signedIn('chief', 'user-chief')
+    application.answer = confirm(admin)
+    // The document came back, took another slug and is being purged again: before and after its removal.
+    const id = await trashed('renamed')
+    await db.prepare("INSERT INTO artefact_purges (slug, artefact_id) VALUES ('renamed', ?)").bind(id).run()
+    const stale = { action: 'purge', slug: 'former', id }
+    const written = () =>
+      db.prepare('SELECT count(*) AS n FROM audit_log WHERE artefact_id = ?').bind(id).first('n')
+    for (const removed of [false, true]) {
+      if (removed) await db.prepare('DELETE FROM artefacts WHERE id = ?').bind(id).run()
+      expect((await post(session, '/admin/deleted', stale)).status).toBe(303)
+      expect(await reference('user-chief')).toBeNull()
+      expect(await written()).toBe(0)
+      expect(await db.prepare('SELECT slug FROM artefact_purges').first('slug')).toBe('renamed')
+    }
+    // Each refused request still records its lookup, which names no member.
+    expect((await audits()).map(({ member_id }) => member_id)).toEqual([null, null])
+    // The form that shows the current slug resumes that purge to its end.
+    await post(session, '/admin/deleted', { ...stale, slug: 'renamed' })
+    expect(await db.prepare('SELECT count(*) AS n FROM artefact_purges').first('n')).toBe(0)
+    expect(await reference('user-chief')).not.toBeNull()
   })
 
   it('needs the sharing capability to resume an external route when restricted', async () => {
