@@ -573,6 +573,28 @@ test('deploy accepts a private channel beside a JSON variable that mentions its 
   expect(accepted.status, accepted.stderr).toBe(0)
 })
 
+const hiding: [string, object][] = [
+  ['binding', { binding: 'other' }],
+  ['bindings', { bindings: [{ name: 'other' }] }],
+]
+const channels: [string, object, object][] = [
+  ['private channel', privateAuthority, { services }],
+  ['certificate', inherited, { mtls_certificates: [certificate] }],
+]
+test.each(
+  channels.flatMap(([channel, authority, bindings]) =>
+    hiding.map(([name, extra]) => [channel, name, authority, bindings, extra] as const),
+  ),
+)('deploy refuses a variable that competes with the %s beside one called %s', (...row) => {
+  const [, , authority, bindings, extra] = row
+  const section = privateSection(authority, bindings)
+  const vars = { ...section.vars, ...extra, AUTHORITY_CHANNEL: 'text' }
+  const refused = deploy(JSON.stringify({ ...delegatedConfig, ...section, vars }))
+  expect(refused.status).toBe(1)
+  expect(refused.stdout).not.toContain('remote command')
+  expect(refused.stderr).toContain('Deployment aborted: AUTHORITY_CHANNEL: Must not also name')
+})
+
 test('deploy reads an escaped AUTHORITY key when it looks for repeated keys', () => {
   const config = { ...delegatedConfig, ...privateSection(privateAuthority, { services }) }
   const text = JSON.stringify(config)

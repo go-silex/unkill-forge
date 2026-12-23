@@ -55,7 +55,7 @@ let proof: string | undefined
     }
   }
   if (!problems.length) {
-    // Wrangler refuses here a second binding of one name, except the two types it keys by `name`.
+    // Wrangler refuses here a second binding of one name, except those checked below.
     const { vars, assets, mtls_certificates, services, ratelimits, send_email } = unstable_readConfig(
       { config: external, env: target },
       { hideWarnings: true, useRedirectIfAvailable: false },
@@ -73,11 +73,11 @@ let proof: string | undefined
       // Only here can the type and target of the channel be told: the Worker sees just its `fetch`.
       const authority = parsed.data.AUTHORITY
       const isChannel = ({ binding }: { binding: string }) => binding === 'AUTHORITY_CHANNEL'
-      if (
-        authority.mode === 'delegated' &&
-        [...ratelimits, ...send_email].some(({ name }) => name === 'AUTHORITY_CHANNEL')
-      )
-        problems.push('AUTHORITY_CHANNEL: Must not also name a rate limiter or an email binding')
+      // The names that its count (`getBindingNames`) misses: lists keyed by `name`, and every variable once
+      // one of them is called `binding` or `bindings`, which it then takes for the binding itself.
+      const uncounted = [...Object.keys(vars), ...[...ratelimits, ...send_email].map(({ name }) => name)]
+      if (authority.mode === 'delegated' && uncounted.includes('AUTHORITY_CHANNEL'))
+        problems.push('AUTHORITY_CHANNEL: Must not also name a variable, a rate limiter or an email binding')
       if ('service' in authority && authority.service !== undefined) {
         // Strict, so that no other environment, account or remote target can be named beside the service.
         const channel = z.strictObject({
