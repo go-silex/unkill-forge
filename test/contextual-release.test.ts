@@ -257,7 +257,7 @@ describe('an application service that manages the document', () => {
 
   // What is recorded of the operations since the last look, which the service never sees.
   const recorded = async () => {
-    const outcomes = (await audits()).map(({ detail }) => detail.outcome)
+    const outcomes = (await audits()).map(({ detail }) => [detail.outcome, detail.directory, detail.context])
     await db.prepare("DELETE FROM audit_log WHERE action = 'authority.lookup'").run()
     return outcomes
   }
@@ -281,7 +281,9 @@ describe('an application service that manages the document', () => {
           // whose absence stays recorded as an outage.
           const held = grants.length > 0 && reference === 'grp-hidden'
           expect(app.asked).toBe(held ? 1 : 0)
-          expect(await recorded()).toEqual([held && state === 'down' ? 'unavailable' : 'denied'])
+          expect(await recorded()).toEqual([
+            [held && state === 'down' ? 'unavailable' : 'denied', held ? 'groups.describe' : null, a],
+          ])
         }
         expect(await stored()).toEqual(before)
       }
@@ -289,6 +291,41 @@ describe('an application service that manages the document', () => {
       expect(JSON.parse([...answers][0])).toMatchObject({ error: 'forbidden', reason: 'ceiling_route' })
     },
   )
+
+  it('leaves the outage recorded when its Manager access ends while the directory is asked', async () => {
+    const bearer = await serviceAccess()
+    const { app, target } = installed()
+    app.facts = { contexts: [attached(a, { receive_internal: true })] }
+    await contextualDocument({ ...seed, owner: 'user-9', internalAccess: 'manager', grants: [hidden] })
+    app.fails = 'down'
+    app.during = () => db.prepare("UPDATE artefacts SET internal_access = 'reader'").run()
+    const before = await stored()
+    const refused = await call(bearer, target, 'set_audience', add('grp-hidden'))
+    expect(refused).toMatchObject({ error: 'forbidden' })
+    expect(refused).not.toHaveProperty('reason')
+    expect(refused).not.toHaveProperty('groups')
+    expect(await recorded()).toEqual([['unavailable', 'groups.describe', a]])
+    const lowered = JSON.stringify(before).replace(
+      '"internal_access":"manager"',
+      '"internal_access":"reader"',
+    )
+    expect(JSON.stringify(await stored())).toBe(lowered)
+  })
+
+  it('is told that its access ended, not of the outage, when both happen while the directory is asked', async () => {
+    const bearer = await serviceAccess()
+    const { app, target } = installed()
+    app.facts = { contexts: [attached(a, { receive_internal: true })] }
+    await contextualDocument({ ...seed, owner: 'user-9', internalAccess: 'manager', grants: [hidden] })
+    app.fails = 'down'
+    const later = Date.now() + 301_000
+    app.during = async () => vi.spyOn(Date, 'now').mockReturnValue(later)
+    const refused = await call(bearer, target, 'set_audience', add('grp-hidden'))
+    vi.restoreAllMocks()
+    expect(refused).toMatchObject({ error: 'forbidden' })
+    expect(refused).not.toHaveProperty('reason')
+    expect(await recorded()).toEqual([['denied', 'groups.describe', a]])
+  })
 
   it('is told of an outage when it names no group, as a person always is', async () => {
     const bearer = await serviceAccess()
@@ -298,12 +335,12 @@ describe('an application service that manages the document', () => {
     const temporary = { error: 'unavailable', retryable: true }
     app.facts = { contexts: [attached(a, { receive_internal: true })] }
     expect(await call(bearer, target, 'set_audience', { slug: 'doc', groups: [] })).toMatchObject(temporary)
-    expect(await recorded()).toEqual(['unavailable'])
+    expect(await recorded()).toEqual([['unavailable', 'groups.describe', a]])
     const person = await token('user-1')
     app.facts = { contexts: [attached(a, powers)] }
     for (const reference of ['grp-partners', 'grp-others']) {
       expect(await call(person, target, 'set_audience', add(reference))).toMatchObject(temporary)
-      expect(await recorded()).toEqual(['unavailable'])
+      expect(await recorded()).toEqual([['unavailable', 'groups.describe', a]])
     }
   })
 })

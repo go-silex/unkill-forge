@@ -159,15 +159,15 @@ async function write(
   const described = asks
     ? await describeByReference(describer, refs).catch((error: unknown) => {
         // Without an answer, nothing tells a hidden grant from a visible one. A service that names a group is
-        // told of the ceiling in both cases, as above for a group that holds none. The cause stays the outage,
-        // which the operation's audit records.
+        // told of the ceiling in both cases, as above for a group that holds none. The operation still
+        // records the outage.
         if (
           isContextual(actor) &&
           actor.delegated.service &&
           grants.groups?.length &&
           error instanceof AuthorityUnavailable
         )
-          throw Object.assign(new ContextRefusal('ceiling_route'), { cause: error })
+          throw new ContextRefusal('ceiling_route')
         throw error
       })
     : undisclosed(refs)
