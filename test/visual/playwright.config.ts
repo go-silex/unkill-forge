@@ -15,6 +15,7 @@ const visualSpec =
           'bindings.spec.ts',
           'contextual-creation.spec.ts',
           'contextual-document.spec.ts',
+          'contextual-transfer.spec.ts',
           'delegated-access.spec.ts',
           'delegated-openings.spec.ts',
           'delegated-account.spec.ts',

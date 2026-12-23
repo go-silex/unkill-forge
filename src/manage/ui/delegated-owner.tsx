@@ -1,6 +1,7 @@
 import type { Hono } from 'hono'
 import { z } from 'zod'
 import type { Runtime } from '../../config'
+import { isContextual } from '../../core/actor-projection'
 import { canReadArtefact } from '../../core/artefacts'
 import { IneligibleRecipient, transferRecipients, transferToRecipient } from '../../core/delegated-transfer'
 import { messages } from '../../i18n'
@@ -14,17 +15,22 @@ import { delegatedOwnerLabels } from './delegated-owner-labels'
 import { Action, page, pageLink, Table } from './page'
 
 const ownerPage = `${cataloguePath}/:slug/owner`
-const search = z.strictObject({
-  query: z.string().max(100).default(''),
-  cursor: reference.optional(),
-  'flash-id': z.string().optional(),
-})
 // The owner a form was shown: a delegated reference, or a local owner from before.
 const shown = { artefactId: id, expectedOwnerId: z.string().min(1).max(256) }
-const ownerAction = z.discriminatedUnion('action', [
-  z.strictObject({ action: z.literal('transfer'), ...shown, recipient: decoded.pipe(reference) }),
-  z.strictObject({ action: z.literal('recover'), ...shown }),
-])
+// Contract version 2 bounds neither its references nor its continuations: what a page offers, the next
+// request must accept.
+const forms = (issued: z.ZodType<string>) => ({
+  search: z.strictObject({
+    query: z.string().max(100).default(''),
+    cursor: issued.optional(),
+    'flash-id': z.string().optional(),
+  }),
+  action: z.discriminatedUnion('action', [
+    z.strictObject({ action: z.literal('transfer'), ...shown, recipient: decoded.pipe(issued) }),
+    z.strictObject({ action: z.literal('recover'), ...shown }),
+  ]),
+})
+const accepted = { '1': forms(reference), '2': forms(z.string().min(1)) }
 
 type Handler = Parameters<typeof sessionOperation>[0]
 
@@ -45,7 +51,9 @@ export function registerDelegatedOwnerPage(app: Hono<{ Bindings: Runtime }>) {
     ownerPage,
     delegatedOwner(async (currentSlug, c, session, t, run) => {
       const { config } = c.env
-      const parsed = search.safeParse(Object.fromEntries(new URL(c.req.url).searchParams))
+      const parsed = accepted[config.contractVersion].search.safeParse(
+        Object.fromEntries(new URL(c.req.url).searchParams),
+      )
       if (!parsed.success) return manageError(config, 400, t('malformed'), { home: cataloguePath })
       const { query, cursor } = parsed.data
       return run('manage.transfer_recipients', async (context, runtime) => {
@@ -56,7 +64,8 @@ export function registerDelegatedOwnerPage(app: Hono<{ Bindings: Runtime }>) {
           query,
           cursor,
         )
-        const labels = delegatedOwnerLabels(config)
+        const common = delegatedOwnerLabels(config)
+        const labels = isContextual(context.actor) ? { ...common, ...common.contextual } : common
         const detail = `${cataloguePath}/${currentSlug}`
         const path = `${detail}/owner`
         const fields = { artefactId: artefact.id, expectedOwnerId: artefact.ownerId }
@@ -137,7 +146,7 @@ export function registerDelegatedOwnerPage(app: Hono<{ Bindings: Runtime }>) {
   app.post(
     ownerPage,
     delegatedOwner(async (currentSlug, c, session, t, run) => {
-      const input = await readAction(c, t, ownerAction)
+      const input = await readAction(c, t, accepted[c.env.config.contractVersion].action)
       if (input instanceof Response) return input
       const detail = `${cataloguePath}/${currentSlug}`
       const { artefactId, expectedOwnerId } = input

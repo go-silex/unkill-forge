@@ -11,6 +11,7 @@ import { cataloguePage, cataloguePath } from './catalogue-page'
 import { registerCreationPage } from './creation-page'
 import { registerDelegatedAccountPages } from './delegated-account'
 import { registerDelegatedOwnerPage } from './delegated-owner'
+import { registerOwnershipRecoveryPage } from './ownership-recovery'
 
 export const adminPages = new Hono<{ Bindings: Runtime }>({
   getPath: (request) => new URL(request.url).pathname,
@@ -21,6 +22,7 @@ adminPages.post(cataloguePath, sessionOperation(catalogueFavourite, true))
 registerArtefactPages(adminPages)
 registerCreationPage(adminPages)
 registerDelegatedOwnerPage(adminPages)
+registerOwnershipRecoveryPage(adminPages)
 registerOwnerAndDeletedPages(adminPages)
 registerTokenPages(adminPages)
 registerDelegatedAccountPages(adminPages)

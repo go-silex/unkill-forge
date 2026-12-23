@@ -2,6 +2,7 @@ import type { Runtime } from '../config'
 import { isContextual, isDelegated } from './actor-projection'
 import { audiencePreset } from './artefact-grants'
 import { type ArtefactDetails, getArtefactDetails } from './artefact-queries'
+import { documentContext } from './creation-context'
 import { delegatedAudience, type OfferedAudience } from './delegated-audience'
 import type { OperationContext } from './operation'
 
@@ -27,9 +28,10 @@ export async function artefactView(
       .bind(id, actor.delegated.instance)
       .first()
     const scope = audiencePreset({ visibility, internalAccess, hasGroups: granted !== null })
-    // Transfer (#347) is not offered either.
     const shown = { internalAccess, hasGroups: granted !== null }
-    return { artefact: { ...artefact, scope, audience: shown, canTransfer: false } }
+    // Nobody can own a document without a context, so nobody can receive it.
+    const canTransfer = artefact.canTransfer && (await documentContext(runtime, { id })) !== null
+    return { artefact: { ...artefact, scope, audience: shown, canTransfer } }
   }
   const audience = await delegatedAudience(runtime, actor, groups, slug, artefact.id, choice)
   const { visibility, internalAccess, preset: scope } = audience
