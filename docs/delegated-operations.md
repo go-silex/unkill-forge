@@ -25,7 +25,9 @@ installation. First establish the [prerequisites](#provider-prerequisites-and-re
   missing, ambiguous or contradictory input, such as a key written twice, a missing channel or a local source of rights makes every
   request answer 503, and the log lists the errors. Nothing falls back to standalone.
 - **Deploy check.** `bun run deploy` refuses the same settings before any remote change, and two things the
-  Worker cannot see: a channel that is not a mutual TLS binding, and a key written twice anywhere in a
+  Worker cannot see: a channel that is not a mutual TLS binding, or not the
+  [private binding](#private-channel-to-a-worker-of-the-same-account) that a version 3 configuration names,
+  and a key written twice anywhere in a
   Wrangler file that declares `AUTHORITY`. Wrangler itself would keep the last one: deploy with this command.
 - **Outage.** If the application cannot confirm an actor, operations answer a temporary refusal. The
   Worker keeps running, and public and share-link delivery continue.
@@ -223,6 +225,63 @@ runs them against a synthetic one:
 
 ```sh
 node node_modules/.bin/vitest run test/inherited-conformance.test.ts
+```
+
+### Private channel to a Worker of the same account
+
+A Workers mTLS binding cannot present its certificate to an origin proxied by Cloudflare. When the
+application has a Worker in the same Cloudflare account, a new version 3 installation can instead reach it
+through a [Service binding](https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/http/),
+with no public authority endpoint. The
+[text](https://github.com/go-silex/unkill-forge/issues/384#issuecomment-8000301109) and its five cases, `SB-01` to
+`SB-05`, were [adopted](https://github.com/go-silex/unkill-forge/issues/384#issuecomment-8000302407) as a
+supplement. Only the channel changes: requests, answers, ranks and refusals are those above.
+
+```json
+{
+  "vars": {
+    "AUTHORITY": "{\"mode\":\"contextual-inherited\",\"contractVersion\":\"3\",\"instance\":\"example-forge\",\"identitySource\":\"team\",\"service\":\"example-authority\",\"application\":\"https://example-authority.invalid\"}"
+  },
+  "services": [
+    {
+      "binding": "AUTHORITY_CHANNEL",
+      "service": "example-authority",
+      "entrypoint": "ForgeAuthority",
+      "props": { "instance": "example-forge" }
+    }
+  ]
+}
+```
+
+- **Selection.** `service` alone selects this channel. Without it, `AUTHORITY_CHANNEL` must be the mTLS
+  binding, whatever the origin looks like. Versions 1 and 2 and standalone refuse the key.
+- **Origin.** `application` must be exactly `https://<service>.invalid`. It names the application in each
+  request; it is not a DNS record or a public address, and does not replace the issuer of the identity source.
+- **Deploy check.** `bun run deploy` requires the binding above in the selected environment, which inherits
+  none from the root: that service and entrypoint, `instance` as the only prop, equal to the one in
+  `AUTHORITY`, and no `environment`, other account or active `remote`. A second binding of the same name,
+  of any type, is refused. The Worker only sees that a channel is bound, not its type or target: deploy
+  with this command.
+- **Failure.** One attempt within two seconds, body included. Forge never tries mTLS, a public request or
+  another version instead.
+
+**What the application trusts.** Cloudflare gives the binding's props to the entrypoint as `ctx.props`
+([reference](https://developers.cloudflare.com/workers/runtime-apis/context/#props)). They are a capability for one
+installation, vouched for by whoever may deploy the receiving Worker. They do not prove the name of the
+calling script. Do not use this channel between parties that do not trust the same account. The application:
+
+1. Exports a named entrypoint `ForgeAuthority`, and never routes or forwards a public request to it.
+2. Before any lookup, requires the origin above, props with `instance` alone, equal to an installation it
+   knows, and the same `instance` in the request body. Anything else gets no facts. A body, URL or header
+   never stands in for the props.
+3. Is deployed before Forge, since the binding needs an existing Worker and entrypoint.
+
+[`private-authority.test.ts`](../test/private-authority.test.ts) runs the nine examples and the refusals
+through real Service bindings to a second, synthetic Worker, all local. It qualifies no application:
+
+```sh
+node node_modules/.bin/vitest run test/private-authority.test.ts
+bun test ./scripts/deploy.test.ts
 ```
 
 ## Contract version 2
@@ -750,7 +809,9 @@ Before an application can serve delegated mode, its operator establishes
 1. **A contract version** that both sides support, with the three queries answering within the deadline.
 2. **An assigned instance identifier** for each Forge installation, known to the application and never
    shared or reused.
-3. **Mutual authentication** on the application origin, with a rotation procedure for both certificates.
+3. **Mutual authentication** on the application origin, with a rotation procedure for both certificates;
+   or, under version 3 only, the
+   [private entrypoint](#private-channel-to-a-worker-of-the-same-account) and its checks.
 4. **Stable subjects** for people and services, equal to those the identity source signs in, and never
    reassigned to someone else.
 5. **Stable group references** that survive a rename and never change affiliation.
