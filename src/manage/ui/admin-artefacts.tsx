@@ -163,7 +163,7 @@ export function registerArtefactPages(app: Hono<{ Bindings: Runtime }>) {
       const currentSlug = slugValue.data
       const copy = artefactLabels(c.env.config)
       const input = await (c.env.config.authority.mode === 'delegated'
-        ? readAction(c, t, delegatedAction, grantField, accessFormLimit)
+        ? readAction(c, t, delegatedAction[c.env.config.contractVersion], grantField, accessFormLimit)
         : readAction(c, t, artefactAction))
       if (input instanceof Response) return input
       return settleAction(
@@ -222,9 +222,21 @@ export function registerArtefactPages(app: Hono<{ Bindings: Runtime }>) {
                   const { change, artefactId } = input
                   if (!isDelegated(operationActor))
                     throw new Error('Application groups require delegated mode')
-                  await setDelegatedAudience(runtime, operationActor, query, currentSlug, change, artefactId)
+                  const { shareLink } = await setDelegatedAudience(
+                    runtime,
+                    operationActor,
+                    query,
+                    currentSlug,
+                    change,
+                    artefactId,
+                  )
                   const path = await afterAccessChange(runtime, operationActor, currentSlug, artefactId)
-                  return { message: 'accessSaved', path, actor: operationActor }
+                  // The document's page alone can show the new link, to whoever still manages it.
+                  const link =
+                    shareLink && path !== cataloguePath
+                      ? { id: shareLink.id, identity: operationActor.delegated.identity }
+                      : undefined
+                  return { message: 'accessSaved', path, link, actor: operationActor }
                 }
               }
               const actor = localMember(operationActor)

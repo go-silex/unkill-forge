@@ -268,6 +268,12 @@ context. An ineligible, hidden, archived or unknown group gets the same refusal 
 not say which one it was. A service that names any of them gets `ceiling_route`, whether or not the group
 already holds a hidden grant.
 
+**One write for everything.** `setDelegatedAudience` changes visibility, internal access and groups, and with
+`shareLink` also creates one share link, in a single batch: a missing power for any of them leaves none. The
+Manage access form asks for it with the field `shareLink=create`, which version 1 refuses as malformed. The
+document's page then gives the URL as after a link created alone. No page shows that field yet. MCP keeps
+`create_share_link` apart.
+
 **Changing groups.** No read names the groups, so the write itself gives the audience to confirm:
 
 1. `setDelegatedAudience` ([`delegated-audience.ts`](../src/core/delegated-audience.ts)) with `groups` or

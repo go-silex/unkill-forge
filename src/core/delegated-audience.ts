@@ -32,6 +32,7 @@ import {
 } from './external-sharing'
 import { describeByReference } from './group-query'
 import type { Affiliation } from './index'
+import { newShareLink, requireShareLinkRoom } from './new-share-link'
 import type { GroupQuery } from './provider-client'
 
 // The one owner of delegated audience decisions (ADR-0002 §3, #319). A Manager, checked with the
@@ -73,6 +74,8 @@ export type OfferedAudience = DelegatedAudience & {
 export type DelegatedAudienceChange = RequestedChange & {
   internalAccess?: InternalAccess
   visibility?: Visibility
+  // Contract version 2 only: also creates one share link, in the same batch.
+  shareLink?: true
 }
 
 // Writes only when the artefact, the Manager rank under these facts, the audience and every grant
@@ -156,8 +159,9 @@ export async function setDelegatedAudience(
   slug: string,
   change: DelegatedAudienceChange,
   expectedId?: string,
-): Promise<DelegatedAudience> {
+): Promise<DelegatedAudience & { shareLink?: { id: string; url: string } }> {
   const db = runtime.env.DB
+  if (change.shareLink && !isContextual(actor)) throw new Error('A combined share link requires version 2')
   const { internalAccess, visibility } = prepareAudience({
     internalAccess: change.internalAccess,
     visibility: change.visibility,
@@ -172,7 +176,12 @@ export async function setDelegatedAudience(
   if (isContextual(actor)) {
     // What is refused without the application is refused before it is asked anything (§6.3).
     const added = grants.groups && { instance, writes: JSON.stringify(grants.groups) }
-    const known = { visibility, internalAccess, ...(added && { delegatedGroups: added }) }
+    const known = {
+      visibility,
+      internalAccess,
+      link: change.shareLink,
+      ...(added && { delegatedGroups: added }),
+    }
     await requireExternalOpening(db, runtime.config, actor, current.id, known)
     if (asks && current.context === null) throw new ContextRefusal('unbound_context')
   }
@@ -214,16 +223,20 @@ export async function setDelegatedAudience(
   }
   if (visibilityChanged) audits.push(['artefact.visibility', { visibility }])
   const prepared = writes.length ? prepareDelegatedGrants(writes) : null
+  const link = change.shareLink && (await newShareLink(db, runtime.config, actor, { id, slug }))
   // A change writes the actor's reference, so `ensure` runs first, but only for a change.
-  const statements = audits.length ? [ensure] : []
+  const statements = audits.length || link ? [ensure] : []
   // Before the guard below reads its own `changes()`, against the audience it compares.
   const routes = {
     visibility,
     internalAccess,
+    link: change.shareLink,
     ...(prepared && { delegatedGroups: { instance, writes: prepared } }),
   }
   const opening = externalOpeningGuard(db, runtime.config, actor, id, routes)
   if (opening) statements.push(opening)
+  // Under the rank held before the change, which may lower the actor's own.
+  if (link) statements.push(...link.insert)
   statements.push(
     db
       .prepare(guardSql)
@@ -266,8 +279,12 @@ export async function setDelegatedAudience(
     )
       throw error
   }
-  if (updated) return present(runtime, actor, state(updated), described)
+  if (updated) {
+    const audience = await present(runtime, actor, state(updated), described)
+    return link ? { ...audience, shareLink: { id: link.id, url: link.url } } : audience
+  }
   // Refused by the guard: report lost authority or a replaced artefact, else a concurrent change.
   await readState(db, actor, slug, id)
+  if (link) await requireShareLinkRoom(db, id)
   throw new ArtefactError('conflict', 'Artefact changed')
 }

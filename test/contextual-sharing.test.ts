@@ -87,6 +87,8 @@ const lastAudit = async () => {
   const { outcome, context, directory } = (await audits()).at(-1)?.detail ?? {}
   return { outcome, context, directory }
 }
+const activeLinks = () =>
+  db.prepare('SELECT count(*) AS n FROM share_links WHERE revoked_at IS NULL').first('n')
 const seedLink = async (id: string, key: string) => {
   await db
     .prepare(`INSERT INTO share_links (id, artefact_id, key_hash, key_sealed, created_by, created_at)
@@ -151,12 +153,18 @@ type Example = {
   expected: {
     outcome: string
     reason?: string
-    after: 'unchanged' | { grants: Grant[]; visibility: string; internal_access: string }
+    after:
+      | 'unchanged'
+      | {
+          grants: Grant[]
+          visibility: string
+          internal_access: string
+          share_links: { active: boolean }[]
+        }
   }
 }
 
 describe('the adopted examples of an opening, through the real writes', () => {
-  // Forge has no single write for a group and a link: S01–S04 ask for public visibility, the same power.
   const played = [
     ...['S01', 'S02', 'S03', 'S04', 'S05', 'S06', 'S07', 'S08', 'S09', 'S10', 'S11', 'S12', 'S13', 'S14'],
     ...['S15', 'S16', 'S17', 'S18', 'S19', 'S26', 'S27', 'S28', 'S29', 'S30', 'S31', 'S32', 'S33'],
@@ -222,7 +230,8 @@ describe('the adopted examples of an opening, through the real writes', () => {
         default:
           return setDelegatedAudience(target, by, groups, slug, {
             groups: input.groups?.map(({ group, access }) => ({ reference: group, access })),
-            visibility: input.share_link ? 'public' : input.visibility,
+            visibility: input.visibility,
+            shareLink: input.share_link ? true : undefined,
             internalAccess: input.internal_access,
             presentation,
           })
@@ -250,10 +259,11 @@ describe('the adopted examples of an opening, through the real writes', () => {
     }
     expect(await head(slug)).toMatchObject({
       internal_access: expected.after.internal_access,
-      visibility: input.share_link ? 'public' : expected.after.visibility,
+      visibility: expected.after.visibility,
       deleted_at: null,
     })
     expect(await granted()).toEqual(expected.after.grants.map(({ group }) => group).sort())
+    expect(await activeLinks()).toBe(expected.after.share_links.filter(({ active }) => active).length)
   })
 })
 
@@ -573,6 +583,20 @@ describe('identities and races', () => {
     await expect(write).rejects.toMatchObject({ code: 'not_found' })
   })
 
+  it('writes neither the group nor the link when the document has every link it may have', async () => {
+    const id = await contextualDocument({ slug: 'doc', context: a, owner: 'user-1' })
+    const by = await contextualActor('user-1', every)
+    const groups = describer(directory)
+    const { presentation } = await delegatedAudience(runtime, by, groups, 'doc')
+    for (let link = 0; link < 100; link++) await seedLink(id, `synthetic-share-key-1${link}`)
+    const before = await state()
+    const change = { groups: [others], shareLink: true as const, presentation }
+    await expect(setDelegatedAudience(runtime, by, groups, 'doc', change)).rejects.toMatchObject({
+      code: 'too_large',
+    })
+    expect(await state()).toEqual(before)
+  })
+
   it('retrieves an existing link without any power', async () => {
     await contextualDocument({ slug: 'doc', context: a, owner: 'user-1' })
     const by = await contextualActor('user-1', every)
@@ -699,7 +723,64 @@ describe('Manage', () => {
     expect(await submit(link)).toBe(303)
     expect(await submit({ ...access, visibility: 'public' })).toBe(303)
     expect(await head('doc')).toMatchObject({ visibility: 'public', internal_access: 'reader' })
-    expect(await db.prepare('SELECT count(*) AS n FROM share_links').first('n')).toBe(1)
+    expect(await activeLinks()).toBe(1)
+  })
+
+  it('creates a share link and changes groups in one submission, or neither', async () => {
+    const session = await signedIn('member-1', 'user-1')
+    const { app, target, exchanges, sent } = installed()
+    const id = await contextualDocument({ slug: 'doc', context: a, owner: 'user-1' })
+    const by = await contextualActor('user-1', { contexts: [attached(a)] })
+    const { presentation } = await delegatedAudience(target, by, describer(directory), 'doc')
+    const form = (more: Record<string, string> = {}) =>
+      post({
+        action: 'access',
+        artefactId: id,
+        presentation,
+        visibility: '',
+        internalAccess: '',
+        shareLink: 'create',
+        [grantField]: grantValue('grp-others', 'reader'),
+        ...more,
+      })
+    const submit = (more?: Record<string, string>) => visit(session, '/artefacts/doc', form(more), target)
+    const before = await state()
+    const refused: [object, Record<string, string>, number, string[]][] = [
+      [{}, {}, 403, ['actor']],
+      [{ open_identified: true }, {}, 403, ['actor']],
+      [{ open_anonymous: true }, {}, 403, ['actor', 'groups']],
+      [powers, { [grantField]: grantValue('grp-elsewhere', 'reader') }, 400, ['actor', 'groups']],
+      [powers, { presentation: 'none' }, 303, ['actor', 'groups']],
+    ]
+    for (const [held, more, status, calls] of refused) {
+      app.facts = { contexts: [attached(a, held), attached(b, powers)] }
+      sent.length = 0
+      const audited = (await audits()).length
+      expect((await submit(more)).status, JSON.stringify([held, more])).toBe(status)
+      expect(exchanges()).toEqual(calls)
+      expect(await audits()).toHaveLength(audited + 1)
+      expect(await state()).toEqual(before)
+    }
+    app.facts = { contexts: [attached(a, powers)] }
+    sent.length = 0
+    const saved = await submit()
+    expect(saved.status).toBe(303)
+    expect(exchanges()).toEqual(['actor', 'groups'])
+    expect(await head('doc')).toMatchObject({ visibility: 'private', internal_access: 'none' })
+    expect([await granted(), await activeLinks()]).toEqual([['grp-others'], 1])
+    // The page that follows gives the URL once, as after a link created alone.
+    const shown = await visit(session, saved.headers.get('location') ?? '', {}, target)
+    expect(await shown.text()).toContain(`${target.config.readOrigin}/s/doc/`)
+    // Contract version 1 has no such form.
+    expect(
+      (
+        await visit(session, '/artefacts/doc', {
+          ...form(),
+          headers: { origin: runtime.config.manageOrigin },
+        })
+      ).status,
+    ).toBe(400)
+    expect(await activeLinks()).toBe(1)
   })
 
   it('restores from trash only with the power of every route it brings back', async () => {

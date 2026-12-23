@@ -27,30 +27,37 @@ export function grantValue(ref: string, access: (typeof artefactAccessValues)[nu
 // Visibility and internal access are empty until the Manager picks another value, so an old form never
 // restores what someone else changed. Every grant shown is submitted with its choice, so removing one
 // is always explicit.
-export const delegatedAccess = z
-  .strictObject({
-    action: z.literal('access'),
-    artefactId: id,
-    presentation: z.string().min(1).max(64),
-    visibility: z.enum(['', 'private', 'public']),
-    internalAccess: z.enum(['', ...internalAccessValues]),
-    [grantField]: z
-      .array(decoded.pipe(z.tuple([reference, z.enum([...artefactAccessValues, removal])])))
-      .max(maxRows)
-      .default([]),
-    removeHidden: z.literal('all').optional(),
+const fields = {
+  action: z.literal('access'),
+  artefactId: id,
+  presentation: z.string().min(1).max(64),
+  visibility: z.enum(['', 'private', 'public']),
+  internalAccess: z.enum(['', ...internalAccessValues]),
+  [grantField]: z
+    .array(decoded.pipe(z.tuple([reference, z.enum([...artefactAccessValues, removal])])))
+    .max(maxRows)
+    .default([]),
+  removeHidden: z.literal('all').optional(),
+}
+const submitted = (form: z.output<z.ZodObject<typeof fields>>) => ({
+  action: 'delegated-access' as const,
+  artefactId: form.artefactId,
+  change: {
+    visibility: form.visibility || undefined,
+    internalAccess: form.internalAccess || undefined,
+    presentation: form.presentation,
+    groups: form[grantField].flatMap(([ref, access]) =>
+      access === removal ? [] : [{ reference: ref, access }],
+    ),
+    removed: form[grantField].flatMap(([ref, access]) => (access === removal ? [ref] : [])),
+    removeHidden: form.removeHidden && (true as const),
+  },
+})
+export const delegatedAccess = z.strictObject(fields).transform(submitted)
+// Contract version 2: `shareLink=create` also creates a share link, in the same write.
+export const contextualAccess = z
+  .strictObject({ ...fields, shareLink: z.literal('create').optional() })
+  .transform(({ shareLink, ...form }) => {
+    const { change, ...document } = submitted(form)
+    return { ...document, change: { ...change, shareLink: shareLink && (true as const) } }
   })
-  .transform((form) => ({
-    action: 'delegated-access' as const,
-    artefactId: form.artefactId,
-    change: {
-      visibility: form.visibility || undefined,
-      internalAccess: form.internalAccess || undefined,
-      presentation: form.presentation,
-      groups: form[grantField].flatMap(([ref, access]) =>
-        access === removal ? [] : [{ reference: ref, access }],
-      ),
-      removed: form[grantField].flatMap(([ref, access]) => (access === removal ? [ref] : [])),
-      removeHidden: form.removeHidden && (true as const),
-    },
-  }))
