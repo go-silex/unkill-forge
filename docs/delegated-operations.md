@@ -236,8 +236,8 @@ to and those whose internal audience they receive.
 - **No directory exchange on a read.** Details, rooms and catalogue pages make one lookup only. A Manager sees that
   groups have access (`audience.hasGroups`), not which; no catalogue filter by group selects anything, and
   the account page only counts the groups.
-- **Still closed.** Manage hides its sharing and group controls, and MCP has
-  no `list_groups`: a group search needs the context of a document, which neither passes yet.
+- **Still closed.** Manage hides its sharing and group controls: a group search needs the context of a
+  document, which its pages do not pass yet. MCP `list_groups` requires the `slug` of one.
 
 ### Opening an existing document
 
@@ -288,6 +288,16 @@ document's page then gives the URL as after a link created alone. No page shows 
 MCP returns `current` in the `audience` field of the refusal, with the `reason` `audience_changed`. Manage
 reports a conflict and does not show it yet. An outage returns no audience. A change that names no group
 needs no presentation and asks for no description.
+
+**Finding groups.** MCP `list_groups` searches in the context of one document, for its Managers only. A group
+the application shows but that cannot be added says why: `power_missing`, `target_not_eligible` or
+`ceiling_route`. A hidden group is absent from the results.
+
+**Who gets the answer.** A search result, or any refusal of a change once the document was read, is released
+only after the document's ID and the Manager rank were read again, last (`releaseToManager`). A person who lost that rank
+meanwhile learns nothing else. The write batch alone decides a success, which may end its author's own Manager
+access. An identity that ended or was refused meanwhile gets that refusal at once, without another read of the
+document, whatever became of it. An outage stays `unavailable`.
 
 ## Document settings and favourites
 

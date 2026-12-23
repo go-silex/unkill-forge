@@ -18,6 +18,14 @@ export class HiddenArtefactError extends ArtefactError {
   }
 }
 
+// The identity behind the operation ended or was refused while it ran, whatever its rights on a document.
+// Nothing more is read or said for it.
+export class IdentityRefusal extends ArtefactError {
+  constructor(message: string) {
+    super('forbidden', message)
+  }
+}
+
 export class CommentRateLimitError extends Error {
   readonly code = 'rate_limited'
 

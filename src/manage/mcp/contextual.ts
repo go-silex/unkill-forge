@@ -7,13 +7,15 @@ import { maxGroupGrants } from '../../core/artefact-grants'
 import { arrivalId } from '../../core/artefact-head'
 import { publicAudience } from '../../core/artefact-view'
 import { prepareInContext, publishInContext } from '../../core/contextual-publication'
-import { type DelegatedAudience, setDelegatedAudience } from '../../core/delegated-audience'
+import { setDelegatedAudience } from '../../core/delegated-audience'
 import { StaleAudience } from '../../core/delegated-audience-plan'
+import type { DelegatedAudience } from '../../core/delegated-audience-view'
+import { discoverRecipients } from '../../core/group-query'
 import { type ContextualOperation, runContextualOperation } from '../../core/operation'
 import { MAX_ARTEFACT_FILES } from '../../settings'
 import type { McpCaller } from '.'
 import { checkBatch, checkContent, revisionContent, uploadBatch } from './revisions'
-import { groupReferences, path, slug, tags } from './schemas'
+import { cursor, groupReferences, path, slug, tags } from './schemas'
 import { documentOperation } from './settings'
 import { tool } from './tool'
 
@@ -90,6 +92,29 @@ export function publicationTools(runtime: Runtime, caller: McpCaller, ctx: Execu
       checkBatch(maxBlobWritesPerCall),
     ),
   ]
+}
+
+// The groups an agent can offer the person as recipients of one document.
+export function contextualGroupsTool(runtime: Runtime, caller: McpCaller) {
+  const run = documentOperation(runtime, caller)
+  return tool(
+    'list_groups',
+    'Search, by text, the groups the application lets this person see in the context of one artefact they manage. It gives no right over the groups and changes nothing. addable says whether set_audience could add the group now; otherwise reason is power_missing (they cannot open that context to external groups), target_not_eligible or ceiling_route. Use the reference in set_audience, which decides again. Use nextCursor with the same slug and query for more.',
+    z.strictObject({ slug, query: z.string().max(100).optional(), cursor }),
+    (input) =>
+      run('list_groups', input.slug, async (operation, id) => {
+        const { groups, nextCursor } = await discoverRecipients(
+          runtime.env.DB,
+          operation,
+          input.slug,
+          id,
+          input.query,
+          input.cursor,
+        )
+        return { groups, nextCursor }
+      }),
+    true,
+  )
 }
 
 // The whole audience as one write. No read names the groups under contract version 2, so a change of

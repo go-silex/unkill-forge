@@ -1,8 +1,8 @@
 import type { ContextFacts } from './actor-confirmation'
-import type { ContextualProjection } from './actor-projection'
+import { type ContextualProjection, contextFacts } from './actor-projection'
 import { rankSql } from './artefact-access'
 import { ContextRefusal } from './creation-context'
-import type { Descriptor } from './delegated-audience-plan'
+import { type Descriptor, mayReceive } from './delegated-audience-plan'
 import type { Opening } from './external-sharing'
 
 // The powers that open a route under contract version 2 (docs/proposals/contextual-authority-v2 §6.3), read
@@ -23,9 +23,22 @@ export function requirePower(facts: ContextFacts | null, route: Route) {
 
 // Of the groups about to become recipients, each one shown as external needs the power. A hidden one tells
 // nothing here: it is only ever refused as not eligible.
+const needsIdentified = (group: Descriptor) => group.discoverable && group.affiliation === 'external'
 export function requireIdentifiedPower(facts: ContextFacts | null, added: Iterable<Descriptor>) {
-  for (const group of added)
-    if (group.discoverable && group.affiliation === 'external') requirePower(facts, 'identified')
+  for (const group of added) if (needsIdentified(group)) requirePower(facts, 'identified')
+}
+
+// Why the actor cannot add this group to a document of `context`, in the order a write refuses it, or null.
+type RecipientRefusal = 'ceiling_route' | 'power_missing' | 'target_not_eligible'
+export function recipientRefusal(
+  actor: ContextualProjection,
+  context: string | null,
+  group: Descriptor,
+): RecipientRefusal | null {
+  if (actor.delegated.service) return 'ceiling_route'
+  const facts = context === null ? null : contextFacts(actor, context)
+  if (needsIdentified(group) && !facts?.[powers.identified]) return 'power_missing'
+  return mayReceive(group) ? null : 'target_not_eligible'
 }
 
 // The conditions under which `opening` opens each kind of route on the live document `a`; `group` is any
