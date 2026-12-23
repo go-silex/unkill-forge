@@ -48,7 +48,7 @@ const en = {
   revoked: 'Connection revoked.',
   howTitle: 'Refresh, reconnect, replace',
   refresh:
-    'Refresh: a client renews its access by itself. It stays the same connection, for seven days at most; then the client asks you to authorize it again.',
+    'Refresh: a client renews its access by itself. It stays the same connection. After 90 days without use, the client asks you to authorize it again.',
   reconsent:
     'Reconnect: authorizing a client again adds a connection and does not end the earlier one. The time you authorized each one tells them apart: revoke the one you no longer use.',
   signedOut:
@@ -115,7 +115,7 @@ const fr: typeof en = {
   revoked: 'Connexion révoquée.',
   howTitle: 'Renouveler, reconnecter, remplacer',
   refresh:
-    'Renouvellement : un client renouvelle lui-même son accès. La connexion reste la même, pendant sept jours au plus ; le client vous demande ensuite de l’autoriser à nouveau.',
+    'Renouvellement : un client renouvelle lui-même son accès. La connexion reste la même. Après 90 jours sans utilisation, le client vous demande de l’autoriser à nouveau.',
   reconsent:
     'Reconnexion : autoriser à nouveau un client ajoute une connexion et ne met pas fin à la précédente. L’heure de chaque autorisation permet de les distinguer : révoquez celle que vous n’utilisez plus.',
   signedOut:

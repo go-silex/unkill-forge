@@ -667,7 +667,7 @@ admission and claimed affiliation it receives.
   application, never as a right in Forge. Forge stores none of it.
 - **Own connections** (`/connections`): one line per OAuth consent. Listing and revoking make no lookup,
   like tokens. A revocation is recorded in D1 first, which alone ends the connection; if that fails,
-  nothing is reported as revoked. Refresh keeps the connection, for seven days at most. A new consent
+  nothing is reported as revoked. Refresh keeps the connection until 90 days without use. A new consent
   adds a connection and never replaces one. Each line is a recorded authorization with its latest end
   date, not a working state: one that a back-channel logout ended is refused at once but can stay listed
   until that date, because the listing cannot read the session sealed in the grant. A new authorization

@@ -11,7 +11,7 @@ const { DB: db, BLOBS: bucket } = env as typeof env & Pick<Env, 'DB' | 'BLOBS'>
 const now = Date.now() - 1000
 const day = 86_400_000
 const sessionCutoff = now - day
-const revokedCutoff = now - 8 * day
+const revokedCutoff = now - 91 * day
 const deletedCutoff = now - 30 * day
 const controller = createScheduledController({ scheduledTime: now, cron: '0 3 * * *' })
 
