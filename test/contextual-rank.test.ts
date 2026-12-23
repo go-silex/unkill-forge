@@ -144,7 +144,7 @@ describe('the adopted rank examples', () => {
     const attempt = runContextualOperation(target, 'artefact.publish', null, callerFor(actor), (by) =>
       publishInContext(target, by, publication),
     )
-    expect(await code(attempt)).toBe('forbidden')
+    await expect(attempt).rejects.toMatchObject({ code: 'forbidden', message: 'editor access is required' })
     expect(sent.map(({ body }) => body)).toEqual([own(request, sent[0])])
     expect((await documents()).results).toEqual(before)
     expect((await audits()).map(({ detail }) => detail)).toEqual([

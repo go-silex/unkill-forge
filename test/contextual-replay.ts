@@ -151,13 +151,13 @@ export async function replaying({ wire, engine }: Example) {
     )
     return { body: { ...body, groups } }
   }
-  // The recorded exchange, about this operation and the actor Forge bound: the person in a browser, or the
-  // agent of their token or connection, which acts with the same facts (§5.1).
-  const own = (value: unknown, { body }: Sent) =>
+  // The recorded exchange, about one operation of one actor. Both are known before Forge asks anything but
+  // the operation ID, which its first query chooses and every later one must repeat.
+  const recordedFor = (acting: unknown, operationId: string) => (value: unknown) =>
     JSON.parse(
       JSON.stringify(value)
-        .replaceAll(wire[0].request.operation_id, body.operation_id)
-        .replaceAll(JSON.stringify(wire[0].request.actor), JSON.stringify(body.actor)),
+        .replaceAll(wire[0].request.operation_id, operationId)
+        .replaceAll(JSON.stringify(wire[0].request.actor), JSON.stringify(acting)),
     )
   let reply: (sent: Sent) => object | Promise<object> = prepare
   const { target, sent } = contextual((call) => reply(call))
@@ -211,7 +211,12 @@ export async function replaying({ wire, engine }: Example) {
       audience: { visibility, internalAccess, ...(first.length > 0 && { groups: first }) },
     })
     for (let revision = 1; revision <= (input.revision ?? 0); revision++)
-      await prepared(bearer, 'publish', { slug, files: page, mode: 'replace', expectedRevision: revision })
+      await prepared(bearer, 'publish', {
+        slug,
+        files: [{ path: 'index.html', content: `<p>Revision ${revision + 1}</p>` }],
+        mode: 'replace',
+        expectedRevision: revision,
+      })
     ids.set(slug, `${await db.prepare('SELECT id FROM artefacts WHERE slug = ?').bind(slug).first('id')}`)
     if (document.share_links.length)
       shareUrl = String((await prepared(bearer, 'create_share_link', { slug })).url)
@@ -363,15 +368,23 @@ export async function replaying({ wire, engine }: Example) {
     ],
   }
 
+  // The credential of a client, and the actor the contract binds to it: the person of a browser, the
+  // service of its own token, or the agent of a token or connection, for the person who granted it.
   async function credential(channel: Channel) {
     if (channel === 'service') {
       const issue = await (await identitySource())('k1')
-      return issue(actor.subject)
+      return { bearer: await issue(actor.subject), acting: { kind: 'service', subject: actor.subject } }
     }
-    // An agent acts for the person of its connection.
     const { represents } = wire[0].request.actor as { represents?: { subject: string } }
-    const { browser, bearer } = await person(represents?.subject ?? actor.subject)
-    return channel === 'connection' ? (await consent(browser, undefined, send)).access_token : bearer
+    const subject = represents?.subject ?? actor.subject
+    const { browser, bearer: token } = await person(subject)
+    const human = { kind: 'human', subject }
+    if (channel === 'browser') return { bearer: token, acting: human }
+    const bearer = channel === 'connection' ? (await consent(browser, undefined, send)).access_token : token
+    // An agent keeps the opaque reference that an earlier call of the same credential gave it.
+    await prepared(bearer, 'list_artefacts', {})
+    const reference = sent.at(-1)?.body.actor.subject
+    return { bearer, acting: { kind: 'agent', subject: reference, represents: human } }
   }
 
   // The confirmation of the audience as this client was shown it, before the last grant if it is stale.
@@ -401,7 +414,7 @@ export async function replaying({ wire, engine }: Example) {
 
   // Performs the operation once and says what the client, the application and the audit saw of it.
   return async (channel: Channel) => {
-    const bearer = await credential(channel)
+    const { bearer, acting } = await credential(channel)
     if (input.groups && channel !== 'service') await present(channel, bearer)
     const form = channel === 'browser' ? await forms[operation.name]() : undefined
     const held = await documents()
@@ -416,7 +429,10 @@ export async function replaying({ wire, engine }: Example) {
       if (slow) vi.advanceTimersByTime(response.arrives_after_ms ?? 2000)
       if (response.transport === 'tls_failure') throw new Error('TLS failure')
       if (response.transport) return new Promise<never>(() => {})
-      return { status: response.status, body: own(response.body, call) }
+      return {
+        status: response.status,
+        body: recordedFor(acting, sent[from].body.operation_id)(response.body),
+      }
     }
     let answer: Answer
     try {
@@ -458,9 +474,11 @@ export async function replaying({ wire, engine }: Example) {
       held,
       untouched,
       asked: exchanges.map(({ path, body }) => ({ path, body })),
-      conforming: wire
-        .slice(0, exchanges.length)
-        .map(({ path, request }, at) => ({ path, body: own(request, exchanges[at]) })),
+      conforming: wire.slice(0, exchanges.length).map(({ path, request }) => ({
+        path,
+        body: recordedFor(acting, exchanges[0].body.operation_id)(request),
+      })),
+      acting,
       audit: recorded,
       // A refusal told by a redirection: the page it leads to, prepared like the rest.
       async told() {

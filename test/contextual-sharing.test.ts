@@ -208,9 +208,10 @@ describe('the adopted examples of an opening, through the real writes', () => {
     const { revision = 0 } = input
     if (revision) {
       const author = await contextualActor(actor, wire[0].response.body?.facts)
-      const files = [{ path: 'index.html', content: '<p>Later</p>' }]
-      for (let head = 1; head <= revision; head++)
+      for (let head = 1; head <= revision; head++) {
+        const files = [{ path: 'index.html', content: `<p>Revision ${head + 1}</p>` }]
         await publish(runtime, author, { slug, files, mode: 'merge', expectedRevision: head })
+      }
     }
     let presentation: string | undefined
     if (input.groups) {
@@ -267,12 +268,23 @@ describe('the adopted examples of an opening, through the real writes', () => {
     expect(await lastAudit()).toEqual({ outcome: expected.outcome, context, directory })
     if (expected.after === 'unchanged') {
       // A restored revision moves the head and leaves the audience.
-      if (operation === 'artefact.restore_revision')
+      if (operation === 'artefact.restore_revision') {
+        const now = await state()
+        const contents = (number: number) =>
+          now[2].flatMap((file) => {
+            const { revision: at, path, sha256 } = file as Record<string, unknown>
+            return at === number ? [{ path, sha256 }] : []
+          })
+        expect(contents(revision + 2)).toEqual(contents(revision))
+        expect(contents(revision + 2)).not.toEqual(contents(revision + 1))
+        // The grants, share links and short links are the very same rows.
+        expect(now.slice(3, 6)).toEqual(untouched.slice(3, 6))
         expect(await head(slug)).toMatchObject({
           visibility: before.visibility,
+          internal_access: before.internal_access,
           current_revision: revision + 2,
         })
-      else expect(await state()).toEqual(untouched)
+      } else expect(await state()).toEqual(untouched)
       return
     }
     expect(await head(slug)).toMatchObject({

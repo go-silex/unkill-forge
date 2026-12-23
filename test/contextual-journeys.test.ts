@@ -228,11 +228,24 @@ describe('sharing', { timeout: 20_000 }, () => {
     await ada.token('publish', { slug: 'granted', files })
     await ada.token('publish', { slug: 'internal', files, audience: { internalAccess: 'reader' } })
     await share(ada, 'granted', 'grp-team')
+    expect(await lastAudit()).toEqual(['allowed', a, 'groups.describe'])
+    const stored = await documents()
+    expect((await shown('granted'))?.grants).toEqual([
+      { group: 'grp-team', affiliation: 'internal', access: 'reader' },
+    ])
     for (const slug of ['granted', 'internal']) expect((await access(eli, slug))[0]).toBe(200)
 
     people['user-eli'].contexts = [attached(b, creates)]
-    expect(await access(eli, 'granted')).toEqual(every('reader'))
-    expect(await access(eli, 'internal')).toEqual(none)
+    // Decided and recorded in the unit of the document, not in the reader's new one, on all three clients.
+    const read = async (slug: string, seen: unknown[], outcome: string) => {
+      const from = (await audits()).length
+      expect(await access(eli, slug)).toEqual(seen)
+      const decisions = (await audits()).slice(from).map(({ detail }) => [detail.outcome, detail.context])
+      expect(decisions).toEqual(Array(3).fill([outcome, a]))
+    }
+    await read('granted', every('reader'), 'allowed')
+    await read('internal', none, 'denied')
+    expect(await documents()).toEqual(stored)
     people['user-eli'].groups = []
     expect(await access(eli, 'granted')).toEqual(none)
   })

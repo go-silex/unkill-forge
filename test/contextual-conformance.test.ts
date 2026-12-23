@@ -4,7 +4,7 @@ import type { Env } from '../src/config'
 import { db } from './actor-projection-helpers'
 import { consent, state } from './conformance-fixture'
 import { contextualDocument } from './contextual-documents'
-import { scenarios } from './contextual-operation-harness'
+import { instance, scenarios } from './contextual-operation-harness'
 import {
   type Answer,
   asStored,
@@ -35,6 +35,15 @@ const unoffered = ['CTX-A22']
 const standalone = ['CTX-A20']
 
 const noAccess = 'This identity has no access'
+// What an allowed operation may write: the audience and owner of a document, unless it does more.
+const audience = ['artefacts', 'artefact_grants', 'share_links', 'short_links', 'audit_log']
+const revision = ['artefacts', 'revisions', 'files', 'audit_log']
+const effects: Record<string, string[]> = {
+  'artefact.create': [...revision, 'artefact_grants', 'objects'],
+  'artefact.restore_revision': revision,
+  'comment.create': ['comments', 'audit_log'],
+}
+
 // What a refusal says to each client. A page says "not found" wherever a right to read is missing.
 const refusals: Record<string, { status?: number; page?: RegExp; error?: string; message?: string }> = {
   not_found: { status: 404, error: 'not_found' },
@@ -100,8 +109,50 @@ const ownership: Record<string, RegExp> = {
   owner_changed: /conflicts with the current state/,
 }
 
+// The exact documents or groups that a page or tool lists, the groups it lets the person add and its cursor.
+function shown(operation: string, answer: Answer) {
+  if (operation !== 'catalogue.page' && operation !== 'audience.search_groups') return
+  if (answer.channel !== 'browser') {
+    const { artefacts, groups, nextCursor } = answer.value as {
+      artefacts?: { slug: string; access: string }[]
+      groups?: { reference: string; addable: boolean }[]
+      nextCursor?: string
+    }
+    if (artefacts)
+      return {
+        rows: artefacts.map(({ slug }) => slug).sort(),
+        ranks: artefacts.map(({ slug, access }) => [slug, access]),
+      }
+    const choices = groups?.filter(({ addable }) => addable).map(({ reference }) => reference)
+    return { rows: groups?.map(({ reference }) => reference).sort(), choices, cursor: nextCursor }
+  }
+  const { page } = answer
+  const found = (pattern: RegExp) => Array.from(page.matchAll(pattern), ([, value]) => value)
+  if (operation === 'catalogue.page')
+    return { rows: [...new Set(found(/href="\/artefacts\/(art-[\w-]+)/g))].sort() }
+  const body = page.split('<tbody>')[1]?.split('</tbody>')[0] ?? ''
+  return {
+    rows: body
+      .split('<tr>')
+      .slice(1)
+      .map((row) => /grp-[\w-]+/.exec(plain(row))?.[0])
+      .sort(),
+    choices: found(/name="add" value="&quot;([^&]+)&quot;"/g),
+    cursor: found(/[?&;]cursor=([\w-]+)/g)[0],
+  }
+}
+
 function expectAllowed({ id, expected, engine }: Example, answer: Answer) {
   const { name, input } = engine.operation
+  const listed = shown(name, answer)
+  if (name === 'catalogue.page')
+    expect(listed?.rows).toEqual(expected.rows?.map(({ artefact }) => artefact).sort())
+  if (name === 'audience.search_groups')
+    expect(listed).toEqual({
+      rows: [...(expected.choices ?? []), ...(expected.unavailable_choices ?? [])].sort(),
+      choices: expected.choices,
+      cursor: expected.next_cursor,
+    })
   if (answer.channel === 'browser') {
     expect(answer.status).toBe(/set_audience|restore|transfer$|create_share/.test(name) ? 303 : 200)
     for (const { artefact, owner_state } of expected.rows ?? [])
@@ -112,10 +163,6 @@ function expectAllowed({ id, expected, engine }: Example, answer: Answer) {
       const line = lines.find((row) => row.includes(artefact))
       expect(line).toContain(owner_state === 'needs_recovery' ? 'Needs a new owner' : 'Can own it')
     }
-    for (const choice of expected.choices ?? []) expect(answer.page).toContain(`&quot;${choice}&quot;`)
-    for (const closed of expected.unavailable_choices ?? [])
-      expect(answer.page).not.toContain(`&quot;${closed}&quot;`)
-    if (expected.next_cursor) expect(answer.page).toContain(`cursor=${expected.next_cursor}`)
     return
   }
   expect(answer.isError).toBe(false)
@@ -130,16 +177,6 @@ function expectAllowed({ id, expected, engine }: Example, answer: Answer) {
     expect(new Map(rows as [string, string][])).toEqual(
       new Map(expected.rows.map(({ artefact, rank }) => [artefact, `${rank}`])),
     )
-  }
-  if (name === 'audience.search_groups') {
-    const groups = value.groups as { reference: string; addable: boolean }[]
-    const named = (addable: boolean) =>
-      groups.filter((group) => group.addable === addable).map(({ reference }) => reference)
-    expect([named(true), named(false), value.nextCursor]).toEqual([
-      expected.choices,
-      expected.unavailable_choices,
-      expected.next_cursor,
-    ])
   }
   if (name === 'artefact.restore_revision') expect(value.revision).toBe((input.revision ?? 0) + 2)
 }
@@ -173,10 +210,12 @@ describe('every adopted example', () => {
     const { name, input } = engine.operation
     const operate = await replaying(example)
     const seeded = engine.before.artefacts.map(asStored).sort(bySlug)
-    const { answer, asked, conforming, audit, held, untouched, told } = await operate(channel)
+    const { answer, asked, conforming, audit, acting, held, untouched, told } = await operate(channel)
     expect(held).toEqual(seeded)
     const after = await documents()
-    const same = isDeepStrictEqual(await state(), untouched)
+    const now = await state()
+    const changed = Object.keys(now).filter((table) => !isDeepStrictEqual(now[table], untouched[table]))
+    const same = changed.length === 0
     const page = await told()
     Object.assign(task.meta, {
       id,
@@ -192,7 +231,9 @@ describe('every adopted example', () => {
           directory,
         })),
         exchanges: asked.map(({ path }) => path),
+        shown: shown(name, answer),
         state: same ? 'unchanged' : after,
+        changed,
       },
     })
 
@@ -208,11 +249,45 @@ describe('every adopted example', () => {
     const { outcome, context, directory } = expected.audit[0]
     expect(audit).toHaveLength(1)
     expect(audit[0]).toMatchObject({ outcome, context, directory, contract_version: '2' })
+    const { kind, subject, represents } = acting as {
+      kind: string
+      subject: string
+      represents?: { subject: string }
+    }
+    expect(audit[0]).toMatchObject({
+      operation_id: asked[0].body.operation_id,
+      kind,
+      subject: { instance, subject, ...(represents && { represents: represents.subject }) },
+      confirmation:
+        expected.reason === 'identity_mismatch'
+          ? 'refused'
+          : outcome === 'unavailable' && directory === null
+            ? 'unavailable'
+            : 'confirmed',
+    })
     if (expected.outcome === 'allowed') {
-      const changed = expected.after === 'unchanged' ? undefined : asStored(expected.after)
-      if (changed && name.startsWith('artefact.create') && input.slug) changed.id = input.slug
-      const kept = seeded.filter((document) => document.id !== changed?.id)
-      expect(after).toEqual(changed ? [...kept, changed].sort(bySlug) : seeded)
+      const written = expected.after === 'unchanged' ? undefined : asStored(expected.after)
+      if (written && name.startsWith('artefact.create') && input.slug) written.id = input.slug
+      const kept = seeded.filter((document) => document.id !== written?.id)
+      expect(after).toEqual(written ? [...kept, written].sort(bySlug) : seeded)
+      // A new author also gets the row that names them.
+      const tables = changed.filter((table) => table !== 'members')
+      if (expected.after === 'unchanged' && !(name in effects)) expect(changed).toEqual([])
+      else expect(effects[name] ?? audience).toEqual(expect.arrayContaining(tables))
+      if (name in effects || expected.after !== 'unchanged') expect(tables).toContain('audit_log')
+      if (name === 'artefact.restore_revision') {
+        const contents = (at: number) =>
+          now.files
+            .map((file) => file as { revision: number; path: string; sha256: string })
+            .flatMap(({ revision, path, sha256 }) => (revision === at ? [[path, sha256]] : []))
+        const restored = input.revision ?? 0
+        expect(contents(restored + 2)).toEqual(contents(restored))
+        expect(contents(restored + 2)).not.toEqual(contents(restored + 1))
+      }
+      if (name === 'comment.create')
+        expect(now.comments).toEqual([
+          expect.objectContaining({ body: 'Synthetic comment', scope: input.scope }),
+        ])
       expectAllowed(example, answer)
     } else {
       expect(same).toBe(true)
@@ -247,8 +322,10 @@ describe('every adopted example', () => {
       .prepare('UPDATE artefacts SET owner_id = (SELECT member_id FROM identities WHERE subject = ?)')
       .bind(owner.subject)
       .run()
+    const before = await state()
     const { value } = await call('get_artefact', {})
     const page = await browser.request(`/artefacts/${artefact}`, { headers: navigation })
+    const same = isDeepStrictEqual(await state(), before)
     Object.assign(test.task.meta, {
       id: 'CTX-A20',
       channel: 'browser and connection',
@@ -258,9 +335,10 @@ describe('every adopted example', () => {
         answer: { status: page.status, access: value.access },
         audit: await audits(),
         exchanges: asked,
-        state: 'unchanged',
+        state: same ? 'unchanged' : 'changed',
       },
     })
+    expect(same).toBe(true)
     expect([page.status, value.access]).toEqual([200, 'manager'])
     expect(value.context).toBeUndefined()
     expect(asked).toBe(0)

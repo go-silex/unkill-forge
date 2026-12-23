@@ -16,30 +16,43 @@ The evidence for version 1 is in [Delegated conformance evidence](delegated-conf
 | Joint decisions | [Adoption](https://github.com/go-silex/unkill-forge/issues/340#issuecomment-7944288732), [amendment 1](https://github.com/go-silex/unkill-forge/issues/340#issuecomment-7969605021), [amendment 2](https://github.com/go-silex/unkill-forge/issues/340#issuecomment-7983185101) |
 | Configuration   | `AUTHORITY` in mode `contextual`, version `2`, one OIDC provider, a synthetic `AUTHORITY_CHANNEL`; no local administrator, manual group or external sharing setting                                                                                                             |
 
-A change to any of these, or to the tests, needs a new run. To repeat it on an exact commit:
+A change to any of these, or to the tests, needs a new run. The engine commit above holds none of these tests,
+so check out the commit of this page that you want to verify, then:
 
 ```sh
-commit=<full SHA>
 dir=$(mktemp -d)
-git archive "$commit" | tar -x -C "$dir"
+git rev-parse HEAD
+git archive HEAD | tar -x -C "$dir"
 cd "$dir"
 bun install --frozen-lockfile
 bunx vitest run test/contextual- test/delegated- test/authority-settings.test.ts \
   --reporter=default --reporter=json --outputFile.json=conformance.json
-bun run test:visual
 jq -c '.testResults[].assertionResults[] | select(.meta.id) | [.status, .meta]' conformance.json
 ```
 
 The last command prints, for each example and client, what the contract expects and what was observed:
-answer, audit entry, exchanges with the application and stored documents.
+answer, audit entry, exchanges with the application, tables written and stored documents. The Vitest command
+runs those examples and every other suite this page names, except the Chromium journey, which needs Docker:
+
+```sh
+bun run test:visual
+```
 
 ## How the examples are played
 
 [`contextual-conformance`][x] plays each example as its actor's real client. Sign-in, consent, tokens, the
 starting documents and the operation enter through the Worker, which admits its configuration from the
 environment as in a deployment. The application then gives the recorded answers and nothing else. Each run
-checks the exact requests Forge sends, the answer, one audit entry, and the stored documents: the expected
-ones, or no change at all after a refusal.
+checks:
+
+- the exact requests Forge sends, for the actor that the credential binds and under one operation ID;
+- the answer, with the exact rows, choices and cursor of a list;
+- one audit entry, with the same actor and operation ID;
+- the stored documents and the tables written: none after a refusal or a read.
+
+In Manage, a client that keeps cookies sends the requests and forms of the page: it runs no script and draws
+nothing. Chromium runs [one journey][v] on the same Worker, where a person, their consented connection and
+their API token act on one document.
 
 Two kinds of proof are kept apart:
 
@@ -48,13 +61,14 @@ Two kinds of proof are kept apart:
 
 | Examples | Named surface | Proof                                                                                                    |
 | -------- | ------------- | -------------------------------------------------------------------------------------------------------- |
-| 71       | Manage        | Surface: a browser session. 52 of them also run through MCP                                              |
+| 71       | Manage        | Surface: a signed-in session over HTTP. 52 of them also run through MCP                                  |
 | 7        | MCP           | Surface: a token, a consented connection or a service, as the example says                               |
 | 17       | Manage        | [No such form](#forms-that-manage-does-not-have). Surface by the person's agent; decision for the person |
 | 1        | Manage        | [None](#not-covered)                                                                                     |
 
 An API token is an agent that represents its holder. When a person's example runs through MCP, the request
-names that agent, and the rest of the exchange is the recorded one.
+names that agent, and the rest of the exchange is the recorded one. The catalogue in Manage shows no rank, so
+the ranks of CTX-A21 are checked through MCP only.
 
 ### Forms that Manage does not have
 
@@ -77,13 +91,13 @@ no right. The rest of the catalogue is covered by the other examples and by [`co
 
 ## Five opening examples
 
-| Example | Expected                                                              | Observed in Manage                       | Observed through MCP             |
-| ------- | --------------------------------------------------------------------- | ---------------------------------------- | -------------------------------- |
-| CTX-S11 | An internal group of another context is refused; nothing changes      | 400, refused without a reason; no change | `target_not_eligible`; no change |
-| CTX-S14 | Removing a group and the internal access needs no power               | Saved; both removed                      | Done; both removed               |
-| CTX-S15 | Saving the same audience keeps a group that is no longer eligible     | Saved; no change                         | Done; no change                  |
-| CTX-S24 | One search in the document's context tells which groups can be added  | The page offers exactly those groups     | The same groups and cursor       |
-| CTX-S29 | A visible but ineligible external group is refused without the reason | 400, the same page as CTX-S11; no change | `target_not_eligible`; no change |
+| Example | Expected                                                              | Observed in Manage                                                                               | Observed through MCP             |
+| ------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | -------------------------------- |
+| CTX-S11 | An internal group of another context is refused; nothing changes      | 400, refused without a reason; no change                                                         | `target_not_eligible`; no change |
+| CTX-S14 | Removing a group and the internal access needs no power               | Saved; both removed                                                                              | Done; both removed               |
+| CTX-S15 | Saving the same audience keeps a group that is no longer eligible     | Saved; no change                                                                                 | Done; no change                  |
+| CTX-S24 | One search in the document's context tells which groups can be added  | The page offers exactly those groups, shows the other as unavailable, and links to the next page | The same groups and cursor       |
+| CTX-S29 | A visible but ineligible external group is refused without the reason | 400, the same message as CTX-S11; no change                                                      | `target_not_eligible`; no change |
 
 Each has the expected audit entry: context `ctx-unit-a`, with `groups.search` for CTX-S24 and
 `groups.describe` for the others.
@@ -99,16 +113,18 @@ These are not among the 96 examples.
 
 ## Acceptance criteria
 
-| Criterion of go-silex/unkill-forge#341  | State                                                                                   | Evidence                                                                               |
-| --------------------------------------- | --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| 1. Pinned, isolated, closed start       | Observed: an empty start, and refusal of missing or incompatible settings               | [`contextual-startup`][s]                                                              |
-| 2. Three clients on one authority       | Observed, except the CTX-A22 filter and the forms above                                 | [`contextual-journeys`][j], [`contextual-conformance`][x], [browser and agent][v]      |
-| 3. Restricted author, external Reader   | Observed                                                                                | [`contextual-conformance`][x], [`contextual-surfaces`][su], [`contextual-sharing`][sh] |
-| 4. Losses, recovery and version 1 cases | Observed: the version 1 suites run again under version 2; standalone keeps its defaults | [`contextual-journeys`][j], [withdrawal][w], [identity][i], [`contextual-transfer`][t] |
-| 5. Expected against observed            | **Open:** coverage is partial, so no build is named for downstream acceptance           | This page and the JSON report                                                          |
+| Criterion of go-silex/unkill-forge#341  | State                                                                                   | Evidence                                                                                 |
+| --------------------------------------- | --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| 1. Pinned, isolated, closed start       | Observed: an empty start, and refusal of missing or incompatible settings               | [`contextual-startup`][s]                                                                |
+| 2. Three clients on one authority       | Observed, except the CTX-A22 filter and the forms above                                 | [`contextual-journeys`][j], [`contextual-conformance`][x], [Chromium and both agents][v] |
+| 3. Restricted author, external Reader   | Observed                                                                                | [`contextual-conformance`][x], [`contextual-surfaces`][su], [`contextual-sharing`][sh]   |
+| 4. Losses, recovery and version 1 cases | Observed: the version 1 suites run again under version 2; standalone keeps its defaults | [`contextual-journeys`][j], [withdrawal][w], [identity][i], [`contextual-transfer`][t]   |
+| 5. Expected against observed            | **Open:** coverage is partial, so no build is named for downstream acceptance           | This page and the JSON report                                                            |
 
 ## Limits
 
+- An external person holds no API token under version 2. In [`contextual-journeys`][j], their third client is a
+  second connection.
 - The application is a synthetic double behind a binding. Mutual TLS, network timing and a real identity
   provider are not exercised, and the double proves nothing about a real application.
 - The deadline examples use a controlled clock.

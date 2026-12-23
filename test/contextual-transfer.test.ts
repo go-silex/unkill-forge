@@ -447,7 +447,9 @@ describe('contextual ownership transfer', () => {
     const contact = 'Ten <ten@people.example>'
     app.directory.people.next.label = contact
     const owner = await app.session('owner')
-    expect((await app.get(owner, '/artefacts/doc/owner?query=ten')).html).toContain('ten@people.example')
+    expect((await app.get(owner, '/artefacts/doc/owner?query=people.example')).html).toContain(
+      'ten@people.example',
+    )
     // Another name in the final answer changes neither the person nor their eligibility.
     app.directory.people.next.label = 'Owner Nine'
     expect((await app.post(owner, 'doc', await app.form(id, 'next'))).status).toBe(303)
@@ -578,18 +580,11 @@ describe('contextual ownership transfer', () => {
     const id = await owned()
     const app = await installed()
     const admin = await app.session('admin')
-    const { fetch } = app.target.config.authorityChannel as { fetch: typeof globalThis.fetch }
-    let swapped = false
-    app.target.config.authorityChannel = {
-      async fetch(input: RequestInfo | URL, init?: RequestInit) {
-        if (!swapped) {
-          swapped = true
-          await db.prepare("UPDATE artefacts SET slug = 'moved' WHERE id = ?").bind(id).run()
-          await contextualDocument({ slug: 'doc', context: b, owner: 'owner' })
-        }
-        return fetch(input as string, init)
-      },
-    } as typeof app.target.config.authorityChannel
+    app.directory.confirming = async () => {
+      app.directory.confirming = undefined
+      await db.prepare("UPDATE artefacts SET slug = 'moved' WHERE id = ?").bind(id).run()
+      await contextualDocument({ slug: 'doc', context: b, owner: 'owner' })
+    }
     expect((await app.get(admin, '/artefacts/doc/owner')).status).toBe(409)
     expect(app.asked()).toEqual([])
     expect(await lastAudit()).toEqual(['manage.transfer_recipients', 'denied', a, null])

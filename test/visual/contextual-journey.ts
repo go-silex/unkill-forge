@@ -1,11 +1,14 @@
+import { vi } from 'vitest'
 import { deleteArtefact } from '../../src/core/artefacts'
-import { createOwnToken } from '../../src/core/own-tokens'
 import { db, seedFounder } from '../actor-projection-helpers'
+import { consent, createToken } from '../conformance-fixture'
 import { contextualDirectory } from '../contextual-directory'
 import { contextualActor, contextualDocument } from '../contextual-documents'
 import { contextual } from '../contextual-operation-harness'
-import { audits, mcp, signedIn, toolResult } from '../delegated-operation-harness'
-import { type Handle, manage, runtime as worker } from '../http'
+import { audits, mcp, toolResult } from '../delegated-operation-harness'
+import { type Browser, type Handle, manage, runtime as worker } from '../http'
+import { mockProvider } from '../oidc'
+import type { Agent } from './protocol'
 
 const context = (ref: string, kind: 'unit' | 'aggregate', opens = true) => ({
   ref,
@@ -52,14 +55,14 @@ const groups = [
   { ref: 'grp-archive', label: 'Archive reviewers', affiliation: 'external', eligible: false },
   { ref: 'grp-team', label: 'Field team', affiliation: 'internal', eligible: true },
 ].map((group) => ({ ...group, discoverable: true, active: true, kind: 'team' }))
-// An agent's credential carries the UUID of its member.
-const person = '00000000-0000-4000-8000-000000001001'
 export type ContextualSample = keyof typeof answers | 'contextual-admin'
 
 // An installation of contract version 2 over a synthetic application: every page, form and asset comes from
 // the ordinary Worker, which admits its configuration from the environment.
 export function contextualJourney() {
-  let cookie = ''
+  let browser: Browser | undefined
+  const signIn = () =>
+    mockProvider().signedIn(worker(target.env), 'user-1001', { userinfo: { name: 'Robin Vale' } })
   let contexts: (typeof answers)[keyof typeof answers] = []
   const { target } = contextual(({ path, body }) => {
     if (!contexts) return { status: 503, body: {} }
@@ -84,11 +87,10 @@ export function contextualJourney() {
   async function seed(sample: ContextualSample) {
     installed = sample === 'contextual-admin' ? administrator : target
     if (sample !== 'contextual-admin') contexts = answers[sample]
-    if (cookie) return
+    if (browser) return
     await seedFounder()
-    cookie = (await signedIn(person, 'user-1001')).cookie
+    browser = await signIn()
     await db.prepare('UPDATE sessions SET expires_at = 9e15').run()
-    await db.prepare('UPDATE members SET name = ? WHERE id = ?').bind('Robin Vale', person).run()
     const team = { reference: 'grp-team', affiliation: 'internal', access: 'reader' } as const
     const document = { context: A.ref, owner: 'user-1001', internalAccess: 'editor' } as const
     await contextualDocument({ slug: 'field-notes', ...document, grants: [team] })
@@ -109,16 +111,34 @@ export function contextualJourney() {
   const send: Handle = async (path, init) => {
     const url = new URL(path, manage)
     const headers = new Headers(init?.headers)
-    headers.set('cookie', cookie)
+    headers.set('cookie', browser?.cookieHeader() ?? '')
     const LOCALE = headers.get('accept-language')?.startsWith('fr') ? 'fr' : 'en'
     return worker({ ...installed.env, LOCALE })(url, { ...init, headers })
   }
-  // The same person's agent, on the same installation: its result, then what the audit holds of both.
-  let bearer: string | null = null
-  async function tool(name: string, args: object) {
-    bearer ??= await createOwnToken(db, { id: person, generation: 1 }, 'Assistant', Date.now(), true)
-    const { value } = await toolResult(await mcp(`${bearer}`, name, args, 'tools/call', installed))
-    const decisions = (await audits()).map(({ detail }) => [detail.operation, detail.outcome, detail.context])
+  // An agent of the same person: its result, then what the audit holds of everyone.
+  const bearers = new Map<Agent, string>()
+  async function tool(name: string, args: object, agent: Agent) {
+    if (!browser) throw new Error('Expected a signed-in person')
+    let bearer = bearers.get(agent)
+    if (!bearer) {
+      if (agent === 'token') bearer = await createToken(browser, target)
+      else {
+        // The storage of grants expires by the real clock, which the pages of these journeys do not follow. The
+        // person consents from another session, opened on that clock.
+        const shown = Date.now()
+        vi.useRealTimers()
+        bearer = (await consent(await signIn(), undefined, worker(target.env))).access_token
+        vi.setSystemTime(shown)
+      }
+      bearers.set(agent, bearer)
+    }
+    const { value } = await toolResult(await mcp(bearer, name, args, 'tools/call', installed))
+    const decisions = (await audits()).map(({ detail }) => [
+      detail.operation,
+      detail.outcome,
+      detail.context,
+      detail.kind,
+    ])
     return { value, decisions }
   }
   return { seed, send, tool }

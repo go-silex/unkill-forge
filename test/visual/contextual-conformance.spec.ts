@@ -2,9 +2,9 @@ import { expect } from '@playwright/test'
 import { manage, test } from './fixture'
 import { focused, noOverflow, pick } from './theme-checks'
 
-// One person in Chromium and their agent through MCP, on one installation of contract version 2: what one
-// changes the other reads, and one withdrawal reaches both. English on desktop, French on a narrow screen.
-test('a browser and an agent share one authority, one document and one audit', async ({
+// One signed-in person in Chromium, their consented connection and their API token, on one installation of
+// contract version 2: what one changes the others read, and one withdrawal reaches them all. English on desktop, French on a narrow screen.
+test('a browser, a connection and a token share one authority, one document and one audit', async ({
   page,
   forge,
 }, testInfo) => {
@@ -20,17 +20,25 @@ test('a browser and an agent share one authority, one document and one audit', a
   }
   type Told = {
     value: { access?: string; error?: string; reason?: string; audience?: Record<string, unknown> }
-    decisions: [operation: string, outcome: string, context: string | null][]
+    decisions: [operation: string, outcome: string, context: string | null, kind: string][]
   }
   const slug = 'river-atlas'
-  const tool = async (name: string, args = {}) => (await forge.tool(name, { slug, ...args })) as Told
+  const tool = async (name: string, args = {}, agent: 'token' | 'connection' = 'token') =>
+    (await forge.tool(name, { slug, ...args }, agent)) as Told
+  // Both agents read the document; what they learn of its access must agree.
+  const read = async () => {
+    const [byToken, byConnection] = [await tool('get_artefact'), await tool('get_artefact', {}, 'connection')]
+    const learned = ({ value }: Told) => [value.access, value.error, value.audience?.internalAccess]
+    expect(learned(byConnection)).toEqual(learned(byToken))
+    return byConnection
+  }
   const document = `${manage}/artefacts/${slug}`
   const unit = 'ctx-unit-a'
 
-  // The person closes the internal access with the keyboard; their agent reads the result.
+  // The person closes the internal access with the keyboard; their agents read the result.
   await forge.demo('contextual-sharing')
   forge.mode('contextual')
-  expect((await tool('get_artefact')).value).toMatchObject({
+  expect((await read()).value).toMatchObject({
     access: 'manager',
     audience: { internalAccess: 'editor' },
   })
@@ -48,13 +56,13 @@ test('a browser and an agent share one authority, one document and one audit', a
   await page.keyboard.press('Enter')
   await expect(page.locator('.forge-notice[role="status"]').first()).toBeVisible()
   await shot('saved')
-  const read = await tool('get_artefact')
-  expect(read.value.audience).toMatchObject({ internalAccess: 'none' })
-  expect(read.decisions).toContainEqual(['manage.artefact_action', 'allowed', unit])
+  const closed = await read()
+  expect(closed.value.audience).toMatchObject({ internalAccess: 'none' })
+  expect(closed.decisions).toContainEqual(['manage.artefact_action', 'allowed', unit, 'human'])
 
   // The agent opens it to the public; the person's next page shows it.
-  const opened = await tool('set_visibility', { visibility: 'public' })
-  expect(opened.decisions.at(-1)).toEqual(['mcp.set_visibility', 'allowed', unit])
+  const opened = await tool('set_visibility', { visibility: 'public' }, 'connection')
+  expect(opened.decisions.at(-1)).toEqual(['mcp.set_visibility', 'allowed', unit, 'agent'])
   await page.reload()
   await expect(page.locator('main')).toContainText('Public')
   await shot('public')
@@ -64,7 +72,7 @@ test('a browser and an agent share one authority, one document and one audit', a
   await forge.demo('contextual-reduced')
   const refused = await tool('set_visibility', { visibility: 'public' })
   expect(refused.value).toMatchObject({ error: 'forbidden', reason: 'power_missing' })
-  expect(refused.decisions.at(-1)).toEqual(['mcp.set_visibility', 'denied', unit])
+  expect(refused.decisions.at(-1)).toEqual(['mcp.set_visibility', 'denied', unit, 'agent'])
   await page.goto(document)
   await page.locator('.forge-detail__access summary').click()
   await expect(page.locator('.forge-detail__access option[value="public"]')).toBeDisabled()
@@ -72,15 +80,15 @@ test('a browser and an agent share one authority, one document and one audit', a
 
   // Detached from the unit, neither reaches it; an outage is told as an outage to both.
   await forge.demo('contextual-detached')
-  expect((await tool('get_artefact')).value.error).toBe('not_found')
+  expect((await read()).value.error).toBe('not_found')
   expect((await page.goto(document))?.status()).toBe(404)
   await shot('detached')
   await forge.demo('contextual-outage')
-  expect((await tool('get_artefact')).value.error).toBe('unavailable')
+  expect((await read()).value.error).toBe('unavailable')
   expect((await page.goto(document))?.status()).toBe(503)
   await shot('outage')
 
   await forge.demo('contextual-sharing')
-  expect((await tool('get_artefact')).value.access).toBe('manager')
+  expect((await read()).value.access).toBe('manager')
   expect((await page.goto(document))?.status()).toBe(200)
 })

@@ -11,6 +11,7 @@ import {
   restoreRevision,
 } from '../src/core/artefacts'
 import { createArtefact, type InitialAudience, prepareCreation } from '../src/core/contextual-creation'
+import { publishInContext } from '../src/core/contextual-publication'
 import { type ContextBinding, type ContextRefusal, checkOwnedContext } from '../src/core/creation-context'
 import type { BoundActor, DelegatedActor } from '../src/core/delegated-identity'
 import { type ContextualOperation, runContextualOperation } from '../src/core/operation'
@@ -282,7 +283,7 @@ describe('the adopted creation examples, through the real operation', () => {
 
   it('CTX-C14, on the existing document by ID and by slug', async () => {
     const entry = scenario('CTX-C14')
-    const { actor, input } = entry.engine.operation
+    const { input } = entry.engine.operation
     const [stored] = entry.engine.before.artefacts
     const id = await contextualDocument({
       slug: stored.id,
@@ -295,6 +296,9 @@ describe('the adopted creation examples, through the real operation', () => {
     await play(entry, ({ actor: by, bindContext }) =>
       checkOwnedContext(db, { actor: by, bindContext }, id, input.context),
     )
+    // The operation it names revises the stored document; naming its slug to a creation changes nothing either.
+    const revision = { slug: stored.id, files: [page], mode: 'merge' as const, context: input.context }
+    await play(entry, (by, target) => publishInContext(target, by, { ...revision, expectedRevision: 1 }))
     await play(entry, (by, target) => create(by, stored.id, { context: input.context }, target))
     expect(await state()).toEqual(before)
   })

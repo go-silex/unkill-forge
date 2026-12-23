@@ -12,7 +12,7 @@ import { delegatedJourney } from './delegated-journey'
 import { internal, publications } from './demo-content'
 import horizonsHtml from './horizons.html?raw'
 import horizonsImage from './horizons.jpg?inline'
-import { type Command, longTitle, type Mode } from './protocol'
+import { type Agent, type Command, longTitle, type Mode } from './protocol'
 import terrainImage from './terrain.jpg?inline'
 
 const referenceTheme = (css: string) => ({
@@ -324,9 +324,9 @@ export async function scenario() {
       }),
     ).toMatchObject({ revision: expectedRevision + 1, url: `${read}/a/${slug}/` })
   }
-  async function tool(name: string, args: object): Promise<unknown> {
+  async function tool(name: string, args: object, agent: Agent = 'token'): Promise<unknown> {
     if (mode === 'delegated') return delegated.lookups()
-    if (mode === 'contextual') return contextual.tool(name, args)
+    if (mode === 'contextual') return contextual.tool(name, args, agent)
     ownerToken ??= await apiAccess(owner)
     return forgeTools(send, ownerToken)(name, args)
   }

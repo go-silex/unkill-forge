@@ -16,6 +16,8 @@ type Pair = { kind: 'human'; subject: string; context: string }
 type Reply = { status?: number; body: Record<string, unknown> }
 export type Directory = {
   people: Record<string, Person>
+  // Runs while Forge waits for the facts of the actor.
+  confirming?: () => Promise<unknown>
   // The groups everyone may discover and any context may target, by reference.
   groups?: Record<string, 'internal' | 'external'>
   // Runs once a query about people has left Forge, before its answer.
@@ -43,6 +45,7 @@ export function contextualDirectory(directory: Directory) {
     const { actor } = body
     const viewer = directory.people[actor.kind === 'agent' ? actor.represents.subject : actor.subject]
     if (path.endsWith('/actor')) {
+      await directory.confirming?.()
       const { status = 'active', affiliation = 'internal', groups = [], admin = false } = viewer
       const administration = { global: admin, scopes: [] }
       const facts: Facts & { status: string } = {

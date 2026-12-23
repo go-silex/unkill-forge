@@ -4,7 +4,7 @@ import { createServer, type ServerResponse } from 'node:http'
 import { createServer as createHttpsServer } from 'node:https'
 import { json, text } from 'node:stream/consumers'
 import { test as base, expect } from '@playwright/test'
-import { type Command, httpsPort, type Mode, type Reply } from './protocol'
+import { type Agent, type Command, httpsPort, type Mode, type Reply } from './protocol'
 
 export const manage = 'https://manage.forge.example'
 export const read = 'https://read.forge.example'
@@ -36,7 +36,7 @@ type Forge = {
   ): Promise<void>
   firstUse(identity: 'publisher' | 'reader'): Promise<void>
   confirmFirstPublish(): Promise<void>
-  tool(name: string, args: object): Promise<unknown>
+  tool(name: string, args: object, agent?: Agent): Promise<unknown>
   /** Removes internal read access from a seeded artefact; the owner keeps it. */
   withdraw(slug: string): Promise<void>
   publish(slug: string, html: string, expectedRevision: number): Promise<void>
@@ -154,8 +154,8 @@ export const test = base.extend<{ forge: Forge }>({
         async confirmFirstPublish() {
           await worker.send({ op: 'confirm-first-publish' })
         },
-        async tool(name, args) {
-          const reply = await worker.send({ op: 'tool', name, args })
+        async tool(name, args, agent) {
+          const reply = await worker.send({ op: 'tool', name, args, agent })
           if (!reply) throw new Error(`No MCP result for ${name}`)
           return JSON.parse(reply.body)
         },

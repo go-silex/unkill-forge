@@ -18,6 +18,8 @@ export type Mode =
   | 'contextual'
   | 'sharing'
   | Theme
+// The agent that calls a tool: the person's API token, or a connection they consented to.
+export type Agent = 'token' | 'connection'
 export type Command =
   | {
       op: 'seed'
@@ -47,7 +49,7 @@ export type Command =
     }
   | { op: 'first-use'; identity: 'publisher' | 'reader' }
   | { op: 'confirm-first-publish' }
-  | { op: 'tool'; name: string; args: object }
+  | { op: 'tool'; name: string; args: object; agent?: Agent }
   | { op: 'withdraw'; slug: string }
   | { op: 'publish'; slug: string; html: string; expectedRevision: number }
   | { op: 'stop' }
