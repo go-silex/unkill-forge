@@ -39,6 +39,7 @@ import {
 } from './external-sharing'
 import { describeByReference } from './group-query'
 import { newShareLink, requireShareLinkRoom } from './new-share-link'
+import { AuthorityUnavailable } from './operation'
 import type { GroupQuery } from './provider-client'
 
 // The one owner of delegated audience decisions (ADR-0002 §3, #319). A Manager, checked with the
@@ -155,7 +156,21 @@ async function write(
     if (asks && current.context === null) throw new ContextRefusal('unbound_context')
   }
   const refs = [...new Set([...current.stored, ...(grants.groups ?? [])].map((grant) => grant.reference))]
-  const described = asks ? await describeByReference(describer, refs) : undisclosed(refs)
+  const described = asks
+    ? await describeByReference(describer, refs).catch((error: unknown) => {
+        // Without an answer, nothing tells a hidden grant from a visible one. A service that names a group is
+        // told of the ceiling in both cases, as above for a group that holds none. The cause stays the outage,
+        // which the operation's audit records.
+        if (
+          isContextual(actor) &&
+          actor.delegated.service &&
+          grants.groups?.length &&
+          error instanceof AuthorityUnavailable
+        )
+          throw Object.assign(new ContextRefusal('ceiling_route'), { cause: error })
+        throw error
+      })
+    : undisclosed(refs)
   // A hidden group that already holds a grant passed the ceiling above. The service gets the same refusal,
   // which must not tell it from one that holds none.
   if (

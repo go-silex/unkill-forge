@@ -1,11 +1,12 @@
-import { describe, expect, it } from 'vitest'
+import { exportJWK, generateKeyPair, SignJWT } from 'jose'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Runtime } from '../src/config'
 import { db } from './actor-projection-helpers'
 import { attached, contextualActor, contextualDocument } from './contextual-documents'
 import { contextual, type Facts, type Sent } from './contextual-operation-harness'
 import { owned, withdrawnAtEachRead } from './contextual-release-harness'
-import { mcp, setupDelegatedOperations, token, toolResult } from './delegated-operation-harness'
-import { setupStorage, runtime as standalone } from './http'
+import { audits, mcp, setupDelegatedOperations, token, toolResult } from './delegated-operation-harness'
+import { manage, provider, setupStorage, runtime as standalone } from './http'
 import { authorize, tokens } from './oauth-flow'
 import { mockProvider, setupOidc } from './oidc'
 
@@ -33,7 +34,7 @@ const directory: Record<string, Group> = {
   'grp-hidden': { hidden: true },
 }
 const shown = (ref: string) => {
-  const { affiliation = 'external', hidden, eligible = true } = directory[ref]
+  const { affiliation = 'external', hidden, eligible = true } = directory[ref] ?? { hidden: true }
   if (hidden) return { ref, discoverable: false, active: true }
   return {
     ref,
@@ -47,13 +48,20 @@ const shown = (ref: string) => {
 }
 
 function installed() {
-  const app: { facts: Partial<Facts>; fails?: 'down' | 'mismatch'; during?: () => Promise<unknown> } = {
+  const app: {
+    asked: number
+    facts: Partial<Facts>
+    fails?: 'down' | 'mismatch'
+    during?: () => Promise<unknown>
+  } = {
+    asked: 0,
     facts: {},
   }
   const administration = { global: false, scopes: [] }
   const empty = { status: 'active', affiliation: 'internal', administration, groups: [], contexts: [] }
   const { target } = contextual(async ({ path, body }: Sent) => {
     if (!path.endsWith('/groups')) return { body: { ...body, facts: { ...empty, ...app.facts } } }
+    app.asked += 1
     await app.during?.()
     const { search, describe: refs, ...echo } = body as Record<string, unknown>
     if (app.fails === 'down') return { status: 503, body: {} }
@@ -216,5 +224,86 @@ describe.each(exchanging)('%s %j', (name, args) => {
       message: 'This identity has no access',
     })
     expect(await granted()).toEqual(['grp-partners'])
+  })
+})
+
+describe('an application service that manages the document', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  // The access of a service, issued by the identity provider that Forge trusts.
+  async function serviceAccess() {
+    const { publicKey, privateKey } = await generateKeyPair('ES256')
+    const jwk = { ...(await exportJWK(publicKey)), kid: 'k1', alg: 'ES256' }
+    const { issuer } = provider
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+      if (String(input) === `${issuer}/jwks`) return Response.json({ keys: [jwk] })
+      return Response.json({
+        issuer,
+        jwks_uri: `${issuer}/jwks`,
+        authorization_endpoint: `${issuer}/authorize`,
+      })
+    })
+    const now = Math.floor(Date.now() / 1000)
+    return new SignJWT({})
+      .setProtectedHeader({ alg: 'ES256', typ: 'at+jwt', kid: 'k1' })
+      .setIssuer(issuer)
+      .setAudience(`${manage}/mcp`)
+      .setSubject('service-42')
+      .setIssuedAt(now)
+      .setExpirationTime(now + 300)
+      .sign(privateKey)
+  }
+  const hidden = { ...partners, reference: 'grp-hidden' }
+
+  // What is recorded of the operations since the last look, which the service never sees.
+  const recorded = async () => {
+    const outcomes = (await audits()).map(({ detail }) => detail.outcome)
+    await db.prepare("DELETE FROM audit_log WHERE action = 'authority.lookup'").run()
+    return outcomes
+  }
+
+  it.each(['answers', 'down'] as const)(
+    'learns nothing of a hidden grant, the directory: %s',
+    async (state) => {
+      const bearer = await serviceAccess()
+      const { app, target } = installed()
+      app.facts = { contexts: [attached(a, { receive_internal: true })] }
+      if (state === 'down') app.fails = state
+      const answers = new Set<string>()
+      for (const grants of [[hidden], []]) {
+        await db.batch([db.prepare('DELETE FROM artefact_grants'), db.prepare('DELETE FROM artefacts')])
+        await contextualDocument({ ...seed, owner: 'user-9', internalAccess: 'manager', grants })
+        const before = await stored()
+        for (const reference of ['grp-hidden', 'grp-unknown', 'grp-others', 'grp-team']) {
+          app.asked = 0
+          answers.add(JSON.stringify(await call(bearer, target, 'set_audience', add(reference))))
+          // A new group is refused before the directory is asked (CTX-S32). Only a stored one needs its answer,
+          // whose absence stays recorded as an outage.
+          const held = grants.length > 0 && reference === 'grp-hidden'
+          expect(app.asked).toBe(held ? 1 : 0)
+          expect(await recorded()).toEqual([held && state === 'down' ? 'unavailable' : 'denied'])
+        }
+        expect(await stored()).toEqual(before)
+      }
+      expect(answers.size).toBe(1)
+      expect(JSON.parse([...answers][0])).toMatchObject({ error: 'forbidden', reason: 'ceiling_route' })
+    },
+  )
+
+  it('is told of an outage when it names no group, as a person always is', async () => {
+    const bearer = await serviceAccess()
+    const { app, target } = installed()
+    await contextualDocument({ ...seed, owner: 'user-9', internalAccess: 'manager', grants: [partners] })
+    app.fails = 'down'
+    const temporary = { error: 'unavailable', retryable: true }
+    app.facts = { contexts: [attached(a, { receive_internal: true })] }
+    expect(await call(bearer, target, 'set_audience', { slug: 'doc', groups: [] })).toMatchObject(temporary)
+    expect(await recorded()).toEqual(['unavailable'])
+    const person = await token('user-1')
+    app.facts = { contexts: [attached(a, powers)] }
+    for (const reference of ['grp-partners', 'grp-others']) {
+      expect(await call(person, target, 'set_audience', add(reference))).toMatchObject(temporary)
+      expect(await recorded()).toEqual(['unavailable'])
+    }
   })
 })

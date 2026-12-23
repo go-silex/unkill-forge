@@ -75,9 +75,11 @@ const noAccess = 'This identity has no access'
 
 // The operation's outcome, distinct from the confirmation: confirmed facts can still be refused by
 // the document policy, which answers forbidden or, for an artefact without access, not found. Version 2
-// also counts invalid input and a stale audience as denied (contextual-authority-v2 §7).
+// also counts invalid input and a stale audience as denied (contextual-authority-v2 §7). An outage is recorded
+// as such even when the caller is only given another refusal, whose cause it is.
 function outcomeOf(error: unknown, version: ContractVersion): Outcome {
-  if (error instanceof AuthorityUnavailable) return 'unavailable'
+  const cause = error instanceof ArtefactError ? error.cause : error
+  if (cause instanceof AuthorityUnavailable) return 'unavailable'
   if (version === '2' && error instanceof ArtefactError) return 'denied'
   if (
     error instanceof HiddenArtefactError ||

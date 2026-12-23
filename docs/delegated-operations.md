@@ -268,7 +268,11 @@ and again in its batch. Manage, MCP and the API add no rule.
 A refusal names its `reason`: `power_missing`, `ceiling_route` for a service, `unbound_context` without a
 context. An ineligible, hidden, archived or unknown group gets the same refusal as in version 1, which does
 not say which one it was. A service that names any of them gets `ceiling_route`, whether or not the group
-already holds a hidden grant.
+already holds a hidden grant. During an outage of the group directory, a service that names any group, even a
+visible one it only keeps, gets that same refusal: `unavailable` would tell that the group holds a grant. This is
+only what the service is told, no decision of the application: the operation's audit still records `unavailable`,
+nothing is written, and the same request can succeed after the outage. A person, or a service that names no
+group, is told of the outage.
 
 **One write for everything.** `setDelegatedAudience` changes visibility, internal access and groups, and with
 `shareLink` also creates one share link, in a single batch: a missing power for any of them leaves none. The
@@ -297,7 +301,7 @@ the application shows but that cannot be added says why: `power_missing`, `targe
 only after the document's ID and the Manager rank were read again, last (`releaseToManager`). A person who lost that rank
 meanwhile learns nothing else. The write batch alone decides a success, which may end its author's own Manager
 access. An identity that ended or was refused meanwhile gets that refusal at once, without another read of the
-document, whatever became of it. An outage stays `unavailable`.
+document, whatever became of it. An outage stays `unavailable`, except for the service above.
 
 ## Document settings and favourites
 
