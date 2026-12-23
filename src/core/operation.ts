@@ -148,10 +148,9 @@ export async function runOperation<T>(
   })
 }
 
-// One protected operation under contract version 2 (docs/proposals/contextual-authority-v2). No
-// deployment can start this version yet. `context` is the context of the
-// document the operation names, or `null` when none applies or the operation has yet to resolve it; it
-// neither selects nor grants a power.
+// One protected operation under contract version 2 (docs/proposals/contextual-authority-v2). `context` is
+// the context of the document the operation names, or `null` when none applies or the operation has yet to
+// resolve it; it neither selects nor grants a power.
 export async function runContextualOperation<T>(
   runtime: Runtime,
   operation: string,

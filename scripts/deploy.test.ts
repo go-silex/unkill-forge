@@ -347,6 +347,34 @@ const refused: [name: string, config: object, problem: string][] = [
   ],
 ]
 
+test('deploy accepts a complete contextual authority, and refuses one that could enforce less', () => {
+  const channel = { binding: 'AUTHORITY_CHANNEL', certificate_id: '00000000-0000-4000-8000-000000000000' }
+  const contextual = {
+    ...JSON.parse(delegatedConfig.vars.AUTHORITY),
+    mode: 'contextual',
+    contractVersion: '2',
+  }
+  const run = (authority: object, vars = {}) =>
+    deploy(
+      JSON.stringify({
+        ...delegatedConfig,
+        mtls_certificates: [channel],
+        vars: { ...delegatedConfig.vars, AUTHORITY: JSON.stringify(authority), ...vars },
+      }),
+    )
+  const accepted = run(contextual)
+  expect(accepted.status, accepted.stderr).toBe(0)
+  for (const [refused, problem] of [
+    [run({ ...contextual, contractVersion: undefined }), 'vars.AUTHORITY.contractVersion: '],
+    [run({ ...contextual, mode: 'delegated' }), 'vars.AUTHORITY: '],
+    [run(contextual, { EXTERNAL_SHARING: '{"restricted":false}' }), 'vars.EXTERNAL_SHARING: Must be omitted'],
+  ] as const) {
+    expect(refused.status).toBe(1)
+    expect(refused.stdout).not.toContain('remote command')
+    expect(refused.stderr).toContain(`Deployment aborted: ${problem}`)
+  }
+})
+
 test('deploy accepts a complete delegated authority with its mutual TLS binding', () => {
   const channel = { binding: 'AUTHORITY_CHANNEL', certificate_id: '00000000-0000-4000-8000-000000000000' }
   const result = deploy(JSON.stringify({ ...delegatedConfig, mtls_certificates: [channel] }))

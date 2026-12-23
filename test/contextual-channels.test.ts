@@ -20,7 +20,7 @@ import { authorize, tokens } from './oauth-flow'
 import { mockProvider, setupOidc } from './oidc'
 
 // Creation through the real channels of contract version 2: MCP with a personal API token, MCP with a
-// consented OAuth connection, and the Manage form. Startup stays closed: only this runtime speaks it.
+// consented OAuth connection, and the Manage form. `contextual-startup.test.ts` starts it from settings.
 setupStorage()
 setupOidc()
 setupDelegatedOperations()

@@ -31,16 +31,56 @@ installation. First establish the [prerequisites](#provider-prerequisites-and-re
 
 What this release supports:
 
-- **Contract version 1 only.** No setting selects version 2.
+- **One contract version**, fixed by `mode`: `delegated` speaks version 1 and `contextual`
+  [version 2](#starting-contract-version-2). Forge sends that version only and treats an answer in
+  another one as unavailable.
 - **A new, empty installation.** Forge has no tool to map the owners, grants, members or robots of a
   standalone installation to the application, and does not detect them. Do not add `AUTHORITY` to an
   installation in use.
 - **One direction.** Forge does not record that an installation was delegated. Removing `AUTHORITY`, or
   setting it to standalone, starts standalone with its local rules: never do it to work around an outage.
-- **External sharing** is not restricted unless `EXTERNAL_SHARING` says so. Delegated, it takes
-  `{"restricted":true}` without a group ([External sharing](#external-sharing)).
+- **External sharing** under version 1 is not restricted unless `EXTERNAL_SHARING` says so. It then takes
+  `{"restricted":true}` without a group ([External sharing](#external-sharing)). Version 2 refuses the
+  setting.
 - **Audience history.** Reading or changing a document's audience as a Manager counts that document's past
   audience changes, so its cost grows with them (go-silex/unkill-forge#329).
+
+### Starting contract version 2
+
+Forge can also start the [contextual contract](proposals/contextual-authority-v2/README.md), adopted in
+[go-silex/unkill-forge#340](https://github.com/go-silex/unkill-forge/issues/340#issuecomment-7944288732)
+with two amendments, [1](https://github.com/go-silex/unkill-forge/issues/340#issuecomment-7969605021) and
+[2](https://github.com/go-silex/unkill-forge/issues/340#issuecomment-7983185101). Only `AUTHORITY` changes;
+the provider and the mutual TLS binding are those above:
+
+```json
+{
+  "mode": "contextual",
+  "contractVersion": "2",
+  "instance": "forge-example-v2",
+  "application": "https://app.example",
+  "identitySource": "app"
+}
+```
+
+- **Both keys are required.** Without `contractVersion`, with another value, or with `"mode":"delegated"`
+  beside it, nothing starts. A deployment that needs version 2 therefore cannot lose one key and run
+  version 1.
+- **`EXTERNAL_SHARING` must be omitted**, even `{"restricted":false}`. One switch cannot stand for
+  `open_identified` and `open_anonymous`, which the application gives separately for each context and which
+  no setting turns off. Every other local source of rights is refused as under version 1.
+- **On the wire**, Forge calls only the paths `actor`, `groups` and `subjects` under `/forge-authority/v2/`,
+  with `contract_version: "2"`. An application that serves only version 1 leaves every operation
+  unavailable; one that serves both gets version 2 only.
+- **The Worker starts without asking the application**, so a start does not show that it speaks version 2.
+  The first protected operation does: its audit entry has `contract_version` `"2"` and `confirmation`
+  `confirmed`.
+- **Prerequisites.** A new, empty installation with every D1 migration applied and an `instance` of its own.
+  Do not switch an installation in use between versions: Forge neither converts it nor detects it, and its
+  existing documents have no context. As in version 1, removing `AUTHORITY` altogether starts standalone.
+
+This describes what the engine accepts. It qualifies no build, application or installation:
+go-silex/unkill-forge#341 owns that evidence.
 
 ## The operation context
 
@@ -142,8 +182,9 @@ the reference that `list_artefacts` takes.
 ## Contract version 2
 
 Every operation of this document also has a decision under the
-[contextual contract](proposals/contextual-authority-v2/README.md), but no deployment can start it: no
-setting selects it. `runOperation` in [`operation.ts`](../src/core/operation.ts) sends each one to
+[contextual contract](proposals/contextual-authority-v2/README.md), which a
+[contextual configuration](#starting-contract-version-2) starts. `runOperation` in
+[`operation.ts`](../src/core/operation.ts) then sends each one to
 `runContextualOperation`, which keeps its lifecycle: the same credential checks, one lookup and one audit entry. It sends
 version 2 only and treats an answer in version 1 as unavailable.
 
@@ -164,7 +205,7 @@ version 2 only and treats an answer in version 1 as unavailable.
 - The callback receives every context the actor is attached to. `contextFacts` returns the facts of one
   context, or nothing when the actor is not attached to it.
 - The contextual actor is a separate variant of `Actor`: version 1 facts never stand for it. The document
-  rules are described [below](#existing-documents). Startup settings are still to come.
+  rules are described [below](#existing-documents).
 - [`creation-context.ts`](../src/core/creation-context.ts) alone chooses the context of a new document:
   the explicit choice if it may be used, otherwise the sole unit where the person may create. Several
   units, or an aggregate, need an explicit choice.
@@ -577,9 +618,9 @@ the opaque subject.
 ### Transfer and recovery under contract version 2
 
 The same page, module and guarded batch serve
-[contract version 2](proposals/contextual-authority-v2/README.md#8-transfer-and-recovery), which no
-deployment can start yet (go-silex/unkill-forge#347). The one second query asks about people in the
-document's own context ([`subject-confirmation.ts`](../src/core/subject-confirmation.ts)).
+[contract version 2](proposals/contextual-authority-v2/README.md#8-transfer-and-recovery). The one second
+query asks about people in the document's own context
+([`subject-confirmation.ts`](../src/core/subject-confirmation.ts)).
 
 - **Who.** The effective owner, attached to that context, or a global administrator. A detached owner, a
   Manager through the audience or the holder of a scope gets the answer of a missing page, before any

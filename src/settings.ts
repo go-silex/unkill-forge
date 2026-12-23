@@ -107,15 +107,21 @@ const providerJson = parseJson.transform((value, ctx) => {
 })
 
 const authorityInstance = z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$(?![\s\S])/)
-// One authority mode per installation. Omitted means standalone; delegated names its three inputs.
+const delegatedInputs = {
+  instance: authorityInstance,
+  application: origin,
+  identitySource: z.string().min(1),
+}
+// One authority mode per installation. Omitted means standalone; delegated names its three inputs and
+// speaks contract version 1. Contextual is delegated under contract version 2. It has a name of its own,
+// and still requires the version: losing either one starts nothing, where a version added to `delegated`
+// could be lost and leave a valid version 1 configuration.
 const authority = z.discriminatedUnion('mode', [
   z.strictObject({ mode: z.literal('standalone') }),
-  z.strictObject({
-    mode: z.literal('delegated'),
-    instance: authorityInstance,
-    application: origin,
-    identitySource: z.string().min(1),
-  }),
+  z.strictObject({ mode: z.literal('delegated'), ...delegatedInputs }),
+  z
+    .strictObject({ mode: z.literal('contextual'), contractVersion: z.literal('2'), ...delegatedInputs })
+    .transform((contextual) => ({ ...contextual, mode: 'delegated' as const })),
 ])
 export type Authority = z.output<typeof authority>
 
