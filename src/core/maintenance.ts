@@ -1,5 +1,6 @@
 import type { Runtime } from '../config'
 import { deletedRetentionMs } from './artefacts'
+import { grantIdleSeconds } from './oauth-grants'
 import { registerPurge, resumeArtefactPurge } from './purge'
 import { expiredRevisionSql, supersededBefore } from './revision-expiry'
 
@@ -13,10 +14,10 @@ const sweepD1Calls = 15
 // One queue claim plus up to nine calls in the registered purge step, including lease release.
 const purgeD1Calls = 10
 const sessionCleanupGraceMs = 86_400_000
-// OAuth grants start their seven-day cap at code exchange, after consent. Allow another day for the
-// short-lived authorization code and clock skew; logout JWTs are only valid for five minutes. A
-// grant keeps its original cap, so its revocation record can expire on the same schedule.
-const revocationRetentionMs = 8 * 86_400_000
+// Forge refuses to refresh a revoked grant, so the grant's own idle expiry ends it at most
+// `grantIdleSeconds` after the revocation; its record can go after that. Allow another day for the
+// short-lived authorization code, a refresh already under way and clock skew.
+const revocationRetentionMs = grantIdleSeconds * 1_000 + 86_400_000
 
 async function expire(db: D1Database, table: string, before: number, column = 'expires_at', guard = '') {
   // Table, column and guard only come from the fixed task definitions below.

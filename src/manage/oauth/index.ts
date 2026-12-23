@@ -8,6 +8,7 @@ import type { Config, Env, Runtime } from '../../config'
 import type { Member } from '../../core'
 import { useApiToken } from '../../core/admin'
 import {
+  grantIdleSeconds,
   grantMember,
   recordAuthorizationCodeReplay,
   redeemAuthorizationCode,
@@ -50,7 +51,9 @@ export async function oauthFetch(
       // No last-good CIMD copy: past its HTTP cache lifetime, a failing document host refuses the client.
       clientIdMetadataDocumentFallback: false,
       accessTokenTTL: 3_600,
-      refreshTokenTTL: 7 * 24 * 3_600,
+      // Each refresh renews the grant for the same period: only an unused one expires.
+      refreshTokenTTL: grantIdleSeconds,
+      refreshTokenIdleTTL: grantIdleSeconds,
       scopesSupported: ['mcp'],
       allowPrivateUseRedirectUris: true,
       allowTokenExchangeGrant: false,
