@@ -24,8 +24,9 @@ installation. First establish the [prerequisites](#provider-prerequisites-and-re
 - **Admission.** `validateConfiguration` in [`config.ts`](../src/config.ts) is the only admission. A
   missing, ambiguous or contradictory input, such as a key written twice, a missing channel or a local source of rights makes every
   request answer 503, and the log lists the errors. Nothing falls back to standalone.
-- **Deploy check.** `bun run deploy` refuses the same settings before any remote change, and a channel
-  that is not a mutual TLS binding: the Worker cannot tell it from another binding.
+- **Deploy check.** `bun run deploy` refuses the same settings before any remote change, and two things the
+  Worker cannot see: a channel that is not a mutual TLS binding, and a key written twice anywhere in a
+  Wrangler file that declares `AUTHORITY`. Wrangler itself would keep the last one: deploy with this command.
 - **Outage.** If the application cannot confirm an actor, operations answer a temporary refusal. The
   Worker keeps running, and public and share-link delivery continue.
 
