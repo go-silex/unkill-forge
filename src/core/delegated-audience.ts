@@ -178,6 +178,14 @@ export async function setDelegatedAudience(
   }
   const refs = [...new Set([...current.stored, ...(grants.groups ?? [])].map((grant) => grant.reference))]
   const described = asks ? await describeByReference(describer, refs) : undisclosed(refs)
+  // A hidden group that already holds a grant passed the ceiling above. The service gets the same refusal,
+  // which must not tell it from one that holds none.
+  if (
+    isContextual(actor) &&
+    actor.delegated.service &&
+    grants.groups?.some(({ reference }) => !described.get(reference)?.discoverable)
+  )
+    throw new ContextRefusal('ceiling_route')
   const decided = await plan(
     runtime.config,
     binding(actor, current),
@@ -189,6 +197,8 @@ export async function setDelegatedAudience(
     },
   ).catch(async (error: unknown) => {
     if (!isContextual(actor) || !(error instanceof StaleAudience)) throw error
+    // The description took time: only who is still a Manager of this document sees its audience.
+    await readState(db, actor, slug, current.id)
     throw new StaleAudience(await present(runtime, actor, current, described))
   })
   const { removed, writes } = decided

@@ -250,7 +250,8 @@ and again in its batch. Manage, MCP and the API add no rule.
   eligibility only.
 - **Nothing stands in for a power**: not ownership, a Manager grant, administration, a version 1 capability
   or the same power in another context. An agent has those of its person. A service opens no route, not even
-  to an internal group. A document without a context can be reduced, never opened.
+  to an internal group. A document without a context is never opened. Its visibility, internal access and
+  links can be reduced; its groups cannot be described, so they cannot change.
 - **What opens nothing** needs no power: an edit, a restored revision, a kept or lowered audience, a
   revocation, an existing link read again. Access already given survives the loss of the power.
 - **Order.** Rank; service; the powers known without asking the application, internal and anonymous; the one
@@ -264,14 +265,15 @@ and again in its batch. Manage, MCP and the API add no rule.
 
 A refusal names its `reason`: `power_missing`, `ceiling_route` for a service, `unbound_context` without a
 context. An ineligible, hidden, archived or unknown group gets the same refusal as in version 1, which does
-not say which one it was.
+not say which one it was. A service that names any of them gets `ceiling_route`, whether or not the group
+already holds a hidden grant.
 
 **Changing groups.** No read names the groups, so the write itself gives the audience to confirm:
 
 1. `setDelegatedAudience` ([`delegated-audience.ts`](../src/core/delegated-audience.ts)) with `groups` or
    `removeHidden`, and no presentation or an old one, writes nothing. It throws `StaleAudience`
    ([`delegated-audience-plan.ts`](../src/core/delegated-audience-plan.ts)), whose `current` is the audience
-   that this Manager may see: visible grants, counts of hidden ones and a `presentation`.
+   that this Manager may see, their rank being read again after the description: visible grants, counts of hidden ones and a `presentation`.
 2. The caller shows it, and starts a new operation with the complete list and that `presentation` once the
    person confirms. Forge never retries by itself.
 

@@ -38,9 +38,11 @@ export function shortLinkTools(runtime: Runtime, caller: McpCaller) {
     operation: string,
     code: string,
     decide: (context: OperationContext, link: ShortLinkState) => Promise<T>,
-    about?: DocumentName,
+    newTarget?: string,
   ) => {
+    // First, before anything else is awaited: the code names the link it held on arrival.
     const link = await arrivalShortLink(runtime.env.DB, code)
+    const about = newTarget === undefined ? undefined : await targetDocument(runtime.config, newTarget)
     return run(operation, (context) => decide(context, link), about)
   }
   return [
@@ -67,7 +69,7 @@ export function shortLinkTools(runtime: Runtime, caller: McpCaller) {
             'update_short_link',
             input.code,
             ({ actor }, link) => updateShortLink(runtime, actor, input, link),
-            await targetDocument(runtime.config, input.target),
+            input.target,
           ),
         ),
     ),

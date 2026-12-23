@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { Runtime } from '../src/config'
 import type { ContextualProjection } from '../src/core/actor-projection'
 import type { Visibility } from '../src/core/artefact-head'
@@ -19,6 +19,7 @@ import type { DelegatedActor } from '../src/core/delegated-identity'
 import { hashSecret } from '../src/core/index'
 import { runContextualOperation } from '../src/core/operation'
 import type { GroupQuery } from '../src/core/provider-client'
+import { getShareLink } from '../src/core/share-management'
 import { createShortLink, updateShortLink } from '../src/core/short-links'
 import { grantField, grantValue } from '../src/manage/ui/delegated-access-form'
 import { db, grantReference } from './actor-projection-helpers'
@@ -540,6 +541,73 @@ describe('identities and races', () => {
     expect(await state()).toEqual(before)
     await setDelegatedAudience(runtime, robot, null, 'doc', { internalAccess: 'none' })
     expect(await head('doc')).toMatchObject({ internal_access: 'none' })
+  })
+
+  it('never tells a service whether a hidden group holds a grant', async () => {
+    const hidden = { ...partners, reference: 'grp-hidden' }
+    const seed = { context: a, owner: 'user-9', internalAccess: 'manager', grants: [hidden] } as const
+    await contextualDocument({ slug: 'doc', ...seed, grants: [...seed.grants] })
+    const facts = { contexts: [attached(a, { receive_internal: true })] }
+    const robot = await contextualActor({ kind: 'service', subject: 'svc-1' }, facts)
+    const before = await state()
+    for (const reference of ['grp-hidden', 'grp-unknown', 'grp-others']) {
+      const change = { groups: [{ reference, access: 'reader' as const }] }
+      const write = setDelegatedAudience(runtime, robot, describer(directory), 'doc', change)
+      expect(await verdict(write), reference).toBe('ceiling_route')
+    }
+    expect(await state()).toEqual(before)
+  })
+
+  it('shows no audience to someone who stops being a Manager during the description', async () => {
+    const seed = { slug: 'doc', context: a, owner: 'user-9', grants: [partners] }
+    await contextualDocument({ ...seed, internalAccess: 'manager' })
+    const by = await contextualActor('user-1', { contexts: [attached(a, { receive_internal: true })] })
+    const { describe: answer } = describer(directory)
+    const slow = {
+      describe: async (refs: string[]) => {
+        await db.prepare("UPDATE artefacts SET internal_access = 'none'").run()
+        return answer(refs)
+      },
+    } as unknown as GroupQuery
+    const write = setDelegatedAudience(runtime, by, slow, 'doc', { groups: [] })
+    await expect(write).rejects.toMatchObject({ code: 'not_found' })
+  })
+
+  it('retrieves an existing link without any power', async () => {
+    await contextualDocument({ slug: 'doc', context: a, owner: 'user-1' })
+    const by = await contextualActor('user-1', every)
+    const { id, url } = await createShareLink(runtime, by, { slug: 'doc' })
+    const without = await contextualActor('user-1', { contexts: [attached(a)] })
+    expect(await getShareLink(runtime, without, id)).toEqual({ url })
+  })
+
+  it('updates only the short link that the code named on arrival', async () => {
+    const { app, call } = await client()
+    app.facts = every
+    const key = 'synthetic-share-key-0006'
+    const id = await contextualDocument({ slug: 'doc', context: a, owner: 'user-1' })
+    await seedLink(id, key)
+    await call('create_short_link', { target: 'https://example.com/old', code: 'promo' })
+    // Another request frees the code and takes it again as soon as the new target is looked at.
+    const digest = crypto.subtle.digest.bind(crypto.subtle)
+    let replaced = false
+    const spy = vi.spyOn(crypto.subtle, 'digest').mockImplementation(async (algorithm, data) => {
+      if (!replaced && new TextDecoder().decode(data as BufferSource) === key) {
+        replaced = true
+        await db.prepare("UPDATE short_links SET id = 'later', target_url = 'https://example.com/new'").run()
+      }
+      return digest(algorithm, data)
+    })
+    try {
+      const target = `${runtime.config.readOrigin}/s/doc/${key}/`
+      expect((await call('update_short_link', { code: 'promo', target })).isError).toBe(true)
+    } finally {
+      spy.mockRestore()
+    }
+    expect(replaced).toBe(true)
+    expect(await db.prepare('SELECT target_url FROM short_links').first('target_url')).toBe(
+      'https://example.com/new',
+    )
   })
 
   it('gives an agent the powers of its person, and no more', async () => {
