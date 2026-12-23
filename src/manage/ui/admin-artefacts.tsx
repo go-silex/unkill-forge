@@ -39,6 +39,7 @@ import { ArtefactDetail } from './artefact-detail'
 import { artefactLabels } from './artefact-labels'
 import { ownerQuery } from './artefact-owners'
 import { cataloguePath } from './catalogue-page'
+import { saveContextualAccess } from './contextual-access-page'
 import { accessFormLimit, grantField, reference } from './delegated-access-form'
 import { page } from './page'
 
@@ -79,7 +80,7 @@ export function registerArtefactPages(app: Hono<{ Bindings: Runtime }>) {
         const add = delegated ? c.req.query('add') : undefined
         const chosen = add === undefined ? undefined : reference.safeParse(add)
         if (chosen && !chosen.success) throw new ArtefactError('invalid_input', 'Invalid group choice')
-        const { artefact, audience } = await artefactView(runtime, operation, currentSlug, {
+        const { artefact, audience, sharing } = await artefactView(runtime, operation, currentSlug, {
           cursor: fileCursor,
           choice: chosen?.data,
         })
@@ -110,7 +111,7 @@ export function registerArtefactPages(app: Hono<{ Bindings: Runtime }>) {
             {...{ config, artefact, path, t, params, query }}
             preview={previews.get(artefact.slug)}
             delegated={delegated}
-            contextual={isContextual(actor)}
+            sharing={sharing}
             audience={audience}
             revisions={history.revisions}
             filesNext={nextPage(path, artefact.nextCursor, t('nextFiles'), pageParams, 'files')}
@@ -166,6 +167,8 @@ export function registerArtefactPages(app: Hono<{ Bindings: Runtime }>) {
         ? readAction(c, t, delegatedAction[c.env.config.contractVersion], grantField, accessFormLimit)
         : readAction(c, t, artefactAction))
       if (input instanceof Response) return input
+      if (input.action === 'contextual-access')
+        return saveContextualAccess({ c, session, t, run, slug: currentSlug }, input)
       return settleAction(
         c,
         session,
@@ -222,21 +225,9 @@ export function registerArtefactPages(app: Hono<{ Bindings: Runtime }>) {
                   const { change, artefactId } = input
                   if (!isDelegated(operationActor))
                     throw new Error('Application groups require delegated mode')
-                  const { shareLink } = await setDelegatedAudience(
-                    runtime,
-                    operationActor,
-                    query,
-                    currentSlug,
-                    change,
-                    artefactId,
-                  )
+                  await setDelegatedAudience(runtime, operationActor, query, currentSlug, change, artefactId)
                   const path = await afterAccessChange(runtime, operationActor, currentSlug, artefactId)
-                  // The document's page alone can show the new link, to whoever still manages it.
-                  const link =
-                    shareLink && path !== cataloguePath
-                      ? { id: shareLink.id, identity: operationActor.delegated.identity }
-                      : undefined
-                  return { message: 'accessSaved', path, link, actor: operationActor }
+                  return { message: 'accessSaved', path, actor: operationActor }
                 }
               }
               const actor = localMember(operationActor)

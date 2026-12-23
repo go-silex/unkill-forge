@@ -8,6 +8,7 @@ import { registerRedirectPages } from './admin-redirects'
 import { registerTokenPages } from './admin-tokens'
 import { catalogueFavourite } from './catalogue-favourite'
 import { cataloguePage, cataloguePath } from './catalogue-page'
+import { registerContextualAccessPage } from './contextual-access-page'
 import { registerCreationPage } from './creation-page'
 import { registerDelegatedAccountPages } from './delegated-account'
 import { registerDelegatedOwnerPage } from './delegated-owner'
@@ -22,6 +23,7 @@ adminPages.post(cataloguePath, sessionOperation(catalogueFavourite, true))
 registerArtefactPages(adminPages)
 registerCreationPage(adminPages)
 registerDelegatedOwnerPage(adminPages)
+registerContextualAccessPage(adminPages)
 registerOwnershipRecoveryPage(adminPages)
 registerOwnerAndDeletedPages(adminPages)
 registerTokenPages(adminPages)

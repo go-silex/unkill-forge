@@ -236,8 +236,9 @@ to and those whose internal audience they receive.
 - **No directory exchange on a read.** Details, rooms and catalogue pages make one lookup only. A Manager sees that
   groups have access (`audience.hasGroups`), not which; no catalogue filter by group selects anything, and
   the account page only counts the groups.
-- **Still closed.** Manage hides its sharing and group controls, and MCP has
-  no `list_groups`: a group search needs the context of a document, which neither passes yet.
+- **Shown, not decided, by the screens.** Manage and MCP show the core's decisions, as described under
+  [What a Manager sees](#what-a-manager-sees). A group search always names one document: the general `/groups`
+  page and the catalogue's **Find a group** stay closed.
 
 ### Opening an existing document
 
@@ -273,7 +274,7 @@ already holds a hidden grant.
 **One write for everything.** `setDelegatedAudience` changes visibility, internal access and groups, and with
 `shareLink` also creates one share link, in a single batch: a missing power for any of them leaves none. The
 Manage access form asks for it with the field `shareLink=create`, which version 1 refuses as malformed. The
-document's page then gives the URL as after a link created alone. No page shows that field yet. MCP keeps
+document's page then gives the URL as after a link created alone. MCP keeps
 `create_share_link` apart.
 
 **Changing groups.** No read names the groups, so the write itself gives the audience to confirm:
@@ -286,8 +287,31 @@ document's page then gives the URL as after a link created alone. No page shows 
    person confirms. Forge never retries by itself.
 
 MCP returns `current` in the `audience` field of the refusal, with the `reason` `audience_changed`. Manage
-reports a conflict and does not show it yet. An outage returns no audience. A change that names no group
+answers 409 with that audience in a form. An outage returns no audience. A change that names no group
 needs no presentation and asks for no description.
+
+### What a Manager sees
+
+- **Context and powers.** `documentSharing` ([`document-sharing.ts`](../src/core/document-sharing.ts)) gives
+  the stored context and four independent facts about the actor in it: receiving its internal documents, and
+  opening documents to its internal audience, to external groups and to anyone. The document's page and the
+  `sharing` field of MCP `get_artefact` show them apart from the owner, visibility and audience. A reader
+  sees them too, without a control: only a Manager can use an opening. The context is named to people attached to it
+  only; a Manager who is not learns that, and nothing else.
+- **Three steps in Manage.** **See and change groups**, or a group found from the document, posts to
+  `/artefacts/<slug>/access` and shows the current audience. **Review** shows the effect of the whole change:
+  what is kept, added or removed, hidden grants as a count, and existing links. Neither writes. **Confirm**
+  sends the change to the document's page, which decides everything again. A form submitted there directly gets
+  the same decision. Asking for the current audience is a change without a presentation, so the audit records
+  that step as `denied`.
+- **Finding groups.** `/groups?artefact=<slug>` and MCP `list_groups`, whose `slug` is required, search in the
+  document's context, for its Managers only. A group the application shows but that cannot be added
+  says why: `power_missing`, `target_not_eligible` or `ceiling_route`. A hidden group is absent from the results,
+  and naming one gets the same answer as an unknown or ineligible one.
+- **After a change.** It may remove the Manager's own access: Manage then says that the change was saved and
+  opens the catalogue. If Forge cannot check that access, it says so and does not invite a second submission.
+- **Trash.** Each document that can be restored shows which routes would come back, and whether a power is
+  missing. No group is described there, so an archived external group counts as active: the restore itself decides.
 
 ## Document settings and favourites
 

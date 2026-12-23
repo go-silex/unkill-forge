@@ -213,7 +213,7 @@ describe.each(Object.entries(bearers))('MCP with %s', (_, connect) => {
     expect(new Set(names).size).toBe(names.length)
     expect(names).toEqual(expect.arrayContaining(['publish', 'get_artefact', 'edit_file', 'set_audience']))
     expect(names).toContain('create_share_link')
-    expect(names).not.toContain('list_groups')
+    expect(names).toContain('list_groups')
     const every = { create: true, target_internal: true, open_identified: true, open_anonymous: true }
     // Every power, in another context.
     state.facts = { contexts: [attached(a), attached(b, every)] }
@@ -308,7 +308,7 @@ describe('Manage and the reading room', () => {
     expect((await visit(session, '/artefacts', {}, target)).status).toBe(503)
   })
 
-  it('offer a Manager no control that version 2 does not present yet', async () => {
+  it('offer a Manager only the controls that version 2 decides', async () => {
     const id = await contextualDocument({ slug: 'doc', context: a, owner: 'user-ada', grants: [team] })
     const { target, state } = installed()
     const session = await signedIn('ada', 'user-ada')
@@ -316,8 +316,9 @@ describe('Manage and the reading room', () => {
     const { status, html } = await shown(await visit(session, '/artefacts/doc', {}, target))
     expect(status).toBe(200)
     expect(html).toContain('value="rename"')
-    for (const absent of ['create-share', 'delegated-access', 'href="/groups', 'grp-team'])
-      expect(html).not.toContain(absent)
+    expect(html).toContain('href="/groups?artefact=doc"')
+    // Without a power, no link to create; no read names a group.
+    for (const absent of ['create-share', 'delegated-access', 'grp-team']) expect(html).not.toContain(absent)
     // Transfer is decided (contextual-transfer.test.ts).
     expect(html).toContain('/artefacts/doc/owner')
     const catalogue = await shown(await visit(session, '/artefacts', {}, target))

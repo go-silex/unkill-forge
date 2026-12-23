@@ -7,13 +7,15 @@ import { maxGroupGrants } from '../../core/artefact-grants'
 import { arrivalId } from '../../core/artefact-head'
 import { publicAudience } from '../../core/artefact-view'
 import { prepareInContext, publishInContext } from '../../core/contextual-publication'
-import { type DelegatedAudience, setDelegatedAudience } from '../../core/delegated-audience'
+import { setDelegatedAudience } from '../../core/delegated-audience'
 import { StaleAudience } from '../../core/delegated-audience-plan'
+import type { DelegatedAudience } from '../../core/delegated-audience-view'
+import { discoverRecipients } from '../../core/group-query'
 import { type ContextualOperation, runContextualOperation } from '../../core/operation'
 import { MAX_ARTEFACT_FILES } from '../../settings'
 import type { McpCaller } from '.'
 import { checkBatch, checkContent, revisionContent, uploadBatch } from './revisions'
-import { groupReferences, path, slug, tags } from './schemas'
+import { cursor, groupReferences, path, slug, tags } from './schemas'
 import { documentOperation } from './settings'
 import { tool } from './tool'
 
@@ -92,13 +94,50 @@ export function publicationTools(runtime: Runtime, caller: McpCaller, ctx: Execu
   ]
 }
 
+// The groups an agent can offer the person as recipients of one document.
+export function contextualGroupsTool(runtime: Runtime, caller: McpCaller) {
+  const run = documentOperation(runtime, caller)
+  return tool(
+    'list_groups',
+    'Search, by text, the groups the application lets this person see in the context of one artefact they manage. It gives no right over the groups and changes nothing. addable says whether set_audience could add the group now; otherwise reason is power_missing (they cannot open that context to external groups), target_not_eligible or ceiling_route. Use the reference in set_audience, which decides again. Use nextCursor with the same slug and query for more.',
+    z.strictObject({ slug, query: z.string().max(100).optional(), cursor }),
+    (input) =>
+      run('list_groups', input.slug, async (operation, id) => {
+        const { groups, nextCursor } = await discoverRecipients(
+          runtime.env.DB,
+          operation,
+          input.slug,
+          id,
+          input.query,
+          input.cursor,
+        )
+        return { groups, nextCursor }
+      }),
+    true,
+  )
+}
+
+// What version 2 changes for the caller of a tool it shares with version 1.
+export const contextualDescriptions: Record<string, string> = {
+  get_artefact:
+    'Inspect the head, owner, your access, tags, files and entry URL. Internal members also see whether the head has speaker notes. sharing gives the context, when you are attached to it, and independent facts about you there: receivesInternal, and openings to its internal audience, to identified external groups and to anonymous readers. They are no right on the artefact: only a Manager can use an opening. Managers also see internal access, whether groups have access (never which: see set_audience) and keyless share-link metadata. Keep the revision for conditional writes.',
+  set_visibility:
+    'Change canonical visibility without publishing a revision. Private uses the artefact audience; public lets everyone read and needs sharing.openings.anonymous, otherwise power_missing and nothing changes. Making it private needs no power. This does not change the audience or share links. Report the resulting visibility.',
+  create_share_link:
+    'Create a bearer URL that anyone can use until revoked, even for a private artefact. Needs Manager access and sharing.openings.anonymous, otherwise power_missing and no link; never make the artefact public instead. Share the URL only with its intended recipients. Only admins may supply their own key.',
+  create_short_link:
+    'Create a public short URL. An instance share URL can be used only by its artefact’s Managers, and needs sharing.openings.anonymous there. Anyone with the code follows it, so get explicit approval before creating one. Omit code to generate it.',
+  update_short_link:
+    'Point a short code at a new target, keeping its code and visit history. Another share URL requires Manager access to its artefact and sharing.openings.anonymous there. Get explicit approval first.',
+}
+
 // The whole audience as one write. No read names the groups under contract version 2, so a change of
 // groups that does not confirm the current ones is refused with what the Manager may see of them.
 export function contextualAudienceTool(runtime: Runtime, caller: McpCaller) {
   const run = documentOperation(runtime, caller)
   return tool(
     'set_audience',
-    'Change visibility, internal access and group grants as one write, without publishing a revision. Requires Manager access, and for anyone new the matching power in the context of the artefact. Omitted values are unchanged; share links never change. Any change of groups must confirm the current ones: without a current presentation nothing is written, and the refusal audience_changed returns them with a presentation. Show them, get approval, then call again with it.',
+    'Change visibility, internal access and group grants as one write, without publishing a revision. Requires Manager access, and for anyone new the matching power in the context of the artefact. Omitted values are unchanged; share links never change. Any change of groups must confirm the current ones: without a current presentation nothing is written, and the refusal audience_changed returns them with a presentation. Show them, get approval, then call again with it. Find groups to add with list_groups. power_missing, unbound_context and ceiling_route are refusals: do not retry them. unavailable is temporary. In every case nothing was written.',
     z.strictObject({
       slug,
       visibility: z.enum(['private', 'public']).optional(),

@@ -41,6 +41,8 @@ export type Command =
         | 'contextual-owner'
         | 'contextual-detached'
         | 'contextual-admin'
+        | 'contextual-sharing'
+        | 'contextual-reduced'
         | 'sharing'
     }
   | { op: 'first-use'; identity: 'publisher' | 'reader' }

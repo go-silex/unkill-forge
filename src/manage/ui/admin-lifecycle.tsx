@@ -2,6 +2,7 @@ import type { Hono } from 'hono'
 import type { Child } from 'hono/jsx'
 import { z } from 'zod'
 import type { Runtime } from '../../config'
+import { isContextual } from '../../core/actor-projection'
 import {
   deletedRetentionMs,
   listDeletedArtefacts,
@@ -10,6 +11,7 @@ import {
   restoreDeletedArtefact,
   transferArtefact,
 } from '../../core/artefacts'
+import { restoredAccess } from '../../core/document-sharing'
 import { purgeArtefact } from '../../core/purge'
 import { artefactPath } from '../../core/read-path'
 import { absoluteTime, time } from '../../dates'
@@ -28,6 +30,7 @@ import { artefactLabels } from './artefact-labels'
 import { InactiveOwners, ownerQuery, ownersPath } from './artefact-owners'
 import { cataloguePath } from './catalogue-page'
 import { Action, Badge, Fold, Notice, page, Table, type TableColumn } from './page'
+import { RestoredRoutes } from './restored-routes'
 
 const deletedPath = '/admin/deleted'
 const detailPath = (slug: string) => `${cataloguePath}/${slug}`
@@ -102,6 +105,8 @@ export function registerOwnerAndDeletedPages(app: Hono<{ Bindings: Runtime }>) {
       const actionPath = cursor ? `${deletedPath}?${new URLSearchParams({ cursor })}` : deletedPath
       const { artefacts, nextCursor } = await listDeletedArtefacts(runtime, actor, cursor, now)
       const { adminSheets, confirmation } = messages(c.env.config)
+      const restorable = artefacts.flatMap((entry) => (entry.restorable ? [entry.id] : []))
+      const restored = isContextual(actor) ? await restoredAccess(runtime, actor, restorable) : null
       return page(
         c,
         session,
@@ -119,6 +124,7 @@ export function registerOwnerAndDeletedPages(app: Hono<{ Bindings: Runtime }>) {
               const remaining = deadline === null ? 0 : deadline - now
               const unit = remaining >= dayMs ? 'day' : 'hour'
               const quantity = Math.floor(remaining / (unit === 'day' ? dayMs : hourMs))
+              const access = restored?.get(entry.id)
               const status = (
                 <>
                   <Badge variant={entry.purging ? 'warn' : entry.restorable ? 'ok' : 'muted'}>
@@ -138,6 +144,7 @@ export function registerOwnerAndDeletedPages(app: Hono<{ Bindings: Runtime }>) {
                     <code class="forge-admin-meta">{entry.slug}</code>
                     <Fold label={t('deletedAt')}>{deletedAt}</Fold>
                     <Fold>{status}</Fold>
+                    {access && <RestoredRoutes config={c.env.config} t={t} access={access} />}
                   </td>
                   <td class="forge-col--folded">{deletedAt}</td>
                   <td class="forge-col--folded">{status}</td>

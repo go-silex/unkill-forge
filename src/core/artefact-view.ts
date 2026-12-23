@@ -2,8 +2,9 @@ import type { Runtime } from '../config'
 import { isContextual, isDelegated } from './actor-projection'
 import { audiencePreset } from './artefact-grants'
 import { type ArtefactDetails, getArtefactDetails } from './artefact-queries'
-import { documentContext } from './creation-context'
-import { delegatedAudience, type OfferedAudience } from './delegated-audience'
+import { delegatedAudience } from './delegated-audience'
+import type { OfferedAudience } from './delegated-audience-view'
+import { type DocumentSharing, documentSharing } from './document-sharing'
 import type { OperationContext } from './operation'
 
 type ViewOptions = { cursor?: string; ctx?: ExecutionContext; ui?: boolean; choice?: string }
@@ -17,10 +18,13 @@ export async function artefactView(
   { actor, groups }: OperationContext,
   slug: string,
   { cursor, ctx, ui, choice }: ViewOptions = {},
-): Promise<{ artefact: ArtefactDetails; audience?: OfferedAudience }> {
+): Promise<{ artefact: ArtefactDetails; audience?: OfferedAudience; sharing?: DocumentSharing }> {
   const artefact = await getArtefactDetails(runtime, actor, slug, cursor, ctx, ui)
-  if (!isDelegated(actor) || artefact.access !== 'manager') return { artefact }
   if (isContextual(actor)) {
+    const sharing = await documentSharing(runtime, actor, artefact.id)
+    // Only a Manager learns that a context they are not attached to, or none, limits the document.
+    if (artefact.access !== 'manager')
+      return sharing.attachment === 'attached' ? { artefact, sharing } : { artefact }
     const { visibility, internalAccess, id } = artefact
     const granted = await runtime.env.DB.prepare(
       'SELECT 1 FROM artefact_grants WHERE artefact_id = ? AND delegated_instance = ? LIMIT 1',
@@ -30,9 +34,10 @@ export async function artefactView(
     const scope = audiencePreset({ visibility, internalAccess, hasGroups: granted !== null })
     const shown = { internalAccess, hasGroups: granted !== null }
     // Nobody can own a document without a context, so nobody can receive it.
-    const canTransfer = artefact.canTransfer && (await documentContext(runtime, { id })) !== null
-    return { artefact: { ...artefact, scope, audience: shown, canTransfer } }
+    const canTransfer = artefact.canTransfer && sharing.attachment !== 'none'
+    return { artefact: { ...artefact, scope, audience: shown, canTransfer }, sharing }
   }
+  if (!isDelegated(actor) || artefact.access !== 'manager') return { artefact }
   const audience = await delegatedAudience(runtime, actor, groups, slug, artefact.id, choice)
   const { visibility, internalAccess, preset: scope } = audience
   return { artefact: { ...artefact, visibility, internalAccess, scope }, audience }
@@ -45,7 +50,11 @@ export async function getArtefact(
   cursor?: string,
   ctx?: ExecutionContext,
 ) {
-  const { artefact: details, audience } = await artefactView(runtime, context, slug, {
+  const {
+    artefact: details,
+    audience,
+    sharing,
+  } = await artefactView(runtime, context, slug, {
     cursor,
     ctx,
     ui: false,
@@ -62,7 +71,8 @@ export async function getArtefact(
     grantSnapshot: _grantSnapshot,
     ...artefact
   } = details
-  return audience ? { ...artefact, audience: publicAudience(audience) } : artefact
+  const shown = sharing ? { ...artefact, sharing } : artefact
+  return audience ? { ...shown, audience: publicAudience(audience) } : shown
 }
 
 // The audience as MCP returns it. `presentation` is what `set_audience` needs to change grants.

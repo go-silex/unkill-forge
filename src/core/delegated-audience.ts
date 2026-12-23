@@ -2,21 +2,25 @@ import type { Runtime } from '../config'
 import { contextFacts, type DelegatedProjection, isContextual } from './actor-projection'
 import { type ArtefactAccess, accessRankSql, type InternalAccess } from './artefact-access'
 import { ArtefactError } from './artefact-error'
-import { type AudiencePreset, audiencePreset, prepareAudience } from './artefact-grants'
+import { prepareAudience } from './artefact-grants'
 import { diagnostic, type Visibility } from './artefact-head'
-import { requireIdentifiedPower } from './contextual-opening'
+import { recipientRefusal, requireIdentifiedPower } from './contextual-opening'
 import { ContextRefusal } from './creation-context'
 import {
   auditDetail,
-  classify,
   type Descriptor,
-  mayReceive,
   plan,
-  presentation,
   type RequestedChange,
   StaleAudience,
 } from './delegated-audience-plan'
-import { type Row, readState, resultSql, type State, snapshotSql, state } from './delegated-audience-state'
+import { type Row, readState, resultSql, snapshotSql, state } from './delegated-audience-state'
+import {
+  binding,
+  type DelegatedAudience,
+  type OfferedAudience,
+  present,
+  withChoice,
+} from './delegated-audience-view'
 import {
   checkDelegatedGrantWrite,
   checkRequestedGrants,
@@ -31,7 +35,6 @@ import {
   requireExternalOpening,
 } from './external-sharing'
 import { describeByReference } from './group-query'
-import type { Affiliation } from './index'
 import { newShareLink, requireShareLinkRoom } from './new-share-link'
 import type { GroupQuery } from './provider-client'
 
@@ -46,31 +49,6 @@ import type { GroupQuery } from './provider-client'
 // The operation's group query: one description, after the actor lookup (`lookupActor`).
 export type GroupDescriber = Pick<GroupQuery, 'describe'>
 
-type VisibleGrant = {
-  reference: string
-  label: string
-  kind: string
-  affiliation: Affiliation
-  active: boolean
-  access: ArtefactAccess
-}
-export type DelegatedAudience = {
-  visibility: Visibility
-  internalAccess: InternalAccess
-  // Counts every grant of the instance, so hidden grants alone still make a Groups audience.
-  preset: AudiencePreset
-  groups: VisibleGrant[]
-  hidden: { active: number; inactive: number }
-  // Pass it back with a change of grants; it confirms what this view showed, hidden grants included.
-  presentation: string
-}
-// A group chosen for this audience but not granted yet, as the application describes it now. A choice is
-// no authorization: only a group that may become a recipient is offered, and any other choice is
-// reported without saying why, since it may hold a hidden grant.
-export type OfferedAudience = DelegatedAudience & {
-  offered?: Omit<VisibleGrant, 'access' | 'active'>
-  choiceLost: boolean
-}
 export type DelegatedAudienceChange = RequestedChange & {
   internalAccess?: InternalAccess
   visibility?: Visibility
@@ -94,36 +72,6 @@ const guardSql = `UPDATE artefacts AS a
 const auditSql = `INSERT INTO audit_log (id, at, member_id, action, artefact_id, detail_json)
   VALUES (?1, ?2, ?3, ?4, ?5, CASE WHEN changes() = 1 THEN ?6 END)`
 
-function binding(actor: DelegatedProjection, { id, version }: State) {
-  return { identity: actor.delegated.identity, artefactId: id, version }
-}
-
-async function present(
-  { config }: Runtime,
-  actor: DelegatedProjection,
-  current: State,
-  described: Map<string, Descriptor>,
-): Promise<DelegatedAudience> {
-  const classified = classify(current.stored, described)
-  const { visible, summary } = classified
-  const { visibility, internalAccess } = current
-  return {
-    visibility,
-    internalAccess,
-    preset: audiencePreset({ visibility, internalAccess, hasGroups: current.stored.length > 0 }),
-    groups: visible.map(([{ reference, affiliation, access }, { label, kind, active }]) => ({
-      reference,
-      label,
-      kind,
-      affiliation,
-      active,
-      access,
-    })),
-    hidden: summary,
-    presentation: await presentation(config, binding(actor, current), classified),
-  }
-}
-
 // The audience a Manager may edit, for one operation and its one group description.
 export async function delegatedAudience(
   runtime: Runtime,
@@ -137,14 +85,7 @@ export async function delegatedAudience(
   const refs = new Set(current.stored.map(({ reference }) => reference))
   if (choice !== undefined) refs.add(choice)
   const described = await describeByReference(describer, [...refs])
-  const audience = await present(runtime, actor, current, described)
-  if (choice === undefined || audience.groups.some(({ reference }) => reference === choice))
-    return { ...audience, choiceLost: false }
-  // A stored grant that is not visible is hidden, so it is never offered either.
-  const group = described.get(choice) as Descriptor
-  if (!mayReceive(group)) return { ...audience, choiceLost: true }
-  const { label, kind, affiliation } = group
-  return { ...audience, offered: { reference: choice, label, kind, affiliation }, choiceLost: false }
+  return withChoice(await present(runtime, actor, current, described), described, choice)
 }
 
 // What a version 2 change that names no group knows about the stored grants: it asks nothing about them
@@ -152,14 +93,15 @@ export async function delegatedAudience(
 const undisclosed = (refs: string[]) =>
   new Map<string, Descriptor>(refs.map((ref) => [ref, { ref, discoverable: false, active: true }]))
 
-export async function setDelegatedAudience(
+// Everything a change is refused for before it is written, and what it would write otherwise.
+export async function decideAudience(
   runtime: Runtime,
   actor: DelegatedProjection,
   describer: GroupDescriber | null,
   slug: string,
   change: DelegatedAudienceChange,
   expectedId?: string,
-): Promise<DelegatedAudience & { shareLink?: { id: string; url: string } }> {
+) {
   const db = runtime.env.DB
   if (change.shareLink && !isContextual(actor)) throw new Error('A combined share link requires version 2')
   const { internalAccess, visibility } = prepareAudience({
@@ -168,7 +110,7 @@ export async function setDelegatedAudience(
   })
   if (change.groups) checkRequestedGrants(change.groups)
   const current = await readState(db, actor, slug, expectedId)
-  const { facts, ensure, instance } = actor.delegated
+  const { instance } = actor.delegated
   // The Manage form always sends both lists; empty, they name no group.
   const listed = change.removed ? change.groups?.length || change.removed.length : change.groups
   const asks = !isContextual(actor) || !!listed || !!change.removeHidden
@@ -208,8 +150,34 @@ export async function setDelegatedAudience(
     if (!isContextual(actor) || !(error instanceof StaleAudience)) throw error
     // The description took time: only who is still a Manager of this document sees its audience.
     await readState(db, actor, slug, current.id)
-    throw new StaleAudience(await present(runtime, actor, current, described))
+    const audience = await present(runtime, actor, current, described)
+    const granted = new Set(audience.groups.map(({ reference }) => reference))
+    const added = grants.groups?.find(({ reference }) => !granted.has(reference))?.reference
+    const chosen = added === undefined ? undefined : described.get(added)
+    const refusal = chosen ? recipientRefusal(actor, current.context, chosen) : null
+    throw new StaleAudience<OfferedAudience>(withChoice(audience, described, added, refusal))
   })
+  return { current, described, decided, visibility, internalAccess, namesGroups: asks }
+}
+
+export async function setDelegatedAudience(
+  runtime: Runtime,
+  actor: DelegatedProjection,
+  describer: GroupDescriber | null,
+  slug: string,
+  change: DelegatedAudienceChange,
+  expectedId?: string,
+): Promise<DelegatedAudience & { shareLink?: { id: string; url: string } }> {
+  const db = runtime.env.DB
+  const { facts, ensure, instance } = actor.delegated
+  const { current, described, decided, visibility, internalAccess } = await decideAudience(
+    runtime,
+    actor,
+    describer,
+    slug,
+    change,
+    expectedId,
+  )
   const { removed, writes } = decided
   const grantsChanged = removed.length > 0 || writes.length > 0
   const internalChanged = internalAccess !== null && internalAccess !== current.internalAccess
