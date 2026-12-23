@@ -45,7 +45,6 @@ type Settled<T> = { done: T } | { current: Current }
 async function changeOrCurrent<T>(
   { run }: Request,
   operation: string,
-  artefactId: string,
   decide: (runtime: Runtime, actor: ContextualProjection, groups: GroupDescriber | null) => Promise<T>,
 ): Promise<Settled<T>> {
   let current: Current | undefined
@@ -135,12 +134,8 @@ export function registerContextualAccessPage(app: Hono<{ Bindings: Runtime }>) {
       if (input.action === 'review-groups') {
         // Without a presentation, this change is always refused with the current audience.
         const groups = input.add === undefined ? [] : [{ reference: input.add, access: 'reader' as const }]
-        const seen = await changeOrCurrent(
-          request,
-          'manage.access_groups',
-          artefactId,
-          (runtime, actor, query) =>
-            previewDelegatedAudience(runtime, actor, query, target.data, { groups }, artefactId),
+        const seen = await changeOrCurrent(request, 'manage.access_groups', (runtime, actor, query) =>
+          previewDelegatedAudience(runtime, actor, query, target.data, { groups }, artefactId),
         )
         if ('done' in seen) throw new Error('A change of groups requires a presentation')
         return editor(request, artefactId, seen.current, false)
@@ -149,22 +144,17 @@ export function registerContextualAccessPage(app: Hono<{ Bindings: Runtime }>) {
       const path = `${cataloguePath}/${target.data}`
       let reviewed: Settled<{ actor: ContextualProjection; preview: AudiencePreview }>
       try {
-        reviewed = await changeOrCurrent(
-          request,
-          'manage.access_review',
-          artefactId,
-          async (runtime, actor, query) => ({
+        reviewed = await changeOrCurrent(request, 'manage.access_review', async (runtime, actor, query) => ({
+          actor,
+          preview: await previewDelegatedAudience(
+            runtime,
             actor,
-            preview: await previewDelegatedAudience(
-              runtime,
-              actor,
-              query,
-              target.data,
-              input.change,
-              artefactId,
-            ),
-          }),
-        )
+            query,
+            target.data,
+            input.change,
+            artefactId,
+          ),
+        }))
       } catch (error) {
         return refused(request, error)
       }
@@ -221,7 +211,7 @@ export async function saveContextualAccess(request: Request, { artefactId, chang
   }
   let saved: Settled<ActionResult>
   try {
-    saved = await changeOrCurrent(request, 'manage.artefact_action', artefactId, save)
+    saved = await changeOrCurrent(request, 'manage.artefact_action', save)
   } catch (error) {
     return refused(request, error)
   }
