@@ -559,55 +559,63 @@ describe('changing groups in Manage', () => {
     expect(await stored()).toEqual(before)
   })
 
-  it.each([
+  describe.each([
     [99, 'no group', []],
     [100, 'no group', []],
     [99, 'a group', [partners]],
     [100, 'a group', [partners]],
-  ])('checks the rank after everything it reads, at %i active links with %s', async (links, _, grants) => {
-    const { app, get, post, target } = await browser()
-    const seed = { slug: 'doc', context: a, owner: 'user-1', internalAccess: 'reader' } as const
-    const id = await contextualDocument({ ...seed, grants: [...grants] })
-    for (let link = 0; link < links; link++) await seedLink(id)
-    await contextualActor('user-9')
-    app.facts = { contexts: [attached(a, { ...powers, receive_internal: true })] }
+  ])('with %i active links and %s', (links, _, grants) => {
+    const access = '/artefacts/doc/access'
     const form: [string, string][] = [
-      ['artefactId', id],
       ['visibility', ''],
       ['internalAccess', ''],
     ]
-    const added: [string, string] = [grantField, grantValue('grp-others', 'reader')]
     const linked: [string, string] = ['shareLink', 'create']
-    const access = '/artefacts/doc/access'
-    const requests: [string, [string, string][]][] = [
-      [
-        access,
-        [
-          ['action', 'review-groups'],
-          ['artefactId', id],
-        ],
-      ],
-      [access, [...form, ['action', 'review-access']]],
-      [access, [...form, linked, ['action', 'review-access']]],
-      [access, [...form, linked, added, ['presentation', 'none'], ['action', 'review-access']]],
-      ['/artefacts/doc', [...form, linked, added, ['presentation', 'none'], ['action', 'access']]],
+    const added: [string, string][] = [
+      [grantField, grantValue('grp-others', 'reader')],
+      ['presentation', 'none'],
+    ]
+    const requests: [string, string, [string, string][]][] = [
+      ['seeing the groups', access, [['action', 'review-groups']]],
+      ['reviewing nothing', access, [...form, ['action', 'review-access']]],
+      ['reviewing a link', access, [...form, linked, ['action', 'review-access']]],
+      ['reviewing a link and a group', access, [...form, linked, ...added, ['action', 'review-access']]],
+      ['confirming a link and a group', '/artefacts/doc', [...form, linked, ...added, ['action', 'access']]],
     ]
     // At the limit, this one is refused by its batch.
-    if (links === 100) requests.push(['/artefacts/doc', [...form, linked, ['action', 'access']]])
-    const before = await stored()
-    for (const [path, fields] of requests) {
-      const answers = await withdrawnAtEachRead(target, (through) => post(path, fields, through))
+    if (links === 100)
+      requests.push(['confirming a link', '/artefacts/doc', [...form, linked, ['action', 'access']]])
+
+    async function document() {
+      const manage = await browser()
+      const seed = { slug: 'doc', context: a, owner: 'user-1', internalAccess: 'reader' } as const
+      const id = await contextualDocument({ ...seed, grants: [...grants] })
+      for (let link = 0; link < links; link++) await seedLink(id)
+      await contextualActor('user-9')
+      manage.app.facts = { contexts: [attached(a, { ...powers, receive_internal: true })] }
+      return { ...manage, id, before: await stored() }
+    }
+
+    it.each(requests)('checks the rank last when %s', async (_, path, fields) => {
+      const { post, target, id, before } = await document()
+      const answers = await withdrawnAtEachRead(target, (through) =>
+        post(path, [['artefactId', id], ...fields], through),
+      )
       expect(answers.length).toBeGreaterThan(1)
       expect(answers.map(({ status, location }) => [status, location])).toEqual(
         answers.map(() => [404, null]),
       )
       expect(new Set(answers.map(({ html }) => text(html))).size).toBe(1)
-    }
-    const searches = await withdrawnAtEachRead(target, (through) => get('/groups?artefact=doc', through))
-    expect(searches.length).toBeGreaterThan(1)
-    for (const { status, html } of searches) expect([status, html.includes('grp-')]).toEqual([403, false])
-    await owned('user-1')
-    expect(await stored()).toEqual(before)
+      await owned('user-1')
+      expect(await stored()).toEqual(before)
+    })
+
+    it('checks the rank last when searching', async () => {
+      const { get, target } = await document()
+      const searches = await withdrawnAtEachRead(target, (through) => get('/groups?artefact=doc', through))
+      expect(searches.length).toBeGreaterThan(1)
+      for (const { status, html } of searches) expect([status, html.includes('grp-')]).toEqual([403, false])
+    })
   })
 
   it('says only that the application is unavailable when the rank is lost during an outage', async () => {
