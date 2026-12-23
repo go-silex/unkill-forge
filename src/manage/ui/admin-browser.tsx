@@ -20,6 +20,7 @@ import {
 import type { DelegatedLinkNotice } from '../../core/ui-flash'
 import { readForm } from '../../http'
 import { type AdminMessage, type AdminTranslate, adminMessages, messages } from '../../i18n'
+import { isOpeningRefusal } from '../../i18n-sharing'
 import { manageError } from '../access'
 import { authenticateBrowser, requireBrowserSession } from '../login'
 import { artefactLabels } from './artefact-labels'
@@ -77,7 +78,11 @@ function refusal(c: UiContext, t: AdminTranslate, error: unknown, hideForbidden:
     const { refused, stillAllowed } = messages(config).sharing
     return manageError(config, 403, `${refused} ${stillAllowed}`, { home: '/artefacts' })
   }
-  // So is a power missing in the document's context (contract version 2).
+  if (error instanceof ContextRefusal && isOpeningRefusal(error.reason))
+    return manageError(config, 403, messages(config).sharing.contextual[error.reason], { home: '/artefacts' })
+  if (error instanceof GroupGrantWriteError && config.contractVersion === '2')
+    return manageError(config, 400, messages(config).sharing.recipientRefused, { home: '/artefacts' })
+  // So is any other refusal about a context (contract version 2).
   const hidden = hideForbidden && error.code === 'forbidden' && !(error instanceof ContextRefusal)
   const status =
     error.code === 'not_found' || hidden

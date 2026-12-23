@@ -80,6 +80,10 @@ export async function contextualDocument(seed: DocumentSeed) {
       db
         .prepare('INSERT INTO revisions (artefact_id, number, created_by, created_at) VALUES (?, 1, ?, 1)')
         .bind(id, memberId),
+      db
+        .prepare(`INSERT INTO files (artefact_id, revision, path, sha256, size, content_type)
+          VALUES (?, 1, 'index.html', ?, 1, 'text/html')`)
+        .bind(id, '0'.repeat(64)),
       upsertDelegatedGrants(db, { id, actorId: memberId, now: 1 }, at, written),
     ])
     return id

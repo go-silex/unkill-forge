@@ -236,8 +236,9 @@ to and those whose internal audience they receive.
 - **No directory exchange on a read.** Details, rooms and catalogue pages make one lookup only. A Manager sees that
   groups have access (`audience.hasGroups`), not which; no catalogue filter by group selects anything, and
   the account page only counts the groups.
-- **Still closed.** Manage hides its sharing and group controls: a group search needs the context of a
-  document, which its pages do not pass yet. MCP `list_groups` requires the `slug` of one.
+- **Shown, not decided, by the screens.** Manage and MCP show the core's decisions, as described under
+  [What a Manager sees](#what-a-manager-sees). A group search always names one document: the general `/groups`
+  page and the catalogue's **Find a group** stay closed.
 
 ### Opening an existing document
 
@@ -267,7 +268,7 @@ and again in its batch. Manage, MCP and the API add no rule.
 
 A refusal names its `reason`: `power_missing`, `ceiling_route` for a service, `unbound_context` without a
 context. An ineligible, hidden, archived or unknown group gets the same refusal as in version 1, which does
-not say which one it was. A service that names any of them gets `ceiling_route`, whether or not the group
+not say which one it was; MCP adds the `reason` `target_not_eligible` to all of them alike. A service that names any of them gets `ceiling_route`, whether or not the group
 already holds a hidden grant. During an outage of the group directory, a service that names any group, even a
 visible one it only keeps, gets that same refusal: `unavailable` would tell that the group holds a grant. This is
 only what the service is told, no decision of the application: the operation's audit still records `unavailable`,
@@ -277,7 +278,7 @@ group, is told of the outage.
 **One write for everything.** `setDelegatedAudience` changes visibility, internal access and groups, and with
 `shareLink` also creates one share link, in a single batch: a missing power for any of them leaves none. The
 Manage access form asks for it with the field `shareLink=create`, which version 1 refuses as malformed. The
-document's page then gives the URL as after a link created alone. No page shows that field yet. MCP keeps
+document's page then gives the URL as after a link created alone, unless the change ended the person's Manager access: only its creation is then reported. MCP keeps
 `create_share_link` apart.
 
 **Changing groups.** No read names the groups, so the write itself gives the audience to confirm:
@@ -290,18 +291,40 @@ document's page then gives the URL as after a link created alone. No page shows 
    person confirms. Forge never retries by itself.
 
 MCP returns `current` in the `audience` field of the refusal, with the `reason` `audience_changed`. Manage
-reports a conflict and does not show it yet. An outage returns no audience. A change that names no group
+answers 409 with that audience in a form. An outage returns no audience. A change that names no group
 needs no presentation and asks for no description.
 
-**Finding groups.** MCP `list_groups` searches in the context of one document, for its Managers only. A group
-the application shows but that cannot be added says why: `power_missing`, `target_not_eligible` or
-`ceiling_route`. A hidden group is absent from the results.
-
-**Who gets the answer.** A search result, or any refusal of a change once the document was read, is released
+**Who gets the answer.** A search result, a review, or any refusal of a change once the document was read, is released
 only after the document's ID and the Manager rank were read again, last (`releaseToManager`). A person who lost that rank
 meanwhile learns nothing else. The write batch alone decides a success, which may end its author's own Manager
 access. An identity that ended or was refused meanwhile gets that refusal at once, without another read of the
 document, whatever became of it. An outage stays `unavailable`, except for the service above.
+
+### What a Manager sees
+
+- **Context and powers.** `documentSharing` ([`document-sharing.ts`](../src/core/document-sharing.ts)) gives
+  the stored context and four independent facts about the actor in it: receiving its internal documents, and
+  opening documents to its internal audience, to external groups and to anyone. The document's page and the
+  `sharing` field of MCP `get_artefact` show them apart from the owner, visibility and audience. A reader
+  sees them too, without a control: only a Manager can use an opening. The context is named to people attached to it
+  only; a Manager who is not learns that, and nothing else.
+- **Three steps in Manage.** **See and change groups**, or a group found from the document, posts to
+  `/artefacts/<slug>/access` and shows the current audience. **Review** shows the effect of the whole change:
+  what is kept, added or removed, archived grants apart, hidden grants as a count, and existing links. It
+  applies the limits of the write. Neither step writes. **Confirm**
+  sends the change to the document's page, which decides everything again. It names the visibility and internal
+  access that the review showed: once either has changed, nothing is written, so a reviewed reduction never opens. A form submitted there directly gets
+  the same decision. Asking for the current audience is a change without a presentation, so the audit records
+  that step as `denied`.
+- **Finding groups.** `/groups?artefact=<slug>` and MCP `list_groups`, whose `slug` is required, search in the
+  document's context, for its Managers only: their rank is read again after the search. The links of a document's
+  page also carry its ID, so a reused slug never leads the search to another document. A group the application shows but that cannot be added
+  says why: `power_missing`, `target_not_eligible` or `ceiling_route`. A hidden group is absent from the results,
+  and naming one gets the same answer as an unknown or ineligible one.
+- **After a change.** It may remove the Manager's own access: Manage then says that the change was saved and
+  opens the catalogue. If Forge cannot check that access, it says so and does not invite a second submission.
+- **Trash.** Each document that can be restored shows which routes would come back, short URLs to its
+  links included, and whether a power is missing. No group is described there, so an archived external group counts as active: the restore itself decides.
 
 ## Document settings and favourites
 

@@ -1,10 +1,11 @@
 import type { SearchPage } from './actor-confirmation'
-import { type ContextualProjection, isContextual } from './actor-projection'
+import { type ContextualProjection, type DelegatedProjection, isContextual } from './actor-projection'
 import { requireMember } from './artefact-access'
 import { ArtefactError, IdentityRefusal } from './artefact-error'
 import { recipientRefusal } from './contextual-opening'
 import { ContextRefusal } from './creation-context'
 import { readState, releaseToManager } from './delegated-audience-state'
+import type { ShownGroup } from './delegated-audience-view'
 import { AuthorityUnavailable, type OperationContext } from './operation'
 import type { GroupQuery } from './provider-client'
 
@@ -28,6 +29,26 @@ export async function describeByReference(query: Pick<GroupQuery, 'describe'> | 
   return new Map(groups.map((group) => [group.ref, group]))
 }
 
+// The same for a change of the audience of an existing document to `named`. A new group for a service was
+// already refused before this call: here, a hidden group that holds a grant gets that same refusal, which
+// must not tell it from one that holds none. During an outage nothing tells a hidden grant from a visible
+// one, so a service that names a group gets it too. The operation still records the outage.
+export async function describeForChange(
+  actor: DelegatedProjection,
+  query: Pick<GroupQuery, 'describe'> | null,
+  refs: string[],
+  named: readonly { reference: string }[] = [],
+) {
+  const service = isContextual(actor) && actor.delegated.service && named.length > 0
+  const described = await describeByReference(query, refs).catch((error: unknown) => {
+    if (service && error instanceof AuthorityUnavailable) throw new ContextRefusal('ceiling_route')
+    throw error
+  })
+  if (service && named.some(({ reference }) => !described.get(reference)?.discoverable))
+    throw new ContextRefusal('ceiling_route')
+  return described
+}
+
 // One page of the groups the application lets this actor discover, active or not. Discovery confers
 // nothing: choosing a group still goes through the audience decision, which describes it again.
 export async function discoverGroups({ actor, groups: query }: OperationContext, text = '', cursor?: string) {
@@ -40,7 +61,8 @@ export async function discoverGroups({ actor, groups: query }: OperationContext,
 }
 
 type Found = Extract<SearchPage, { outcome: 'found' }>['groups'][number]
-const listed = ({ ref, label, kind, affiliation, active }: Found) => ({
+export type ListedGroup = ShownGroup & { active: boolean }
+const listed = ({ ref, label, kind, affiliation, active }: Found): ListedGroup => ({
   reference: ref,
   label,
   kind,

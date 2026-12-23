@@ -2,12 +2,14 @@ import type { Config } from '../../config'
 import { maxGroupGrants } from '../../core/artefact-grants'
 import type { ArtefactGroupOption } from '../../core/artefact-group-options'
 import { type ArtefactDetails, deletedRetentionMs } from '../../core/artefacts'
+import type { Openings } from '../../core/contextual-opening'
 import { shareKeyMax } from '../../core/share-keys'
 import { time } from '../../dates'
 import { type AdminTranslate, messages } from '../../i18n'
 import { ArtefactGroupPicker } from './artefact-group-picker'
 import { artefactLabels } from './artefact-labels'
 import { AudienceFields } from './audience-fields'
+import { contextualAccessLabels } from './contextual-access-labels'
 import { ShareLinkCopy } from './copy'
 import { delegatedAccountLabels } from './delegated-account-labels'
 import { Action } from './page'
@@ -107,16 +109,23 @@ function ShareLinkList({
 }
 
 export function ShareLinks(
-  props: SettingsProps & { customKeys: boolean; capable: boolean | null; closed: boolean },
+  props: SettingsProps & {
+    customKeys: boolean
+    capable: boolean | null
+    // Contract version 2: what the actor may open in the context of the document.
+    openings?: Openings
+  },
 ) {
-  const { config, artefact, path, t, customKeys, capable, closed } = props
+  const { config, artefact, path, t, customKeys, capable, openings } = props
   const { detail: labels } = messages(config)
   const { shareLinks } = artefact
+  const closed = openings?.anonymous === false
   return (
     <section class="forge-panel-card">
       <h2>{t('shareLinks')}</h2>
       <strong>{labels.activeLinks(artefact.activeShareLinks)}</strong>
       <p>{t('shareWarning')}</p>
+      {shareLinks && closed && <p>{contextualAccessLabels(config).linkClosed}</p>}
       {shareLinks && !closed && (
         <details class="forge-detail__disclosure">
           <summary>{labels.addLink}</summary>

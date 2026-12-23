@@ -4,12 +4,11 @@ import { accessRankSql, type InternalAccess } from './artefact-access'
 import { ArtefactError } from './artefact-error'
 import { prepareAudience } from './artefact-grants'
 import { diagnostic, type Visibility } from './artefact-head'
-import { requireIdentifiedPower } from './contextual-opening'
+import { recipientRefusal, requireIdentifiedPower } from './contextual-opening'
 import { ContextRefusal } from './creation-context'
 import {
   auditDetail,
   type Descriptor,
-  mayReceive,
   plan,
   type RequestedChange,
   StaleAudience,
@@ -23,7 +22,13 @@ import {
   snapshotSql,
   state,
 } from './delegated-audience-state'
-import { binding, type DelegatedAudience, type OfferedAudience, present } from './delegated-audience-view'
+import {
+  binding,
+  type DelegatedAudience,
+  type OfferedAudience,
+  present,
+  withChoice,
+} from './delegated-audience-view'
 import {
   checkDelegatedGrantWrite,
   checkRequestedGrants,
@@ -37,9 +42,8 @@ import {
   refusedOpening,
   requireExternalOpening,
 } from './external-sharing'
-import { describeByReference } from './group-query'
+import { describeByReference, describeForChange } from './group-query'
 import { newShareLink, requireShareLinkRoom } from './new-share-link'
-import { AuthorityUnavailable } from './operation'
 import type { GroupQuery } from './provider-client'
 
 // The one owner of delegated audience decisions (ADR-0002 §3, #319). A Manager, checked with the
@@ -53,11 +57,14 @@ import type { GroupQuery } from './provider-client'
 // The operation's group query: one description, after the actor lookup (`lookupActor`).
 export type GroupDescriber = Pick<GroupQuery, 'describe'>
 
+export const accessChanged = 'access_changed'
 export type DelegatedAudienceChange = RequestedChange & {
   internalAccess?: InternalAccess
   visibility?: Visibility
   // Contract version 2 only: also creates one share link, in the same batch.
   shareLink?: true
+  // What a review showed of the values above: the change is refused once either is no longer the current one.
+  from?: { visibility?: Visibility; internalAccess?: InternalAccess }
 }
 
 // Writes only when the artefact, the Manager rank under these facts, the audience and every grant
@@ -89,14 +96,7 @@ export async function delegatedAudience(
   const refs = new Set(current.stored.map(({ reference }) => reference))
   if (choice !== undefined) refs.add(choice)
   const described = await describeByReference(describer, [...refs])
-  const audience = await present(runtime, actor, current, described)
-  if (choice === undefined || audience.groups.some(({ reference }) => reference === choice))
-    return { ...audience, choiceLost: false }
-  // A stored grant that is not visible is hidden, so it is never offered either.
-  const group = described.get(choice) as Descriptor
-  if (!mayReceive(group)) return { ...audience, choiceLost: true }
-  const { label, kind, affiliation } = group
-  return { ...audience, offered: { reference: choice, label, kind, affiliation }, choiceLost: false }
+  return withChoice(await present(runtime, actor, current, described), described, choice)
 }
 
 // What a version 2 change that names no group knows about the stored grants: it asks nothing about them
@@ -104,18 +104,21 @@ export async function delegatedAudience(
 const undisclosed = (refs: string[]) =>
   new Map<string, Descriptor>(refs.map((ref) => [ref, { ref, discoverable: false, active: true }]))
 
-type Written = DelegatedAudience & { shareLink?: { id: string; url: string } }
+type Decision = Awaited<ReturnType<typeof decide>>
 
-// Under contract version 2 the write is released as one (`releaseToManager`): its batch decides a success,
-// and every refusal is given to a current Manager only.
-export async function setDelegatedAudience(
+// Decides a change on the document as it is now, then finishes with it: the write, or the review of what
+// the write would do. Under contract version 2 the outcome of both is released as one
+// (`releaseToManager`); `written` says that finishing commits.
+export async function decideAudience<T>(
   runtime: Runtime,
   actor: DelegatedProjection,
   describer: GroupDescriber | null,
   slug: string,
   change: DelegatedAudienceChange,
-  expectedId?: string,
-): Promise<Written> {
+  expectedId: string | undefined,
+  finish: (decision: Decision) => Promise<T>,
+  written = false,
+): Promise<T> {
   const db = runtime.env.DB
   if (change.shareLink && !isContextual(actor)) throw new Error('A combined share link requires version 2')
   const asked = prepareAudience({
@@ -124,21 +127,26 @@ export async function setDelegatedAudience(
   })
   if (change.groups) checkRequestedGrants(change.groups)
   const current = await readState(db, actor, slug, expectedId)
-  const work = () => write(runtime, actor, describer, slug, change, current, asked)
-  return isContextual(actor) ? releaseToManager(db, actor, { slug, id: current.id }, work, true) : work()
+  const work = async () => finish(await decide(runtime, actor, describer, change, current, asked))
+  return isContextual(actor) ? releaseToManager(db, actor, { slug, id: current.id }, work, written) : work()
 }
 
-async function write(
+// Everything a change is refused for before it is written, and what it would write otherwise.
+async function decide(
   runtime: Runtime,
   actor: DelegatedProjection,
   describer: GroupDescriber | null,
-  slug: string,
   change: DelegatedAudienceChange,
   current: State,
   { internalAccess, visibility }: ReturnType<typeof prepareAudience>,
-): Promise<Written> {
-  const db = runtime.env.DB
-  const { facts, ensure, instance } = actor.delegated
+) {
+  const { from } = change
+  if (
+    (from?.visibility ?? current.visibility) !== current.visibility ||
+    (from?.internalAccess ?? current.internalAccess) !== current.internalAccess
+  )
+    throw new ArtefactError('conflict', 'Access changed since the review', { reason: accessChanged })
+  const { instance } = actor.delegated
   // The Manage form always sends both lists; empty, they name no group.
   const listed = change.removed ? change.groups?.length || change.removed.length : change.groups
   const asks = !isContextual(actor) || !!listed || !!change.removeHidden
@@ -152,33 +160,11 @@ async function write(
       link: change.shareLink,
       ...(added && { delegatedGroups: added }),
     }
-    await requireExternalOpening(db, runtime.config, actor, current.id, known)
+    await requireExternalOpening(runtime.env.DB, runtime.config, actor, current.id, known)
     if (asks && current.context === null) throw new ContextRefusal('unbound_context')
   }
   const refs = [...new Set([...current.stored, ...(grants.groups ?? [])].map((grant) => grant.reference))]
-  const described = asks
-    ? await describeByReference(describer, refs).catch((error: unknown) => {
-        // Without an answer, nothing tells a hidden grant from a visible one. A service that names a group is
-        // told of the ceiling in both cases, as above for a group that holds none. The operation still
-        // records the outage.
-        if (
-          isContextual(actor) &&
-          actor.delegated.service &&
-          grants.groups?.length &&
-          error instanceof AuthorityUnavailable
-        )
-          throw new ContextRefusal('ceiling_route')
-        throw error
-      })
-    : undisclosed(refs)
-  // A hidden group that already holds a grant passed the ceiling above. The service gets the same refusal,
-  // which must not tell it from one that holds none.
-  if (
-    isContextual(actor) &&
-    actor.delegated.service &&
-    grants.groups?.some(({ reference }) => !described.get(reference)?.discoverable)
-  )
-    throw new ContextRefusal('ceiling_route')
+  const described = asks ? await describeForChange(actor, describer, refs, grants.groups) : undisclosed(refs)
   const decided = await plan(
     runtime.config,
     binding(actor, current),
@@ -190,8 +176,39 @@ async function write(
     },
   ).catch(async (error: unknown) => {
     if (!isContextual(actor) || !(error instanceof StaleAudience)) throw error
-    throw new StaleAudience(await present(runtime, actor, current, described))
+    const audience = await present(runtime, actor, current, described)
+    const granted = new Set(audience.groups.map(({ reference }) => reference))
+    const added = grants.groups?.find(({ reference }) => !granted.has(reference))?.reference
+    const chosen = added === undefined ? undefined : described.get(added)
+    const refusal = chosen ? recipientRefusal(actor, current.context, chosen) : null
+    throw new StaleAudience<OfferedAudience>(withChoice(audience, described, added, refusal), current.context)
   })
+  return { current, described, decided, visibility, internalAccess, namesGroups: asks }
+}
+
+type Written = DelegatedAudience & { shareLink?: { id: string; url: string } }
+
+export function setDelegatedAudience(
+  runtime: Runtime,
+  actor: DelegatedProjection,
+  describer: GroupDescriber | null,
+  slug: string,
+  change: DelegatedAudienceChange,
+  expectedId?: string,
+): Promise<Written> {
+  const finish = (decision: Decision) => write(runtime, actor, slug, change, decision)
+  return decideAudience(runtime, actor, describer, slug, change, expectedId, finish, true)
+}
+
+async function write(
+  runtime: Runtime,
+  actor: DelegatedProjection,
+  slug: string,
+  change: DelegatedAudienceChange,
+  { current, described, decided, visibility, internalAccess }: Decision,
+): Promise<Written> {
+  const db = runtime.env.DB
+  const { facts, ensure, instance } = actor.delegated
   const { removed, writes } = decided
   const grantsChanged = removed.length > 0 || writes.length > 0
   const internalChanged = internalAccess !== null && internalAccess !== current.internalAccess

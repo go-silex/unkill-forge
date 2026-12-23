@@ -3,14 +3,15 @@ import type { DelegatedProjection } from './actor-projection'
 import type { ArtefactAccess, InternalAccess } from './artefact-access'
 import { type AudiencePreset, audiencePreset } from './artefact-grants'
 import type { Visibility } from './artefact-head'
-import { classify, type Descriptor, presentation } from './delegated-audience-plan'
+import type { RecipientRefusal } from './contextual-opening'
+import { classify, type Descriptor, mayReceive, presentation } from './delegated-audience-plan'
 import type { State } from './delegated-audience-state'
 import type { Affiliation } from './index'
 
 // What a Manager is shown of a delegated audience: the grants of the groups the application lets them
 // discover, a count of the others, and the presentation that confirms exactly that view.
 
-type ShownGroup = { reference: string; label: string; kind: string; affiliation: Affiliation }
+export type ShownGroup = { reference: string; label: string; kind: string; affiliation: Affiliation }
 type VisibleGrant = ShownGroup & { active: boolean; access: ArtefactAccess }
 export type DelegatedAudience = {
   visibility: Visibility
@@ -28,6 +29,8 @@ export type DelegatedAudience = {
 export type OfferedAudience = DelegatedAudience & {
   offered?: ShownGroup
   choiceLost: boolean
+  // Contract version 2 only: the choice is refused for the actor's own missing power, not for the group.
+  powerMissing?: true
 }
 
 export function binding(actor: DelegatedProjection, { id, version }: State) {
@@ -58,4 +61,21 @@ export async function present(
     hidden: summary,
     presentation: await presentation(config, binding(actor, current), classified),
   }
+}
+
+// `audience` with what became of the group chosen for it.
+export function withChoice(
+  audience: DelegatedAudience,
+  described: Map<string, Descriptor>,
+  choice: string | undefined,
+  refusal: RecipientRefusal | null = null,
+): OfferedAudience {
+  if (choice === undefined || audience.groups.some(({ reference }) => reference === choice))
+    return { ...audience, choiceLost: false }
+  // A stored grant that is not visible is hidden, so it is never offered either.
+  const group = described.get(choice) as Descriptor
+  if (refusal === 'power_missing') return { ...audience, choiceLost: true, powerMissing: true }
+  if (refusal || !mayReceive(group)) return { ...audience, choiceLost: true }
+  const { label, kind, affiliation } = group
+  return { ...audience, offered: { reference: choice, label, kind, affiliation }, choiceLost: false }
 }

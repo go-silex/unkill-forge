@@ -105,7 +105,9 @@ export async function scenario() {
       sample === 'contextual-outage' ||
       sample === 'contextual-owner' ||
       sample === 'contextual-detached' ||
-      sample === 'contextual-admin'
+      sample === 'contextual-admin' ||
+      sample === 'contextual-sharing' ||
+      sample === 'contextual-reduced'
     )
       return contextual.seed(sample)
     if (sample === 'bindings') {

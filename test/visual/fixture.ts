@@ -30,6 +30,8 @@ type Forge = {
       | 'contextual-owner'
       | 'contextual-detached'
       | 'contextual-admin'
+      | 'contextual-sharing'
+      | 'contextual-reduced'
       | 'sharing',
   ): Promise<void>
   firstUse(identity: 'publisher' | 'reader'): Promise<void>
