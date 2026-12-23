@@ -4,7 +4,7 @@ import { requireMember } from './artefact-access'
 import { ArtefactError } from './artefact-error'
 import { recipientRefusal } from './contextual-opening'
 import { ContextRefusal } from './creation-context'
-import { answerForManager, readState } from './delegated-audience-state'
+import { readState, releaseToManager } from './delegated-audience-state'
 import type { ShownGroup } from './delegated-audience-view'
 import { AuthorityUnavailable, type OperationContext } from './operation'
 import type { GroupQuery } from './provider-client'
@@ -78,16 +78,17 @@ export async function discoverRecipients(
 ) {
   if (!isContextual(actor) || !query) throw new Error('A search by document requires contract version 2')
   const { id, context } = await readState(db, actor, slug, expectedId)
-  if (context === null) throw new ContextRefusal('unbound_context')
-  const search = discoverTargets({ actor, groups: query }, text, cursor)
-  const { groups, nextCursor } = await answerForManager(db, actor, slug, id, search)
-  return {
-    artefactId: id,
-    groups: groups.map(({ eligible, ...group }) => {
-      const { reference: ref, ...shown } = group
-      const reason = recipientRefusal(actor, context, { ref, ...shown, discoverable: true, eligible })
-      return { ...group, addable: reason === null, ...(reason && { reason }) }
-    }),
-    nextCursor,
-  }
+  return releaseToManager(db, actor, { slug, id }, async () => {
+    if (context === null) throw new ContextRefusal('unbound_context')
+    const { groups, nextCursor } = await discoverTargets({ actor, groups: query }, text, cursor)
+    return {
+      artefactId: id,
+      groups: groups.map(({ eligible, ...group }) => {
+        const { reference: ref, ...shown } = group
+        const reason = recipientRefusal(actor, context, { ref, ...shown, discoverable: true, eligible })
+        return { ...group, addable: reason === null, ...(reason && { reason }) }
+      }),
+      nextCursor,
+    }
+  })
 }

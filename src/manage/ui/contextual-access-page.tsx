@@ -8,7 +8,7 @@ import { accessChanged, type GroupDescriber, setDelegatedAudience } from '../../
 import { StaleAudience } from '../../core/delegated-audience-plan'
 import { type AudiencePreview, previewDelegatedAudience } from '../../core/delegated-audience-preview'
 import type { OfferedAudience } from '../../core/delegated-audience-view'
-import { type DocumentSharing, documentSharing } from '../../core/document-sharing'
+import { type DocumentSharing, sharingIn } from '../../core/document-sharing'
 import { ShareLinkLimitError } from '../../core/new-share-link'
 import type { AdminTranslate } from '../../i18n'
 import { manageError } from '../access'
@@ -56,7 +56,7 @@ async function changeOrCurrent<T>(
         return await decide(runtime, actor, groups)
       } catch (error) {
         if (error instanceof StaleAudience) {
-          const sharing = await documentSharing(runtime, actor, artefactId)
+          const sharing = sharingIn(actor, error.context)
           current = { audience: error.current as OfferedAudience, sharing, actor }
         }
         throw error

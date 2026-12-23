@@ -24,7 +24,11 @@ export async function documentSharing(
   actor: ContextualProjection,
   id: string,
 ): Promise<DocumentSharing> {
-  const stored = await documentContext(runtime, { id })
+  return sharingIn(actor, await documentContext(runtime, { id }))
+}
+
+// The same facts for a document whose stored context the operation already read.
+export function sharingIn(actor: ContextualProjection, stored: string | null): DocumentSharing {
   const facts = stored === null ? null : contextFacts(actor, stored)
   return {
     attachment: stored === null ? 'none' : facts ? 'attached' : 'detached',

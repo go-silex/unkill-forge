@@ -14,10 +14,11 @@ import {
   StaleAudience,
 } from './delegated-audience-plan'
 import {
-  answerForManager,
   type Row,
   readState,
+  releaseToManager,
   resultSql,
+  type State,
   snapshotSql,
   state,
 } from './delegated-audience-state'
@@ -103,23 +104,42 @@ export async function delegatedAudience(
 const undisclosed = (refs: string[]) =>
   new Map<string, Descriptor>(refs.map((ref) => [ref, { ref, discoverable: false, active: true }]))
 
-// Everything a change is refused for before it is written, and what it would write otherwise.
-export async function decideAudience(
+type Decision = Awaited<ReturnType<typeof decide>>
+
+// Decides a change on the document as it is now, then finishes with it: the write, or the review of what
+// the write would do. Under contract version 2 the outcome of both is released as one
+// (`releaseToManager`); `written` says that finishing commits.
+export async function decideAudience<T>(
   runtime: Runtime,
   actor: DelegatedProjection,
   describer: GroupDescriber | null,
   slug: string,
   change: DelegatedAudienceChange,
-  expectedId?: string,
-) {
+  expectedId: string | undefined,
+  finish: (decision: Decision) => Promise<T>,
+  written = false,
+): Promise<T> {
   const db = runtime.env.DB
   if (change.shareLink && !isContextual(actor)) throw new Error('A combined share link requires version 2')
-  const { internalAccess, visibility } = prepareAudience({
+  const asked = prepareAudience({
     internalAccess: change.internalAccess,
     visibility: change.visibility,
   })
   if (change.groups) checkRequestedGrants(change.groups)
   const current = await readState(db, actor, slug, expectedId)
+  const work = async () => finish(await decide(runtime, actor, describer, change, current, asked))
+  return isContextual(actor) ? releaseToManager(db, actor, { slug, id: current.id }, work, written) : work()
+}
+
+// Everything a change is refused for before it is written, and what it would write otherwise.
+async function decide(
+  runtime: Runtime,
+  actor: DelegatedProjection,
+  describer: GroupDescriber | null,
+  change: DelegatedAudienceChange,
+  current: State,
+  { internalAccess, visibility }: ReturnType<typeof prepareAudience>,
+) {
   const { from } = change
   if (
     (from?.visibility ?? current.visibility) !== current.visibility ||
@@ -140,16 +160,11 @@ export async function decideAudience(
       link: change.shareLink,
       ...(added && { delegatedGroups: added }),
     }
-    await requireExternalOpening(db, runtime.config, actor, current.id, known)
+    await requireExternalOpening(runtime.env.DB, runtime.config, actor, current.id, known)
     if (asks && current.context === null) throw new ContextRefusal('unbound_context')
   }
   const refs = [...new Set([...current.stored, ...(grants.groups ?? [])].map((grant) => grant.reference))]
-  const description = asks && describeByReference(describer, refs)
-  const described = !description
-    ? undisclosed(refs)
-    : isContextual(actor) && refs.length
-      ? await answerForManager(db, actor, slug, current.id, description)
-      : await description
+  const described = asks ? await describeByReference(describer, refs) : undisclosed(refs)
   // A hidden group that already holds a grant passed the ceiling above. The service gets the same refusal,
   // which must not tell it from one that holds none.
   if (
@@ -174,29 +189,34 @@ export async function decideAudience(
     const added = grants.groups?.find(({ reference }) => !granted.has(reference))?.reference
     const chosen = added === undefined ? undefined : described.get(added)
     const refusal = chosen ? recipientRefusal(actor, current.context, chosen) : null
-    throw new StaleAudience<OfferedAudience>(withChoice(audience, described, added, refusal))
+    throw new StaleAudience<OfferedAudience>(withChoice(audience, described, added, refusal), current.context)
   })
   return { current, described, decided, visibility, internalAccess, namesGroups: asks }
 }
 
-export async function setDelegatedAudience(
+type Written = DelegatedAudience & { shareLink?: { id: string; url: string } }
+
+export function setDelegatedAudience(
   runtime: Runtime,
   actor: DelegatedProjection,
   describer: GroupDescriber | null,
   slug: string,
   change: DelegatedAudienceChange,
   expectedId?: string,
-): Promise<DelegatedAudience & { shareLink?: { id: string; url: string } }> {
+): Promise<Written> {
+  const finish = (decision: Decision) => write(runtime, actor, slug, change, decision)
+  return decideAudience(runtime, actor, describer, slug, change, expectedId, finish, true)
+}
+
+async function write(
+  runtime: Runtime,
+  actor: DelegatedProjection,
+  slug: string,
+  change: DelegatedAudienceChange,
+  { current, described, decided, visibility, internalAccess }: Decision,
+): Promise<Written> {
   const db = runtime.env.DB
   const { facts, ensure, instance } = actor.delegated
-  const { current, described, decided, visibility, internalAccess } = await decideAudience(
-    runtime,
-    actor,
-    describer,
-    slug,
-    change,
-    expectedId,
-  )
   const { removed, writes } = decided
   const grantsChanged = removed.length > 0 || writes.length > 0
   const internalChanged = internalAccess !== null && internalAccess !== current.internalAccess

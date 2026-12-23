@@ -73,16 +73,24 @@ export async function readState(
   return state(row)
 }
 
-// The answer of the application about one document, released only to who is still its Manager once it
-// arrived: nothing learned from it, nor any later refusal, reaches a person who lost that rank meanwhile.
-export async function answerForManager<T>(
+// Where a decision under contract version 2 ends. Whatever was read or asked meanwhile, its result or its
+// refusal reaches only who is still a Manager of that same document, checked after everything else. A
+// `written` result was already decided by the guard of its batch, and may have lowered the actor's own rank.
+// A failure that is no refusal says nothing about the document, so it is passed on as it is.
+export async function releaseToManager<T>(
   db: D1Database,
   actor: DelegatedProjection,
-  slug: string,
-  id: string,
-  exchange: Promise<T>,
+  { slug, id }: { slug: string; id: string },
+  work: () => Promise<T>,
+  written = false,
 ): Promise<T> {
-  const answer = await exchange
-  await readState(db, actor, slug, id)
-  return answer
+  let result: T
+  try {
+    result = await work()
+  } catch (error) {
+    if (error instanceof ArtefactError) await readState(db, actor, slug, id)
+    throw error
+  }
+  if (!written) await readState(db, actor, slug, id)
+  return result
 }

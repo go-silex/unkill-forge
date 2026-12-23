@@ -69,8 +69,8 @@ function installed() {
   }
   const { target, sent } = contextual(async ({ path, body }: Sent) => {
     if (!path.endsWith('/groups')) return { body: { ...body, facts: { ...empty, ...app.facts } } }
-    if (app.down) return { status: 503, body: {} }
     await app.during?.()
+    if (app.down) return { status: 503, body: {} }
     const { search, describe: refs, ...echo } = body as Record<string, unknown>
     if (refs) return { body: { ...body, groups: (refs as string[]).map(shown) } }
     const { text } = search as { text: string }
@@ -109,6 +109,61 @@ const owned = (subject: string) =>
     .bind(subject)
     .run()
 
+// The target with every access to the database observed: `change` runs right before the one at `at`, and
+// `after` receives the SQL of that access and of those that follow.
+function observed(target: Runtime, change: () => Promise<unknown>) {
+  const step = { at: 0, seen: 0, after: [] as string[] }
+  const inner = new WeakMap<object, { statement: D1PreparedStatement; sql: string }>()
+  const reach = async (sql: string) => {
+    step.seen += 1
+    if (step.seen === step.at) await change()
+    if (step.at && step.seen >= step.at) step.after.push(sql)
+  }
+  const wrap = (statement: D1PreparedStatement, sql: string): D1PreparedStatement => {
+    const proxy = new Proxy(statement, {
+      get(_, property) {
+        const value = Reflect.get(statement, property)
+        if (property === 'bind') return (...values: unknown[]) => wrap(statement.bind(...values), sql)
+        return async (...args: unknown[]) => {
+          await reach(sql)
+          return value.apply(statement, args)
+        }
+      },
+    })
+    inner.set(proxy, { statement, sql })
+    return proxy
+  }
+  const DB = new Proxy(target.env.DB, {
+    get(database, property) {
+      if (property === 'prepare') return (sql: string) => wrap(database.prepare(sql), sql)
+      if (property === 'batch')
+        return async (statements: D1PreparedStatement[]) => {
+          const known = statements.map((statement) => inner.get(statement))
+          await reach(known.map((entry) => entry?.sql).join(';'))
+          return database.batch(statements.map((statement, index) => known[index]?.statement ?? statement))
+        }
+      const value = Reflect.get(database, property)
+      return typeof value === 'function' ? value.bind(database) : value
+    },
+  })
+  return { step, target: { ...target, env: { ...target.env, DB } } }
+}
+
+// Runs `request` once for each access it makes to the database, its author losing the Manager rank right
+// before that access, and returns every answer given although the document was still read afterwards.
+async function withdrawnAtEachRead<T>(target: Runtime, request: (target: Runtime) => Promise<T>) {
+  const answers: T[] = []
+  for (let at = 1; ; at++) {
+    await owned('user-1')
+    const { step, target: watched } = observed(target, () => owned('user-9'))
+    step.at = at
+    const answer = await request(watched)
+    if (step.seen < at) return answers
+    if (step.after.some((sql) => /\b(artefacts|artefact_grants|share_links)\b/.test(sql)))
+      answers.push(answer)
+  }
+}
+
 async function browser() {
   const session = await signedIn('member-1', 'user-1')
   const { app, exchanges, target } = installed()
@@ -117,9 +172,9 @@ async function browser() {
     location: response.headers.get('location'),
     html: await response.text(),
   })
-  const get = async (path: string) => read(await visit(session, path, {}, target))
-  const post = async (path: string, fields: [string, string][]) =>
-    read(await visit(session, path, { method: 'POST', body: new URLSearchParams(fields) }, target))
+  const get = async (path: string, through = target) => read(await visit(session, path, {}, through))
+  const post = async (path: string, fields: [string, string][], through = target) =>
+    read(await visit(session, path, { method: 'POST', body: new URLSearchParams(fields) }, through))
   // Submits the form of a page that carries `action`, as a browser does, with some of its choices replaced.
   const submit = async (html: string, action: string, choices: [string, string][] = []) => {
     const form = html
@@ -563,6 +618,71 @@ describe('changing groups in Manage', () => {
     expect(await stored()).toEqual(before)
   })
 
+  it.each([
+    [99, 'no group', []],
+    [100, 'no group', []],
+    [99, 'a group', [partners]],
+    [100, 'a group', [partners]],
+  ])('checks the rank after everything it reads, at %i active links with %s', async (links, _, grants) => {
+    const { app, get, post, target } = await browser()
+    const seed = { slug: 'doc', context: a, owner: 'user-1', internalAccess: 'reader' } as const
+    const id = await contextualDocument({ ...seed, grants: [...grants] })
+    for (let link = 0; link < links; link++) await seedLink(id)
+    await contextualActor('user-9')
+    app.facts = { contexts: [attached(a, { ...powers, receive_internal: true })] }
+    const form: [string, string][] = [
+      ['artefactId', id],
+      ['visibility', ''],
+      ['internalAccess', ''],
+    ]
+    const added: [string, string] = [grantField, grantValue('grp-others', 'reader')]
+    const linked: [string, string] = ['shareLink', 'create']
+    const access = '/artefacts/doc/access'
+    const requests: [string, [string, string][]][] = [
+      [
+        access,
+        [
+          ['action', 'review-groups'],
+          ['artefactId', id],
+        ],
+      ],
+      [access, [...form, ['action', 'review-access']]],
+      [access, [...form, linked, ['action', 'review-access']]],
+      [access, [...form, linked, added, ['presentation', 'none'], ['action', 'review-access']]],
+      ['/artefacts/doc', [...form, linked, added, ['presentation', 'none'], ['action', 'access']]],
+    ]
+    // At the limit, this one is refused by its batch.
+    if (links === 100) requests.push(['/artefacts/doc', [...form, linked, ['action', 'access']]])
+    const before = await stored()
+    for (const [path, fields] of requests) {
+      const answers = await withdrawnAtEachRead(target, (through) => post(path, fields, through))
+      expect(answers.length).toBeGreaterThan(1)
+      expect(answers.map(({ status, location }) => [status, location])).toEqual(
+        answers.map(() => [404, null]),
+      )
+      expect(new Set(answers.map(({ html }) => text(html))).size).toBe(1)
+    }
+    const searches = await withdrawnAtEachRead(target, (through) => get('/groups?artefact=doc', through))
+    expect(searches.length).toBeGreaterThan(1)
+    for (const { status, html } of searches) expect([status, html.includes('grp-')]).toEqual([403, false])
+    await owned('user-1')
+    expect(await stored()).toEqual(before)
+  })
+
+  it('says only that the application is unavailable when the rank is lost during an outage', async () => {
+    const { app, post } = await browser()
+    const id = await contextualDocument({ slug: 'doc', context: a, owner: 'user-1', grants: [partners] })
+    await contextualActor('user-9')
+    app.facts = { contexts: [attached(a, powers)] }
+    app.down = true
+    app.during = () => owned('user-9')
+    const { status, html } = await post('/artefacts/doc/access', [
+      ['action', 'review-groups'],
+      ['artefactId', id],
+    ])
+    expect([status, html.includes('grp-')]).toEqual([503, false])
+  })
+
   it('serves these steps under contract version 2 only', async () => {
     const session = await signedIn('member-1', 'user-1')
     const id = await contextualDocument({ slug: 'doc', context: a, owner: 'user-1' })
@@ -662,6 +782,46 @@ describe.each([
     expect([...refusals][0]).not.toMatch(/grp-|100/)
     await owned('user-1')
     expect(await stored()).toEqual(before)
+  })
+
+  it.each([
+    ['no group', []],
+    ['a group', [partners]],
+  ])('checks the rank after everything it reads, with %s', async (_, grants) => {
+    const bearer = await connect()
+    const { app, target } = installed()
+    const seed = { slug: 'doc', context: a, owner: 'user-1', internalAccess: 'reader' } as const
+    await contextualDocument({ ...seed, grants: [...grants] })
+    await contextualActor('user-9')
+    app.facts = { contexts: [attached(a, { ...powers, receive_internal: true })] }
+    const before = await stored()
+    const groups = [{ reference: 'grp-elsewhere', access: 'reader' }]
+    for (const [name, args] of [
+      ['set_audience', { slug: 'doc', groups: [] }],
+      ['set_audience', { slug: 'doc', groups }],
+      ['list_groups', { slug: 'doc' }],
+    ] as const) {
+      const answers = await withdrawnAtEachRead(target, async (through) =>
+        toolResult(await mcp(bearer, name, args, 'tools/call', through)),
+      )
+      expect(answers.length).toBeGreaterThan(1)
+      for (const { value } of answers)
+        expect(value).toEqual({ error: 'forbidden', message: expect.any(String) })
+    }
+    await owned('user-1')
+    expect(await stored()).toEqual(before)
+  })
+
+  it('reports as done a change that ends the Manager access of its author', async () => {
+    const bearer = await connect()
+    const { app, target } = installed()
+    await contextualDocument({ slug: 'doc', context: a, owner: 'user-9', internalAccess: 'manager' })
+    app.facts = { contexts: [attached(a, { ...powers, receive_internal: true })] }
+    const args = { slug: 'doc', internalAccess: 'reader' }
+    const { value } = await toolResult(await mcp(bearer, 'set_audience', args, 'tools/call', target))
+    expect(value).toEqual({ visibility: 'private', internalAccess: 'reader' })
+    const again = await toolResult(await mcp(bearer, 'set_audience', args, 'tools/call', target))
+    expect(again.value.error).toBe('forbidden')
   })
 
   it('gives the same facts, choices and refusals as Manage', async () => {
