@@ -1,6 +1,7 @@
 import { env as bindings } from 'cloudflare:test'
 import { describe, expect, it, vi } from 'vitest'
 import type { Env } from '../src/config'
+import { lookupContextualOperation } from '../src/core/provider-client'
 import { state } from './conformance-fixture'
 import { environment } from './delegated-operation-harness'
 import { navigation, runtime as start } from './http'
@@ -18,15 +19,9 @@ const {
   ...others
 } = bindings as unknown as Record<string, Fetcher> & { PRIVATE_BENCH: Service<typeof Bench> }
 
-const seen = new Set<string>()
 inheritedConformance('a private entrypoint of another Worker', () => ({
   service,
-  channel: {
-    fetch(input, init) {
-      seen.add(new URL(String(input)).pathname)
-      return channel.fetch(input as string, init as RequestInit)
-    },
-  },
+  channel: { fetch: (input, init) => channel.fetch(input as string, init as RequestInit) },
   commit: (policy) => bench.commit(policy),
 }))
 
@@ -58,10 +53,23 @@ async function open(change: object = {}, binding: Fetcher = channel, fault?: Fau
 }
 
 describe('the private channel', () => {
-  it('SB-01: reaches the named entrypoint, for all three operations over the examples above', async () => {
+  it('SB-01: reaches the named entrypoint for all three operations', async () => {
     expect(await open()).toEqual({ status: 200, received: 1, lookups: ['/forge-authority/v3/actor'] })
-    expect([...seen].sort()).toEqual(
-      ['actor', 'groups', 'subjects'].map((name) => `/forge-authority/v3/${name}`),
+    await bench.commit(policy)
+    const { instance, application } = privateInstallation(service)
+    const confirmed = async () => {
+      const bound = { instance, actor: { kind: 'human' as const, subject: 'user-ada' } }
+      const { lookup } = await lookupContextualOperation({ application, channel }, bound, '3')
+      if (lookup.outcome !== 'confirmed') throw new Error(`Expected confirmation, got ${lookup.outcome}`)
+      return lookup
+    }
+    const context = 'ctx-unit-c'
+    const groups = (await confirmed()).groupsIn(context, () => {})
+    expect((await groups.describe(['grp-guild'])).outcome).toBe('described')
+    const subjects = (await confirmed()).subjects(() => {})
+    expect((await subjects.describe([{ subject: 'user-ada', context }])).outcome).toBe('described')
+    expect((await bench.observed()).lookups).toEqual(
+      ['actor', 'groups', 'actor', 'subjects'].map((name) => `/forge-authority/v3/${name}`),
     )
   })
 

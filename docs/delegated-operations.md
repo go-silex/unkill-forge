@@ -259,8 +259,9 @@ supplement. Only the channel changes: requests, answers, ranks and refusals are 
   request; it is not a DNS record or a public address, and does not replace the issuer of the identity source.
 - **Deploy check.** `bun run deploy` requires the binding above in the selected environment, which inherits
   none from the root: that service and entrypoint, `instance` as the only prop, equal to the one in
-  `AUTHORITY`, and no `environment`, other account or active `remote`. A second binding of the same name is
-  refused. The Worker only sees that a channel is bound, not its type or target: deploy with this command.
+  `AUTHORITY`, and no `environment`, other account or active `remote`. A second binding of the same name,
+  of any type, is refused. The Worker only sees that a channel is bound, not its type or target: deploy
+  with this command.
 - **Failure.** One attempt within two seconds, body included. Forge never tries mTLS, a public request or
   another version instead.
 

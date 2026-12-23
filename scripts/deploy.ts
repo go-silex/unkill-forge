@@ -34,7 +34,8 @@ let proof: string | undefined
   // Wrangler keeps the last of two equal keys without a word, so a file that declares an authority could
   // name two, or a second `vars` could drop it. Only the text still shows both.
   const text = readFileSync(external, 'utf8')
-  if (text.includes('"AUTHORITY"')) {
+  const unescaped = text.replace(/\\u([0-9a-f]{4})/gi, (_, code) => String.fromCharCode(parseInt(code, 16)))
+  if (unescaped.includes('"AUTHORITY"')) {
     const comments = /"(?:[^"\\]|\\.)*"|\/\/.*|\/\*[\s\S]*?\*\//g
     try {
       assertUnambiguousJson(
@@ -54,11 +55,12 @@ let proof: string | undefined
     }
   }
   if (!problems.length) {
-    // Wrangler refuses here a second binding of one name, whatever the types of the two.
-    const { vars, assets, mtls_certificates, services } = unstable_readConfig(
+    // Wrangler refuses here most second bindings of one name, but not the types it keys by `name`.
+    const effective = unstable_readConfig(
       { config: external, env: target },
       { hideWarnings: true, useRedirectIfAvailable: false },
     )
+    const { vars, assets, mtls_certificates, services } = effective
     // Check what the Worker would refuse before any remote change. Secrets are set separately and
     // are not needed here, so the first, unrouted deploy passes.
     const parsed = settings
@@ -71,7 +73,17 @@ let proof: string | undefined
     if (parsed.success) {
       // Only here can the type and target of the channel be told: the Worker sees just its `fetch`.
       const authority = parsed.data.AUTHORITY
-      const isChannel = ({ binding }: { binding: string }) => binding === 'AUTHORITY_CHANNEL'
+      const channelName = 'AUTHORITY_CHANNEL'
+      const isChannel = ({ binding }: { binding: string }) => binding === channelName
+      if (authority.mode === 'delegated') {
+        // A competing binding would replace the channel at upload. `previews` is not what is deployed.
+        let named = 0
+        JSON.stringify({ ...effective, previews: undefined }, (key, value) => {
+          if (key === channelName || value?.binding === channelName || value?.name === channelName) named++
+          return value
+        })
+        if (named > 1) problems.push('AUTHORITY_CHANNEL: Must name exactly one binding')
+      }
       if ('service' in authority && authority.service !== undefined) {
         // Strict, so that no other environment, account or remote target can be named beside the service.
         const channel = z.strictObject({

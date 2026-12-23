@@ -388,6 +388,11 @@ const certificate = {
   binding: 'AUTHORITY_CHANNEL',
   certificate_id: '00000000-0000-4000-8000-000000000000',
 }
+const rateLimiter = {
+  name: 'AUTHORITY_CHANNEL',
+  namespace_id: '1',
+  simple: { limit: 1, period: 60 },
+}
 const privateSection = (authority: object, bindings: object) => ({
   vars: { ...delegatedConfig.vars, AUTHORITY: JSON.stringify(authority) },
   ...bindings,
@@ -399,6 +404,14 @@ test.each([
   ['alone', { services: [privateChannel] }],
   ['beside unrelated bindings', { services: [{ binding: 'OTHER', service: 'other' }, privateChannel] }],
   ['with remote switched off', { services: [{ ...privateChannel, remote: false }] }],
+  [
+    'beside another rate limiter and a preview of its own',
+    {
+      services: [privateChannel],
+      ratelimits: [{ ...rateLimiter, name: 'LIMITER' }],
+      previews: { services: [privateChannel] },
+    },
+  ],
 ])('deploy accepts the private channel of contract version 3 %s', (_, bindings) => {
   const accepted = deployPrivate(privateAuthority, bindings)
   expect(accepted.status, accepted.stderr).toBe(0)
@@ -435,6 +448,24 @@ test.each<[string, object, object, string]>([
     privateAuthority,
     { services, mtls_certificates: [certificate] },
     'AUTHORITY_CHANNEL assigned to',
+  ],
+  [
+    'a competing rate limiter',
+    privateAuthority,
+    { services, ratelimits: [rateLimiter] },
+    'Deployment aborted: AUTHORITY_CHANNEL: Must name exactly one binding',
+  ],
+  [
+    'a competing email binding',
+    privateAuthority,
+    { services, send_email: [{ name: 'AUTHORITY_CHANNEL' }] },
+    'Deployment aborted: AUTHORITY_CHANNEL: Must name exactly one binding',
+  ],
+  [
+    'a rate limiter that competes with the certificate',
+    inherited,
+    { mtls_certificates: [certificate], ratelimits: [rateLimiter] },
+    'Deployment aborted: AUTHORITY_CHANNEL: Must name exactly one binding',
   ],
   [
     'a competing certificate binding without the option',
@@ -519,6 +550,18 @@ test.each([
   expect(refused.status).toBe(1)
   expect(refused.stdout).not.toContain('remote command')
   expect(refused.stderr).toContain(`Wrangler config repeats the key "${key}"`)
+})
+
+test('deploy reads an escaped AUTHORITY key when it looks for repeated keys', () => {
+  const config = { ...delegatedConfig, ...privateSection(privateAuthority, { services }) }
+  const text = JSON.stringify(config)
+    .replace('"AUTHORITY"', '"\\u0041UTHORITY"')
+    .replace('"service":"example-authority",', '"service":"other","service":"example-authority",')
+  expect(text).not.toContain('"AUTHORITY"')
+  const refused = deploy(text)
+  expect(refused.status).toBe(1)
+  expect(refused.stdout).not.toContain('remote command')
+  expect(refused.stderr).toContain('Wrangler config repeats the key "service"')
 })
 
 const restricted = { EXTERNAL_SHARING: '{"restricted":false}' }
