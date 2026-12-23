@@ -1,6 +1,6 @@
 import type { Runtime } from '../config'
 import { contextFacts, type DelegatedProjection, isContextual } from './actor-projection'
-import { type ArtefactAccess, accessRankSql, type InternalAccess } from './artefact-access'
+import { accessRankSql, type InternalAccess } from './artefact-access'
 import { ArtefactError } from './artefact-error'
 import { prepareAudience } from './artefact-grants'
 import { diagnostic, type Visibility } from './artefact-head'
@@ -49,11 +49,14 @@ import type { GroupQuery } from './provider-client'
 // The operation's group query: one description, after the actor lookup (`lookupActor`).
 export type GroupDescriber = Pick<GroupQuery, 'describe'>
 
+export const accessChanged = 'access_changed'
 export type DelegatedAudienceChange = RequestedChange & {
   internalAccess?: InternalAccess
   visibility?: Visibility
   // Contract version 2 only: also creates one share link, in the same batch.
   shareLink?: true
+  // What a review showed of the values above: the change is refused once either is no longer the current one.
+  from?: { visibility?: Visibility; internalAccess?: InternalAccess }
 }
 
 // Writes only when the artefact, the Manager rank under these facts, the audience and every grant
@@ -110,6 +113,12 @@ export async function decideAudience(
   })
   if (change.groups) checkRequestedGrants(change.groups)
   const current = await readState(db, actor, slug, expectedId)
+  const { from } = change
+  if (
+    (from?.visibility ?? current.visibility) !== current.visibility ||
+    (from?.internalAccess ?? current.internalAccess) !== current.internalAccess
+  )
+    throw new ArtefactError('conflict', 'Access changed since the review', { reason: accessChanged })
   const { instance } = actor.delegated
   // The Manage form always sends both lists; empty, they name no group.
   const listed = change.removed ? change.groups?.length || change.removed.length : change.groups

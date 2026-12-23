@@ -107,8 +107,8 @@ test('a Manager finds a group, reviews the effect and confirms it, or is told wh
     say('Nothing was saved', 'Rien n’a été enregistré'),
   )
   await expect(late.locator('main')).toContainText('Coastal reviewers')
-  // Removed meanwhile, this group is not a choice the person has to make again.
-  await expect(late.locator('main')).not.toContainText('Harbour partners')
+  // Removed meanwhile, this group is offered again with no level chosen.
+  await expect(late.locator('label', { hasText: 'Harbour partners' }).locator('select')).toHaveValue('')
   await noOverflow(late)
   await shot('changed', late)
   await late.close()

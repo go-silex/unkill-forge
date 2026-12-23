@@ -20,6 +20,8 @@ const directoryQuery = z.strictObject({
   cursor: z.string().min(1).optional(),
   // The document whose access form a group is chosen for.
   artefact: slug.optional(),
+  // Contract version 2: the document that slug named on the page the search started from.
+  artefactId: z.uuid().optional(),
   // Or the catalogue, whose filter form comes along and returns with the chosen group.
   for: z.literal('catalogue').optional(),
   'flash-id': z.string().optional(),
@@ -39,13 +41,17 @@ export const groupDirectory = sessionOperation(async (c, session, admin, run) =>
         own.delete(name)
       }
   const parsed = directoryQuery.safeParse(Object.fromEntries(own))
-  if (!parsed.success || (parsed.data.artefact && parsed.data.for))
+  if (
+    !parsed.success ||
+    (parsed.data.artefact && parsed.data.for) ||
+    (parsed.data.artefactId && !(parsed.data.artefact && config.contractVersion === '2'))
+  )
     return manageError(config, 400, admin('malformed'), { home: '/artefacts' })
   const { query, cursor, artefact } = parsed.data
-  // Contract version 2 searches in the context of the document the slug named on arrival.
+  // Contract version 2 searches in the context of one document, which its slug alone names on arrival.
   const about =
     artefact !== undefined && config.contractVersion === '2'
-      ? { id: await arrivalId(c.env.env.DB, artefact) }
+      ? { id: parsed.data.artefactId ?? (await arrivalId(c.env.env.DB, artefact)) }
       : undefined
   return run(
     'manage.groups',
@@ -67,7 +73,7 @@ export const groupDirectory = sessionOperation(async (c, session, admin, run) =>
             lead: about ? contextual.findLead : labels.lead,
             back: pageLink(`/artefacts/${artefact}#access`, labels.back(artefact)),
             action: labels.add,
-            carried: [['artefact', artefact]],
+            carried: [['artefact', artefact], ...(artefactId ? [['artefactId', artefactId]] : [])],
             href: (add: string) => `/artefacts/${artefact}?${new URLSearchParams({ add })}#access`,
           }
         : parsed.data.for && {

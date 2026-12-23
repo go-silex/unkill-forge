@@ -16,12 +16,13 @@ export function RestoredRoutes({
 }) {
   const labels = contextualAccessLabels(config)
   const { levels } = artefactLabels(config)
-  const { visibility, internalAccess, activeLinks, hasGroups, refusal } = access
+  const { visibility, internalAccess, activeLinks, shortLinks, hasGroups, refusal } = access
   const routes = [
     visibility === 'public' && t('public'),
     internalAccess !== 'none' && `${labels.internalAccess} (${levels[internalAccess]})`,
     hasGroups && labels.restoredGroups,
     activeLinks > 0 && `${labels.links} (${activeLinks})`,
+    shortLinks > 0 && `${labels.shortLinks} (${shortLinks})`,
   ].filter((route) => route !== false)
   return (
     <small class="forge-admin-meta">

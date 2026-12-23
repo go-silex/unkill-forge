@@ -19,17 +19,13 @@ type AccessProps = {
 }
 type Group = NonNullable<OfferedAudience['offered']>
 
-export function GroupName({
-  config,
-  group,
-}: {
-  config: Config
-  group: Pick<Group, 'label' | 'kind' | 'reference'>
-}) {
+export function GroupName({ config, group }: { config: Config; group: Group }) {
   return (
     <span>
       <strong dir="auto">{group.label}</strong> · {groupKindLabel(config, group.kind)} ·{' '}
       <code>{group.reference}</code>
+      {/* Under contract version 2, each affiliation is opened under a rule of its own. */}
+      {config.contractVersion === '2' && ` · ${messages(config).affiliations[group.affiliation]}`}
     </span>
   )
 }

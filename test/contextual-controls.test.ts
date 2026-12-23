@@ -32,7 +32,12 @@ const partners = { reference: 'grp-partners', affiliation: 'external', access: '
 const hidden = { ...partners, reference: 'grp-hidden' }
 const team = { reference: 'grp-team', affiliation: 'internal', access: 'manager' } as const
 
-type Group = { affiliation?: 'internal' | 'external'; hidden?: boolean; eligible?: boolean }
+type Group = {
+  affiliation?: 'internal' | 'external'
+  hidden?: boolean
+  eligible?: boolean
+  archived?: boolean
+}
 const directory: Record<string, Group> = {
   'grp-partners': {},
   'grp-others': {},
@@ -49,13 +54,14 @@ function installed() {
   const administration = { global: false, scopes: [] }
   const empty = { status: 'active', affiliation: 'internal', administration, groups: [], contexts: [] }
   const shown = (ref: string) => {
-    const { affiliation = 'external', hidden, eligible = true } = directory[ref] ?? { hidden: true }
-    if (hidden) return { ref, discoverable: false, active: ref in directory }
+    const { affiliation = 'external', hidden, eligible = true, archived } = directory[ref] ?? { hidden: true }
+    const active = ref in directory && !archived
+    if (hidden) return { ref, discoverable: false, active }
     return {
       ref,
       discoverable: true,
-      active: true,
-      eligible,
+      active,
+      eligible: active && eligible,
       label: `Label ${ref}`,
       kind: 'team',
       affiliation,
@@ -209,7 +215,7 @@ describe('a document page', () => {
     const less = await submit(page, 'review-access', [['visibility', 'private']])
     expect((await submit(less.html, 'access')).status).toBe(303)
     const far = (await get('/artefacts/far')).html
-    expect(far).toContain('a context you are not attached to')
+    expect(far).toContain('You can still give access to an internal group')
     expect(far).not.toContain(b)
   })
 })
@@ -251,7 +257,7 @@ describe('changing groups in Manage', () => {
       'Visibility Private, unchanged',
       /Label grp-partners .{0,40}Access removed/,
       /Label grp-others .{0,40}Added as Reader/,
-      'Groups you cannot see 1 keeps access',
+      'Groups you cannot see 1 grant kept',
       '1 active link keeps working One new link',
     ])
       expect(effects).toMatch(effect)
@@ -398,6 +404,106 @@ describe('changing groups in Manage', () => {
     expect((await get('/artefacts/doc')).status).toBe(404)
   })
 
+  it('writes a reduction only against the access that was reviewed', async () => {
+    const { app, get, submit } = await browser()
+    await contextualDocument({ slug: 'doc', context: a, owner: 'user-1', internalAccess: 'manager' })
+    app.facts = { contexts: [attached(a, powers)] }
+    const page = (await get('/artefacts/doc')).html
+    const review = await submit(page, 'review-access', [['internalAccess', 'reader']])
+    expect(text(review.html)).toContain('Internal access Manager → Reader')
+    // Someone else closes it before the confirmation, which would now open it again.
+    await db.prepare("UPDATE artefacts SET internal_access = 'none'").run()
+    const before = await stored()
+    const late = await submit(review.html, 'access')
+    expect(late.location).toMatch(/^\/artefacts\/doc\?/)
+    expect(text((await get(late.location ?? '')).html)).toContain(
+      'Access changed since you last saw it. Nothing was saved.',
+    )
+    expect(await stored()).toEqual(before)
+    // A public document made private meanwhile is not reopened by a review of something else either.
+    const again = await submit(page, 'review-access', [['visibility', 'public']])
+    await db.prepare("UPDATE artefacts SET internal_access = 'editor'").run()
+    await submit(again.html, 'access')
+    expect(await db.prepare('SELECT visibility FROM artefacts').first('visibility')).toBe('private')
+  })
+
+  it('reviews no change that the limits of the write refuse', async () => {
+    const { app, get, post, submit } = await browser()
+    const id = await contextualDocument({ slug: 'doc', context: a, owner: 'user-1' })
+    app.facts = { contexts: [attached(a, powers)] }
+    const edit = await post('/artefacts/doc/access', [
+      ['action', 'review-groups'],
+      ['artefactId', id],
+      ['add', '"grp-others"'],
+    ])
+    const editor = await submit(edit.html, 'review-access', [
+      [grantField, grantValue('grp-others', 'editor')],
+    ])
+    expect([editor.status, editor.html]).toEqual([303, ''])
+    expect(editor.location).toMatch(/^\/artefacts\/doc\?/)
+    for (let link = 0; link < 100; link++) await seedLink(id)
+    const page = (await get('/artefacts/doc')).html
+    const full = await submit(page, 'review-access', [['shareLink', 'create']])
+    expect(text((await get(full.location ?? '')).html)).toContain('maximum number of active share links')
+    expect(await granted()).toEqual([])
+  })
+
+  it('tells groups apart by affiliation, and an archived grant from access', async () => {
+    const { app, post, submit } = await browser()
+    directory['grp-partners'].archived = true
+    directory['grp-hidden'].archived = true
+    try {
+      const reader = { ...team, access: 'reader' } as const
+      const id = await contextualDocument({
+        slug: 'doc',
+        context: a,
+        owner: 'user-1',
+        grants: [partners, hidden, reader],
+      })
+      app.facts = { contexts: [attached(a, powers)] }
+      const edit = await post('/artefacts/doc/access', [
+        ['action', 'review-groups'],
+        ['artefactId', id],
+      ])
+      expect(text(edit.html)).toMatch(/grp-partners · External .*grp-team · Internal/)
+      const review = await submit(edit.html, 'review-access', [
+        [grantField, grantValue('grp-partners', 'reader')],
+        [grantField, grantValue('grp-team', 'editor')],
+      ])
+      const effects = text(review.html)
+      expect(effects).toMatch(/grp-partners · External Reader, unchanged · archived, gives no access/)
+      expect(effects).toMatch(/grp-team · Internal Reader → Editor (?!·)/)
+      expect(effects).toContain('1 grant kept · 1 archived, giving no access')
+    } finally {
+      directory['grp-partners'].archived = undefined
+      directory['grp-hidden'].archived = undefined
+    }
+  })
+
+  it('searches for the document it started from, and shows nothing once its Manager rank is lost', async () => {
+    const { app, get } = await browser()
+    const id = await contextualDocument({ slug: 'doc', context: a, owner: 'user-1' })
+    app.facts = { contexts: [attached(a, powers)] }
+    const page = (await get('/artefacts/doc')).html
+    const link = /href="(\/groups\?[^"]*)"/.exec(page)?.[1].replaceAll('&amp;', '&') ?? ''
+    expect(link).toContain(id)
+    const listing = (await get(link)).html
+    expect(listing).toContain('grp-others')
+    expect(listing).toContain(`<input type="hidden" name="artefactId" value="${id}"/>`)
+    // Another document of the same Manager takes the slug.
+    await db.prepare("UPDATE artefacts SET slug = 'moved'").run()
+    await contextualDocument({ slug: 'doc', context: a, owner: 'user-1' })
+    const reused = await get(link)
+    expect([reused.status, reused.html.includes('grp-')]).toEqual([409, false])
+    app.during = () =>
+      db
+        .prepare('UPDATE artefacts SET owner_id = (SELECT id FROM members WHERE id <> owner_id LIMIT 1)')
+        .run()
+    await contextualDocument({ slug: 'other', context: a, owner: 'user-9' })
+    const lost = await get('/groups?artefact=doc')
+    expect([lost.status, lost.html.includes('grp-')]).toEqual([404, false])
+  })
+
   it('serves these steps under contract version 2 only', async () => {
     const session = await signedIn('member-1', 'user-1')
     const id = await contextualDocument({ slug: 'doc', context: a, owner: 'user-1' })
@@ -425,10 +531,16 @@ it('says what a restore brings back, and when a power is missing', async () => {
     grants: [partners],
   })
   await seedLink(id)
+  await db
+    .prepare(`INSERT INTO short_links (id, code, share_link_id, created_by, created_at, updated_by, updated_at)
+      SELECT 'short-1', 'trail', id, created_by, 1, created_by, 1 FROM share_links`)
+    .run()
   await deleteArtefact(runtime, admin, 'gone', id)
   app.facts = { administration, contexts: [attached(a, powers)] }
   const allowed = text((await get('/admin/deleted')).html)
-  expect(allowed).toContain('Restoring brings back: Internal access (Reader), Group access, Share links (1).')
+  expect(allowed).toContain(
+    'Restoring brings back: Internal access (Reader), Group access, Share links (1), Short links to them (1).',
+  )
   expect(allowed).not.toContain('The restore will be refused')
   app.facts = {
     administration,
@@ -444,6 +556,20 @@ async function connection() {
   const person = await mockProvider().signedIn(send, 'user-1')
   return (await tokens(await (await authorize(send, person, false)).exchange())).access_token
 }
+
+it('announces in MCP the rules that the core applies', async () => {
+  const { app, target } = installed()
+  app.facts = { contexts: [attached(a)] }
+  const response = await mcp(await token('user-1'), 'tools', {}, 'tools/list', target)
+  const { result } = await response.json<{
+    result: { tools: { name: string; description: string; inputSchema: object }[] }
+  }>()
+  const tools = new Map(result.tools.map((entry) => [entry.name, entry]))
+  expect(tools.get('list_groups')?.inputSchema).toMatchObject({ required: ['slug'] })
+  expect(tools.get('set_audience')?.description).toContain('a new internal group needs none')
+  for (const name of ['set_visibility', 'create_share_link', 'create_short_link', 'update_short_link'])
+    expect(tools.get(name)?.description).toContain('sharing.openings.anonymous')
+})
 
 describe.each([
   ['a personal token', () => token('user-1')],
@@ -491,7 +617,25 @@ describe.each([
     expect((await list('doc', 'elsewhere')).groups).toMatchObject([
       { addable: false, reason: 'target_not_eligible' },
     ])
+    // The confirmed change of a group that is not a possible recipient names neither the group nor why.
+    const shown = (await call('set_audience', { slug: 'doc', groups: [] })).value
+    expect(shown.reason).toBe('audience_changed')
+    const refusals = new Set<string>()
+    for (const reference of ['grp-elsewhere', 'grp-hidden', 'grp-unknown']) {
+      const groups = [{ reference, access: 'reader' }]
+      const { presentation } = shown.audience
+      const { value } = await call('set_audience', { slug: 'doc', groups, presentation })
+      expect(value).toMatchObject({ error: 'invalid_input', reason: 'target_not_eligible' })
+      refusals.add(JSON.stringify(value))
+    }
+    expect(refusals.size).toBe(1)
     app.down = true
     expect(await list('doc')).toMatchObject({ error: 'unavailable', retryable: true })
+    app.down = false
+    app.during = () =>
+      db
+        .prepare("UPDATE artefacts SET owner_id = (SELECT owner_id FROM artefacts WHERE slug = 'theirs')")
+        .run()
+    expect(await list('doc')).toEqual({ error: 'not_found', message: expect.any(String) })
   })
 })

@@ -316,7 +316,7 @@ describe('Manage and the reading room', () => {
     const { status, html } = await shown(await visit(session, '/artefacts/doc', {}, target))
     expect(status).toBe(200)
     expect(html).toContain('value="rename"')
-    expect(html).toContain('href="/groups?artefact=doc"')
+    expect(html).toContain(`href="/groups?artefact=doc&amp;artefactId=${id}"`)
     // Without a power, no link to create; no read names a group.
     for (const absent of ['create-share', 'delegated-access', 'grp-team']) expect(html).not.toContain(absent)
     // Transfer is decided (contextual-transfer.test.ts).

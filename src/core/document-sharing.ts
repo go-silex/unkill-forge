@@ -39,6 +39,8 @@ type DeletedAudience = {
   visibility: Visibility
   internalAccess: InternalAccess
   activeLinks: number
+  // Short URLs that lead to one of those links, and so work again with it.
+  shortLinks: number
   hasGroups: number
 }
 export type RestoredAccess = Omit<DeletedAudience, 'hasGroups'> & {
@@ -59,6 +61,8 @@ export async function restoredAccess(
     .prepare(
       `SELECT a.id, a.visibility, a.internal_access AS internalAccess,
       (SELECT count(*) FROM share_links WHERE artefact_id = a.id AND revoked_at IS NULL) AS activeLinks,
+      (SELECT count(*) FROM short_links l JOIN share_links s ON s.id = l.share_link_id
+        WHERE s.artefact_id = a.id AND s.revoked_at IS NULL) AS shortLinks,
       EXISTS (SELECT 1 FROM artefact_grants WHERE artefact_id = a.id AND delegated_instance = ?2) AS hasGroups
       FROM artefacts a WHERE a.id IN (SELECT value FROM json_each(?1)) AND a.deleted_at IS NOT NULL`,
     )

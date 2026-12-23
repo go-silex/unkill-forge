@@ -2,12 +2,14 @@ import type { Hono } from 'hono'
 import type { Runtime } from '../../config'
 import type { BrowserSession } from '../../core'
 import { type ContextualProjection, isContextual } from '../../core/actor-projection'
+import { ArtefactError } from '../../core/artefact-error'
 import { currentAccess } from '../../core/artefact-queries'
-import { type GroupDescriber, setDelegatedAudience } from '../../core/delegated-audience'
+import { accessChanged, type GroupDescriber, setDelegatedAudience } from '../../core/delegated-audience'
 import { StaleAudience } from '../../core/delegated-audience-plan'
-import { previewDelegatedAudience } from '../../core/delegated-audience-preview'
+import { type AudiencePreview, previewDelegatedAudience } from '../../core/delegated-audience-preview'
 import type { OfferedAudience } from '../../core/delegated-audience-view'
 import { type DocumentSharing, documentSharing } from '../../core/document-sharing'
+import { ShareLinkLimitError } from '../../core/new-share-link'
 import type { AdminTranslate } from '../../i18n'
 import { manageError } from '../access'
 import {
@@ -71,16 +73,13 @@ async function changeOrCurrent<T>(
 function editor(
   { c, session, t, slug }: Request,
   artefactId: string,
-  { actor, sharing, audience }: Current,
+  { actor, ...shown }: Current,
   changed: boolean,
 ) {
   const { config } = c.env
   const labels = contextualAccessLabels(config)
   const path = `${cataloguePath}/${slug}`
   if (changed) c.status(409)
-  // A new group's level is a required choice. After a conflict it is searched for again, so that someone who
-  // was only keeping a group removed meanwhile is not made to grant it anew.
-  const shown = changed ? { ...audience, offered: undefined } : audience
   return page(
     c,
     session,
@@ -91,9 +90,26 @@ function editor(
           {labels.changed}
         </Notice>
       )}
-      <AccessEditor {...{ config, t, path, slug, artefactId, sharing, audience: shown }} />
+      <AccessEditor {...{ config, t, path, slug, artefactId, ...shown }} />
     </>,
     { actor, lead: labels.editLead, beforeTitle: pageLink(path, labels.back(slug)) },
+  )
+}
+
+// A refusal the person can act on is explained on the document's page, which shows its current access and links.
+function refused({ c, session, slug }: Request, error: unknown) {
+  const labels = contextualAccessLabels(c.env.config)
+  const notice =
+    error instanceof ArtefactError &&
+    (error.extra && 'reason' in error.extra && error.extra.reason === accessChanged
+      ? labels.changed
+      : error instanceof ShareLinkLimitError && labels.linkLimit)
+  return settleAction(
+    c,
+    session,
+    `${cataloguePath}/${slug}`,
+    () => (notice ? Promise.resolve({ notice, recorded: false }) : Promise.reject(error)),
+    true,
   )
 }
 
@@ -129,25 +145,30 @@ export function registerContextualAccessPage(app: Hono<{ Bindings: Runtime }>) {
         if ('done' in seen) throw new Error('A change of groups requires a presentation')
         return editor(request, artefactId, seen.current, false)
       }
-      const reviewed = await changeOrCurrent(
-        request,
-        'manage.access_review',
-        artefactId,
-        async (runtime, actor, query) => ({
-          actor,
-          preview: await previewDelegatedAudience(
-            runtime,
-            actor,
-            query,
-            target.data,
-            input.change,
-            artefactId,
-          ),
-        }),
-      )
-      if ('current' in reviewed) return editor(request, artefactId, reviewed.current, true)
       const labels = contextualAccessLabels(config)
       const path = `${cataloguePath}/${target.data}`
+      let reviewed: Settled<{ actor: ContextualProjection; preview: AudiencePreview }>
+      try {
+        reviewed = await changeOrCurrent(
+          request,
+          'manage.access_review',
+          artefactId,
+          async (runtime, actor, query) => ({
+            actor,
+            preview: await previewDelegatedAudience(
+              runtime,
+              actor,
+              query,
+              target.data,
+              input.change,
+              artefactId,
+            ),
+          }),
+        )
+      } catch (error) {
+        return refused(request, error)
+      }
+      if ('current' in reviewed) return editor(request, artefactId, reviewed.current, true)
       const { actor, preview } = reviewed.done
       return page(
         c,
@@ -202,7 +223,7 @@ export async function saveContextualAccess(request: Request, { artefactId, chang
   try {
     saved = await changeOrCurrent(request, 'manage.artefact_action', artefactId, save)
   } catch (error) {
-    return settleAction(c, session, path, () => Promise.reject(error), true)
+    return refused(request, error)
   }
   if ('current' in saved) return editor(request, artefactId, saved.current, true)
   const { done } = saved

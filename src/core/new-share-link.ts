@@ -1,6 +1,7 @@
 import type { Config } from '../config'
 import type { Actor } from './actor-projection'
-import { guardedActor, tooLarge } from './artefact-head'
+import { ArtefactError } from './artefact-error'
+import { guardedActor } from './artefact-head'
 import { auditGuarded } from './audit'
 import { hashSecret } from './index'
 import { generateShareKey, sealShareKey } from './share-keys'
@@ -65,11 +66,17 @@ export async function newShareLink(
   }
 }
 
+export class ShareLinkLimitError extends ArtefactError {
+  constructor() {
+    super('too_large', `Active share link count exceeds the configured limit of ${maxActiveShareLinks}`)
+  }
+}
+
 // Reports why a batch refused a link for a Manager of the live document, when it is the number of links.
 export async function requireShareLinkRoom(db: D1Database, artefactId: string) {
   const full = await db
     .prepare('SELECT 1 FROM share_links WHERE artefact_id = ? AND revoked_at IS NULL LIMIT 1 OFFSET ?')
     .bind(artefactId, maxActiveShareLinks - 1)
     .first()
-  if (full) throw tooLarge('Active share link count', maxActiveShareLinks)
+  if (full) throw new ShareLinkLimitError()
 }

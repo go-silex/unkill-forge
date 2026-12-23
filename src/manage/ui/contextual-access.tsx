@@ -17,7 +17,9 @@ import { Action, Table } from './page'
 // what a write would refuse, and say why; every write decides again.
 
 type Common = { config: Config; t: AdminTranslate; path: string }
-const findPath = (slug: string) => `/groups?${new URLSearchParams({ artefact: slug })}`
+// The ID keeps the search on this document if its slug names another one by then.
+const findPath = (slug: string, id: string) =>
+  `/groups?${new URLSearchParams({ artefact: slug, artefactId: id })}`
 
 // The document's context, apart from its owner and audience, and each fact about the actor in it.
 export function DocumentContext({
@@ -134,7 +136,7 @@ export function ContextualAccess({
                   fields={{ artefactId: artefact.id }}
                 />
               )}
-              <a class="forge-button" href={findPath(artefact.slug)}>
+              <a class="forge-button" href={findPath(artefact.slug, artefact.id)}>
                 {labels.findGroup}
               </a>
             </div>
@@ -168,7 +170,7 @@ export function AccessEditor({
         <AccessForm {...form} artefact={{ id: artefactId, visibility, internalAccess }} audience={audience} />
       </section>
       <div class="forge-choice__actions">
-        <a class="forge-button" href={findPath(slug)}>
+        <a class="forge-button" href={findPath(slug, artefactId)}>
           {offered || choiceLost ? labels.otherGroup : labels.findGroup}
         </a>
       </div>
@@ -219,6 +221,7 @@ export function AccessReview({
               {gone.has(group.reference)
                 ? labels.removed
                 : effect(levels[group.access], levels[changes.get(group.reference) ?? group.access])}
+              {!group.active && ` · ${labels.archived}`}
             </td>
           </tr>
         ))}
@@ -241,6 +244,9 @@ export function AccessReview({
                 : change.removeHidden
                   ? labels.hiddenRemoved(hiddenCount)
                   : labels.hiddenKept(hiddenCount)}
+              {namesGroups &&
+                audience.hidden.inactive > 0 &&
+                ` · ${labels.hiddenArchived(audience.hidden.inactive)}`}
             </td>
           </tr>
         )}
@@ -270,6 +276,8 @@ export function AccessReview({
               artefactId,
               visibility: change.visibility ?? '',
               internalAccess: change.internalAccess ?? '',
+              fromVisibility: audience.visibility,
+              fromInternalAccess: audience.internalAccess,
             }}
           >
             {hidden('presentation', change.presentation)}

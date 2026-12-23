@@ -476,7 +476,8 @@ describe('the powers of a context, over MCP', () => {
       answers.add(JSON.stringify((await share('doc', { groups })).value))
     }
     expect(answers.size).toBe(1)
-    expect([...answers][0]).not.toMatch(/grp-|eligib|hidden/)
+    expect([...answers][0]).not.toMatch(/grp-|hidden/)
+    expect(JSON.parse([...answers][0])).toMatchObject({ reason: 'target_not_eligible' })
     app.down = true
     const unavailable = (await call('set_audience', { slug: 'doc', groups: [others] })).value
     expect(unavailable).toMatchObject({ error: 'unavailable', retryable: true })

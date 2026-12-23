@@ -268,13 +268,13 @@ and again in its batch. Manage, MCP and the API add no rule.
 
 A refusal names its `reason`: `power_missing`, `ceiling_route` for a service, `unbound_context` without a
 context. An ineligible, hidden, archived or unknown group gets the same refusal as in version 1, which does
-not say which one it was. A service that names any of them gets `ceiling_route`, whether or not the group
+not say which one it was; MCP adds the `reason` `target_not_eligible` to all of them alike. A service that names any of them gets `ceiling_route`, whether or not the group
 already holds a hidden grant.
 
 **One write for everything.** `setDelegatedAudience` changes visibility, internal access and groups, and with
 `shareLink` also creates one share link, in a single batch: a missing power for any of them leaves none. The
 Manage access form asks for it with the field `shareLink=create`, which version 1 refuses as malformed. The
-document's page then gives the URL as after a link created alone. MCP keeps
+document's page then gives the URL as after a link created alone, unless the change ended the person's Manager access: only its creation is then reported. MCP keeps
 `create_share_link` apart.
 
 **Changing groups.** No read names the groups, so the write itself gives the audience to confirm:
@@ -300,18 +300,21 @@ needs no presentation and asks for no description.
   only; a Manager who is not learns that, and nothing else.
 - **Three steps in Manage.** **See and change groups**, or a group found from the document, posts to
   `/artefacts/<slug>/access` and shows the current audience. **Review** shows the effect of the whole change:
-  what is kept, added or removed, hidden grants as a count, and existing links. Neither writes. **Confirm**
-  sends the change to the document's page, which decides everything again. A form submitted there directly gets
+  what is kept, added or removed, archived grants apart, hidden grants as a count, and existing links. It
+  applies the limits of the write. Neither step writes. **Confirm**
+  sends the change to the document's page, which decides everything again. It names the visibility and internal
+  access that the review showed: once either has changed, nothing is written, so a reviewed reduction never opens. A form submitted there directly gets
   the same decision. Asking for the current audience is a change without a presentation, so the audit records
   that step as `denied`.
 - **Finding groups.** `/groups?artefact=<slug>` and MCP `list_groups`, whose `slug` is required, search in the
-  document's context, for its Managers only. A group the application shows but that cannot be added
+  document's context, for its Managers only: their rank is read again after the search. The links of a document's
+  page also carry its ID, so a reused slug never leads the search to another document. A group the application shows but that cannot be added
   says why: `power_missing`, `target_not_eligible` or `ceiling_route`. A hidden group is absent from the results,
   and naming one gets the same answer as an unknown or ineligible one.
 - **After a change.** It may remove the Manager's own access: Manage then says that the change was saved and
   opens the catalogue. If Forge cannot check that access, it says so and does not invite a second submission.
-- **Trash.** Each document that can be restored shows which routes would come back, and whether a power is
-  missing. No group is described there, so an archived external group counts as active: the restore itself decides.
+- **Trash.** Each document that can be restored shows which routes would come back, short URLs to its
+  links included, and whether a power is missing. No group is described there, so an archived external group counts as active: the restore itself decides.
 
 ## Document settings and favourites
 

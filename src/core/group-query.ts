@@ -80,6 +80,8 @@ export async function discoverRecipients(
   const { id, context } = await readState(db, actor, slug, expectedId)
   if (context === null) throw new ContextRefusal('unbound_context')
   const { groups, nextCursor } = await discoverTargets({ actor, groups: query }, text, cursor)
+  // The search took time: only who is still a Manager of this document sees what it found.
+  await readState(db, actor, slug, id)
   return {
     artefactId: id,
     groups: groups.map(({ eligible, ...group }) => {

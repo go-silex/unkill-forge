@@ -3,7 +3,8 @@ import type { Locale } from '../../i18n'
 // How Manage explains sharing under contract version 2. The core decides; this copy never does.
 const en = {
   context: 'Context',
-  detached: 'This document belongs to a context you are not attached to. You can open it to nobody new.',
+  detached:
+    'This document belongs to a context you are not attached to. You cannot raise its internal access or open it to external groups or to anyone. You can still give access to an internal group available for it.',
   none: 'This document has no context. You can reduce its access but not open it, and its groups cannot change.',
   independent:
     'Your place in this context comes from the application. Each line is independent, and none gives you rights on this document.',
@@ -16,7 +17,7 @@ const en = {
   managersOnly: 'Only a Manager of this document can change who has access.',
   internalReach:
     'Internal access reaches only the people who receive the internal documents of this context.',
-  hasGroups: 'Groups have access to this document. Change groups to see those you may see.',
+  hasGroups: 'This document has group grants. Open the groups to see those you may see.',
   noGroups: 'No group has access.',
   changeGroups: 'See and change groups',
   findGroup: 'Find a group to add',
@@ -45,13 +46,17 @@ const en = {
   added: (level: string) => `Added as ${level}`,
   removed: 'Access removed',
   groups: 'Groups',
-  groupsKept: 'All keep their access',
+  groupsKept: 'All grants kept',
   hidden: 'Groups you cannot see',
-  hiddenKept: (count: number) => `${count} ${count === 1 ? 'keeps' : 'keep'} access`,
-  hiddenRemoved: (count: number) => `${count} ${count === 1 ? 'loses' : 'lose'} access`,
+  archived: 'archived, gives no access',
+  hiddenKept: (count: number) => `${count} ${count === 1 ? 'grant' : 'grants'} kept`,
+  hiddenRemoved: (count: number) => `${count} ${count === 1 ? 'grant' : 'grants'} removed`,
+  hiddenArchived: (count: number) => `${count} archived, giving no access`,
   links: 'Share links',
   linksKept: (count: number) =>
     count === 0 ? 'None active' : `${count} active ${count === 1 ? 'link keeps' : 'links keep'} working`,
+  linkLimit:
+    'Nothing was saved: this document already has the maximum number of active share links. Revoke one, then try again.',
   linkCreated: 'One new link, readable by anyone who has its URL',
   ownAccess: 'If your own access comes from something you remove or reduce, you may lose this document.',
   nothing: 'These choices change nothing.',
@@ -62,6 +67,7 @@ const en = {
   savedUnconfirmed: 'Access updated. Forge could not check whether you still have access to this document.',
   savedLink: 'A share link was also created; a Manager can copy or revoke it.',
   restores: 'Restoring brings back',
+  shortLinks: 'Short links to them',
   restoresNothing: 'Restoring opens this document to nobody but its owner.',
   restoredGroups: 'Group access',
   restorePower:
@@ -78,7 +84,7 @@ const en = {
 const fr: typeof en = {
   context: 'Contexte',
   detached:
-    'Ce document appartient à un contexte auquel vous n’êtes pas rattaché. Vous ne pouvez l’ouvrir à personne de plus.',
+    'Ce document appartient à un contexte auquel vous n’êtes pas rattaché. Vous ne pouvez pas augmenter son accès interne, ni l’ouvrir à des groupes externes ou à tout le monde. Vous pouvez encore donner accès à un groupe interne disponible pour lui.',
   none: 'Ce document n’a pas de contexte. Vous pouvez réduire ses accès, mais pas l’ouvrir, et ses groupes ne peuvent pas changer.',
   independent:
     'Votre place dans ce contexte vient de l’application. Chaque ligne est indépendante et aucune ne vous donne de droits sur ce document.',
@@ -91,7 +97,8 @@ const fr: typeof en = {
   managersOnly: 'Seul un Gestionnaire de ce document peut changer qui y a accès.',
   internalReach:
     'L’accès interne ne concerne que les personnes qui reçoivent les documents internes de ce contexte.',
-  hasGroups: 'Des groupes ont accès à ce document. Modifiez les groupes pour voir ceux que vous pouvez voir.',
+  hasGroups:
+    'Des accès par groupe existent sur ce document. Ouvrez les groupes pour voir ceux que vous pouvez voir.',
   noGroups: 'Aucun groupe n’a accès.',
   changeGroups: 'Voir et modifier les groupes',
   findGroup: 'Rechercher un groupe à ajouter',
@@ -125,10 +132,12 @@ const fr: typeof en = {
   added: (level) => `Ajouté comme ${level}`,
   removed: 'Accès retiré',
   groups: 'Groupes',
-  groupsKept: 'Tous conservent leur accès',
+  groupsKept: 'Tous les accès accordés sont conservés',
   hidden: 'Groupes que vous ne pouvez pas voir',
-  hiddenKept: (count) => (count === 1 ? '1 conserve son accès' : `${count} conservent leur accès`),
-  hiddenRemoved: (count) => (count === 1 ? '1 perd son accès' : `${count} perdent leur accès`),
+  archived: 'archivé, ne donne aucun accès',
+  hiddenKept: (count) => (count === 1 ? '1 accès accordé conservé' : `${count} accès accordés conservés`),
+  hiddenRemoved: (count) => (count === 1 ? '1 accès accordé retiré' : `${count} accès accordés retirés`),
+  hiddenArchived: (count) => (count === 1 ? '1 archivé, sans effet' : `${count} archivés, sans effet`),
   links: 'Liens de partage',
   linksKept: (count) =>
     count === 0
@@ -136,6 +145,8 @@ const fr: typeof en = {
       : count === 1
         ? '1 lien actif continue de fonctionner'
         : `${count} liens actifs continuent de fonctionner`,
+  linkLimit:
+    'Rien n’a été enregistré : ce document a déjà le nombre maximal de liens de partage actifs. Révoquez-en un, puis réessayez.',
   linkCreated: 'Un nouveau lien, lisible par toute personne qui a son URL',
   ownAccess:
     'Si votre propre accès vient de ce que vous retirez ou réduisez, vous pouvez perdre ce document.',
@@ -147,6 +158,7 @@ const fr: typeof en = {
   savedUnconfirmed: 'Accès mis à jour. Forge n’a pas pu vérifier si vous avez encore accès à ce document.',
   savedLink: 'Un lien de partage a aussi été créé ; un Gestionnaire peut le copier ou le révoquer.',
   restores: 'La restauration rétablit',
+  shortLinks: 'Liens courts vers eux',
   restoresNothing: 'La restauration n’ouvre ce document à personne d’autre que son propriétaire.',
   restoredGroups: 'Accès par groupe',
   restorePower:

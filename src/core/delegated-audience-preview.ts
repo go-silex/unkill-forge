@@ -6,6 +6,8 @@ import { type DelegatedAudienceChange, decideAudience, type GroupDescriber } fro
 import type { Descriptor } from './delegated-audience-plan'
 import { readState } from './delegated-audience-state'
 import { type DelegatedAudience, present, type ShownGroup } from './delegated-audience-view'
+import { prepareDelegatedGrants } from './delegated-grants'
+import { requireShareLinkRoom } from './new-share-link'
 
 // What a version 2 change would do, for the person to confirm. It writes nothing and promises nothing: the
 // change is decided again, on new facts, when it is submitted.
@@ -37,6 +39,9 @@ export async function previewDelegatedAudience(
     expectedId,
   )
   const db = runtime.env.DB
+  // The limits the write itself applies, so that no review offers what cannot be written.
+  prepareDelegatedGrants(decided.writes)
+  if (change.shareLink) await requireShareLinkRoom(db, current.id)
   // The description took time: only who is still a Manager of this document sees its audience.
   await readState(db, actor, slug, current.id)
   const links = 'SELECT count(*) AS active FROM share_links WHERE artefact_id = ? AND revoked_at IS NULL'

@@ -1,6 +1,7 @@
 import { z } from 'zod'
-import { artefactAccessValues, internalAccessValues } from '../../core/artefact-access'
+import { artefactAccessValues, type InternalAccess, internalAccessValues } from '../../core/artefact-access'
 import { maxGroupGrants } from '../../core/artefact-grants'
+import type { Visibility } from '../../core/artefact-head'
 
 // The wire format of the delegated access form (#354). References are opaque text: JSON keeps every
 // character, including line breaks that a form submission rewrites. The ownership form shares it.
@@ -63,13 +64,25 @@ const contextualFields = {
   ...fields,
   presentation: fields.presentation.optional(),
   shareLink: z.literal('create').optional(),
+  // What the review showed, sent back by its confirmation.
+  fromVisibility: z.enum(['private', 'public']).optional(),
+  fromInternalAccess: z.enum(internalAccessValues).optional(),
 }
-const contextualChange = ({ shareLink, ...form }: Submitted & { shareLink?: 'create' }) => {
+type ContextualFields = Submitted & {
+  shareLink?: 'create'
+  fromVisibility?: Visibility
+  fromInternalAccess?: InternalAccess
+}
+const contextualChange = ({ shareLink, fromVisibility, fromInternalAccess, ...form }: ContextualFields) => {
   const { change, ...document } = submitted(form)
   return {
     ...document,
     action: 'contextual-access' as const,
-    change: { ...change, shareLink: shareLink && (true as const) },
+    change: {
+      ...change,
+      shareLink: shareLink && (true as const),
+      from: { visibility: fromVisibility, internalAccess: fromInternalAccess },
+    },
   }
 }
 export const contextualAccess = z.strictObject(contextualFields).transform(contextualChange)

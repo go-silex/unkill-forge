@@ -105,6 +105,8 @@ export function sharingExplanation(decision: 'refused' | 'unavailable') {
   return { en: explain(enSharing), fr: explain(frSharing) }
 }
 
+export const recipientExplanation = { en: enSharing.recipientRefused, fr: frSharing.recipientRefused }
+
 type OpeningRefusal = keyof typeof enSharing.contextual
 export const isOpeningRefusal = (reason: string): reason is OpeningRefusal =>
   Object.hasOwn(enSharing.contextual, reason)
