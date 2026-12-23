@@ -496,7 +496,10 @@ describe('one publication by slug', () => {
       expect([null, ref]).toContain(bound.context)
       bound.context = ref
     }
-    return { bound, operation: { actor, operationId: 'op', bindContext, groups: null as never } }
+    return {
+      bound,
+      operation: { actor, operationId: 'op', bindContext, groups: null as never, subjects: null as never },
+    }
   }
   const both = { contexts: [attached(a, { create: true }), attached(b, { create: true })] }
   const content = { slug: 'doc', files: [page], mode: 'merge' as const }

@@ -149,8 +149,8 @@ version 2 only and treats an answer in version 1 as unavailable.
 
 - An operation concerns one context at most: the one it was opened with, or the one it resolves from the
   facts and binds with `bindContext`. The group query asks about that context only, and an answer
-  about another one is unavailable. The audit entry names the context and the kind of group exchange, if
-  any, never the groups or their eligibility.
+  about another one is unavailable. The audit entry names the context and the kind of directory exchange, if
+  any, never the groups, the people or their eligibility.
 - A visible group can be active and still not `eligible` in that context. `discoverTargets`
   ([`group-query.ts`](../src/core/group-query.ts)) lists it as such; a group hidden from the actor is
   not listed. Neither can become a new recipient, and both get the same refusal, decided on
@@ -163,7 +163,7 @@ version 2 only and treats an answer in version 1 as unavailable.
 - The callback receives every context the actor is attached to. `contextFacts` returns the facts of one
   context, or nothing when the actor is not attached to it.
 - The contextual actor is a separate variant of `Actor`: version 1 facts never stand for it. The document
-  rules are described [below](#existing-documents). The ownership directory, the powers to open access to
+  rules are described [below](#existing-documents). The powers to open access to
   an existing document and startup settings are still to come.
 - [`creation-context.ts`](../src/core/creation-context.ts) alone chooses the context of a new document:
   the explicit choice if it may be used, otherwise the sole unit where the person may create. Several
@@ -231,13 +231,15 @@ to and those whose internal audience they receive.
   at its slug and in that context. A document of another instance takes inline files only. Storage and D1
   share no transaction: a document lost while files are stored publishes nothing but may leave a blob.
   As for a creation, the limit on inline files counts every distinct file.
+- **Ownership** is transferred and recovered as described under
+  [Ownership transfer](#transfer-and-recovery-under-contract-version-2).
 - **No directory exchange.** Reads, openings and catalogue pages make one lookup only. A Manager sees that
   groups have access (`audience.hasGroups`), not which; no catalogue filter by group selects anything, and
   the account page only counts the groups.
 - **Still closed.** No change makes an existing document reachable by anyone new: public visibility,
   higher internal access, group grants, share links, and a restore from trash that would bring back any
-  access other than the owner's are refused, whatever the powers held. Lowering, revoking and editing work. Ownership transfer is
-  refused. Manage hides these controls and MCP has neither `list_groups` nor `create_share_link`.
+  access other than the owner's are refused, whatever the powers held. Lowering, revoking and editing work.
+  Manage hides these controls and MCP has neither `list_groups` nor `create_share_link`.
 
 ## Document settings and favourites
 
@@ -479,6 +481,38 @@ document page already uses its one second query to describe groups.
 Limits: Forge does not show whether an owner is active and lists no inactive owners, because it cannot
 know. A global administrator transfers such a document from its own page. An owner's name is
 the opaque subject.
+
+### Transfer and recovery under contract version 2
+
+The same page, module and guarded batch serve
+[contract version 2](proposals/contextual-authority-v2/README.md#8-transfer-and-recovery), which no
+deployment can start yet (go-silex/unkill-forge#347). The one second query asks about people in the
+document's own context ([`subject-confirmation.ts`](../src/core/subject-confirmation.ts)).
+
+- **Who.** The effective owner, attached to that context, or a global administrator. A detached owner, a
+  Manager through the audience or the holder of a scope gets the answer of a missing page, before any
+  query about people.
+- **Recipient.** The search lists only people the application says may own a document there. The
+  transfer describes the chosen person again: an account active elsewhere is not enough. An ineligible,
+  hidden or unknown person, or a service, gets the same refusal. The document ID guarded by the write
+  binds the context as well, since a stored context never changes.
+- **Taking a document over** describes the administrator too. Administration alone does not make them
+  eligible: outside the document's context they choose someone attached to it.
+- **Recovery page.** `/admin/owners` shows a global administrator up to 50 live documents, in slug order,
+  with one description of their recorded owners
+  ([`ownership-recovery.ts`](../src/core/ownership-recovery.ts)). An owner needs replacing only when the
+  application says they may not own that document. The page changes nothing and is not filtered: finding
+  every detached owner means going through all the pages.
+- **An incomplete or contradictory answer** is an outage, not a refusal: 503, no owner state shown and
+  nothing written. An answer that hides someone from an administrator is one of these.
+- **A document without a context** cannot be transferred. When a context is retired, its documents stay
+  there: they are never moved to another context to find an owner.
+- **Names** are shown as the application supplies them, without interpretation, and never stored. An
+  extra field beside the name makes the answer unusable.
+- A former owner who is attached again does not displace a successor. A transfer never changes the
+  audience and needs no power to open access.
+- Forge cannot appoint an administrator. If the last one is withdrawn, the application
+  [restores that access](#provider-prerequisites-and-recovery).
 
 ## Local administration and own credentials
 

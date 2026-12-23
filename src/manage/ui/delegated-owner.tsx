@@ -1,6 +1,7 @@
 import type { Hono } from 'hono'
 import { z } from 'zod'
 import type { Runtime } from '../../config'
+import { isContextual } from '../../core/actor-projection'
 import { canReadArtefact } from '../../core/artefacts'
 import { IneligibleRecipient, transferRecipients, transferToRecipient } from '../../core/delegated-transfer'
 import { messages } from '../../i18n'
@@ -56,7 +57,8 @@ export function registerDelegatedOwnerPage(app: Hono<{ Bindings: Runtime }>) {
           query,
           cursor,
         )
-        const labels = delegatedOwnerLabels(config)
+        const common = delegatedOwnerLabels(config)
+        const labels = isContextual(context.actor) ? { ...common, ...common.contextual } : common
         const detail = `${cataloguePath}/${currentSlug}`
         const path = `${detail}/owner`
         const fields = { artefactId: artefact.id, expectedOwnerId: artefact.ownerId }

@@ -5,6 +5,7 @@ import { ArtefactError } from './artefact-error'
 import { canTransferSql } from './artefact-head'
 import { attributionReference } from './attribution'
 import { auditGuarded, refusedChange } from './audit'
+import { documentContext } from './creation-context'
 import { usable } from './group-query'
 import type { OperationContext } from './operation'
 import type { RecipientQuery } from './provider-client'
@@ -13,12 +14,39 @@ import type { RecipientQuery } from './provider-client'
 // operation's facts and the document's owner. The application alone decides who may receive: a person
 // chosen from a search, or named by a saved form, is confirmed again by the transfer itself. Forge
 // keeps no directory and reads no local member, so it never says whether the current owner is active.
+// Contract version 2 asks about the document's own context, the actor included
+// (docs/proposals/contextual-authority-v2 §8).
 
-function transferring({ actor, recipients }: OperationContext) {
-  // Contract version 2 confirms a recipient in the document's context (go-silex/unkill-forge#347).
-  if (isContextual(actor)) throw new ArtefactError('forbidden', 'Ownership transfer is not available')
-  if (!isDelegated(actor) || !recipients) throw new Error('An application recipient requires delegated mode')
-  return { actor, recipients }
+function transferring({ actor }: OperationContext) {
+  if (!isDelegated(actor)) throw new Error('An application recipient requires delegated mode')
+  return actor
+}
+
+// The operation's one query about the people who may own the document `id`. Its context never changes, so
+// the ID guarded by the write also binds the context the recipient was confirmed in.
+async function recipientsOf(
+  runtime: Runtime,
+  { actor, recipients, subjects, context }: OperationContext,
+  id: string,
+): Promise<RecipientQuery> {
+  if (!isContextual(actor)) {
+    if (!recipients) throw new Error('A delegated operation has its recipient query')
+    return recipients
+  }
+  if (!subjects) throw new Error('A contextual operation has its subject query')
+  const stored = await documentContext(runtime, { id })
+  if (stored === null) throw new ArtefactError('forbidden', 'Nobody can own a document without a context')
+  // The slug named a document of another context when the operation was opened.
+  if (stored !== context) throw new ArtefactError('conflict', 'Artefact changed')
+  return {
+    search: (text, cursor) => subjects.search(stored, text, cursor),
+    async confirm(subject) {
+      const answer = await subjects.describe([{ subject, context: stored }])
+      if (answer.outcome !== 'described') return answer
+      const [person] = answer.subjects
+      return { outcome: 'answered', eligible: person.discoverable && person.eligible_owner }
+    },
+  }
 }
 
 // One answer for every reason: inactive, external, hidden, unknown or a service.
@@ -32,20 +60,23 @@ const chosenAgain = () => new ArtefactError('invalid_input', 'Choose a different
 
 // An administrator may take the document over for themselves, explicitly. The facts of this very
 // operation already confirm that person: active, internal, global administrator of this instance and
-// acting directly, not through an agent.
+// acting directly, not through an agent. Contract version 2 also asks whether they may own a document in
+// its context, which administration does not give.
 const mayRecover = ({ delegated }: DelegatedProjection) =>
   delegated.human && delegated.admin && delegated.affiliation === 'internal'
 
 // One page of the people the actor may transfer this document to, without its current owner.
 export async function transferRecipients(
-  { env: { DB: db } }: Runtime,
+  runtime: Runtime,
   context: OperationContext,
   slug: string,
   text = '',
   cursor?: string,
 ) {
-  const { actor, recipients } = transferring(context)
+  const db = runtime.env.DB
+  const actor = transferring(context)
   const { id, title, ownerId } = await transferTarget(db, actor, slug)
+  const recipients = await recipientsOf(runtime, context, id)
   const { recipients: found, next } = usable(await recipients.search(text, cursor))
   const offered = await Promise.all(
     found.map(async (person) => {
@@ -70,13 +101,17 @@ async function newOwnerReference(
   recipients: RecipientQuery,
   newOwner: NewOwner,
   ownerId: string,
+  self: string | null | undefined,
 ) {
+  let subject: string
   if (newOwner === 'self') {
-    if (!mayRecover(actor)) throw new ArtefactError('forbidden', 'Only an admin can recover ownership')
+    if (!mayRecover(actor) || self === null)
+      throw new ArtefactError('forbidden', 'Only an admin can recover ownership')
     if (actor.id === ownerId) throw chosenAgain()
-    return { memberId: actor.id, ensure: actor.delegated.ensure }
-  }
-  const { subject } = newOwner
+    if (!isContextual(actor)) return { memberId: actor.id, ensure: actor.delegated.ensure }
+    if (self === undefined) throw new Error('A contextual operation names its person')
+    subject = self
+  } else subject = newOwner.subject
   const reference = await attributionReference(db, actor.delegated.instance, { kind: 'human', subject })
   if (reference.memberId === ownerId) throw chosenAgain()
   if (!usable(await recipients.confirm(subject)).eligible) throw new IneligibleRecipient()
@@ -91,20 +126,27 @@ const transferSql = `UPDATE artefacts AS a SET owner_id = ?1, updated_at = MAX(?
 // The batch compares the document, its owner and the actor's right again; a refusal writes nothing,
 // not even the recipient's reference.
 export async function transferToRecipient(
-  { env: { DB: db } }: Runtime,
+  runtime: Runtime,
   context: OperationContext,
   slug: string,
   change: { newOwner: NewOwner; expectedOwnerId: string; artefactId: string },
 ) {
-  const { actor, recipients } = transferring(context)
+  const db = runtime.env.DB
+  const actor = transferring(context)
   const { newOwner, expectedOwnerId, artefactId } = change
   const checkedTarget = async () => {
     const { id, ownerId } = await transferTarget(db, actor, slug, artefactId)
     if (ownerId !== expectedOwnerId) throw new ArtefactError('conflict', 'The artefact owner changed')
     return { id, ownerId }
   }
-  const { id, ownerId } = await checkedTarget()
-  const recipient = await newOwnerReference(db, actor, recipients, newOwner, ownerId)
+  // Version 2 confirms the recipient before the owner is compared (CTX-R17): the write below compares it.
+  const { id } = isContextual(actor)
+    ? await transferTarget(db, actor, slug, artefactId)
+    : await checkedTarget()
+  const ownerId = expectedOwnerId
+  const recipients = await recipientsOf(runtime, context, id)
+  const self = context.subjects?.self
+  const recipient = await newOwnerReference(db, actor, recipients, newOwner, ownerId, self)
   const now = Date.now()
   const detail = { from: ownerId, to: recipient.memberId }
   try {

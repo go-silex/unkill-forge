@@ -19,8 +19,8 @@ export type ContextualQuery = ActorQuery<'2'> & { context: string }
 type DirectoryQuery = ActorQuery | ContextualQuery
 // A timeout, transport or mutual-authentication failure, or an answer past the deadline, is `failure`.
 export type ProviderAnswer = { status: number; body: unknown } | { failure: true }
-type Unavailable = { outcome: 'unavailable' }
-type Mismatch = { outcome: 'refused'; reason: 'identity_mismatch' }
+export type Unavailable = { outcome: 'unavailable' }
+export type Mismatch = { outcome: 'refused'; reason: 'identity_mismatch' }
 export type Confirmation =
   | { outcome: 'confirmed'; facts: ActorFacts }
   | { outcome: 'refused'; reason: 'identity_mismatch' | 'inactive' | 'service_administration' }
@@ -30,7 +30,7 @@ export type ContextualConfirmation =
   | { outcome: 'refused'; reason: 'identity_mismatch' | 'inactive' | 'ceiling_violation' }
   | Unavailable
 
-const reference = z.string().min(1)
+export const reference = z.string().min(1)
 const human = z.strictObject({ kind: z.literal('human'), subject: reference })
 const actor = z.discriminatedUnion('kind', [
   human,
@@ -74,9 +74,9 @@ const contextualFactsSchema = factsSchema.extend({
     .max(maxContexts)
     .refine((contexts) => new Set(contexts.map(({ ref }) => ref)).size === contexts.length),
 })
-type ContextualFacts = z.output<typeof contextualFactsSchema>
+export type ContextualFacts = z.output<typeof contextualFactsSchema>
 
-const unavailable: Unavailable = { outcome: 'unavailable' }
+export const unavailable: Unavailable = { outcome: 'unavailable' }
 const mismatch: Mismatch = { outcome: 'refused', reason: 'identity_mismatch' }
 
 export function actorQuery(bound: BoundActor): ActorQuery
@@ -92,7 +92,7 @@ export function actorQuery(
 // the context when the query has one.
 // Only a correlated 403 `identity_mismatch` is definitive; anything else but a correlated 200 is
 // unavailable.
-function correlate(
+export function correlate(
   query: ActorQuery<ContractVersion> & { context?: string },
   answer: ProviderAnswer,
 ): { body: z.output<typeof echo> } | Mismatch | Unavailable {
@@ -108,8 +108,8 @@ function correlate(
   )
     return unavailable
   if (answer.status === 403 && body.data.error?.class === 'identity_mismatch') {
-    // Version 2: an error beside facts or groups contradicts itself, so it settles nothing.
-    const contradicted = 'facts' in body.data || 'groups' in body.data
+    // Version 2: an error beside facts, groups or subjects contradicts itself, so it settles nothing.
+    const contradicted = ['facts', 'groups', 'subjects'].some((answered) => answered in body.data)
     return query.contract_version === '2' && contradicted ? unavailable : mismatch
   }
   if (answer.status !== 200 || body.data.error) return unavailable

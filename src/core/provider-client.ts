@@ -3,6 +3,7 @@ import {
   actorQuery,
   type Confirmation,
   type ContextualConfirmation,
+  type ContextualFacts,
   type ContextualQuery,
   confirmActor,
   confirmContextualActor,
@@ -18,6 +19,12 @@ import {
 } from './actor-confirmation'
 import { maxGroupGrants } from './artefact-grants'
 import type { BoundActor } from './delegated-identity'
+import {
+  describedSubjects,
+  foundSubjects,
+  type SubjectDescription,
+  type SubjectPair,
+} from './subject-confirmation'
 
 // The fixed endpoints on the application origin (ADR-0002 §2, §3).
 export const actorFactsPath = '/forge-authority/v1/actor'
@@ -26,11 +33,13 @@ const recipientsPath = '/forge-authority/v1/recipients'
 // Contract version 2 (docs/proposals/contextual-authority-v2 §5).
 const contextualActorPath = '/forge-authority/v2/actor'
 const contextualGroupsPath = '/forge-authority/v2/groups'
+const subjectsPath = '/forge-authority/v2/subjects'
 // One deadline per call, covering the response body.
 export const providerDeadlineMs = 2000
 export const searchPageSize = 20
 // An audience change describes at most every existing grant and every requested one.
 export const maxDescribedGroups = 2 * maxGroupGrants
+export const maxDescribedSubjects = 50
 
 // `channel` is the deployment's mutually authenticated channel to the application, such as a Workers
 // mTLS certificate binding; it presents Forge's client certificate and verifies the application's.
@@ -48,17 +57,25 @@ export type RecipientQuery = {
   search(text: string, cursor?: string): Promise<RecipientPage>
   confirm(subject: string): Promise<RecipientVerdict>
 }
+// The version 2 query about people, for a transfer or a recovery: who may own a document in a context.
+export type SubjectQuery = {
+  // The person acting in their own session; nobody for an agent or a service.
+  self: string | null
+  describe(pairs: readonly SubjectPair[]): Promise<SubjectDescription>
+  search(context: string, text: string, cursor?: string): Promise<RecipientPage>
+}
 export type ActorLookup =
   | Exclude<Confirmation, { outcome: 'confirmed' }>
   | (Extract<Confirmation, { outcome: 'confirmed' }> & { groups: GroupQuery; recipients: RecipientQuery })
 
 // The kind of a version 2 directory exchange, for the operation's audit entry.
-export type DirectoryExchange = 'groups.describe' | 'groups.search'
+export type DirectoryExchange = 'groups.describe' | 'groups.search' | 'subjects.describe' | 'subjects.search'
 export type ContextualLookup =
   | Exclude<ContextualConfirmation, { outcome: 'confirmed' }>
   | (Extract<ContextualConfirmation, { outcome: 'confirmed' }> & {
       // The group query in one context. `sent` learns the exchange as it leaves, whatever its answer.
       groupsIn(context: string, sent: (exchange: DirectoryExchange) => void): GroupQuery
+      subjects(sent: (exchange: DirectoryExchange) => void): SubjectQuery
     })
 
 const failure = { failure: true } as const
@@ -98,7 +115,7 @@ async function post(
   }
 }
 
-// After its actor lookup, an operation makes at most one more call: a group query or a recipient query.
+// After its actor lookup, an operation makes at most one more call: about groups or about people.
 function single() {
   let used = false
   return () => {
@@ -154,6 +171,31 @@ function secondQueries(provider: Provider, query: ActorQuery) {
   return { groups, recipients }
 }
 
+function subjectQuery(
+  provider: Provider,
+  query: ActorQuery<'2'>,
+  facts: ContextualFacts,
+  once: (exchange: DirectoryExchange) => void,
+): SubjectQuery {
+  return {
+    self: query.actor.kind === 'human' ? query.actor.subject : null,
+    async describe(pairs) {
+      if (!pairs.length || pairs.length > maxDescribedSubjects)
+        throw new RangeError(`Describe 1 to ${maxDescribedSubjects} people`)
+      once('subjects.describe')
+      const describe = pairs.map(({ subject, context }) => ({ kind: 'human', subject, context }))
+      const answer = await post(provider, subjectsPath, { ...query, describe })
+      return describedSubjects(query, pairs, facts, answer)
+    },
+    async search(context, text, cursor) {
+      once('subjects.search')
+      const search = { text, limit: searchPageSize, ...(cursor !== undefined && { cursor }) }
+      const asked = { ...query, context }
+      return foundSubjects(asked, searchPageSize, await post(provider, subjectsPath, { ...asked, search }))
+    },
+  }
+}
+
 // One actor lookup for one protected operation. Every call is a new operation with a new ID, so no
 // answer is ever reused; a second query is possible only once the actor is confirmed. The ID is
 // returned for the operation's audit entry.
@@ -171,7 +213,7 @@ export async function lookupOperation(
 }
 
 // The same single lookup under contract version 2, whose answer covers every context at once. At most one
-// group query may follow, whatever the context.
+// query may follow, of groups or of people, whatever the context.
 export async function lookupContextualOperation(
   provider: Provider,
   bound: BoundActor,
@@ -180,12 +222,15 @@ export async function lookupContextualOperation(
   const confirmation = confirmContextualActor(query, await post(provider, contextualActorPath, query))
   if (confirmation.outcome !== 'confirmed') return { operationId: query.operation_id, lookup: confirmation }
   const once = single()
-  const groupsIn = (context: string, sent: (exchange: DirectoryExchange) => void) =>
-    groupQuery(provider, contextualGroupsPath, { ...query, context }, (exchange) => {
-      once()
-      sent(exchange)
-    })
-  return { operationId: query.operation_id, lookup: { ...confirmation, groupsIn } }
+  type Sent = (exchange: DirectoryExchange) => void
+  const reported = (sent: Sent) => (exchange: DirectoryExchange) => {
+    once()
+    sent(exchange)
+  }
+  const groupsIn = (context: string, sent: Sent) =>
+    groupQuery(provider, contextualGroupsPath, { ...query, context }, reported(sent))
+  const subjects = (sent: Sent) => subjectQuery(provider, query, confirmation.facts, reported(sent))
+  return { operationId: query.operation_id, lookup: { ...confirmation, groupsIn, subjects } }
 }
 
 export async function lookupActor(provider: Provider, bound: BoundActor): Promise<ActorLookup> {

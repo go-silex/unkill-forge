@@ -27,6 +27,7 @@ import {
   lookupOperation,
   type Provider,
   type RecipientQuery,
+  type SubjectQuery,
 } from './provider-client'
 
 // The trusted caller of one protected operation, as Forge's authentication accepted it. Standalone
@@ -46,16 +47,22 @@ export type OperationContext = {
   groups: GroupQuery | null
   recipients?: RecipientQuery
   operationId?: string
+  // Contract version 2 only, for an ownership transfer: its query about people, and the stored context of
+  // the document the operation named when it was opened.
+  subjects?: SubjectQuery
+  context?: string | null
 }
 // What an operation under contract version 2 sees. It concerns one context at most: the one it was opened
 // with, or the one `bindContext` sets once the facts are known, such as the context of a creation.
 // `groups` always asks about that context, and the audit entry names it. Binding checks no power, and
-// another context than the bound one is a programming error.
+// another context than the bound one is a programming error. `subjects` asks about people instead, in the
+// contexts it is given: one operation uses one of the two, once.
 export type ContextualOperation = {
   actor: ContextualProjection
   operationId: string
   bindContext: (ref: string) => void
   groups: GroupQuery
+  subjects: SubjectQuery
 }
 // A temporary refusal: HTTP answers 503 with Retry-After, MCP a retryable error. Nothing was written.
 export class AuthorityUnavailable extends Error {
@@ -126,10 +133,10 @@ export async function runOperation<T>(
     return run({ actor: caller.member, groups: null })
   }
   if (runtime.config.contractVersion === '2') {
-    // None of these operations may ask the directory anything (contextual-authority-v2 §9).
+    // None of these operations may ask about groups; a transfer asks about people (contextual-authority-v2 §9).
     const context = about ? await documentContext(runtime, about) : null
-    return runContextualOperation(runtime, operation, context, caller, ({ actor, operationId }) =>
-      run({ actor, groups: null, operationId }),
+    return runContextualOperation(runtime, operation, context, caller, ({ actor, operationId, subjects }) =>
+      run({ actor, groups: null, operationId, subjects, context }),
     )
   }
   const contract = { audit: { contract_version: '1' as const }, lookup: lookupOperation }
@@ -178,17 +185,24 @@ export async function runContextualOperation<T>(
       const { bound, lookup, operationId, stillValid } = confirmed
       const actor = await projectContextualActor(runtime.env.DB, bound, lookup)
       if (!actor) throw new ArtefactError('forbidden', noAccess)
+      const sent = (exchange: DirectoryExchange) => {
+        audit.directory = exchange
+      }
       const inContext = () => {
         if (audit.context === null) throw new Error('A group query needs the context of its operation')
-        return lookup.groupsIn(audit.context, (exchange) => {
-          audit.directory = exchange
-        })
+        return lookup.groupsIn(audit.context, sent)
       }
       const groups: GroupQuery = {
         describe: async (refs) => stillValid(await inContext().describe(refs)),
         search: async (text, cursor) => stillValid(await inContext().search(text, cursor)),
       }
-      return run({ actor, operationId, bindContext, groups })
+      const people = lookup.subjects(sent)
+      const subjects: SubjectQuery = {
+        self: people.self,
+        describe: async (pairs) => stillValid(await people.describe(pairs)),
+        search: async (ref, text, cursor) => stillValid(await people.search(ref, text, cursor)),
+      }
+      return run({ actor, operationId, bindContext, groups, subjects })
     },
   )
 }
