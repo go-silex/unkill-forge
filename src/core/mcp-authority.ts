@@ -1,5 +1,5 @@
 import type { Runtime } from '../config'
-import { ArtefactError } from './artefact-error'
+import { IdentityRefusal } from './artefact-error'
 import type { BrowserSession, Grant } from './index'
 import { grantBindings, grantCredentialSource, liveGrantSource } from './oauth-grants'
 
@@ -8,9 +8,9 @@ type McpAuthority = TokenAuthority | (Grant & { grantId: string })
 
 const denied = 'forge_mcp_credential_revoked'
 
-export class McpCredentialRevoked extends ArtefactError {
+export class McpCredentialRevoked extends IdentityRefusal {
   constructor() {
-    super('forbidden', 'This credential is no longer valid')
+    super('This credential is no longer valid')
   }
 }
 

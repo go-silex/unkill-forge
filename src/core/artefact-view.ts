@@ -3,7 +3,8 @@ import { isContextual, isDelegated } from './actor-projection'
 import { audiencePreset } from './artefact-grants'
 import { type ArtefactDetails, getArtefactDetails } from './artefact-queries'
 import { documentContext } from './creation-context'
-import { delegatedAudience, type OfferedAudience } from './delegated-audience'
+import { delegatedAudience } from './delegated-audience'
+import type { OfferedAudience } from './delegated-audience-view'
 import type { OperationContext } from './operation'
 
 type ViewOptions = { cursor?: string; ctx?: ExecutionContext; ui?: boolean; choice?: string }

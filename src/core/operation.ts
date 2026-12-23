@@ -6,7 +6,7 @@ import {
   projectContextualActor,
   projectDelegatedActor,
 } from './actor-projection'
-import { ArtefactError, HiddenArtefactError } from './artefact-error'
+import { ArtefactError } from './artefact-error'
 import { arrivalId } from './artefact-head'
 import { type DocumentName, documentContext } from './creation-context'
 import {
@@ -17,7 +17,7 @@ import {
 } from './delegated-identity'
 import { type Member, randomSecret } from './index'
 import { McpCredentialRevoked } from './mcp-authority'
-import { type Outcome, record } from './operation-audit'
+import { outcomeOf, record } from './operation-audit'
 import {
   type ActorLookup,
   type ContextualLookup,
@@ -72,20 +72,6 @@ export class AuthorityUnavailable extends Error {
 }
 
 const noAccess = 'This identity has no access'
-
-// The operation's outcome, distinct from the confirmation: confirmed facts can still be refused by
-// the document policy, which answers forbidden or, for an artefact without access, not found. Version 2
-// also counts invalid input and a stale audience as denied (contextual-authority-v2 §7).
-function outcomeOf(error: unknown, version: ContractVersion): Outcome {
-  if (error instanceof AuthorityUnavailable) return 'unavailable'
-  if (version === '2' && error instanceof ArtefactError) return 'denied'
-  if (
-    error instanceof HiddenArtefactError ||
-    (error instanceof ArtefactError && (error.code === 'forbidden' || error.code === 'not_found'))
-  )
-    return 'denied'
-  return 'failed'
-}
 
 type DocumentRun<T> = (context: OperationContext, expectedId: string) => Promise<T>
 
@@ -175,7 +161,9 @@ export async function runContextualOperation<T>(
 ): Promise<T> {
   // Read when the entry is recorded, so it names what the operation bound and sent.
   const audit: LookupAudit & { context: string | null } = { contract_version: '2', context, directory: null }
-  const contract = { audit, lookup: lookupContextualOperation }
+  // `outage`: the group directory failed to answer. The operation, if it then fails, is recorded so, whatever
+  // refusal its caller is given.
+  const contract = { audit, lookup: lookupContextualOperation, outage: false }
   const bindContext = (ref: string) => {
     if (audit.context !== null && audit.context !== ref)
       throw new Error('An operation concerns one context only')
@@ -197,9 +185,14 @@ export async function runContextualOperation<T>(
         if (audit.context === null) throw new Error('A group query needs the context of its operation')
         return lookup.groupsIn(audit.context, sent)
       }
+      const answered = async <A extends { outcome: string }>(answer: A) => {
+        await stillValid(answer)
+        if (answer.outcome === 'unavailable') contract.outage = true
+        return answer
+      }
       const groups: GroupQuery = {
-        describe: async (refs) => stillValid(await inContext().describe(refs)),
-        search: async (text, cursor) => stillValid(await inContext().search(text, cursor)),
+        describe: async (refs) => answered(await inContext().describe(refs)),
+        search: async (text, cursor) => answered(await inContext().search(text, cursor)),
       }
       const people = lookup.subjects(sent)
       const subjects: SubjectQuery = {
@@ -234,6 +227,7 @@ async function runDelegated<L extends { outcome: 'confirmed' }, T>(
   contract: {
     audit: LookupAudit
     lookup: (provider: Provider, bound: BoundActor) => Promise<{ operationId: string; lookup: L | Refusal }>
+    outage?: boolean
   },
   run: (confirmed: Confirmed<L>) => Promise<T>,
 ): Promise<T> {
@@ -277,7 +271,7 @@ async function runDelegated<L extends { outcome: 'confirmed' }, T>(
     await stillValid(null)
     result = await run({ bound, lookup, operationId, stillValid })
   } catch (error) {
-    const outcome = outcomeOf(error, contract.audit.contract_version)
+    const outcome = contract.outage ? 'unavailable' : outcomeOf(error, contract.audit.contract_version)
     await record(db, at, entry(), operation, 'confirmed', outcome)
     throw error
   }

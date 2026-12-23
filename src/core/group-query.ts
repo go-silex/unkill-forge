@@ -1,7 +1,10 @@
 import type { SearchPage } from './actor-confirmation'
 import { type ContextualProjection, isContextual } from './actor-projection'
 import { requireMember } from './artefact-access'
-import { ArtefactError } from './artefact-error'
+import { ArtefactError, IdentityRefusal } from './artefact-error'
+import { recipientRefusal } from './contextual-opening'
+import { ContextRefusal } from './creation-context'
+import { readState, releaseToManager } from './delegated-audience-state'
 import { AuthorityUnavailable, type OperationContext } from './operation'
 import type { GroupQuery } from './provider-client'
 
@@ -9,7 +12,7 @@ import type { GroupQuery } from './provider-client'
 // be used refuses the operation as a whole; no partial answer is shown.
 export function usable<T extends { outcome: string }>(answer: T) {
   if (answer.outcome === 'unavailable') throw new AuthorityUnavailable()
-  if (answer.outcome === 'refused') throw new ArtefactError('forbidden', 'This identity has no access')
+  if (answer.outcome === 'refused') throw new IdentityRefusal('This identity has no access')
   return answer as Exclude<T, { outcome: 'unavailable' | 'refused' }>
 }
 
@@ -58,4 +61,32 @@ export async function discoverTargets(
     groups: groups.map((group) => ({ ...listed(group), eligible: group.eligible === true })),
     nextCursor: next ?? undefined,
   }
+}
+
+// The same page for a document whose recipients this Manager chooses, with why they cannot add a group they
+// may see. Searching is no administration of the groups, and choosing one still goes through the audience
+// decision.
+export async function discoverRecipients(
+  db: D1Database,
+  { actor, groups: query }: OperationContext,
+  slug: string,
+  expectedId: string,
+  text?: string,
+  cursor?: string,
+) {
+  if (!isContextual(actor) || !query) throw new Error('A search by document requires contract version 2')
+  const { id, context } = await readState(db, actor, slug, expectedId)
+  return releaseToManager(db, actor, { slug, id }, async () => {
+    if (context === null) throw new ContextRefusal('unbound_context')
+    const { groups, nextCursor } = await discoverTargets({ actor, groups: query }, text, cursor)
+    return {
+      artefactId: id,
+      groups: groups.map(({ eligible, ...group }) => {
+        const { reference: ref, ...shown } = group
+        const reason = recipientRefusal(actor, context, { ref, ...shown, discoverable: true, eligible })
+        return { ...group, addable: reason === null, ...(reason && { reason }) }
+      }),
+      nextCursor,
+    }
+  })
 }

@@ -236,8 +236,8 @@ to and those whose internal audience they receive.
 - **No directory exchange on a read.** Details, rooms and catalogue pages make one lookup only. A Manager sees that
   groups have access (`audience.hasGroups`), not which; no catalogue filter by group selects anything, and
   the account page only counts the groups.
-- **Still closed.** Manage hides its sharing and group controls, and MCP has
-  no `list_groups`: a group search needs the context of a document, which neither passes yet.
+- **Still closed.** Manage hides its sharing and group controls: a group search needs the context of a
+  document, which its pages do not pass yet. MCP `list_groups` requires the `slug` of one.
 
 ### Opening an existing document
 
@@ -268,7 +268,11 @@ and again in its batch. Manage, MCP and the API add no rule.
 A refusal names its `reason`: `power_missing`, `ceiling_route` for a service, `unbound_context` without a
 context. An ineligible, hidden, archived or unknown group gets the same refusal as in version 1, which does
 not say which one it was. A service that names any of them gets `ceiling_route`, whether or not the group
-already holds a hidden grant.
+already holds a hidden grant. During an outage of the group directory, a service that names any group, even a
+visible one it only keeps, gets that same refusal: `unavailable` would tell that the group holds a grant. This is
+only what the service is told, no decision of the application: the operation's audit still records `unavailable`,
+nothing is written, and the same request can succeed after the outage. A person, or a service that names no
+group, is told of the outage.
 
 **One write for everything.** `setDelegatedAudience` changes visibility, internal access and groups, and with
 `shareLink` also creates one share link, in a single batch: a missing power for any of them leaves none. The
@@ -288,6 +292,16 @@ document's page then gives the URL as after a link created alone. No page shows 
 MCP returns `current` in the `audience` field of the refusal, with the `reason` `audience_changed`. Manage
 reports a conflict and does not show it yet. An outage returns no audience. A change that names no group
 needs no presentation and asks for no description.
+
+**Finding groups.** MCP `list_groups` searches in the context of one document, for its Managers only. A group
+the application shows but that cannot be added says why: `power_missing`, `target_not_eligible` or
+`ceiling_route`. A hidden group is absent from the results.
+
+**Who gets the answer.** A search result, or any refusal of a change once the document was read, is released
+only after the document's ID and the Manager rank were read again, last (`releaseToManager`). A person who lost that rank
+meanwhile learns nothing else. The write batch alone decides a success, which may end its author's own Manager
+access. An identity that ended or was refused meanwhile gets that refusal at once, without another read of the
+document, whatever became of it. An outage stays `unavailable`, except for the service above.
 
 ## Document settings and favourites
 

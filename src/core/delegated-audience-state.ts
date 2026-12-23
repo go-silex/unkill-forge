@@ -1,6 +1,6 @@
 import type { DelegatedProjection } from './actor-projection'
 import { accessRankSql, type InternalAccess, requireArtefactAccess, requireMember } from './artefact-access'
-import { ArtefactError } from './artefact-error'
+import { ArtefactError, IdentityRefusal } from './artefact-error'
 import { checkArtefactId, checkSlug, type Visibility } from './artefact-head'
 import type { StoredGrant } from './delegated-audience-plan'
 
@@ -71,4 +71,28 @@ export async function readState(
   requireArtefactAccess(row.rank, 'manager')
   checkArtefactId(row, expectedId)
   return state(row)
+}
+
+// Where a decision under contract version 2 ends. Whatever was read or asked meanwhile, its result or its
+// refusal reaches only who is still a Manager of that same document, checked after everything else. A
+// `written` result was already decided by the guard of its batch, and may have lowered the actor's own rank.
+// An ended identity gets its own refusal without another read, and a failure that is no refusal says nothing
+// about the document: both are passed on as they are.
+export async function releaseToManager<T>(
+  db: D1Database,
+  actor: DelegatedProjection,
+  { slug, id }: { slug: string; id: string },
+  work: () => Promise<T>,
+  written = false,
+): Promise<T> {
+  let result: T
+  try {
+    result = await work()
+  } catch (error) {
+    if (error instanceof ArtefactError && !(error instanceof IdentityRefusal))
+      await readState(db, actor, slug, id)
+    throw error
+  }
+  if (!written) await readState(db, actor, slug, id)
+  return result
 }

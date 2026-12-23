@@ -8,7 +8,7 @@ import type { OperationCaller } from '../../core/operation'
 import { delegatedAudienceTools } from './audience'
 import { listArtefactsTool, listGroupsTool } from './catalogue'
 import { commentTools } from './comments'
-import { contextualAudienceTool, publicationTools } from './contextual'
+import { contextualAudienceTool, contextualGroupsTool, publicationTools } from './contextual'
 import { notesTools } from './notes'
 import { redirectsTool } from './redirects'
 import { revisionTools } from './revisions'
@@ -77,11 +77,15 @@ function operationTools(runtime: Runtime, caller: McpCaller, ctx: ExecutionConte
   ]
 }
 
-// The same under contract version 2. Its own tools replace those that create, or that describe groups. A
-// group search needs the context of a document, which no tool passes yet (#349).
+// The same under contract version 2. Its own tools replace those that create, or that describe or search
+// groups in the context of a document.
 function contextualTools(runtime: Runtime, caller: McpCaller, ctx: ExecutionContext) {
-  const own = [...publicationTools(runtime, caller, ctx), contextualAudienceTool(runtime, caller)]
-  const replaced = new Set(['list_groups', ...own.map(({ definition }) => definition.name)])
+  const own = [
+    ...publicationTools(runtime, caller, ctx),
+    contextualAudienceTool(runtime, caller),
+    contextualGroupsTool(runtime, caller),
+  ]
+  const replaced = new Set(own.map(({ definition }) => definition.name))
   return [
     ...own,
     ...operationTools(runtime, caller, ctx).filter(({ definition }) => !replaced.has(definition.name)),

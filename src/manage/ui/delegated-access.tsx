@@ -1,7 +1,7 @@
 import type { Config } from '../../config'
 import { artefactAccessValues } from '../../core/artefact-access'
 import type { ArtefactDetails } from '../../core/artefacts'
-import type { OfferedAudience } from '../../core/delegated-audience'
+import type { OfferedAudience } from '../../core/delegated-audience-view'
 import { type AdminTranslate, messages } from '../../i18n'
 import { artefactLabels } from './artefact-labels'
 import { AudienceFields } from './audience-fields'

@@ -213,7 +213,7 @@ describe.each(Object.entries(bearers))('MCP with %s', (_, connect) => {
     expect(new Set(names).size).toBe(names.length)
     expect(names).toEqual(expect.arrayContaining(['publish', 'get_artefact', 'edit_file', 'set_audience']))
     expect(names).toContain('create_share_link')
-    expect(names).not.toContain('list_groups')
+    expect(names).toContain('list_groups')
     const every = { create: true, target_internal: true, open_identified: true, open_anonymous: true }
     // Every power, in another context.
     state.facts = { contexts: [attached(a), attached(b, every)] }
