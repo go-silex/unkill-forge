@@ -1,10 +1,13 @@
 import { env } from 'cloudflare:test'
-import { expect, it } from 'vitest'
+import { beforeEach, expect, it } from 'vitest'
 import { headElements } from '../src/read/head-elements'
 import { embedCard } from '../src/read/social-head'
 import { readSocialHead } from '../src/read/social-text'
+import { reset } from './storage'
 
 const bucket = (env as typeof env & { BLOBS: R2Bucket }).BLOBS
+
+beforeEach(reset)
 
 async function fields(...args: Parameters<typeof readSocialHead>) {
   return (await readSocialHead(...args)).text
