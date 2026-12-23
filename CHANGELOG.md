@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v2.28.0 — 2026-12-23
+
 - Instance operators can restrict who opens new external access with `EXTERNAL_SHARING` ([ADR-0003](docs/adr/0003-restricted-external-sharing.md)). When on, making an artefact public, granting an external group, creating a share link, pointing a short link at one or restoring an exposed artefact from trash also needs membership of one designated internal group; the whole operation is refused otherwise. Off by default: existing instances are unchanged.
 - With `EXTERNAL_SHARING` on, Manage and MCP explain in English and French what you can still do without the External sharing capability, and tell a refusal from a temporary outage. Admins see on **Groups** whether external sharing is restricted and who can open it, and manage those people in the designated group.
 - In the reading room, readers can comment on selected text in a scrolling page without slides. The passage shows before posting, and choosing the thread later scrolls to and highlights it, or lists it as orphaned if a revision removed it.
