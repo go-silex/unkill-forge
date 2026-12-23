@@ -27,7 +27,7 @@ import { contextualAccessLabels } from './contextual-access-labels'
 import { accessFormLimit, type ContextualChange, contextualStep, grantField } from './delegated-access-form'
 import { Notice, page, pageLink, type UiContext } from './page'
 
-// Changing access under contract version 2, in up to three requests: see the groups, review, confirm. Only
+// Changing access under a contextual version, in up to three requests: see the groups, review, confirm. Only
 // the last one writes (`saveContextualAccess`), and each is an operation of its own that decides again.
 const accessPage = `${cataloguePath}/:slug/access`
 
@@ -56,7 +56,7 @@ async function changeOrCurrent<T>(
     const done = await run(
       operation,
       async ({ actor, groups }, runtime) => {
-        if (!isContextual(actor)) throw new Error('This form requires contract version 2')
+        if (!isContextual(actor)) throw new Error('This form requires a contextual version')
         try {
           return await decide(runtime, actor, groups)
         } catch (error) {
@@ -125,7 +125,7 @@ export function registerContextualAccessPage(app: Hono<{ Bindings: Runtime }>) {
   // The steps answer a form; an address opened again starts from the document.
   app.get(accessPage, (c) => {
     const target = slug.safeParse(c.req.param('slug'))
-    if (c.env.config.contractVersion !== '2' || !target.success) return c.notFound()
+    if (c.env.config.contractVersion === '1' || !target.success) return c.notFound()
     return c.redirect(`${cataloguePath}/${target.data}#access`, 303)
   })
 
@@ -134,9 +134,10 @@ export function registerContextualAccessPage(app: Hono<{ Bindings: Runtime }>) {
     sessionOperation(async (c, session, t, run) => {
       const { config } = c.env
       const target = slug.safeParse(c.req.param('slug'))
-      if (config.contractVersion !== '2' || !target.success)
+      if (config.contractVersion === '1' || !target.success)
         return manageError(config, 404, t('not_found'), { home: cataloguePath })
-      const input = await readAction(c, t, contextualStep, grantField, accessFormLimit)
+      const step = contextualStep[config.contractVersion]
+      const input = await readAction(c, t, step, grantField, accessFormLimit)
       if (input instanceof Response) return input
       const request = { c, session, t, run, slug: target.data }
       const { artefactId } = input

@@ -26,7 +26,7 @@ import type { GroupQuery } from './provider-client'
 // so an exposed artefact authorizes no other route and replacing group A with group B opens B.
 // A route that already exists is never checked again.
 //
-// Contract version 2 has no such capability but separate powers by context, always required whatever the
+// A contextual contract has no such capability but separate powers by context, always required whatever the
 // setting, for internal access too: `contextual-opening.ts` holds that rule, applied here in the same way.
 //
 // The guard writes nothing: refused, it aborts the whole batch, so neither the operation nor its

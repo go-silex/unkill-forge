@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import {
-  type ActorQuery,
+  type ContextualActorQuery,
   type ContextualFacts,
   type ContextualQuery,
   correlate,
@@ -12,7 +12,7 @@ import {
   unavailable,
 } from './actor-confirmation'
 
-// What the application says about other people in one context, under contract version 2
+// What the application says about other people in one context, under contract versions 2 and 3
 // (docs/proposals/contextual-authority-v2 §5.3): only who may own a document there, for a transfer or a
 // recovery. It never grants access, and a label is a name as the application supplies it.
 export type SubjectPair = { subject: string; context: string }
@@ -59,7 +59,7 @@ function consistent(
 // One descriptor for each requested pair, in request order. A missing, duplicate, extra or inconsistent
 // descriptor makes the whole answer unavailable: it says nothing about anyone's eligibility.
 export function describedSubjects(
-  query: ActorQuery<'2'>,
+  query: ContextualActorQuery,
   pairs: readonly SubjectPair[],
   facts: Pick<ContextualFacts, 'administration' | 'contexts'>,
   answer: ProviderAnswer,

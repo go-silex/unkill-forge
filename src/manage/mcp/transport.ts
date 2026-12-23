@@ -103,8 +103,8 @@ export async function prepareMcpRequest(request: Request, config: Runtime['confi
     {
       capabilities: { tools: {} },
       instructions:
-        config.contractVersion === '2'
-          ? contextualInstructions(config.manageOrigin)
+        config.contractVersion !== '1'
+          ? contextualInstructions(config.manageOrigin, config.contractVersion)
           : mcpInstructions(config.shortOrigin !== undefined, config.authority.mode === 'delegated'),
     },
   )

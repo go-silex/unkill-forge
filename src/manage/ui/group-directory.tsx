@@ -44,13 +44,13 @@ export const groupDirectory = sessionOperation(async (c, session, admin, run) =>
   if (
     !parsed.success ||
     (parsed.data.artefact && parsed.data.for) ||
-    (parsed.data.artefactId && !(parsed.data.artefact && config.contractVersion === '2'))
+    (parsed.data.artefactId && !(parsed.data.artefact && config.contractVersion !== '1'))
   )
     return manageError(config, 400, admin('malformed'), { home: '/artefacts' })
   const { query, cursor, artefact } = parsed.data
-  // Contract version 2 searches in the context of one document, which its slug alone names on arrival.
+  // A contextual version searches in the context of one document, which its slug alone names on arrival.
   const about =
-    artefact !== undefined && config.contractVersion === '2'
+    artefact !== undefined && config.contractVersion !== '1'
       ? { id: parsed.data.artefactId ?? (await arrivalId(c.env.env.DB, artefact)) }
       : undefined
   return run(

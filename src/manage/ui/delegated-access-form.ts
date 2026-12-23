@@ -40,8 +40,9 @@ const fields = {
     .default([]),
   removeHidden: z.literal('all').optional(),
 }
-type Submitted = Omit<z.output<z.ZodObject<typeof fields>>, 'action' | 'presentation'> & {
+type Submitted = Omit<z.output<z.ZodObject<typeof fields>>, 'action' | 'presentation' | 'internalAccess'> & {
   presentation?: string
+  internalAccess?: z.output<typeof fields.internalAccess>
 }
 const submitted = (form: Submitted) => ({
   action: 'delegated-access' as const,
@@ -58,17 +59,20 @@ const submitted = (form: Submitted) => ({
   },
 })
 export const delegatedAccess = z.strictObject(fields).transform(submitted)
-// Contract version 2: `shareLink=create` also creates a share link, in the same write. No page that a read
+// Contextual versions: `shareLink=create` also creates a share link, in the same write. No page that a read
 // shows presents the groups, so a form that names none carries no presentation.
-const contextualFields = {
+const reviewFields = {
   ...fields,
   presentation: fields.presentation.optional(),
   shareLink: z.literal('create').optional(),
   // What the review showed, sent back by its confirmation.
   fromVisibility: z.enum(['private', 'public']).optional(),
-  fromInternalAccess: z.enum(internalAccessValues).optional(),
   fromLinks: z.string().max(64).optional(),
 }
+const contextualFields = { ...reviewFields, fromInternalAccess: z.enum(internalAccessValues).optional() }
+// Contract version 3: no page asks for an internal access level. One that arrives anyway, whatever it holds,
+// goes to the core, which refuses the whole request.
+const inheritedFields = { ...reviewFields, internalAccess: z.string().optional() }
 type ContextualFields = Submitted & {
   shareLink?: 'create'
   fromVisibility?: Visibility
@@ -93,15 +97,38 @@ const contextualChange = ({
     },
   }
 }
-export const contextualAccess = z.strictObject(contextualFields).transform(contextualChange)
-export type ContextualChange = z.output<typeof contextualAccess>
+const inheritedChange = ({
+  internalAccess,
+  ...form
+}: Omit<ContextualFields, 'internalAccess'> & {
+  internalAccess?: string
+}) => {
+  const { change, ...document } = contextualChange(form)
+  return { ...document, change: { ...change, internalAccess: internalAccess as InternalAccess | undefined } }
+}
+export const contextualAccess = {
+  '2': z.strictObject(contextualFields).transform(contextualChange),
+  '3': z.strictObject(inheritedFields).transform(inheritedChange),
+}
+export type ContextualChange = z.output<(typeof contextualAccess)['2']>
 // The steps before that write, which change nothing: see the groups, with one to add, and review a change.
-const reviewAccess = z
-  .strictObject({ ...contextualFields, action: z.literal('review-access') })
-  .transform((form) => ({ ...contextualChange(form), action: 'review-access' as const }))
+const review = { action: z.literal('review-access') }
 const reviewGroups = z.strictObject({
   action: z.literal('review-groups'),
   artefactId: id,
   add: decoded.pipe(reference).optional(),
 })
-export const contextualStep = z.discriminatedUnion('action', [reviewAccess, reviewGroups])
+export const contextualStep = {
+  '2': z.discriminatedUnion('action', [
+    z
+      .strictObject({ ...contextualFields, ...review })
+      .transform((form) => ({ ...contextualChange(form), action: 'review-access' as const })),
+    reviewGroups,
+  ]),
+  '3': z.discriminatedUnion('action', [
+    z
+      .strictObject({ ...inheritedFields, ...review })
+      .transform((form) => ({ ...inheritedChange(form), action: 'review-access' as const })),
+    reviewGroups,
+  ]),
+}

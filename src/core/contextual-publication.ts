@@ -1,14 +1,16 @@
 import type { Runtime } from '../config'
+import { inheritsRank } from './actor-projection'
 import { requireArtefactAccess } from './artefact-access'
 import { ArtefactError, HiddenArtefactError } from './artefact-error'
 import { checkArtefactId, checkSlug, head, noDocument } from './artefact-head'
 import { publish } from './artefacts'
 import { createArtefact, type NewDocument, prepareCreation } from './contextual-creation'
+import { refuseInternalLevel } from './contextual-opening'
 import { type ContextChoice, checkStoredContext, documentContext } from './creation-context'
 import type { ContextualOperation } from './operation'
 import { createUploads, type UploadRequest } from './uploads'
 
-// Writes that name their target by slug under contract version 2, where the slug may name a document or
+// Writes that name their target by slug under a contextual version, where the slug may name a document or
 // be free. A document the actor can read is revised, under the ordinary rules and in the context it
 // already has. Anything else goes to creation, which answers alike for a free slug the actor may not use
 // and for a document they may not see.
@@ -25,7 +27,7 @@ async function revised(
   slug: string,
   named: ContextChoice | undefined,
   expectedId: string | undefined,
-): Promise<{ id: string; context: string | null } | undefined> {
+): Promise<{ id: string; context: string | null; rank: number } | undefined> {
   checkSlug(slug)
   const { DB: db } = runtime.env
   const artefact = await head(db, slug, operation.actor)
@@ -40,7 +42,8 @@ async function revised(
   const stored = await documentContext(runtime, { id: artefact.id })
   if (stored !== null) operation.bindContext(stored)
   requireArtefactAccess(artefact.rank, 'editor')
-  return { id: artefact.id, context: await checkStoredContext(db, operation, artefact.id, named) }
+  const context = await checkStoredContext(db, operation, artefact.id, named)
+  return { id: artefact.id, context, rank: artefact.rank }
 }
 
 export async function publishInContext(
@@ -61,6 +64,10 @@ export async function publishInContext(
   // Without a mode the caller means a new artefact, so an existing one is never revised by surprise.
   if (mode === undefined)
     throw new ArtefactError('conflict', 'The slug holds an artefact. Pass mode to publish a revision of it.')
+  if (inheritsRank(operation.actor) && audience?.internalAccess !== undefined) {
+    requireArtefactAccess(target.rank, 'manager')
+    refuseInternalLevel(operation.actor, audience)
+  }
   if (audience?.visibility !== undefined || audience?.groups !== undefined)
     throw new ArtefactError('invalid_input', 'A revision keeps the visibility and groups of its artefact')
   const internalAccess = audience?.internalAccess

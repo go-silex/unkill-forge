@@ -1,10 +1,14 @@
+import { repeatsJsonKey } from '../json-keys'
 import {
   type ActorQuery,
   actorQuery,
   type Confirmation,
+  type ContextualActorQuery,
   type ContextualConfirmation,
   type ContextualFacts,
   type ContextualQuery,
+  type ContextualVersion,
+  type ContractVersion,
   confirmActor,
   confirmContextualActor,
   confirmedRecipient,
@@ -30,10 +34,9 @@ import {
 export const actorFactsPath = '/forge-authority/v1/actor'
 export const groupsPath = '/forge-authority/v1/groups'
 const recipientsPath = '/forge-authority/v1/recipients'
-// Contract version 2 (docs/proposals/contextual-authority-v2 §5).
-const contextualActorPath = '/forge-authority/v2/actor'
-const contextualGroupsPath = '/forge-authority/v2/groups'
-const subjectsPath = '/forge-authority/v2/subjects'
+// Contract version 2 (docs/proposals/contextual-authority-v2 §5) and version 3, each on its own paths.
+const contextualPath = (version: ContextualVersion, name: 'actor' | 'groups' | 'subjects') =>
+  `/forge-authority/v${version}/${name}`
 // One deadline per call, covering the response body.
 export const providerDeadlineMs = 2000
 export const searchPageSize = 20
@@ -87,7 +90,7 @@ const failure = { failure: true } as const
 async function post(
   { application, channel }: Provider,
   path: string,
-  payload: object,
+  payload: ActorQuery<ContractVersion> & Record<string, unknown>,
 ): Promise<ProviderAnswer> {
   const start = Date.now()
   const abort = new AbortController()
@@ -105,7 +108,10 @@ async function post(
       cache: 'no-store',
       signal: abort.signal,
     })
-    const body = JSON.parse(await response.text())
+    const text = await response.text()
+    const body = JSON.parse(text)
+    // Under contract version 3 a repeated field, such as a rank given twice, makes the answer unusable.
+    if (payload.contract_version === '3' && repeatsJsonKey(text)) return failure
     return Date.now() - start > providerDeadlineMs ? failure : { status: response.status, body }
   })().catch(() => failure)
   try {
@@ -173,10 +179,11 @@ function secondQueries(provider: Provider, query: ActorQuery) {
 
 function subjectQuery(
   provider: Provider,
-  query: ActorQuery<'2'>,
+  query: ContextualActorQuery,
   facts: ContextualFacts,
   once: (exchange: DirectoryExchange) => void,
 ): SubjectQuery {
+  const subjectsPath = contextualPath(query.contract_version, 'subjects')
   return {
     self: query.actor.kind === 'human' ? query.actor.subject : null,
     async describe(pairs) {
@@ -212,14 +219,18 @@ export async function lookupOperation(
   return { operationId: query.operation_id, lookup }
 }
 
-// The same single lookup under contract version 2, whose answer covers every context at once. At most one
+// The same single lookup under a contextual version, whose answer covers every context at once. At most one
 // query may follow, of groups or of people, whatever the context.
 export async function lookupContextualOperation(
   provider: Provider,
   bound: BoundActor,
+  version: ContextualVersion,
 ): Promise<{ operationId: string; lookup: ContextualLookup }> {
-  const query = actorQuery(bound, '2')
-  const confirmation = confirmContextualActor(query, await post(provider, contextualActorPath, query))
+  const query = actorQuery(bound, version)
+  const confirmation = confirmContextualActor(
+    query,
+    await post(provider, contextualPath(version, 'actor'), query),
+  )
   if (confirmation.outcome !== 'confirmed') return { operationId: query.operation_id, lookup: confirmation }
   const once = single()
   type Sent = (exchange: DirectoryExchange) => void
@@ -228,7 +239,7 @@ export async function lookupContextualOperation(
     sent(exchange)
   }
   const groupsIn = (context: string, sent: Sent) =>
-    groupQuery(provider, contextualGroupsPath, { ...query, context }, reported(sent))
+    groupQuery(provider, contextualPath(version, 'groups'), { ...query, context }, reported(sent))
   const subjects = (sent: Sent) => subjectQuery(provider, query, confirmation.facts, reported(sent))
   return { operationId: query.operation_id, lookup: { ...confirmation, groupsIn, subjects } }
 }

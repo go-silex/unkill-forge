@@ -31,7 +31,7 @@ export type RequestedChange = {
   // The `presentation` of the audience this change was decided on; required to change grants.
   presentation?: string
 }
-// A grant change confirmed on another audience than the current one. Under contract version 2 no read
+// A grant change confirmed on another audience than the current one. Under a contextual contract no read
 // presents an audience to change (§9), so the refusal carries the current one.
 export class StaleAudience<T = unknown> extends ArtefactError {
   constructor(

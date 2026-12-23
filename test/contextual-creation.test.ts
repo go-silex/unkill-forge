@@ -105,6 +105,7 @@ async function operation(actor: DelegatedActor, facts: object) {
     db,
     bound,
     confirmContextualActor(query, { status: 200, body }),
+    '2',
   )
   if (!projected) throw new Error('Expected confirmed facts')
   const settled = new Set<string>()

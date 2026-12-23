@@ -1,4 +1,5 @@
 import type { z } from 'zod'
+import { repeatsJsonKey } from './json-keys'
 import type { settings } from './settings'
 
 type Inputs = Pick<
@@ -32,27 +33,6 @@ function explicitKeys(raw: unknown): Set<string>[] {
     : []
 }
 
-// JSON.parse silently keeps the last of two equal keys, so one setting could name both modes. Compares
-// the keys written, one for each colon outside a string, with those it kept.
-function repeatsKey(raw: unknown): boolean {
-  if (typeof raw !== 'string') return false
-  let written = 0
-  let quoted = false
-  for (let at = 0; at < raw.length; at++) {
-    const char = raw[at]
-    if (char === '"') quoted = !quoted
-    else if (quoted && char === '\\') at++
-    else if (!quoted && char === ':') written++
-  }
-  // The reviver also visits the root, under one key more.
-  let kept = -1
-  JSON.parse(raw, function (this: unknown, _key, value) {
-    if (!Array.isArray(this)) kept++
-    return value
-  })
-  return written !== kept
-}
-
 // `raw` is the unparsed input. Defaults that only make sense standalone (`accessRequests`,
 // `ALLOW_MANUAL_GROUPS`) are refused when set explicitly, not when omitted.
 export function checkAuthority<T extends Inputs>(
@@ -63,7 +43,8 @@ export function checkAuthority<T extends Inputs>(
   const authority = value.AUTHORITY
   const issue = (path: PropertyKey[], message: string) => ctx.addIssue({ code: 'custom', path, message })
   const unambiguous = (key: string) => {
-    if (repeatsKey(raw[key])) issue([key], 'A key appears twice')
+    const text = raw[key]
+    if (typeof text === 'string' && repeatsJsonKey(text)) issue([key], 'A key appears twice')
   }
   // In either mode: the last of two modes must not decide.
   unambiguous('AUTHORITY')
@@ -78,9 +59,9 @@ export function checkAuthority<T extends Inputs>(
     issue(['AUTHORITY', 'application'], 'The application must not be a Forge origin')
   if (value.ADMIN_EMAILS.length) issue(['ADMIN_EMAILS'], 'Must be empty in delegated mode')
   if ('contractVersion' in authority) {
-    // One switch cannot stand for the two opening powers of version 2, not even switched off.
+    // One switch cannot stand for the two opening powers by context, not even switched off.
     if (raw.EXTERNAL_SHARING !== undefined)
-      issue(['EXTERNAL_SHARING'], 'Must be omitted under contract version 2')
+      issue(['EXTERNAL_SHARING'], `Must be omitted under contract version ${authority.contractVersion}`)
   } else {
     unambiguous('EXTERNAL_SHARING')
     // The application owns the capability; a local group would be a second source of it.

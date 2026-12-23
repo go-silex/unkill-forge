@@ -13,10 +13,12 @@ import { artefactLabels } from './artefact-labels'
 import { OwnerTransfer } from './artefact-owners'
 import { RevisionFiles, RevisionMessage } from './artefact-revisions'
 import { AccessSettings, ManagerSettings, ShareLinks, TagSettings } from './artefact-settings'
-import { ContextualAccess, DocumentContext } from './contextual-access'
+import { ContextualAccess } from './contextual-access'
 import { CopyField } from './copy'
 import { DelegatedAccess } from './delegated-access'
+import { DocumentContext } from './document-context'
 import { groupKindLabel } from './group-labels'
+import { inheritedLabels } from './inherited-labels'
 import { Action, AudienceBadges, Badge, pageLink } from './page'
 import { SharingNote } from './sharing-notes'
 
@@ -32,7 +34,7 @@ type DetailProps = {
   capable: boolean | null
   // The audience a delegated Manager may edit.
   audience?: OfferedAudience
-  // Contract version 2: the document's context and what the actor may open in it.
+  // Contextual versions: the document's context and what the actor may open in it.
   sharing?: DocumentSharing
 }
 
@@ -54,11 +56,16 @@ function EffectiveAudience(props: DetailProps) {
     <section class="forge-panel-card">
       <h2>{labels.effectiveAudience}</h2>
       <dl class="forge-detail__audience">
-        <dt>{copy.internalAccess}</dt>
-        <dd>{copy.levels[artefact.internalAccess]}</dd>
+        {artefact.internalAccess !== undefined && (
+          <>
+            <dt>{copy.internalAccess}</dt>
+            <dd>{copy.levels[artefact.internalAccess]}</dd>
+          </>
+        )}
         <dt>{copy.accessLevel}</dt>
         <dd>{copy.levels[artefact.access]}</dd>
       </dl>
+      {artefact.internalAccess === undefined && <p>{inheritedLabels(config).rule}</p>}
       {!delegated &&
         (artefact.groups.length === 0 ? (
           <p>{copy.noGroupGrants}</p>

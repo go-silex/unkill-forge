@@ -363,9 +363,15 @@ test('deploy accepts a complete contextual authority, and refuses one that could
         vars: { ...delegatedConfig.vars, AUTHORITY: JSON.stringify(authority), ...vars },
       }),
     )
-  const accepted = run(contextual)
-  expect(accepted.status, accepted.stderr).toBe(0)
+  const inherited = { ...contextual, mode: 'contextual-inherited', contractVersion: '3' }
+  for (const complete of [contextual, inherited]) {
+    const accepted = run(complete)
+    expect(accepted.status, accepted.stderr).toBe(0)
+  }
   for (const [refused, problem] of [
+    [run({ ...inherited, contractVersion: '2' }), 'vars.AUTHORITY.contractVersion: '],
+    [run({ ...contextual, contractVersion: '3' }), 'vars.AUTHORITY.contractVersion: '],
+    [run(inherited, { EXTERNAL_SHARING: '{"restricted":false}' }), 'vars.EXTERNAL_SHARING: Must be omitted'],
     [run({ ...contextual, contractVersion: undefined }), 'vars.AUTHORITY.contractVersion: '],
     [run({ ...contextual, mode: 'delegated' }), 'vars.AUTHORITY: '],
     [run(contextual, { EXTERNAL_SHARING: '{"restricted":false}' }), 'vars.EXTERNAL_SHARING: Must be omitted'],

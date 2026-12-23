@@ -15,10 +15,11 @@ import { type ContextualOperation, runContextualOperation } from '../../core/ope
 import { recipientExplanation } from '../../i18n-sharing'
 import { MAX_ARTEFACT_FILES } from '../../settings'
 import type { McpCaller } from '.'
+import { inheritedAudience } from './inherited'
 import { checkBatch, checkContent, revisionContent, uploadBatch } from './revisions'
 import { cursor, groupReferences, path, slug, tags } from './schemas'
 import { documentOperation } from './settings'
-import { tool } from './tool'
+import { tool, unlisted } from './tool'
 
 // The core refuses a list, whatever it holds, with its own reason: a target is exactly one context.
 const context = z
@@ -28,7 +29,15 @@ const context = z
     'The one context reference the person chose, unchanged. Always pass their choice; a list is refused. Omit it only when they chose none: Forge then keeps the context of the uploads, or takes the only unit they may create in. A revision keeps its own. A refusal lists the choices in contexts.',
   )
 
-// Publication under contract version 2, by a slug that may name an artefact or be free. Each call is one
+// Contract version 3 offers no level. One that is passed, whatever it holds, reaches the core, which refuses
+// the whole request once the caller's rank is known; it is never dropped.
+const internalLevel = z.enum(internalAccessValues).optional()
+const levelField = ({ config }: Runtime) =>
+  (config.contractVersion === '3'
+    ? z.unknown().optional().meta(unlisted)
+    : internalLevel) as typeof internalLevel
+
+// Publication under a contextual version, by a slug that may name an artefact or be free. Each call is one
 // operation, on the artefact the slug named on arrival; the core alone decides between a revision and a
 // new artefact, its context and its audience.
 export function publicationTools(runtime: Runtime, caller: McpCaller, ctx: ExecutionContext) {
@@ -55,7 +64,7 @@ export function publicationTools(runtime: Runtime, caller: McpCaller, ctx: Execu
         audience: z
           .strictObject({
             visibility: z.enum(['private', 'public']).optional(),
-            internalAccess: z.enum(internalAccessValues).optional(),
+            internalAccess: levelField(runtime),
             groups: groupReferences
               .max(maxGroupGrants)
               .optional()
@@ -63,7 +72,9 @@ export function publicationTools(runtime: Runtime, caller: McpCaller, ctx: Execu
           })
           .optional()
           .describe(
-            'Separate from the context. For a new artefact, a field left out keeps its default. With a revision, only a Manager may name internalAccess, alone; raising it needs the power to open to that context internally. Change visibility and groups with set_audience.',
+            runtime.config.contractVersion === '3'
+              ? inheritedAudience
+              : 'Separate from the context. For a new artefact, a field left out keeps its default. With a revision, only a Manager may name internalAccess, alone; raising it needs the power to open to that context internally. Change visibility and groups with set_audience.',
           ),
         mode: z
           .enum(['merge', 'replace'])
@@ -118,7 +129,7 @@ export function contextualGroupsTool(runtime: Runtime, caller: McpCaller) {
   )
 }
 
-// What version 2 changes for the caller of a tool it shares with version 1.
+// What a contextual version changes for the caller of a tool it shares with version 1.
 export const contextualDescriptions: Record<string, string> = {
   get_artefact:
     'Inspect the head, owner, your access, tags, files and entry URL. Internal members also see whether the head has speaker notes. sharing gives the context, when you are attached to it, and independent facts about you there: receivesInternal, and openings to its internal audience, to identified external groups and to anonymous readers. They are no right on the artefact: only a Manager can use an opening. Managers also see internal access, whether groups have access (never which: see set_audience) and keyless share-link metadata. Keep the revision for conditional writes.',
@@ -134,7 +145,7 @@ export const contextualDescriptions: Record<string, string> = {
 
 const targetRefused = { reason: 'target_not_eligible', explanation: recipientExplanation }
 
-// The whole audience as one write. No read names the groups under contract version 2, so a change of
+// The whole audience as one write. No read names the groups under a contextual contract, so a change of
 // groups that does not confirm the current ones is refused with what the Manager may see of them.
 export function contextualAudienceTool(runtime: Runtime, caller: McpCaller) {
   const run = documentOperation(runtime, caller)
@@ -144,7 +155,7 @@ export function contextualAudienceTool(runtime: Runtime, caller: McpCaller) {
     z.strictObject({
       slug,
       visibility: z.enum(['private', 'public']).optional(),
-      internalAccess: z.enum(internalAccessValues).optional(),
+      internalAccess: levelField(runtime),
       groups: groupReferences
         .max(maxGroupGrants)
         .optional()
@@ -163,7 +174,7 @@ export function contextualAudienceTool(runtime: Runtime, caller: McpCaller) {
     }),
     ({ slug, removeHiddenGroups: removeHidden, ...fields }) =>
       run('set_audience', slug, async ({ actor, groups: query }, id) => {
-        if (!isDelegated(actor)) throw new Error('Contract version 2 requires delegated mode')
+        if (!isDelegated(actor)) throw new Error('A contextual version requires delegated mode')
         const change = { ...fields, removeHidden }
         try {
           const audience = await setDelegatedAudience(runtime, actor, query, slug, change, id)

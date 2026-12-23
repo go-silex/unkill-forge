@@ -32,17 +32,17 @@ installation. First establish the [prerequisites](#provider-prerequisites-and-re
 
 What this release supports:
 
-- **One contract version**, fixed by `mode`: `delegated` speaks version 1 and `contextual`
-  [version 2](#starting-contract-version-2). Forge sends that version only and treats an answer in
-  another one as unavailable.
+- **One contract version**, fixed by `mode`: `delegated` speaks version 1, `contextual`
+  [version 2](#starting-contract-version-2) and `contextual-inherited` [version 3](#contract-version-3).
+  Forge sends that version only and treats an answer in another one as unavailable.
 - **A new, empty installation.** Forge has no tool to map the owners, grants, members or robots of a
   standalone installation to the application, and does not detect them. Do not add `AUTHORITY` to an
   installation in use.
 - **One direction.** Forge does not record that an installation was delegated. Removing `AUTHORITY`, or
   setting it to standalone, starts standalone with its local rules: never do it to work around an outage.
 - **External sharing** under version 1 is not restricted unless `EXTERNAL_SHARING` says so. It then takes
-  `{"restricted":true}` without a group ([External sharing](#external-sharing)). Version 2 refuses the
-  setting.
+  `{"restricted":true}` without a group ([External sharing](#external-sharing)). Versions 2 and 3 refuse
+  the setting.
 - **Audience history.** Reading or changing a document's audience as a Manager counts that document's past
   audience changes, so its cost grows with them (go-silex/unkill-forge#329).
 
@@ -179,6 +179,51 @@ the reference that `list_artefacts` takes.
   tags, rename, deletion and, for a Manager, the access form and the share links below. It shows no
   local grants or revision restore. The owner or a global administrator also gets a link to the
   [ownership transfer](#ownership-transfer) page.
+
+## Contract version 3
+
+Version 3 is version 2 with one difference: internal people have the rank they currently hold in the
+context of a document, and no document stores a collective level. The
+[text](https://github.com/go-silex/unkill-forge/issues/384#issuecomment-7993922856) and its nine examples,
+`IR-01` to `IR-09`, were [adopted](https://github.com/go-silex/unkill-forge/issues/384#issuecomment-7997842714)
+as a change to version 2; everything they do not replace is [as below](#contract-version-2). It starts only
+on a new, empty installation:
+
+```json
+{
+  "mode": "contextual-inherited",
+  "contractVersion": "3",
+  "instance": "forge-example",
+  "application": "https://app.example",
+  "identitySource": "team"
+}
+```
+
+Never change the version of an installation in use: Forge neither converts its documents nor detects the
+change.
+
+- **Wire.** Forge calls `/forge-authority/v3/actor`, `/groups` and `/subjects` only, with
+  `contract_version` `"3"`. Each context carries `inherited_rank`, exactly `none`, `reader`, `editor` or
+  `manager`, in place of `receive_internal`. A missing, unknown or repeated rank, or both fields, makes the
+  whole answer unavailable. An external actor has `none` only; a service may inherit a rank.
+- **Rank.** The facts list the contexts of each rank, and `accessRankSql` reads the actor's own rank where
+  version 2 reads the document's internal access. It then takes the highest source, as always: `none`
+  removes nothing that a grant, ownership, administration or public visibility gives. A changed rank applies
+  from the next operation, and writes nothing to any document.
+- **No level.** `publish` and `set_audience` do not offer `internalAccess`, and no answer or page shows one.
+  A request that names it, even as `none`, is refused whole as `inherited_access_fixed`, once the caller's
+  rank is known. Private means not public: it does not take the inherited ranks away.
+- **Creation and restore from trash** always open the document to its context, so both need
+  `target_internal` there, at preparation and again at publication. Without it they are refused as
+  `power_missing`, even for someone who may create, and even for an administrator.
+
+[`inherited-interop.ts`](../test/inherited-interop.ts) runs the nine examples on the Worker against any
+application that answers through `fetch`; [`inherited-conformance.test.ts`](../test/inherited-conformance.test.ts)
+runs them against a synthetic one:
+
+```sh
+node node_modules/.bin/vitest run test/inherited-conformance.test.ts
+```
 
 ## Contract version 2
 

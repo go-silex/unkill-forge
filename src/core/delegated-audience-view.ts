@@ -1,6 +1,6 @@
 import type { Runtime } from '../config'
 import type { DelegatedProjection } from './actor-projection'
-import type { ArtefactAccess, InternalAccess } from './artefact-access'
+import { type ArtefactAccess, type InternalAccess, shownInternalAccess } from './artefact-access'
 import { type AudiencePreset, audiencePreset } from './artefact-grants'
 import type { Visibility } from './artefact-head'
 import type { RecipientRefusal } from './contextual-opening'
@@ -15,7 +15,8 @@ export type ShownGroup = { reference: string; label: string; kind: string; affil
 type VisibleGrant = ShownGroup & { active: boolean; access: ArtefactAccess }
 export type DelegatedAudience = {
   visibility: Visibility
-  internalAccess: InternalAccess
+  // Absent under contract version 3: a document has no collective level.
+  internalAccess?: InternalAccess
   // Counts every grant of the instance, so hidden grants alone still make a Groups audience.
   preset: AudiencePreset
   groups: VisibleGrant[]
@@ -29,7 +30,7 @@ export type DelegatedAudience = {
 export type OfferedAudience = DelegatedAudience & {
   offered?: ShownGroup
   choiceLost: boolean
-  // Contract version 2 only: the choice is refused for the actor's own missing power, not for the group.
+  // Contextual versions only: the choice is refused for the actor's own missing power, not for the group.
   powerMissing?: true
 }
 
@@ -45,7 +46,8 @@ export async function present(
 ): Promise<DelegatedAudience> {
   const classified = classify(current.stored, described)
   const { visible, summary } = classified
-  const { visibility, internalAccess } = current
+  const { visibility } = current
+  const internalAccess = shownInternalAccess(actor, current.internalAccess)
   return {
     visibility,
     internalAccess,

@@ -13,6 +13,17 @@ export function result(value: Record<string, unknown>, isError = false) {
   }
 }
 
+// A field whose schema says so is accepted but not offered: the core answers it with its own reason, where
+// the schema alone would refuse it without asking who calls.
+export const unlisted = { unlisted: true }
+type Listed = { unlisted?: boolean; properties?: Record<string, Listed> }
+function listed<T extends Listed>(schema: T): T {
+  for (const [name, field] of Object.entries(schema.properties ?? {}))
+    if (field.unlisted) delete schema.properties?.[name]
+    else listed(field)
+  return schema
+}
+
 export function tool<S extends z.ZodObject>(
   name: string,
   description: string,
@@ -21,7 +32,7 @@ export function tool<S extends z.ZodObject>(
   readOnly = false,
   checkArguments?: (args: unknown) => void,
 ) {
-  const schema = z.toJSONSchema(input, { io: 'input' }) as Tool['inputSchema']
+  const schema = listed(z.toJSONSchema(input, { io: 'input' }) as Listed) as Tool['inputSchema']
   const definition: Tool = {
     name,
     description,

@@ -1,11 +1,11 @@
 import type { ContextFacts } from './actor-confirmation'
-import { type ContextualProjection, contextFacts } from './actor-projection'
+import { type Actor, type ContextualProjection, contextFacts, inheritsRank } from './actor-projection'
 import { rankSql } from './artefact-access'
 import { ContextRefusal } from './creation-context'
 import { type Descriptor, mayReceive } from './delegated-audience-plan'
 import type { Opening } from './external-sharing'
 
-// The powers that open a route under contract version 2 (docs/proposals/contextual-authority-v2 §6.3), read
+// The powers that open a route under a contextual version (docs/proposals/contextual-authority-v2 §6.3), read
 // in the one context of the document. None stands in for another, and neither does a power held in another
 // context, ownership or administration. A new internal group needs none, only its eligibility
 // (`mayReceive`). `external-sharing.ts` applies this to existing documents, `contextual-creation.ts` to
@@ -19,6 +19,13 @@ type Route = keyof typeof powers
 
 export function requirePower(facts: ContextFacts | null, route: Route) {
   if (!facts?.[powers[route]]) throw new ContextRefusal('power_missing')
+}
+
+// Under contract version 3 no document carries a collective level, so a request that names one is refused
+// whatever it asks for, `none` included, once the actor's rank is known and before any opening is checked.
+export function refuseInternalLevel(actor: Actor, asked: { internalAccess?: unknown } | undefined) {
+  if (inheritsRank(actor) && asked?.internalAccess !== undefined)
+    throw new ContextRefusal('inherited_access_fixed')
 }
 
 // What the actor may open in `context`, for an interface to explain. It authorizes nothing: a write decides
@@ -51,7 +58,12 @@ export function recipientRefusal(
 
 // The conditions under which `opening` opens each kind of route on the live document `a`; `group` is any
 // grant, whatever its affiliation.
-function openedRoutes(opening: Opening, instance: string, bind: (value: unknown) => string) {
+function openedRoutes(
+  opening: Opening,
+  inherited: boolean,
+  instance: string,
+  bind: (value: unknown) => string,
+) {
   const opened: Record<Route | 'group', string[]> = { internal: [], identified: [], anonymous: [], group: [] }
   if (opening.internalAccess != null)
     opened.internal.push(`${rankSql(bind(opening.internalAccess))} > ${rankSql('a.internal_access')}`)
@@ -68,7 +80,8 @@ function openedRoutes(opening: Opening, instance: string, bind: (value: unknown)
   if (opening.restore) {
     const held = `EXISTS (SELECT 1 FROM artefact_grants held WHERE held.artefact_id = a.id
       AND held.group_id IS NULL AND held.delegated_instance = ${instance}`
-    opened.internal.push(`a.internal_access <> 'none'`)
+    // With inherited ranks a live document is always open to its context.
+    opened.internal.push(inherited ? '1' : `a.internal_access <> 'none'`)
     opened.anonymous.push(
       `a.visibility = 'public'`,
       'EXISTS (SELECT 1 FROM share_links WHERE artefact_id = a.id AND revoked_at IS NULL)',
@@ -85,12 +98,13 @@ function openedRoutes(opening: Opening, instance: string, bind: (value: unknown)
 // Why `opening` is refused on the live document `a`, as one SQL expression, or NULL when it is not; null
 // when nothing requested can open a route.
 export function contextualRefusalSql(
-  { delegated }: ContextualProjection,
+  actor: ContextualProjection,
   opening: Opening,
   bind: (value: unknown) => string,
 ): string | null {
+  const { delegated } = actor
   const instance = bind(delegated.instance)
-  const opened = openedRoutes(opening, instance, bind)
+  const opened = openedRoutes(opening, inheritsRank(actor), instance, bind)
   const every = Object.values(opened).flat()
   if (!every.length) return null
   const contexts = bind(JSON.stringify(delegated.contexts))

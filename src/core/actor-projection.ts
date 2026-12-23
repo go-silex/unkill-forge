@@ -2,6 +2,7 @@ import type {
   Confirmation,
   ContextFacts,
   ContextualConfirmation,
+  ContextualVersion,
   ContractVersion,
 } from './actor-confirmation'
 import { attribution } from './attribution'
@@ -15,8 +16,9 @@ import type { Member } from './index'
 // or membership takes part in the decision. Credential validity stays with the caller's local checks.
 type Projected = {
   // Bound as one JSON parameter; references are sorted and unique, so order and duplicates in the
-  // provider answer never change a decision or the catalogue digest. Under contract version 2 it also
-  // lists the contexts whose documents the actor can own (`owns`) or receives internally (`receives`).
+  // provider answer never change a decision or the catalogue digest. Under a contextual version it also
+  // lists the contexts whose documents the actor can own (`owns`), and those they receive internally
+  // (`receives`, version 2) or where they inherit each rank (`inherits`, version 3).
   facts: string
   // The instance of the facts, for writes scoped to it.
   instance: string
@@ -35,10 +37,14 @@ type Projected = {
   ensure: D1PreparedStatement
 }
 type Legacy = Projected & { version: '1'; externalSharing: boolean }
-// Contract version 2 (docs/proposals/contextual-authority-v2 §4): every context the actor is attached to,
+// Contract versions 2 (docs/proposals/contextual-authority-v2 §4) and 3: every context the actor is attached to,
 // sorted by reference, including those without any power.
 // A service never opens a new route, whatever its rank.
-type Contextual = Projected & { version: '2'; contexts: readonly ContextFacts[]; service: boolean }
+type Contextual = Projected & {
+  version: ContextualVersion
+  contexts: readonly ContextFacts[]
+  service: boolean
+}
 export type DelegatedProjection = { id: string; delegated: Legacy | Contextual }
 export type ContextualProjection = { id: string; delegated: Contextual }
 export type Actor = Member | DelegatedProjection
@@ -48,7 +54,24 @@ export function isDelegated(actor: Actor): actor is DelegatedProjection {
 }
 
 export function isContextual(actor: Actor): actor is ContextualProjection {
-  return isDelegated(actor) && actor.delegated.version === '2'
+  return isDelegated(actor) && actor.delegated.version !== '1'
+}
+
+// Contract version 3: collective access is each person's own rank in the document's context, never a level
+// that the document stores.
+export function inheritsRank(actor: Actor): boolean {
+  return isDelegated(actor) && actor.delegated.version === '3'
+}
+
+type Collective = { receives: string[] } | { inherits: Record<'reader' | 'editor' | 'manager', string[]> }
+
+// What gives the actor collective access to the documents of each context, under the version of the facts.
+function collective(version: ContextualVersion, contexts: ContextFacts[]): Collective {
+  const where = (holds: (context: ContextFacts) => boolean) => contexts.filter(holds).map(({ ref }) => ref)
+  if (version === '2')
+    return { receives: where((held) => 'receive_internal' in held && held.receive_internal) }
+  const at = (rank: string) => where((held) => 'inherited_rank' in held && held.inherited_rank === rank)
+  return { inherits: { reader: at('reader'), editor: at('editor'), manager: at('manager') } }
 }
 
 type ConfirmedFacts = {
@@ -61,7 +84,7 @@ function project<V extends ContractVersion>(
   { instance, actor }: BoundActor,
   ensure: D1PreparedStatement,
   { affiliation, administration, groups: named }: ConfirmedFacts,
-  contexts: { owns: string[]; receives: string[] } | undefined,
+  contexts: ({ owns: string[] } & Collective) | undefined,
 ) {
   // A scope never implies a rank; confirmation already refuses any administration for a service.
   const admin = administration.global
@@ -98,26 +121,26 @@ export async function projectDelegatedActor(
   }
 }
 
-// The confirmed contract version 2 facts of one operation (docs/proposals/contextual-authority-v2 §6.2).
+// The confirmed contextual facts of one operation (docs/proposals/contextual-authority-v2 §6.2).
 // Only the people of a context can own its documents, themselves or through an agent, whatever their
-// powers there; receiving its internal audience is a power of its own.
+// powers or rank there; collective access is a fact of its own.
 export async function projectContextualActor(
   db: D1Database,
   bound: BoundActor,
   confirmation: ContextualConfirmation,
+  version: ContextualVersion,
 ): Promise<ContextualProjection | null> {
   const reference = await attribution(db, bound, confirmation)
   if (!reference || confirmation.outcome !== 'confirmed') return null
   const { facts } = confirmation
   const contexts = facts.contexts.toSorted((a, b) => (a.ref < b.ref ? -1 : 1))
-  const refs = (held: ContextFacts[]) => held.map(({ ref }) => ref)
   const owner = facts.affiliation === 'internal' && bound.actor.kind !== 'service'
   return {
     id: reference.memberId,
     delegated: {
-      ...project('2', bound, reference.ensure, facts, {
-        owns: owner ? refs(contexts) : [],
-        receives: refs(contexts.filter(({ receive_internal }) => receive_internal)),
+      ...project(version, bound, reference.ensure, facts, {
+        owns: owner ? contexts.map(({ ref }) => ref) : [],
+        ...collective(version, contexts),
       }),
       contexts,
       service: bound.actor.kind === 'service',
@@ -142,8 +165,8 @@ export function actorFacts(actor: Actor): string | undefined {
 
 // One effective capability to open external access (ADR-0003). Standalone: active internal
 // membership of the designated active internal group, read in the caller's statement; a missing
-// (NULL) or archived group enables nobody. Delegated: the `external_sharing` fact alone, which contract
-// version 2 does not have. It implies
+// (NULL) or archived group enables nobody. Delegated: the `external_sharing` fact alone, which contextual
+// versions do not have. It implies
 // no document right; the setting and the routes it guards belong to their callers. Like the facts
 // parameter, `member` and `designatedGroup` are bound only for standalone SQL: the delegated value is
 // a constant read from this operation's facts.

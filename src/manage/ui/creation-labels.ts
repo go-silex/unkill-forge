@@ -2,7 +2,11 @@ import type { CreationOption } from '../../core/creation-context'
 import type { Locale } from '../../i18n'
 
 // The refusals the preparation form explains; any other is an error page.
-export type ExplainedRefusal = 'context_required' | 'context_not_allowed' | 'no_creation_context'
+export type ExplainedRefusal =
+  | 'context_required'
+  | 'context_not_allowed'
+  | 'no_creation_context'
+  | 'power_missing'
 
 const en = {
   title: 'Prepare a new document',
@@ -21,6 +25,9 @@ const en = {
     context_not_allowed:
       'You cannot create a document in this context. Nothing else was chosen: choose again.',
     no_creation_context: 'You cannot create a document in any context.',
+    // Contract version 3 only.
+    power_missing:
+      'You cannot create a document in this context: a new document is always open to its internal people, and you do not have the power to open it to them. Nothing else was chosen: choose another context, or ask the application’s administrators.',
   },
   reviewTitle: 'Review your choice',
   reviewLead: 'Nothing is saved or published. Forge checks the choice again when the document is created.',
@@ -60,6 +67,8 @@ const fr: typeof en = {
     context_not_allowed:
       'Vous ne pouvez pas créer de document dans ce contexte. Aucun autre n’a été choisi : choisissez de nouveau.',
     no_creation_context: 'Vous ne pouvez créer de document dans aucun contexte.',
+    power_missing:
+      'Vous ne pouvez pas créer de document dans ce contexte : un nouveau document est toujours ouvert à ses personnes internes et vous n’avez pas le pouvoir de le leur ouvrir. Aucun autre n’a été choisi : choisissez un autre contexte ou contactez les administrateurs de l’application.',
   },
   reviewTitle: 'Vérifier votre choix',
   reviewLead: 'Rien n’est enregistré ni publié. Forge vérifie de nouveau le choix à la création du document.',

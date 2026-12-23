@@ -1,4 +1,4 @@
-import { type Actor, isDelegated } from './actor-projection'
+import { type Actor, inheritsRank, isDelegated } from './actor-projection'
 import { ArtefactError, HiddenArtefactError } from './artefact-error'
 
 export const artefactAccessValues = ['reader', 'editor', 'manager'] as const
@@ -29,17 +29,36 @@ export function requireMember(actor: Actor, minimum: MemberRequirement = 'member
 }
 
 // Whether the facts reach the artefact's stored context (docs/proposals/contextual-authority-v2 §6.2):
-// always under contract version 1, whose facts name no context, and under version 2 only when `list` names
-// that very context in the facts' instance. An artefact without a context is then never reached. The list
-// is an uncorrelated subquery, built once per statement like the groups below.
-function inContextSql(artefact: string, facts: string, list: 'owns' | 'receives'): string {
+// always under contract version 1, whose facts name no context, and under a contextual version only when
+// `list` names that very context in the facts' instance. An artefact without a context is then never
+// reached. The list is an uncorrelated subquery, built once per statement like the groups below.
+type ContextList = 'owns' | 'receives' | `inherits.${ArtefactAccess}`
+function inContextSql(artefact: string, facts: string, list: ContextList): string {
   return `(json_type(${facts}, '$.${list}') IS NULL
     OR (${artefact}.context_instance IS json_extract(${facts}, '$.instance')
       AND ${artefact}.context_ref IN (SELECT value FROM json_each(${facts}, '$.${list}'))))`
 }
 
+// The internal access level that applies to the actor. Under contract version 3 it is their own rank in the
+// artefact's context, and the level the artefact stores counts for nobody; otherwise it is that stored
+// level, limited under version 2 to the contexts whose internal audience the actor receives.
+function receivedLevelSql(artefact: string, facts?: string): string {
+  if (facts === undefined) return `${artefact}.internal_access`
+  const inherited = artefactAccessValues
+    .map((rank) => `WHEN ${inContextSql(artefact, facts, `inherits.${rank}`)} THEN '${rank}'`)
+    .join(' ')
+  return `CASE WHEN json_type(${facts}, '$.inherits') IS NOT NULL THEN CASE ${inherited} END
+    WHEN ${inContextSql(artefact, facts, 'receives')} THEN ${artefact}.internal_access END`
+}
+
+// The stored internal access as an operation may show it, or `undefined` under contract version 3, where a
+// document has no collective level: nobody is asked for one, shown one or able to return one.
+export function shownInternalAccess(actor: Actor, stored: InternalAccess): InternalAccess | undefined {
+  return inheritsRank(actor) ? undefined : stored
+}
+
 // Whether the actor owns the artefact. Delegated, only a delegated reference row owns for the actor,
-// never a local row with an equal ID, and under contract version 2 only while the actor is attached to
+// never a local row with an equal ID, and under a contextual version only while the actor is attached to
 // the artefact's context. `owner_id` never changes when that attachment ends or returns.
 export function ownsSql(artefact: string, memberId: string, facts?: string): string {
   const owned = `${artefact}.owner_id = ${memberId}`
@@ -62,7 +81,7 @@ export function rankSql(access: string) {
 // attribution reference, and a grant applies when it names one of the actor's groups in the facts'
 // instance with the actor's affiliation, whatever the artefact's context. The membership list is an
 // uncorrelated subquery, built once per statement and probed for each grant, never scanned per
-// candidate. Contract version 2 facts limit ownership and internal access to the artefact's context.
+// candidate. Contextual facts limit ownership and internal access to the artefact's context.
 export function accessRankSql(artefact: string, memberId: string, facts?: string): string {
   const source =
     facts === undefined
@@ -82,10 +101,7 @@ export function accessRankSql(artefact: string, memberId: string, facts?: string
           actor: `FROM (SELECT ${memberId} AS id, json_extract(${facts}, '$.instance') AS instance,
         json_extract(${facts}, '$.affiliation') AS affiliation, json_extract(${facts}, '$.admin') AS admin) access_member`,
         }
-  const received =
-    facts === undefined
-      ? `${artefact}.internal_access`
-      : `CASE WHEN ${inContextSql(artefact, facts, 'receives')} THEN ${artefact}.internal_access END`
+  const received = receivedLevelSql(artefact, facts)
   return `COALESCE((SELECT CASE
     WHEN access_member.affiliation = 'internal'
       AND (${source.admin} OR (${ownsSql(artefact, 'access_member.id', facts)})
