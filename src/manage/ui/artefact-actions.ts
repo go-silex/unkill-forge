@@ -91,5 +91,6 @@ const delegatedForms = [
 ] as const
 export const delegatedAction = {
   '1': z.discriminatedUnion('action', [delegatedAccess, ...delegatedForms]),
-  '2': z.discriminatedUnion('action', [contextualAccess, ...delegatedForms]),
+  '2': z.discriminatedUnion('action', [contextualAccess['2'], ...delegatedForms]),
+  '3': z.discriminatedUnion('action', [contextualAccess['3'], ...delegatedForms]),
 }

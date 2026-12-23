@@ -277,7 +277,7 @@ function checkPublishAccess(
 ) {
   if (!artefact) {
     // A slug freed since the request arrived answers like one a hidden document holds.
-    // Under contract version 2 only `contextual-creation.ts` creates a document, with its context.
+    // Under a contextual contract only `contextual-creation.ts` creates a document, with its context.
     if ((expectedId !== undefined && expectedId !== noDocument) || isContextual(actor))
       throw new HiddenArtefactError()
     requireMember(actor, 'internal')

@@ -1,6 +1,6 @@
 import type { Runtime } from '../config'
 import type { ContextualProjection } from './actor-projection'
-import type { ArtefactAccess, InternalAccess } from './artefact-access'
+import { type ArtefactAccess, type InternalAccess, shownInternalAccess } from './artefact-access'
 import type { Visibility } from './artefact-head'
 import { type DelegatedAudienceChange, decideAudience, type GroupDescriber } from './delegated-audience'
 import type { Descriptor } from './delegated-audience-plan'
@@ -9,12 +9,12 @@ import { prepareDelegatedGrants } from './delegated-grants'
 import { maxActiveShareLinks, ShareLinkLimitError } from './new-share-link'
 import { reviewLinks } from './reviewed-links'
 
-// What a version 2 change would do, for the person to confirm. It writes nothing and promises nothing: the
+// What a contextual change would do, for the person to confirm. It writes nothing and promises nothing: the
 // change is decided again, on new facts, when it is submitted.
 export type AudiencePreview = {
   audience: DelegatedAudience
   visibility: Visibility
-  internalAccess: InternalAccess
+  internalAccess?: InternalAccess
   // False when the change names no group: they all stay, and none was described.
   namesGroups: boolean
   removed: string[]
@@ -40,7 +40,7 @@ export function previewDelegatedAudience(
     return {
       audience: await present(runtime, actor, current, described),
       visibility: asked.visibility ?? current.visibility,
-      internalAccess: asked.internalAccess ?? current.internalAccess,
+      internalAccess: shownInternalAccess(actor, asked.internalAccess ?? current.internalAccess),
       namesGroups: asked.namesGroups,
       removed: decided.removed,
       written: decided.writes.map(({ reference, affiliation, access }) => {

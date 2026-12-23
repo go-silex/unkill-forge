@@ -1,5 +1,7 @@
+import type { Config } from '../../config'
 import type { CatalogueAccess } from '../../core/catalogue'
 import type { AdminTranslate, Locale } from '../../i18n'
+import { inheritedLabels } from './inherited-labels'
 
 const en = {
   readingRoom: 'Reading room',
@@ -103,6 +105,16 @@ export function artefactLabels({ locale }: { locale: Locale }) {
   return locale === 'fr' ? fr : en
 }
 
-export function audienceLabel(config: { locale: Locale }, t: AdminTranslate, scope: CatalogueAccess | 'all') {
+export function audienceLabel(
+  config: Config,
+  t: AdminTranslate,
+  scope: CatalogueAccess | 'all',
+  // Whether the scope was decided with the document's grants: its page checks them for a Manager only.
+  groupsKnown = true,
+) {
+  // This category holds documents neither public nor granted to a group. Under contract version 3 they are
+  // still open to their context, so the label says only that.
+  if (scope === 'private' && config.contractVersion === '3')
+    return inheritedLabels(config)[groupsKnown ? 'notPublicNoGroups' : 'notPublic']
   return scope === 'internal' || scope === 'groups' ? artefactLabels(config)[scope] : t(scope)
 }

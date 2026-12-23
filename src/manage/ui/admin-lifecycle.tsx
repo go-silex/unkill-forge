@@ -27,6 +27,7 @@ import {
 import { artefactLabels } from './artefact-labels'
 import { InactiveOwners, ownerQuery, ownersPath } from './artefact-owners'
 import { cataloguePath } from './catalogue-page'
+import { inheritedLabels } from './inherited-labels'
 import { Action, Badge, Fold, Notice, page, Table, type TableColumn } from './page'
 import { RestoredRoutes } from './restored-routes'
 
@@ -44,7 +45,7 @@ const inactiveOwnerAction = z.strictObject({ action: z.literal('transfer'), slug
 const restoreAction = z.strictObject({ action: z.literal('restore'), slug, artefactId: id })
 const purgeAction = z.strictObject({ action: z.literal('purge'), slug, id })
 const deletedAction = z.discriminatedUnion('action', [restoreAction, purgeAction])
-// Contract version 2 shows what a restore brings back, so its form names the deletion this belongs to.
+// Contextual versions show what a restore brings back, so their form names the deletion this belongs to.
 const contextualDeletedAction = z.discriminatedUnion('action', [
   restoreAction.extend({ deletedAt: z.coerce.number().int().positive() }),
   purgeAction,
@@ -116,6 +117,7 @@ export function registerOwnerAndDeletedPages(app: Hono<{ Bindings: Runtime }>) {
           <Notice config={c.env.config} tone="warn">
             <p>{t('purgeHelp')}</p>
           </Notice>
+          {c.env.config.contractVersion === '3' && <p>{inheritedLabels(c.env.config).rule}</p>}
           {table(
             [t('title'), { folded: t('deletedAt') }, { folded: t('status') }, t('actions')],
             artefacts.map((entry) => {
@@ -200,7 +202,7 @@ export function registerOwnerAndDeletedPages(app: Hono<{ Bindings: Runtime }>) {
       const cursor = c.req.query('cursor')
       const path = cursor ? `${deletedPath}?${new URLSearchParams({ cursor })}` : deletedPath
       const schema: z.ZodType<DeletedAction> =
-        c.env.config.contractVersion === '2' ? contextualDeletedAction : deletedAction
+        c.env.config.contractVersion !== '1' ? contextualDeletedAction : deletedAction
       const input = await readAction(c, t, schema)
       if (input instanceof Response) return input
       return settleAction(c, session, path, () =>

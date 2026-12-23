@@ -7,15 +7,19 @@ import { randomSecret } from './index'
 // queries; this module alone decides what an answer establishes.
 // An installation speaks exactly one contract version: the query fixes it, and an answer in any other
 // version establishes nothing.
-export type ContractVersion = '1' | '2'
+export type ContractVersion = '1' | '2' | '3'
+// Versions 2 and 3 share everything but one field of each context: version 2 says whether the actor
+// receives the internal level a document stores, version 3 the actor's own internal rank there.
+export type ContextualVersion = Exclude<ContractVersion, '1'>
 export type ActorQuery<V extends ContractVersion = '1'> = {
   contract_version: V
   instance: string
   operation_id: string
   actor: DelegatedActor
 }
-// A version 2 group query concerns exactly one context; an answer about any other establishes nothing.
-export type ContextualQuery = ActorQuery<'2'> & { context: string }
+// A contextual group query concerns exactly one context; an answer about any other establishes nothing.
+export type ContextualActorQuery = ActorQuery<ContextualVersion>
+export type ContextualQuery = ContextualActorQuery & { context: string }
 type DirectoryQuery = ActorQuery | ContextualQuery
 // A timeout, transport or mutual-authentication failure, or an answer past the deadline, is `failure`.
 export type ProviderAnswer = { status: number; body: unknown } | { failure: true }
@@ -56,25 +60,36 @@ type ActorFacts = z.output<typeof factsSchema>
 // Contract version 2 (docs/proposals/contextual-authority-v2 §5.1): each context the actor is attached
 // to, with its own powers. Being listed is the attachment; no power implies another.
 const maxContexts = 100
-const contextSchema = z.strictObject({
+const contextShape = {
   ref: z.string().regex(/^[\x21-\x7e]{1,128}$/),
   kind: z.enum(['unit', 'aggregate']),
   create: z.boolean(),
-  receive_internal: z.boolean(),
   target_internal: z.boolean(),
   open_identified: z.boolean(),
   open_anonymous: z.boolean(),
+}
+const receivingContext = z.strictObject({ ...contextShape, receive_internal: z.boolean() })
+// Listed with `none`, the actor is attached without any inherited access.
+const inheritingContext = z.strictObject({
+  ...contextShape,
+  inherited_rank: z.enum(['none', 'reader', 'editor', 'manager']),
 })
-export type ContextFacts = z.output<typeof contextSchema>
-// The binary version 1 fact has no version 2 meaning, so its presence invalidates the facts.
-const contextualFactsSchema = factsSchema.extend({
-  external_sharing: z.never().optional(),
-  contexts: z
-    .array(contextSchema)
-    .max(maxContexts)
-    .refine((contexts) => new Set(contexts.map(({ ref }) => ref)).size === contexts.length),
-})
-export type ContextualFacts = z.output<typeof contextualFactsSchema>
+export type InheritedRank = z.output<typeof inheritingContext>['inherited_rank']
+export type ContextFacts = z.output<typeof receivingContext> | z.output<typeof inheritingContext>
+// The binary version 1 fact has no contextual meaning, so its presence invalidates the facts.
+const contextualFacts = <T extends typeof receivingContext | typeof inheritingContext>(context: T) =>
+  factsSchema.extend({
+    external_sharing: z.never().optional(),
+    contexts: z
+      .array(context)
+      .max(maxContexts)
+      .refine((contexts) => new Set(contexts.map(({ ref }) => ref)).size === contexts.length),
+  })
+const contextualFactsSchemas = {
+  '2': contextualFacts(receivingContext),
+  '3': contextualFacts(inheritingContext),
+}
+export type ContextualFacts = Omit<ActorFacts, 'external_sharing'> & { contexts: ContextFacts[] }
 
 export const unavailable: Unavailable = { outcome: 'unavailable' }
 const mismatch: Mismatch = { outcome: 'refused', reason: 'identity_mismatch' }
@@ -108,9 +123,9 @@ export function correlate(
   )
     return unavailable
   if (answer.status === 403 && body.data.error?.class === 'identity_mismatch') {
-    // Version 2: an error beside facts, groups or subjects contradicts itself, so it settles nothing.
+    // Contextual: an error beside facts, groups or subjects contradicts itself, so it settles nothing.
     const contradicted = ['facts', 'groups', 'subjects'].some((answered) => answered in body.data)
-    return query.contract_version === '2' && contradicted ? unavailable : mismatch
+    return query.contract_version !== '1' && contradicted ? unavailable : mismatch
   }
   if (answer.status !== 200 || body.data.error) return unavailable
   return { body: body.data }
@@ -128,15 +143,15 @@ export function confirmActor(query: ActorQuery, answer: ProviderAnswer): Confirm
   return { outcome: 'confirmed', facts: facts.data }
 }
 
-// Version 2 facts: a complete set, or nothing. A context missing from a valid set is a detachment; an
+// Contextual facts: a complete set, or nothing. A context missing from a valid set is a detachment; an
 // invalid set proves nothing about any context.
 export function confirmContextualActor(
-  query: ActorQuery<'2'>,
+  query: ContextualActorQuery,
   answer: ProviderAnswer,
 ): ContextualConfirmation {
   const correlated = correlate(query, answer)
   if ('outcome' in correlated) return correlated
-  const facts = contextualFactsSchema.safeParse(correlated.body.facts)
+  const facts = contextualFactsSchemas[query.contract_version].safeParse(correlated.body.facts)
   if (!facts.success) return unavailable
   if (exceedsCeiling(query.actor.kind, facts.data)) return { outcome: 'refused', reason: 'ceiling_violation' }
   if (facts.data.status === 'inactive') return { outcome: 'refused', reason: 'inactive' }
@@ -144,7 +159,7 @@ export function confirmContextualActor(
 }
 
 // An external actor and a service hold no administration and no power in any context, except that a
-// service may receive the internal collection.
+// service may receive the internal collection or inherit a rank.
 function exceedsCeiling(
   kind: DelegatedActor['kind'],
   { affiliation, administration, contexts }: ContextualFacts,
@@ -160,7 +175,8 @@ function exceedsCeiling(
         context.target_internal ||
         context.open_identified ||
         context.open_anonymous ||
-        (external && context.receive_internal),
+        (external &&
+          ('inherited_rank' in context ? context.inherited_rank !== 'none' : context.receive_internal)),
     )
   )
 }
@@ -176,20 +192,21 @@ const visibleGroup = z.strictObject({
   kind: z.string().min(1),
   affiliation: z.enum(['internal', 'external']),
 })
-// Version 2 also says whether a visible group may become a new recipient in the context of the query. An
+// Contextual versions also say whether a visible group may become a new recipient in the context of the query. An
 // inactive group never may.
 const targetGroup = visibleGroup
   .extend({ eligible: z.boolean() })
   .refine(({ active, eligible }) => active || !eligible)
-// `eligible` is present exactly in version 2: version 1 answers with it, and version 2 answers without
-// it, are unavailable.
+// `eligible` is present exactly in contextual versions: version 1 answers with it, and contextual answers
+// without it, are unavailable.
 export type GroupDescriptor = z.output<typeof hiddenGroup> | VisibleGroup
 type VisibleGroup = z.output<typeof visibleGroup> & { eligible?: boolean }
 const groupAnswers = (visible: typeof visibleGroup | typeof targetGroup) => ({
   described: z.object({ groups: z.array(z.discriminatedUnion('discoverable', [hiddenGroup, visible])) }),
   found: z.object({ groups: z.array(visible), next_cursor: reference.nullable() }),
 })
-const groupSchemas = { '1': groupAnswers(visibleGroup), '2': groupAnswers(targetGroup) }
+const contextualGroups = groupAnswers(targetGroup)
+const groupSchemas = { '1': groupAnswers(visibleGroup), '2': contextualGroups, '3': contextualGroups }
 
 export type Description = { outcome: 'described'; groups: GroupDescriptor[] } | Mismatch | Unavailable
 export type SearchPage =

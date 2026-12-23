@@ -59,6 +59,7 @@ export function contextual(reply: (sent: Sent) => object | Promise<object>, from
     ...from,
     config: {
       ...from.config,
+      contractVersion: '2',
       authority: { ...authority, instance },
       authorityChannel: {
         async fetch(input: RequestInfo | URL, init?: RequestInit) {

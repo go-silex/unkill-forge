@@ -14,7 +14,7 @@ import type { RecipientQuery } from './provider-client'
 // operation's facts and the document's owner. The application alone decides who may receive: a person
 // chosen from a search, or named by a saved form, is confirmed again by the transfer itself. Forge
 // keeps no directory and reads no local member, so it never says whether the current owner is active.
-// Contract version 2 asks about the document's own context, the actor included
+// A contextual contract asks about the document's own context, the actor included
 // (docs/proposals/contextual-authority-v2 §8).
 
 function transferring({ actor }: OperationContext) {
@@ -60,7 +60,7 @@ const chosenAgain = () => new ArtefactError('invalid_input', 'Choose a different
 
 // An administrator may take the document over for themselves, explicitly. The facts of this very
 // operation already confirm that person: active, internal, global administrator of this instance and
-// acting directly, not through an agent. Contract version 2 also asks whether they may own a document in
+// acting directly, not through an agent. A contextual contract also asks whether they may own a document in
 // its context, which administration does not give.
 const mayRecover = ({ delegated }: DelegatedProjection) =>
   delegated.human && delegated.admin && delegated.affiliation === 'internal'

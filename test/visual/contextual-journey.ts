@@ -3,7 +3,7 @@ import { manageHeaders } from '../../src/manage/origin'
 import { manageUi } from '../../src/manage/ui'
 import { db, seedFounder } from '../actor-projection-helpers'
 import { contextualDirectory } from '../contextual-directory'
-import { contextualActor, contextualDocument } from '../contextual-documents'
+import { contextualActor, contextualDocument, type DocumentSeed, inheriting } from '../contextual-documents'
 import { contextual } from '../contextual-operation-harness'
 import { signedIn } from '../delegated-operation-harness'
 import { type Handle, manage } from '../http'
@@ -21,6 +21,22 @@ const A = context('ctx-unit-a', 'unit')
 // The longest reference the contract allows, in a context that opens nothing internally.
 const B = context(`ctx-unit-b-${'0123456789'.repeat(11)}abcdefg`, 'unit', false)
 const north = context('ctx-agg-north', 'aggregate')
+// The same attachments under contract version 3: an inherited rank, lower than what ownership gives the
+// person in A, and no power to open internally in B.
+const inheritedA = inheriting(A.ref, {
+  create: true,
+  inherited_rank: 'reader',
+  target_internal: true,
+  open_identified: true,
+  open_anonymous: true,
+})
+const inheritedB = inheriting(B.ref, { create: true })
+const inheritedNorth = inheriting(north.ref, {
+  kind: 'aggregate',
+  create: true,
+  inherited_rank: 'editor',
+  target_internal: true,
+})
 // What the application confirms: each choice, then the first one withdrawn, or nothing at all.
 const answers = {
   contextual: [A, B, north],
@@ -33,6 +49,9 @@ const answers = {
   // The same owner with every power, then with none left.
   'contextual-sharing': [{ ...A, open_identified: true, open_anonymous: true }],
   'contextual-reduced': [context(A.ref, 'unit', false)],
+  inherited: [inheritedA, inheritedB, inheritedNorth],
+  // A global administrator who may no longer open A internally, so cannot restore into it.
+  'inherited-admin': [{ ...inheritedA, target_internal: false }, inheritedNorth],
 }
 // A global administrator outside the first unit, and the people the application describes to them.
 const people = {
@@ -55,11 +74,13 @@ const groups = [
 ].map((group) => ({ ...group, discoverable: true, active: true, kind: 'team' }))
 export type ContextualSample = keyof typeof answers | 'contextual-admin'
 
-// The real Manage form under contract version 2, over a synthetic application. The home and catalogue also
-// answer as version 2 does, so a link that leads there shows it; assets come from the ordinary Worker.
+// The real Manage form under a contextual version, over a synthetic application. The home and catalogue also
+// answer as that version does, so a link that leads there shows it; assets come from the ordinary Worker.
 export function contextualJourney(assets: Handle) {
   let cookie = ''
   let contexts: (typeof answers)[keyof typeof answers] = []
+  let version: '2' | '3' = '2'
+  let administering = false
   const { target } = contextual(({ path, body }) => {
     if (!contexts) return { status: 503, body: {} }
     if (path.endsWith('/groups')) {
@@ -73,7 +94,7 @@ export function contextualJourney(assets: Handle) {
       const found = groups.filter(({ label }) => label.toLowerCase().includes(search.text.toLowerCase()))
       return { body: { ...echo, groups: found, next_cursor: null } }
     }
-    const administration = { global: false, scopes: [] }
+    const administration = { global: administering, scopes: [] }
     const facts = { status: 'active', affiliation: 'internal', administration, groups: [], contexts }
     return { body: { ...body, facts } }
   })
@@ -81,6 +102,8 @@ export function contextualJourney(assets: Handle) {
   let installed = target
   // A second sample changes the facts of the same person, between two of their requests.
   async function seed(sample: ContextualSample) {
+    version = sample === 'inherited' || sample === 'inherited-admin' ? '3' : '2'
+    administering = sample === 'inherited-admin'
     installed = sample === 'contextual-admin' ? administrator : target
     if (sample !== 'contextual-admin') contexts = answers[sample]
     if (cookie) return
@@ -88,6 +111,7 @@ export function contextualJourney(assets: Handle) {
     cookie = (await signedIn('reader-one', 'user-1001')).cookie
     await db.prepare('UPDATE sessions SET expires_at = 9e15').run()
     const team = { reference: 'grp-team', affiliation: 'internal', access: 'reader' } as const
+    if (version === '3') return seedInherited([team])
     const document = { context: A.ref, owner: 'user-1001', internalAccess: 'editor' } as const
     await contextualDocument({ slug: 'field-notes', ...document, grants: [team] })
     const partners = { affiliation: 'external', access: 'reader' } as const
@@ -104,6 +128,23 @@ export function contextualJourney(assets: Handle) {
     const admin = await contextualActor('user-1001', { administration: { global: true, scopes: [] } })
     await deleteArtefact(installed, admin, removed.slug, id)
   }
+  // Documents of contract version 3 store no internal level; one is in the trash of each context.
+  async function seedInherited(grants: DocumentSeed['grants'] = []) {
+    const partners = { affiliation: 'external', access: 'reader' } as const
+    const shared = ['grp-harbour', 'grp-hidden'].map((reference) => ({ ...partners, reference }))
+    const document = { context: A.ref, owner: 'user-1001' } as const
+    await contextualDocument({ ...document, slug: 'river-atlas', grants: [...grants, ...shared] })
+    await contextualDocument({ ...document, slug: 'field-notes' })
+    const admin = await contextualActor('user-1001', { administration: { global: true, scopes: [] } })
+    const removed = [
+      { ...document, slug: 'tide-tables', grants: [...grants, ...shared] },
+      { ...document, slug: 'ridge-map', context: north.ref, grants },
+    ]
+    for (const seeded of removed) {
+      const id = await contextualDocument(seeded)
+      await deleteArtefact(installed, admin, seeded.slug, id)
+    }
+  }
   const send: Handle = async (path, init) => {
     const url = new URL(path, manage)
     if (!/^\/(?:$|create|artefacts|account|admin|groups)/.test(url.pathname)) return assets(url, init)
@@ -113,7 +154,7 @@ export function contextualJourney(assets: Handle) {
     return manageHeaders(
       await manageUi.request(new Request(url, { ...init, headers }), undefined, {
         ...installed,
-        config: { ...installed.config, contractVersion: '2', locale },
+        config: { ...installed.config, contractVersion: version, locale },
       }),
     )
   }

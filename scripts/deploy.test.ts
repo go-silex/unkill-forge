@@ -348,32 +348,59 @@ const refused: [name: string, config: object, problem: string][] = [
   ],
 ]
 
-test('deploy accepts a complete contextual authority, and refuses one that could enforce less', () => {
-  const channel = { binding: 'AUTHORITY_CHANNEL', certificate_id: '00000000-0000-4000-8000-000000000000' }
-  const contextual = {
-    ...JSON.parse(delegatedConfig.vars.AUTHORITY),
-    mode: 'contextual',
-    contractVersion: '2',
-  }
-  const run = (authority: object, vars = {}) =>
-    deploy(
-      JSON.stringify({
-        ...delegatedConfig,
-        mtls_certificates: [channel],
-        vars: { ...delegatedConfig.vars, AUTHORITY: JSON.stringify(authority), ...vars },
-      }),
-    )
-  const accepted = run(contextual)
+const contextual = {
+  ...JSON.parse(delegatedConfig.vars.AUTHORITY),
+  mode: 'contextual',
+  contractVersion: '2',
+}
+const inherited = { ...contextual, mode: 'contextual-inherited', contractVersion: '3' }
+const deployContextual = (authority: object, vars = {}) =>
+  deploy(
+    JSON.stringify({
+      ...delegatedConfig,
+      mtls_certificates: [
+        { binding: 'AUTHORITY_CHANNEL', certificate_id: '00000000-0000-4000-8000-000000000000' },
+      ],
+      vars: { ...delegatedConfig.vars, AUTHORITY: JSON.stringify(authority), ...vars },
+    }),
+  )
+
+test.each([
+  ['2', contextual],
+  ['3', inherited],
+])('deploy accepts a complete contextual authority under contract version %s', (_, authority) => {
+  const accepted = deployContextual(authority)
   expect(accepted.status, accepted.stderr).toBe(0)
-  for (const [refused, problem] of [
-    [run({ ...contextual, contractVersion: undefined }), 'vars.AUTHORITY.contractVersion: '],
-    [run({ ...contextual, mode: 'delegated' }), 'vars.AUTHORITY: '],
-    [run(contextual, { EXTERNAL_SHARING: '{"restricted":false}' }), 'vars.EXTERNAL_SHARING: Must be omitted'],
-  ] as const) {
-    expect(refused.status).toBe(1)
-    expect(refused.stdout).not.toContain('remote command')
-    expect(refused.stderr).toContain(`Deployment aborted: ${problem}`)
-  }
+})
+
+const restricted = { EXTERNAL_SHARING: '{"restricted":false}' }
+test.each<[string, object, object, string]>([
+  [
+    'version 2 without its version',
+    { ...contextual, contractVersion: undefined },
+    {},
+    'vars.AUTHORITY.contractVersion: ',
+  ],
+  ['version 2 in delegated mode', { ...contextual, mode: 'delegated' }, {}, 'vars.AUTHORITY: '],
+  ['version 2 with external sharing', contextual, restricted, 'vars.EXTERNAL_SHARING: Must be omitted'],
+  [
+    'the mode of version 2 with version 3',
+    { ...contextual, contractVersion: '3' },
+    {},
+    'vars.AUTHORITY.contractVersion: ',
+  ],
+  [
+    'the mode of version 3 with version 2',
+    { ...inherited, contractVersion: '2' },
+    {},
+    'vars.AUTHORITY.contractVersion: ',
+  ],
+  ['version 3 with external sharing', inherited, restricted, 'vars.EXTERNAL_SHARING: Must be omitted'],
+])('deploy refuses a contextual authority that could enforce less: %s', (_, authority, vars, problem) => {
+  const refused = deployContextual(authority, vars)
+  expect(refused.status).toBe(1)
+  expect(refused.stdout).not.toContain('remote command')
+  expect(refused.stderr).toContain(`Deployment aborted: ${problem}`)
 })
 
 test('deploy refuses a file that declares its authority, or what holds it, twice', () => {

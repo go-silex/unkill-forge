@@ -122,6 +122,14 @@ const authority = z.discriminatedUnion('mode', [
   z
     .strictObject({ mode: z.literal('contextual'), contractVersion: z.literal('2'), ...delegatedInputs })
     .transform((contextual) => ({ ...contextual, mode: 'delegated' as const })),
+  // Contract version 3: contextual, with the current internal rank of each person instead of a stored level.
+  z
+    .strictObject({
+      mode: z.literal('contextual-inherited'),
+      contractVersion: z.literal('3'),
+      ...delegatedInputs,
+    })
+    .transform((inherited) => ({ ...inherited, mode: 'delegated' as const })),
 ])
 export type Authority = z.output<typeof authority>
 

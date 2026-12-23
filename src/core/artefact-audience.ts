@@ -30,6 +30,7 @@ import {
   type OwnerColumns,
 } from './artefact-queries'
 import { auditGuarded, refusedChange } from './audit'
+import { refuseInternalLevel } from './contextual-opening'
 import {
   ExternalSharingError,
   externalOpeningGuard,
@@ -120,9 +121,12 @@ export async function setVisibility(
   slug: string,
   visibility: Visibility,
   expectedId?: string,
+  // Named by a request under contract version 3 only, which refuses it whole.
+  internalAccess?: unknown,
 ) {
   prepareAudience({ visibility })
   const { id } = await liveHead(db, actor, slug, 'manager', expectedId)
+  refuseInternalLevel(actor, { internalAccess })
   const facts = actorFacts(actor)
   const now = Date.now()
   const opening = externalOpeningGuard(db, config, actor, id, { visibility })

@@ -14,6 +14,7 @@ import {
   contextualGroupsTool,
   publicationTools,
 } from './contextual'
+import { inheritedDescriptions } from './inherited'
 import { notesTools } from './notes'
 import { redirectsTool } from './redirects'
 import { revisionTools } from './revisions'
@@ -50,9 +51,9 @@ export async function handleMcp(
       ? memberTools(runtime, caller, member, ctx)
       : {
           tools:
-            runtime.config.contractVersion === '2'
-              ? contextualTools(runtime, caller, ctx)
-              : operationTools(runtime, caller, ctx),
+            runtime.config.contractVersion === '1'
+              ? operationTools(runtime, caller, ctx)
+              : contextualTools(runtime, caller, ctx),
           allowed: () => true,
         }
   server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: tools.map((tool) => tool.definition) }))
@@ -82,8 +83,9 @@ function operationTools(runtime: Runtime, caller: McpCaller, ctx: ExecutionConte
   ]
 }
 
-// The same under contract version 2. Its own tools replace those that create, or that describe or search
-// groups in the context of a document. The others keep their schema, with what an opening needs.
+// The same under a contextual version. Its own tools replace those that create, or that describe or search
+// groups in the context of a document. The others keep their schema, with what an opening needs. Version 3
+// describes in its own words what an inherited rank changes.
 function contextualTools(runtime: Runtime, caller: McpCaller, ctx: ExecutionContext) {
   const own = [
     ...publicationTools(runtime, caller, ctx),
@@ -91,15 +93,17 @@ function contextualTools(runtime: Runtime, caller: McpCaller, ctx: ExecutionCont
     contextualGroupsTool(runtime, caller),
   ]
   const replaced = new Set(own.map(({ definition }) => definition.name))
-  return [
-    ...own,
-    ...operationTools(runtime, caller, ctx)
-      .filter(({ definition }) => !replaced.has(definition.name))
-      .map(({ definition, call }) => {
-        const description = contextualDescriptions[definition.name] ?? definition.description
-        return { definition: { ...definition, description }, call }
-      }),
-  ]
+  const shared = operationTools(runtime, caller, ctx).filter(
+    ({ definition }) => !replaced.has(definition.name),
+  )
+  const descriptions =
+    runtime.config.contractVersion === '3'
+      ? { ...contextualDescriptions, ...inheritedDescriptions }
+      : contextualDescriptions
+  return [...own, ...shared].map(({ definition, call }) => {
+    const description = descriptions[definition.name] ?? definition.description
+    return { definition: { ...definition, description }, call }
+  })
 }
 
 function memberTools(

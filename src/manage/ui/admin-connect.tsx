@@ -8,6 +8,7 @@ import { operationBrowser } from './admin-browser'
 import { cataloguePath } from './catalogue-page'
 import { CopyField } from './copy'
 import { delegatedAccountLabels } from './delegated-account-labels'
+import { inheritedLabels } from './inherited-labels'
 import { Notice, page, pageLink } from './page'
 
 const connectPath = '/connect'
@@ -57,6 +58,8 @@ export function registerConnectPage(app: Hono<{ Bindings: Runtime }>) {
         },
       }
       const variable = 'FORGE_API_TOKEN'
+      // Contract version 3: the first page is open to its context, and publishing names no internal level.
+      const inherited = c.env.config.contractVersion === '3' ? inheritedLabels(c.env.config) : undefined
       return page(
         c,
         session,
@@ -133,14 +136,14 @@ export function registerConnectPage(app: Hono<{ Bindings: Runtime }>) {
             )}
           </section>
           <Notice config={c.env.config} tone="info" title={t('verifyConnection')}>
-            <p>{t('verifyAgent')}</p>
+            <p>{inherited?.verifyAgent ?? t('verifyAgent')}</p>
             {isDelegated(actor) && pageLink('/connections', delegatedAccountLabels(c.env.config).connections)}
           </Notice>
           {(isDelegated(actor) ? actor.delegated : actor).affiliation === 'internal' && (
             <section id="first-publish" class="forge-panel-card" aria-labelledby="first-publish-title">
               <h2 id="first-publish-title">{t('firstPublish')}</h2>
-              <p>{t('firstAudience')}</p>
-              <CopyField value={t('firstPrompt')} labels={labels} block />
+              <p>{inherited?.firstAudience ?? t('firstAudience')}</p>
+              <CopyField value={inherited?.firstPrompt ?? t('firstPrompt')} labels={labels} block />
               <p>{t('firstOpen')}</p>
               <a class="forge-button" href={`${cataloguePath}?q=hello`}>
                 {t('findHello')}
