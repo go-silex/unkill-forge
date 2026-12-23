@@ -1,5 +1,6 @@
-import { applyD1Migrations, type D1Migration, env, reset } from 'cloudflare:test'
+import { applyD1Migrations, type D1Migration, env } from 'cloudflare:test'
 import { expect, it } from 'vitest'
+import { reset } from './storage'
 
 const { DB: db, TEST_MIGRATIONS } = env as typeof env & { DB: D1Database; TEST_MIGRATIONS: D1Migration[] }
 const migration = '0023_catalogue_title.sql'

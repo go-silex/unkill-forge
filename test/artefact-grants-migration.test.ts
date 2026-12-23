@@ -1,8 +1,9 @@
-import { applyD1Migrations, type D1Migration, env, reset } from 'cloudflare:test'
+import { applyD1Migrations, type D1Migration, env } from 'cloudflare:test'
 import { expect, it } from 'vitest'
 import { apiAccess, forgeTools } from './audience-fixtures'
 import { admin, runtime } from './http'
 import { mockProvider, setupOidc } from './oidc'
+import { reset } from './storage'
 
 setupOidc()
 const { DB: db, TEST_MIGRATIONS } = env as typeof env & { DB: D1Database; TEST_MIGRATIONS: D1Migration[] }
