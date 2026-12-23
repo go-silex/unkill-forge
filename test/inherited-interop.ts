@@ -19,6 +19,12 @@ const installation = {
   application: 'https://app.example',
   identitySource: 'team',
 }
+// The same installation over the private channel to a Worker of that name.
+export const privateInstallation = (service: string) => ({
+  ...installation,
+  service,
+  application: `https://${service}.invalid`,
+})
 
 type Rank = 'none' | 'reader' | 'editor' | 'manager'
 export type Attachment = {
@@ -43,6 +49,8 @@ type PolicyGroup = { label: string; affiliation: 'internal' | 'external' }
 // eligible in every context.
 export type Policy = { people: Record<string, PolicyPerson>; groups: Record<string, PolicyGroup> }
 export type InheritedApplication = {
+  // Set when `channel` is a Service binding: the name of the Worker behind it.
+  service?: string
   channel: { fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> }
   // Replaces the policy: every later answer comes from this one, whole.
   commit(policy: Policy): void | Promise<void>
@@ -115,7 +123,9 @@ async function open(connect: () => InheritedApplication | Promise<InheritedAppli
   }
   const env: Env = {
     ...environment,
-    AUTHORITY: JSON.stringify(installation),
+    AUTHORITY: JSON.stringify(
+      application.service === undefined ? installation : privateInstallation(application.service),
+    ),
     AUTHORITY_CHANNEL: channel,
   }
   const target: Runtime = { ...runtime, env }

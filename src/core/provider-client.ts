@@ -44,8 +44,9 @@ export const searchPageSize = 20
 export const maxDescribedGroups = 2 * maxGroupGrants
 export const maxDescribedSubjects = 50
 
-// `channel` is the deployment's mutually authenticated channel to the application, such as a Workers
-// mTLS certificate binding; it presents Forge's client certificate and verifies the application's.
+// `channel` is the deployment's one channel to the application: a Workers mTLS certificate binding, which
+// presents Forge's client certificate and verifies the application's, or under contract version 3 a Service
+// binding to its private entrypoint, where `application` is a logical origin only.
 export type Provider = { application: string; channel: Pick<Fetcher, 'fetch'> }
 
 // The group query of a confirmed operation: one search or one description, never both and never

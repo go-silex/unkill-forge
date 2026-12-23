@@ -37,7 +37,8 @@ const vars = settings
     THEME: z
       .custom<Fetcher>((value) => typeof (value as Fetcher | undefined)?.fetch === 'function')
       .optional(),
-    // The Workers mTLS certificate binding of the channel to the application (ADR-0002 §2, §9).
+    // The channel to the application (ADR-0002 §2, §9): the Workers mTLS certificate binding or, when
+    // `AUTHORITY` names a `service`, its Service binding. Only `scripts/deploy.ts` can tell which it is.
     AUTHORITY_CHANNEL: z
       .custom<Fetcher>((value) => typeof (value as Fetcher | undefined)?.fetch === 'function')
       .optional(),
@@ -109,8 +110,10 @@ export function validateConfiguration(env: Env): { config: Config } | { errors: 
   const value = parsed.data
   const delegated = value.AUTHORITY.mode === 'delegated'
   const errors: string[] = []
-  if (delegated && !value.AUTHORITY_CHANNEL)
-    errors.push('AUTHORITY_CHANNEL: delegated authority requires the mTLS binding to the application')
+  if (delegated && !value.AUTHORITY_CHANNEL) {
+    const binding = 'service' in value.AUTHORITY ? 'Service' : 'mTLS'
+    errors.push(`AUTHORITY_CHANNEL: delegated authority requires the ${binding} binding to the application`)
+  }
   const providers: Provider[] = []
   const tokenOwners = new Map<string, string>()
   for (const provider of value.AUTH_PROVIDERS) {

@@ -54,7 +54,8 @@ let proof: string | undefined
     }
   }
   if (!problems.length) {
-    const { vars, assets, mtls_certificates } = unstable_readConfig(
+    // Wrangler refuses here a second binding of one name, whatever the types of the two.
+    const { vars, assets, mtls_certificates, services } = unstable_readConfig(
       { config: external, env: target },
       { hideWarnings: true, useRedirectIfAvailable: false },
     )
@@ -68,11 +69,23 @@ let proof: string | undefined
     problems.push(...blockedSettings(rawConfig))
     if (!parsed.success) problems.push(...settingsIssues(parsed.error).map((issue) => `vars.${issue}`))
     if (parsed.success) {
-      // Only here can a mutual TLS binding be told from any other: the Worker sees just its `fetch`.
-      if (
-        parsed.data.AUTHORITY.mode === 'delegated' &&
-        !mtls_certificates.some(({ binding }) => binding === 'AUTHORITY_CHANNEL')
-      )
+      // Only here can the type and target of the channel be told: the Worker sees just its `fetch`.
+      const authority = parsed.data.AUTHORITY
+      const isChannel = ({ binding }: { binding: string }) => binding === 'AUTHORITY_CHANNEL'
+      if ('service' in authority && authority.service !== undefined) {
+        // Strict, so that no other environment, account or remote target can be named beside the service.
+        const channel = z.strictObject({
+          binding: z.string(),
+          service: z.literal(authority.service),
+          entrypoint: z.literal('ForgeAuthority'),
+          props: z.strictObject({ instance: z.literal(authority.instance) }),
+          remote: z.literal(false).optional(),
+        })
+        if (!channel.safeParse(services?.find(isChannel)).success)
+          problems.push(
+            'services: AUTHORITY_CHANNEL must bind exactly the service of AUTHORITY, entrypoint ForgeAuthority and props.instance equal to its instance',
+          )
+      } else if (authority.mode === 'delegated' && !mtls_certificates.some(isChannel))
         problems.push('mtls_certificates: Delegated authority requires the AUTHORITY_CHANNEL binding')
       const { READ_ORIGIN, MANAGE_ORIGIN } = parsed.data
       const hosts = distinctDnsHosts(READ_ORIGIN, MANAGE_ORIGIN)

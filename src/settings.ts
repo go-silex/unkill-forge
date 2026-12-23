@@ -106,9 +106,9 @@ const providerJson = parseJson.transform((value, ctx) => {
   return value
 })
 
-const authorityInstance = z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$(?![\s\S])/)
+const authorityLabel = z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$(?![\s\S])/)
 const delegatedInputs = {
-  instance: authorityInstance,
+  instance: authorityLabel,
   application: origin,
   identitySource: z.string().min(1),
 }
@@ -123,12 +123,18 @@ const authority = z.discriminatedUnion('mode', [
     .strictObject({ mode: z.literal('contextual'), contractVersion: z.literal('2'), ...delegatedInputs })
     .transform((contextual) => ({ ...contextual, mode: 'delegated' as const })),
   // Contract version 3: contextual, with the current internal rank of each person instead of a stored level.
+  // `service` alone selects the private channel to a Worker of the same account; omitted means mutual TLS.
   z
     .strictObject({
       mode: z.literal('contextual-inherited'),
       contractVersion: z.literal('3'),
       ...delegatedInputs,
+      service: authorityLabel.optional(),
     })
+    .refine(
+      ({ service, application }) => service === undefined || application === `https://${service}.invalid`,
+      { path: ['application'], message: 'Must be https://<service>.invalid when service is set' },
+    )
     .transform((inherited) => ({ ...inherited, mode: 'delegated' as const })),
 ])
 export type Authority = z.output<typeof authority>

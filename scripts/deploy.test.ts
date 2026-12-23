@@ -373,6 +373,154 @@ test.each([
   expect(accepted.status, accepted.stderr).toBe(0)
 })
 
+const privateAuthority = {
+  ...inherited,
+  service: 'example-authority',
+  application: 'https://example-authority.invalid',
+}
+const privateChannel = {
+  binding: 'AUTHORITY_CHANNEL',
+  service: 'example-authority',
+  entrypoint: 'ForgeAuthority',
+  props: { instance: 'forge-fixture' },
+}
+const certificate = {
+  binding: 'AUTHORITY_CHANNEL',
+  certificate_id: '00000000-0000-4000-8000-000000000000',
+}
+const privateSection = (authority: object, bindings: object) => ({
+  vars: { ...delegatedConfig.vars, AUTHORITY: JSON.stringify(authority) },
+  ...bindings,
+})
+const deployPrivate = (authority: object, bindings: object) =>
+  deploy(JSON.stringify({ ...delegatedConfig, ...privateSection(authority, bindings) }))
+
+test.each([
+  ['alone', { services: [privateChannel] }],
+  ['beside unrelated bindings', { services: [{ binding: 'OTHER', service: 'other' }, privateChannel] }],
+  ['with remote switched off', { services: [{ ...privateChannel, remote: false }] }],
+])('deploy accepts the private channel of contract version 3 %s', (_, bindings) => {
+  const accepted = deployPrivate(privateAuthority, bindings)
+  expect(accepted.status, accepted.stderr).toBe(0)
+  expect(accepted.stdout).toContain('deploy called')
+})
+
+const misbound = 'Deployment aborted: services: AUTHORITY_CHANNEL must bind exactly'
+const unsupported = 'Deployment aborted: vars.AUTHORITY: '
+const services = [privateChannel]
+const bound = (change: object) => ({ services: [{ ...privateChannel, ...change }] })
+test.each<[string, object, object, string]>([
+  ['no binding', privateAuthority, {}, misbound],
+  ['another binding name', privateAuthority, bound({ binding: 'OTHER' }), misbound],
+  ['a certificate binding', privateAuthority, { mtls_certificates: [certificate] }, misbound],
+  ['another service', privateAuthority, bound({ service: 'other' }), misbound],
+  ['no entrypoint', privateAuthority, bound({ entrypoint: undefined }), misbound],
+  ['another entrypoint', privateAuthority, bound({ entrypoint: 'default' }), misbound],
+  ['an environment', privateAuthority, bound({ environment: 'production' }), misbound],
+  ['another account', privateAuthority, bound({ cross_account_grant: 'grant' }), misbound],
+  ['an active remote binding', privateAuthority, bound({ remote: true }), misbound],
+  ['no props', privateAuthority, bound({ props: undefined }), misbound],
+  ['empty props', privateAuthority, bound({ props: {} }), misbound],
+  ['another instance', privateAuthority, bound({ props: { instance: 'other' } }), misbound],
+  ['an extra prop', privateAuthority, bound({ props: { instance: 'forge-fixture', role: 'x' } }), misbound],
+  ['two service bindings', privateAuthority, { services: [privateChannel, privateChannel] }, 'multiple'],
+  [
+    'two services of one name',
+    privateAuthority,
+    { services: [privateChannel, { ...privateChannel, service: 'other' }] },
+    'multiple',
+  ],
+  [
+    'a competing certificate binding',
+    privateAuthority,
+    { services, mtls_certificates: [certificate] },
+    'AUTHORITY_CHANNEL assigned to',
+  ],
+  [
+    'a competing certificate binding without the option',
+    inherited,
+    { services, mtls_certificates: [certificate] },
+    'AUTHORITY_CHANNEL assigned to',
+  ],
+  [
+    'a private binding without the option',
+    inherited,
+    { services },
+    'Deployment aborted: mtls_certificates: Delegated authority requires',
+  ],
+  [
+    'a private origin without the option',
+    { ...inherited, application: 'https://example-authority.invalid' },
+    { services },
+    'Deployment aborted: mtls_certificates: Delegated authority requires',
+  ],
+  [
+    'the option under version 2',
+    { ...privateAuthority, mode: 'contextual', contractVersion: '2' },
+    { services },
+    unsupported,
+  ],
+  [
+    'the option under version 1',
+    { ...privateAuthority, mode: 'delegated', contractVersion: undefined },
+    { services },
+    unsupported,
+  ],
+  ['the option in standalone', { mode: 'standalone', service: 'example-authority' }, {}, unsupported],
+  [
+    'an invalid service',
+    { ...privateAuthority, service: 'Example' },
+    { services },
+    'vars.AUTHORITY.service: ',
+  ],
+  [
+    'another logical origin',
+    { ...privateAuthority, application: 'https://app.fixture.example' },
+    { services },
+    'vars.AUTHORITY.application: Must be https://<service>.invalid',
+  ],
+])(
+  'deploy refuses a private channel with %s before any remote command',
+  (_, authority, bindings, problem) => {
+    const refused = deployPrivate(authority, bindings)
+    expect(refused.status).toBe(1)
+    expect(refused.stdout).not.toContain('remote command')
+    expect(refused.stderr).toContain(problem)
+  },
+)
+
+// The root is complete each time: a named environment inherits neither its variables nor its bindings.
+test.each<[string, object, string | undefined]>([
+  ['accepts a complete', { services }, undefined],
+  ['refuses an unbound', {}, misbound],
+  ['refuses a misdirected', bound({ service: 'other' }), misbound],
+])('deploy %s private channel in the selected environment', (_, bindings, problem) => {
+  const config = {
+    ...delegatedConfig,
+    ...privateSection(privateAuthority, { services }),
+    env: { staging: privateSection(privateAuthority, bindings) },
+  }
+  const result = deploy(JSON.stringify(config), { environment: 'staging' })
+  expect(result.status, result.stderr).toBe(problem === undefined ? 0 : 1)
+  if (problem === undefined) return
+  expect(result.stdout).not.toContain('remote command')
+  expect(result.stderr).toContain(problem)
+})
+
+test.each([
+  ['service', '"service":"example-authority",', '"other"'],
+  ['instance', '"instance":"forge-fixture"', '"other"'],
+  ['services', '"services":[', '[]'],
+])('deploy refuses a private channel that writes the key %s twice', (key, once, other) => {
+  const text = JSON.stringify({ ...delegatedConfig, ...privateSection(privateAuthority, { services }) })
+  const twice = text.replace(once, `"${key}":${other},${once}`)
+  expect(twice).not.toBe(text)
+  const refused = deploy(twice)
+  expect(refused.status).toBe(1)
+  expect(refused.stdout).not.toContain('remote command')
+  expect(refused.stderr).toContain(`Wrangler config repeats the key "${key}"`)
+})
+
 const restricted = { EXTERNAL_SHARING: '{"restricted":false}' }
 test.each<[string, object, object, string]>([
   [
