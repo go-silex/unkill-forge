@@ -128,8 +128,13 @@ function shown(operation: string, answer: Answer) {
   }
   const { page } = answer
   const found = (pattern: RegExp) => Array.from(page.matchAll(pattern), ([, value]) => value)
-  if (operation === 'catalogue.page')
-    return { rows: [...new Set(found(/href="\/artefacts\/(art-[\w-]+)/g))].sort() }
+  if (operation === 'catalogue.page') {
+    // One entry per row of the table, a repeated one included.
+    const [, ...rows] = page.split('<tr data-artefact-id=')
+    return {
+      rows: rows.map((row) => /forge-catalogue-title" href="\/view\/([^"/?#]+)/.exec(row)?.[1]).sort(),
+    }
+  }
   const body = page.split('<tbody>')[1]?.split('</tbody>')[0] ?? ''
   return {
     rows: body

@@ -7,6 +7,7 @@ import { attached, contextualDocument } from './contextual-documents'
 import { contextual, type Facts, instance, type Scenario, type Sent } from './contextual-operation-harness'
 import { audits, mcp, putUpload, sha256, toolResult } from './delegated-operation-harness'
 import { type Browser, formValue, jsonHeaders, manage, navigation, runtime as worker } from './http'
+import { agentReference } from './oauth-flow'
 import { mockProvider } from './oidc'
 
 // Plays one adopted example of contract version 2 as its actor's real client: sign-in, credentials, the
@@ -381,9 +382,7 @@ export async function replaying({ wire, engine }: Example) {
     const human = { kind: 'human', subject }
     if (channel === 'browser') return { bearer: token, acting: human }
     const bearer = channel === 'connection' ? (await consent(browser, undefined, send)).access_token : token
-    // An agent keeps the opaque reference that an earlier call of the same credential gave it.
-    await prepared(bearer, 'list_artefacts', {})
-    const reference = sent.at(-1)?.body.actor.subject
+    const reference = await agentReference(instance, bearer)
     return { bearer, acting: { kind: 'agent', subject: reference, represents: human } }
   }
 

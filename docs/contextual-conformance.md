@@ -45,7 +45,8 @@ starting documents and the operation enter through the Worker, which admits its 
 environment as in a deployment. The application then gives the recorded answers and nothing else. Each run
 checks:
 
-- the exact requests Forge sends, for the actor that the credential binds and under one operation ID;
+- the exact requests Forge sends, for the actor worked out from the credential alone, and under one
+  operation ID;
 - the answer, with the exact rows, choices and cursor of a list;
 - one audit entry, with the same actor and operation ID;
 - the stored documents and the tables written: none after a refusal or a read.
