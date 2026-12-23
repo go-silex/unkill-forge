@@ -4,7 +4,7 @@ import { requireMember } from './artefact-access'
 import { ArtefactError } from './artefact-error'
 import { recipientRefusal } from './contextual-opening'
 import { ContextRefusal } from './creation-context'
-import { readState } from './delegated-audience-state'
+import { answerForManager, readState } from './delegated-audience-state'
 import type { ShownGroup } from './delegated-audience-view'
 import { AuthorityUnavailable, type OperationContext } from './operation'
 import type { GroupQuery } from './provider-client'
@@ -79,9 +79,8 @@ export async function discoverRecipients(
   if (!isContextual(actor) || !query) throw new Error('A search by document requires contract version 2')
   const { id, context } = await readState(db, actor, slug, expectedId)
   if (context === null) throw new ContextRefusal('unbound_context')
-  const { groups, nextCursor } = await discoverTargets({ actor, groups: query }, text, cursor)
-  // The search took time: only who is still a Manager of this document sees what it found.
-  await readState(db, actor, slug, id)
+  const search = discoverTargets({ actor, groups: query }, text, cursor)
+  const { groups, nextCursor } = await answerForManager(db, actor, slug, id, search)
   return {
     artefactId: id,
     groups: groups.map(({ eligible, ...group }) => {

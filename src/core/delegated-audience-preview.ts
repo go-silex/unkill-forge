@@ -4,7 +4,6 @@ import type { ArtefactAccess, InternalAccess } from './artefact-access'
 import type { Visibility } from './artefact-head'
 import { type DelegatedAudienceChange, decideAudience, type GroupDescriber } from './delegated-audience'
 import type { Descriptor } from './delegated-audience-plan'
-import { readState } from './delegated-audience-state'
 import { type DelegatedAudience, present, type ShownGroup } from './delegated-audience-view'
 import { prepareDelegatedGrants } from './delegated-grants'
 import { requireShareLinkRoom } from './new-share-link'
@@ -42,8 +41,6 @@ export async function previewDelegatedAudience(
   // The limits the write itself applies, so that no review offers what cannot be written.
   prepareDelegatedGrants(decided.writes)
   if (change.shareLink) await requireShareLinkRoom(db, current.id)
-  // The description took time: only who is still a Manager of this document sees its audience.
-  await readState(db, actor, slug, current.id)
   const links = 'SELECT count(*) AS active FROM share_links WHERE artefact_id = ? AND revoked_at IS NULL'
   return {
     audience: await present(runtime, actor, current, described),

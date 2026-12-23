@@ -13,7 +13,14 @@ import {
   type RequestedChange,
   StaleAudience,
 } from './delegated-audience-plan'
-import { type Row, readState, resultSql, snapshotSql, state } from './delegated-audience-state'
+import {
+  answerForManager,
+  type Row,
+  readState,
+  resultSql,
+  snapshotSql,
+  state,
+} from './delegated-audience-state'
 import {
   binding,
   type DelegatedAudience,
@@ -137,7 +144,12 @@ export async function decideAudience(
     if (asks && current.context === null) throw new ContextRefusal('unbound_context')
   }
   const refs = [...new Set([...current.stored, ...(grants.groups ?? [])].map((grant) => grant.reference))]
-  const described = asks ? await describeByReference(describer, refs) : undisclosed(refs)
+  const description = asks && describeByReference(describer, refs)
+  const described = !description
+    ? undisclosed(refs)
+    : isContextual(actor) && refs.length
+      ? await answerForManager(db, actor, slug, current.id, description)
+      : await description
   // A hidden group that already holds a grant passed the ceiling above. The service gets the same refusal,
   // which must not tell it from one that holds none.
   if (
@@ -157,8 +169,6 @@ export async function decideAudience(
     },
   ).catch(async (error: unknown) => {
     if (!isContextual(actor) || !(error instanceof StaleAudience)) throw error
-    // The description took time: only who is still a Manager of this document sees its audience.
-    await readState(db, actor, slug, current.id)
     const audience = await present(runtime, actor, current, described)
     const granted = new Set(audience.groups.map(({ reference }) => reference))
     const added = grants.groups?.find(({ reference }) => !granted.has(reference))?.reference

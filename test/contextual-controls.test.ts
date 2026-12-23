@@ -103,6 +103,12 @@ const seedLink = (id: string) =>
     .bind(crypto.randomUUID(), id)
     .run()
 
+const owned = (subject: string) =>
+  db
+    .prepare('UPDATE artefacts SET owner_id = (SELECT id FROM members WHERE delegated_subject = ?)')
+    .bind(subject)
+    .run()
+
 async function browser() {
   const session = await signedIn('member-1', 'user-1')
   const { app, exchanges, target } = installed()
@@ -504,6 +510,59 @@ describe('changing groups in Manage', () => {
     expect([lost.status, lost.html.includes('grp-')]).toEqual([404, false])
   })
 
+  it.each([0, 100])('tells a former Manager who still reads nothing, at %i active links', async (links) => {
+    const { app, get, post } = await browser()
+    const id = await contextualDocument({
+      slug: 'doc',
+      context: a,
+      owner: 'user-1',
+      internalAccess: 'reader',
+      grants: [partners],
+    })
+    for (let link = 0; link < links; link++) await seedLink(id)
+    app.facts = { contexts: [attached(a, { ...powers, receive_internal: true })] }
+    const see = await post('/artefacts/doc/access', [
+      ['action', 'review-groups'],
+      ['artefactId', id],
+    ])
+    const presentation = /name="presentation" value="([^"]*)"/.exec(see.html)?.[1] ?? ''
+    expect(presentation).not.toBe('')
+    const own = () => owned('user-1')
+    const before = await stored()
+    app.during = () => owned('user-9')
+    await contextualActor('user-9')
+    const change = (reference: string, token: string): [string, string][] => [
+      ['artefactId', id],
+      ['visibility', ''],
+      ['internalAccess', ''],
+      ['presentation', token],
+      ['shareLink', 'create'],
+      [grantField, grantValue('grp-partners', 'reader')],
+      [grantField, grantValue(reference, 'reader')],
+    ]
+    const answers = new Set<string>()
+    for (const reference of ['grp-others', 'grp-elsewhere', 'grp-hidden'])
+      for (const shown of [presentation, 'none'])
+        for (const [path, action] of [
+          ['/artefacts/doc/access', 'review-access'],
+          ['/artefacts/doc', 'access'],
+        ]) {
+          await own()
+          const { status, location, html } = await post(path, [
+            ...change(reference, shown),
+            ['action', action],
+          ])
+          expect([status, location]).toEqual([404, null])
+          answers.add(text(html))
+        }
+    expect(answers.size).toBe(1)
+    await own()
+    const search = await get('/groups?artefact=doc')
+    expect([search.status, search.html.includes('grp-')]).toEqual([403, false])
+    await own()
+    expect(await stored()).toEqual(before)
+  })
+
   it('serves these steps under contract version 2 only', async () => {
     const session = await signedIn('member-1', 'user-1')
     const id = await contextualDocument({ slug: 'doc', context: a, owner: 'user-1' })
@@ -575,6 +634,36 @@ describe.each([
   ['a personal token', () => token('user-1')],
   ['OAuth', connection],
 ] as const)('MCP with %s', (_, connect) => {
+  it.each([0, 100])('tells a former Manager who still reads nothing, at %i active links', async (links) => {
+    const bearer = await connect()
+    const { app, target } = installed()
+    const call = async (name: string, args: object) =>
+      toolResult(await mcp(bearer, name, args, 'tools/call', target))
+    const seed = { slug: 'doc', context: a, owner: 'user-1', internalAccess: 'reader' } as const
+    const id = await contextualDocument({ ...seed, grants: [partners] })
+    for (let link = 0; link < links; link++) await seedLink(id)
+    await contextualActor('user-9')
+    app.facts = { contexts: [attached(a, { ...powers, receive_internal: true })] }
+    const { presentation } = (await call('set_audience', { slug: 'doc', groups: [] })).value.audience
+    const before = await stored()
+    app.during = () => owned('user-9')
+    const refusals = new Set<string>()
+    for (const reference of ['grp-others', 'grp-elsewhere', 'grp-hidden'])
+      for (const shown of [presentation, undefined]) {
+        const groups = ['grp-partners', reference].map((ref) => ({ reference: ref, access: 'reader' }))
+        await owned('user-1')
+        const { value } = await call('set_audience', { slug: 'doc', groups, presentation: shown })
+        refusals.add(JSON.stringify(value))
+      }
+    await owned('user-1')
+    refusals.add(JSON.stringify((await call('list_groups', { slug: 'doc' })).value))
+    expect(refusals.size).toBe(1)
+    expect(JSON.parse([...refusals][0])).toEqual({ error: 'forbidden', message: expect.any(String) })
+    expect([...refusals][0]).not.toMatch(/grp-|100/)
+    await owned('user-1')
+    expect(await stored()).toEqual(before)
+  })
+
   it('gives the same facts, choices and refusals as Manage', async () => {
     const bearer = await connect()
     const { app, exchanges, target } = installed()

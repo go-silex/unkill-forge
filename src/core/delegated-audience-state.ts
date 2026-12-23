@@ -72,3 +72,17 @@ export async function readState(
   checkArtefactId(row, expectedId)
   return state(row)
 }
+
+// The answer of the application about one document, released only to who is still its Manager once it
+// arrived: nothing learned from it, nor any later refusal, reaches a person who lost that rank meanwhile.
+export async function answerForManager<T>(
+  db: D1Database,
+  actor: DelegatedProjection,
+  slug: string,
+  id: string,
+  exchange: Promise<T>,
+): Promise<T> {
+  const answer = await exchange
+  await readState(db, actor, slug, id)
+  return answer
+}
