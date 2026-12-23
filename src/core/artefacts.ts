@@ -460,6 +460,8 @@ export async function restoreDeletedArtefact(
   slug: string,
   expectedId?: string,
   describer: Pick<GroupQuery, 'describe'> | null = null,
+  // The deletion that was shown: a later one may bring back other access.
+  shownDeletion?: number,
 ) {
   requireMember(actor, 'admin')
   checkSlug(slug)
@@ -467,6 +469,8 @@ export async function restoreDeletedArtefact(
   if (!artefact || artefact.deletedAt === null)
     throw new ArtefactError('not_found', 'Deleted artefact not found')
   checkArtefactId(artefact, expectedId)
+  if (shownDeletion !== undefined && shownDeletion !== artefact.deletedAt)
+    throw new ArtefactError('conflict', 'The artefact was restored and deleted again')
   const routes = await restoredRoutes(db, config, actor, describer, artefact.id)
   const now = Date.now()
   // After the restore and its entry, against the routes it resumes.

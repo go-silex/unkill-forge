@@ -16,7 +16,7 @@ export function RestoredRoutes({
 }) {
   const labels = contextualAccessLabels(config)
   const { levels } = artefactLabels(config)
-  const { visibility, internalAccess, activeLinks, shortLinks, hasGroups, refusal } = access
+  const { visibility, internalAccess, activeLinks, shortLinks, hasGroups, refusal, groupsMayRefuse } = access
   const routes = [
     visibility === 'public' && t('public'),
     internalAccess !== 'none' && `${labels.internalAccess} (${levels[internalAccess]})`,
@@ -30,6 +30,7 @@ export function RestoredRoutes({
         ? `${labels.restores}${config.locale === 'fr' ? ' ' : ''}: ${routes.join(', ')}.`
         : labels.restoresNothing}
       {refusal && ` ${refusal === 'unbound_context' ? labels.restoreUnbound : labels.restorePower}`}
+      {groupsMayRefuse && ` ${labels.restoreGroups}`}
     </small>
   )
 }

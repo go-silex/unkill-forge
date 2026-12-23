@@ -71,7 +71,9 @@ const en = {
   restoresNothing: 'Restoring opens this document to nobody but its owner.',
   restoredGroups: 'Group access',
   restorePower:
-    'You lack a power for some of this access in the document’s context. The restore will be refused, unless it only concerns archived external groups.',
+    'You lack a power for some of this access in the document’s context. The restore will be refused.',
+  restoreGroups:
+    'You cannot open documents of this context to external groups: if one of its groups is external and active, the restore will be refused.',
   restoreUnbound: 'This document has no context, so nothing of this access can be brought back.',
   unavailable: {
     ceiling_route: 'Not available to a service',
@@ -162,7 +164,9 @@ const fr: typeof en = {
   restoresNothing: 'La restauration n’ouvre ce document à personne d’autre que son propriétaire.',
   restoredGroups: 'Accès par groupe',
   restorePower:
-    'Il vous manque un pouvoir pour une partie de ces accès dans le contexte du document. La restauration sera refusée, sauf si cela ne concerne que des groupes externes archivés.',
+    'Il vous manque un pouvoir pour une partie de ces accès dans le contexte du document. La restauration sera refusée.',
+  restoreGroups:
+    'Vous ne pouvez pas ouvrir les documents de ce contexte à des groupes externes : si l’un de ses groupes est externe et actif, la restauration sera refusée.',
   restoreUnbound: 'Ce document n’a pas de contexte : aucun de ces accès ne peut être rétabli.',
   unavailable: {
     ceiling_route: 'Indisponible pour un service',

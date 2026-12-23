@@ -46,12 +46,16 @@ type DeletedAudience = {
   // Short URLs that lead to one of those links, and so work again with it.
   shortLinks: number
   hasGroups: number
+  context: string | null
+  groups: string
 }
-export type RestoredAccess = Omit<DeletedAudience, 'hasGroups'> & {
+export type RestoredAccess = Omit<DeletedAudience, 'hasGroups' | 'context' | 'groups'> & {
   hasGroups: boolean
-  // Why the restore would be refused if every external group it brings back is active: a listing asks the
-  // application nothing, and a restore, which does, counts only the active ones.
+  // Why the restore would be refused whatever its groups are.
   refusal: ContextRefusal['reason'] | null
+  // It has groups, and the actor could not bring back an active external one. A listing describes no group,
+  // so it never says whether there is one: its stored affiliation may be that of a hidden group.
+  groupsMayRefuse: boolean
 }
 
 // The access that restoring each of these deleted documents would bring back, for the administrator who
@@ -67,20 +71,26 @@ export async function restoredAccess(
       (SELECT count(*) FROM share_links WHERE artefact_id = a.id AND revoked_at IS NULL) AS activeLinks,
       (SELECT count(*) FROM short_links l JOIN share_links s ON s.id = l.share_link_id
         WHERE s.artefact_id = a.id AND s.revoked_at IS NULL) AS shortLinks,
-      EXISTS (SELECT 1 FROM artefact_grants WHERE artefact_id = a.id AND delegated_instance = ?2) AS hasGroups
+      EXISTS (SELECT 1 FROM artefact_grants WHERE artefact_id = a.id AND delegated_instance = ?2) AS hasGroups,
+      CASE WHEN a.context_instance = ?2 THEN a.context_ref END AS context,
+      (SELECT json_group_array(delegated_group) FROM artefact_grants
+        WHERE artefact_id = a.id AND delegated_instance = ?2) AS groups
       FROM artefacts a WHERE a.id IN (SELECT value FROM json_each(?1)) AND a.deleted_at IS NOT NULL`,
     )
     .bind(JSON.stringify(ids), actor.delegated.instance)
     .all<DeletedAudience>()
-  const rows = results.map(async (row): Promise<[string, RestoredAccess]> => {
-    const refusal = await requireExternalOpening(db, config, actor, row.id, { restore: true }).then(
+  const rows = results.map(async ({ context, groups, ...row }): Promise<[string, RestoredAccess]> => {
+    const known = { restore: true, inactive: JSON.parse(groups) as string[] } as const
+    const refusal = await requireExternalOpening(db, config, actor, row.id, known).then(
       () => null,
       (error: unknown) => {
         if (error instanceof ContextRefusal) return error.reason
         throw error
       },
     )
-    return [row.id, { ...row, hasGroups: !!row.hasGroups, refusal }]
+    const hasGroups = !!row.hasGroups
+    const groupsMayRefuse = hasGroups && !refusal && !openings(actor, context).identified
+    return [row.id, { ...row, hasGroups, refusal, groupsMayRefuse }]
   })
   return new Map(await Promise.all(rows))
 }

@@ -45,6 +45,7 @@ import {
 import { describeByReference, describeForChange } from './group-query'
 import { newShareLink, requireShareLinkRoom } from './new-share-link'
 import type { GroupQuery } from './provider-client'
+import { changedSinceReview, reviewedLinksGuard } from './reviewed-links'
 
 // The one owner of delegated audience decisions (ADR-0002 §3, #319). A Manager, checked with the
 // operation's facts, sees and edits only the grants of groups the application lets them discover.
@@ -57,14 +58,14 @@ import type { GroupQuery } from './provider-client'
 // The operation's group query: one description, after the actor lookup (`lookupActor`).
 export type GroupDescriber = Pick<GroupQuery, 'describe'>
 
-export const accessChanged = 'access_changed'
 export type DelegatedAudienceChange = RequestedChange & {
   internalAccess?: InternalAccess
   visibility?: Visibility
   // Contract version 2 only: also creates one share link, in the same batch.
   shareLink?: true
-  // What a review showed of the values above: the change is refused once either is no longer the current one.
-  from?: { visibility?: Visibility; internalAccess?: InternalAccess }
+  // What a review showed, `links` being the mark of the share links (`reviewed-links.ts`): the change is
+  // refused once any of it is no longer current.
+  from?: { visibility?: Visibility; internalAccess?: InternalAccess; links?: string }
 }
 
 // Writes only when the artefact, the Manager rank under these facts, the audience and every grant
@@ -145,7 +146,7 @@ async function decide(
     (from?.visibility ?? current.visibility) !== current.visibility ||
     (from?.internalAccess ?? current.internalAccess) !== current.internalAccess
   )
-    throw new ArtefactError('conflict', 'Access changed since the review', { reason: accessChanged })
+    throw changedSinceReview()
   const { instance } = actor.delegated
   // The Manage form always sends both lists; empty, they name no group.
   const listed = change.removed ? change.groups?.length || change.removed.length : change.groups
@@ -225,6 +226,8 @@ async function write(
   const link = change.shareLink && (await newShareLink(db, runtime.config, actor, { id, slug }))
   // A change writes the actor's reference, so `ensure` runs first, but only for a change.
   const statements = audits.length || link ? [ensure] : []
+  const reviewed = change.from?.links
+  if (reviewed !== undefined) statements.push(await reviewedLinksGuard(db, id, reviewed))
   // Before the guard below reads its own `changes()`, against the audience it compares.
   const routes = {
     visibility,
@@ -284,6 +287,7 @@ async function write(
   }
   // Refused by the guard: report lost authority or a replaced artefact, else a concurrent change.
   await readState(db, actor, slug, id)
+  if (reviewed !== undefined) await reviewedLinksGuard(db, id, reviewed)
   if (link) await requireShareLinkRoom(db, id)
   throw new ArtefactError('conflict', 'Artefact changed')
 }

@@ -278,6 +278,7 @@ export function AccessReview({
               internalAccess: change.internalAccess ?? '',
               fromVisibility: audience.visibility,
               fromInternalAccess: audience.internalAccess,
+              fromLinks: preview.linksMark,
             }}
           >
             {hidden('presentation', change.presentation)}

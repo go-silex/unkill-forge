@@ -4,12 +4,13 @@ import type { BrowserSession } from '../../core'
 import { type ContextualProjection, isContextual } from '../../core/actor-projection'
 import { ArtefactError } from '../../core/artefact-error'
 import { currentAccess } from '../../core/artefact-queries'
-import { accessChanged, type GroupDescriber, setDelegatedAudience } from '../../core/delegated-audience'
+import { type GroupDescriber, setDelegatedAudience } from '../../core/delegated-audience'
 import { StaleAudience } from '../../core/delegated-audience-plan'
 import { type AudiencePreview, previewDelegatedAudience } from '../../core/delegated-audience-preview'
 import type { OfferedAudience } from '../../core/delegated-audience-view'
 import { type DocumentSharing, sharingIn } from '../../core/document-sharing'
 import { ShareLinkLimitError } from '../../core/new-share-link'
+import { accessChanged } from '../../core/reviewed-links'
 import type { AdminTranslate } from '../../i18n'
 import { manageError } from '../access'
 import {
@@ -42,25 +43,33 @@ type Request = {
 
 type Settled<T> = { done: T } | { current: Current }
 
+// The operation concerns the document the form names, whatever its slug names by now: groups are only ever
+// described in that document's context.
 async function changeOrCurrent<T>(
   { run }: Request,
   operation: string,
+  artefactId: string,
   decide: (runtime: Runtime, actor: ContextualProjection, groups: GroupDescriber | null) => Promise<T>,
 ): Promise<Settled<T>> {
   let current: Current | undefined
   try {
-    const done = await run(operation, async ({ actor, groups }, runtime) => {
-      if (!isContextual(actor)) throw new Error('This form requires contract version 2')
-      try {
-        return await decide(runtime, actor, groups)
-      } catch (error) {
-        if (error instanceof StaleAudience) {
-          const sharing = sharingIn(actor, error.context)
-          current = { audience: error.current as OfferedAudience, sharing, actor }
+    const done = await run(
+      operation,
+      async ({ actor, groups }, runtime) => {
+        if (!isContextual(actor)) throw new Error('This form requires contract version 2')
+        try {
+          return await decide(runtime, actor, groups)
+        } catch (error) {
+          if (error instanceof StaleAudience) {
+            const sharing = sharingIn(actor, error.context)
+            current = { audience: error.current as OfferedAudience, sharing, actor }
+          }
+          throw error
         }
-        throw error
-      }
-    })
+      },
+      'member',
+      { id: artefactId },
+    )
     return { done }
   } catch (error) {
     if (current && error instanceof StaleAudience) return { current }
@@ -134,8 +143,12 @@ export function registerContextualAccessPage(app: Hono<{ Bindings: Runtime }>) {
       if (input.action === 'review-groups') {
         // Without a presentation, this change is always refused with the current audience.
         const groups = input.add === undefined ? [] : [{ reference: input.add, access: 'reader' as const }]
-        const seen = await changeOrCurrent(request, 'manage.access_groups', (runtime, actor, query) =>
-          previewDelegatedAudience(runtime, actor, query, target.data, { groups }, artefactId),
+        const seen = await changeOrCurrent(
+          request,
+          'manage.access_groups',
+          artefactId,
+          (runtime, actor, query) =>
+            previewDelegatedAudience(runtime, actor, query, target.data, { groups }, artefactId),
         )
         if ('done' in seen) throw new Error('A change of groups requires a presentation')
         return editor(request, artefactId, seen.current, false)
@@ -144,17 +157,22 @@ export function registerContextualAccessPage(app: Hono<{ Bindings: Runtime }>) {
       const path = `${cataloguePath}/${target.data}`
       let reviewed: Settled<{ actor: ContextualProjection; preview: AudiencePreview }>
       try {
-        reviewed = await changeOrCurrent(request, 'manage.access_review', async (runtime, actor, query) => ({
-          actor,
-          preview: await previewDelegatedAudience(
-            runtime,
+        reviewed = await changeOrCurrent(
+          request,
+          'manage.access_review',
+          artefactId,
+          async (runtime, actor, query) => ({
             actor,
-            query,
-            target.data,
-            input.change,
-            artefactId,
-          ),
-        }))
+            preview: await previewDelegatedAudience(
+              runtime,
+              actor,
+              query,
+              target.data,
+              input.change,
+              artefactId,
+            ),
+          }),
+        )
       } catch (error) {
         return refused(request, error)
       }
@@ -211,7 +229,7 @@ export async function saveContextualAccess(request: Request, { artefactId, chang
   }
   let saved: Settled<ActionResult>
   try {
-    saved = await changeOrCurrent(request, 'manage.artefact_action', save)
+    saved = await changeOrCurrent(request, 'manage.artefact_action', artefactId, save)
   } catch (error) {
     return refused(request, error)
   }

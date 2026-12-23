@@ -67,13 +67,21 @@ const contextualFields = {
   // What the review showed, sent back by its confirmation.
   fromVisibility: z.enum(['private', 'public']).optional(),
   fromInternalAccess: z.enum(internalAccessValues).optional(),
+  fromLinks: z.string().max(64).optional(),
 }
 type ContextualFields = Submitted & {
   shareLink?: 'create'
   fromVisibility?: Visibility
   fromInternalAccess?: InternalAccess
+  fromLinks?: string
 }
-const contextualChange = ({ shareLink, fromVisibility, fromInternalAccess, ...form }: ContextualFields) => {
+const contextualChange = ({
+  shareLink,
+  fromVisibility,
+  fromInternalAccess,
+  fromLinks,
+  ...form
+}: ContextualFields) => {
   const { change, ...document } = submitted(form)
   return {
     ...document,
@@ -81,7 +89,7 @@ const contextualChange = ({ shareLink, fromVisibility, fromInternalAccess, ...fo
     change: {
       ...change,
       shareLink: shareLink && (true as const),
-      from: { visibility: fromVisibility, internalAccess: fromInternalAccess },
+      from: { visibility: fromVisibility, internalAccess: fromInternalAccess, links: fromLinks },
     },
   }
 }

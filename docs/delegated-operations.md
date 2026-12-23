@@ -313,7 +313,11 @@ document, whatever became of it. An outage stays `unavailable`, except for the s
   what is kept, added or removed, archived grants apart, hidden grants as a count, and existing links. It
   applies the limits of the write. Neither step writes. **Confirm**
   sends the change to the document's page, which decides everything again. It names the visibility and internal
-  access that the review showed: once either has changed, nothing is written, so a reviewed reduction never opens. A form submitted there directly gets
+  access that the review showed, and an opaque mark of its share links
+  ([`reviewed-links.ts`](../src/core/reviewed-links.ts)): once any of them has changed, nothing is written and the
+  person reviews again. So a reviewed reduction never opens, a link opened meanwhile is never kept unseen, and a
+  review confirmed twice creates one link, since the batch checks the links too. Each step describes groups in the
+  context of the document whose ID the form carries, whatever its slug names by then. A form submitted there directly gets
   the same decision. Asking for the current audience is a change without a presentation, so the audit records
   that step as `denied`.
 - **Finding groups.** `/groups?artefact=<slug>` and MCP `list_groups`, whose `slug` is required, search in the
@@ -323,8 +327,11 @@ document, whatever became of it. An outage stays `unavailable`, except for the s
   and naming one gets the same answer as an unknown or ineligible one.
 - **After a change.** It may remove the Manager's own access: Manage then says that the change was saved and
   opens the catalogue. If Forge cannot check that access, it says so and does not invite a second submission.
-- **Trash.** Each document that can be restored shows which routes would come back, short URLs to its
-  links included, and whether a power is missing. No group is described there, so an archived external group counts as active: the restore itself decides.
+- **Trash.** Each document that can be restored shows which routes would come back, short URLs to its links
+  included, and whether a power is missing for those that are not groups. No group is described there, so the page
+  never says what its groups are: without `open_identified`, it only warns that an active external one would refuse
+  the restore. The form carries the time of the deletion shown, and a document restored and deleted again since then
+  is not restored.
 
 ## Document settings and favourites
 

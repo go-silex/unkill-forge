@@ -7,6 +7,7 @@ import type { Descriptor } from './delegated-audience-plan'
 import { type DelegatedAudience, present, type ShownGroup } from './delegated-audience-view'
 import { prepareDelegatedGrants } from './delegated-grants'
 import { maxActiveShareLinks, ShareLinkLimitError } from './new-share-link'
+import { reviewLinks } from './reviewed-links'
 
 // What a version 2 change would do, for the person to confirm. It writes nothing and promises nothing: the
 // change is decided again, on new facts, when it is submitted.
@@ -19,6 +20,7 @@ export type AudiencePreview = {
   removed: string[]
   written: (ShownGroup & { access: ArtefactAccess })[]
   activeLinks: number
+  linksMark: string
 }
 
 export function previewDelegatedAudience(
@@ -33,8 +35,7 @@ export function previewDelegatedAudience(
     const { current, described, decided, ...asked } = decision
     // The limits the write itself applies, so that no review offers what cannot be written.
     prepareDelegatedGrants(decided.writes)
-    const links = 'SELECT count(*) AS active FROM share_links WHERE artefact_id = ? AND revoked_at IS NULL'
-    const activeLinks = (await runtime.env.DB.prepare(links).bind(current.id).first<number>('active')) ?? 0
+    const { activeLinks, linksMark } = await reviewLinks(runtime.env.DB, current.id)
     if (change.shareLink && activeLinks >= maxActiveShareLinks) throw new ShareLinkLimitError()
     return {
       audience: await present(runtime, actor, current, described),
@@ -48,6 +49,7 @@ export function previewDelegatedAudience(
         return { reference, label, kind, affiliation, access }
       }),
       activeLinks,
+      linksMark,
     }
   })
 }

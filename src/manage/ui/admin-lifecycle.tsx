@@ -44,7 +44,12 @@ const slug = z
 const transferFields = { artefactId: id, expectedOwnerId: id, newOwnerId: id }
 const inactiveOwnerAction = z.strictObject({ action: z.literal('transfer'), slug, ...transferFields })
 const deletedAction = z.discriminatedUnion('action', [
-  z.strictObject({ action: z.literal('restore'), slug, artefactId: id }),
+  z.strictObject({
+    action: z.literal('restore'),
+    slug,
+    artefactId: id,
+    deletedAt: z.coerce.number().int().positive().optional(),
+  }),
   z.strictObject({ action: z.literal('purge'), slug, id }),
 ])
 
@@ -155,7 +160,11 @@ export function registerOwnerAndDeletedPages(app: Hono<{ Bindings: Runtime }>) {
                           path={actionPath}
                           action="restore"
                           label={t('restoreDeleted')}
-                          fields={{ slug: entry.slug, artefactId: entry.id }}
+                          fields={{
+                            slug: entry.slug,
+                            artefactId: entry.id,
+                            ...(access && { deletedAt: String(entry.deletedAt) }),
+                          }}
                         />
                       )}
                       <Action
@@ -201,7 +210,14 @@ export function registerOwnerAndDeletedPages(app: Hono<{ Bindings: Runtime }>) {
           'manage.deleted_action',
           async ({ actor, groups }, runtime): Promise<ActionResult> => {
             if (input.action === 'restore') {
-              await restoreDeletedArtefact(runtime, actor, input.slug, input.artefactId, groups)
+              await restoreDeletedArtefact(
+                runtime,
+                actor,
+                input.slug,
+                input.artefactId,
+                groups,
+                input.deletedAt,
+              )
               return { message: 'artefactRestored', path: detailPath(input.slug), actor }
             }
             const { done } = await purgeArtefact(runtime, actor, input.id, input.slug)

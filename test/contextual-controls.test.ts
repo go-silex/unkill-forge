@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Runtime } from '../src/config'
-import { deleteArtefact } from '../src/core/artefacts'
+import { deleteArtefact, restoreDeletedArtefact } from '../src/core/artefacts'
 import { grantField, grantValue } from '../src/manage/ui/delegated-access-form'
 import { db } from './actor-projection-helpers'
 import { attached, contextualActor, contextualDocument } from './contextual-documents'
@@ -48,9 +48,17 @@ const directory: Record<string, Group> = {
 }
 
 function installed() {
-  const app: { facts: Partial<Facts>; down: boolean; mismatch?: boolean; during?: () => Promise<unknown> } = {
+  const app: {
+    facts: Partial<Facts>
+    down: boolean
+    mismatch?: boolean
+    looked?: () => Promise<unknown>
+    asked: string[]
+    during?: () => Promise<unknown>
+  } = {
     facts: {},
     down: false,
+    asked: [],
   }
   const administration = { global: false, scopes: [] }
   const empty = { status: 'active', affiliation: 'internal', administration, groups: [], contexts: [] }
@@ -69,7 +77,11 @@ function installed() {
     }
   }
   const { target, sent } = contextual(async ({ path, body }: Sent) => {
-    if (!path.endsWith('/groups')) return { body: { ...body, facts: { ...empty, ...app.facts } } }
+    if (!path.endsWith('/groups')) {
+      await app.looked?.()
+      return { body: { ...body, facts: { ...empty, ...app.facts } } }
+    }
+    app.asked.push(String(body.context))
     await app.during?.()
     if (app.down) return { status: 503, body: {} }
     const { search, describe: refs, ...echo } = body as Record<string, unknown>
@@ -429,6 +441,70 @@ describe('changing groups in Manage', () => {
     expect(await db.prepare('SELECT visibility FROM artefacts').first('visibility')).toBe('private')
   })
 
+  it('creates the one link of a review once, however often it is confirmed', async () => {
+    const { app, get, submit } = await browser()
+    await contextualDocument({ slug: 'doc', context: a, owner: 'user-1' })
+    app.facts = { contexts: [attached(a, powers)] }
+    const count = () => db.prepare('SELECT count(*) AS links FROM share_links').first('links')
+    const page = (await get('/artefacts/doc')).html
+    const review = await submit(page, 'review-access', [['shareLink', 'create']])
+    await Promise.all([1, 2, 3].map(() => submit(review.html, 'access')))
+    expect(await count()).toBe(1)
+    // Not even once that link is revoked.
+    await db.prepare('UPDATE share_links SET revoked_at = 2').run()
+    const late = await submit(review.html, 'access')
+    expect(text((await get(late.location ?? '')).html)).toContain('Access changed since you last saw it.')
+    expect(await count()).toBe(1)
+  })
+
+  it('confirms nothing once the links are not those of the review, even at the same count', async () => {
+    const { app, get, submit } = await browser()
+    const id = await contextualDocument({ slug: 'doc', context: a, owner: 'user-1', visibility: 'public' })
+    app.facts = { contexts: [attached(a, powers)] }
+    await seedLink(id)
+    const close = async () =>
+      submit((await get('/artefacts/doc')).html, 'review-access', [['visibility', 'private']])
+    const review = await close()
+    expect(text(review.html)).toContain('1 active link keeps working')
+    expect(review.html).not.toContain('sealed')
+    await db.prepare('UPDATE share_links SET revoked_at = 2').run()
+    await seedLink(id)
+    const before = await stored()
+    const late = await submit(review.html, 'access')
+    expect(text((await get(late.location ?? '')).html)).toContain('Nothing was saved.')
+    expect(await stored()).toEqual(before)
+    await submit((await close()).html, 'access')
+    expect(await db.prepare('SELECT visibility FROM artefacts').first('visibility')).toBe('private')
+  })
+
+  it('describes groups in the context of the document the form names, whatever its slug names', async () => {
+    const { app, post } = await browser()
+    const id = await contextualDocument({ slug: 'doc', context: a, owner: 'user-1', grants: [partners] })
+    const other = await contextualDocument({ slug: 'other', context: b, owner: 'user-1' })
+    app.facts = { contexts: [attached(a, powers), attached(b, powers)] }
+    const name = (slug: string, target: string) =>
+      db.prepare('UPDATE artefacts SET slug = ? WHERE id = ?').bind(slug, target)
+    // The other document holds the slug when the request arrives, and gives it back meanwhile.
+    app.looked = () => db.batch([name('other', other), name('doc', id)])
+    const change: [string, string][] = [
+      ['artefactId', id],
+      ['visibility', ''],
+      ['internalAccess', ''],
+      ['presentation', 'none'],
+      [grantField, grantValue('grp-team', 'reader')],
+    ]
+    for (const [path, fields] of [
+      ['/artefacts/doc/access', [['action', 'review-groups'], change[0]]],
+      ['/artefacts/doc/access', [['action', 'review-access'], ...change]],
+      ['/artefacts/doc', [['action', 'access'], ...change]],
+    ] as [string, [string, string][]][]) {
+      await db.batch([name('away', id), name('doc', other)])
+      app.asked = []
+      await post(path, fields)
+      expect(app.asked).toEqual([a])
+    }
+  })
+
   it('reviews no change that the limits of the write refuse', async () => {
     const { app, get, post, submit } = await browser()
     const id = await contextualDocument({ slug: 'doc', context: a, owner: 'user-1' })
@@ -708,6 +784,52 @@ it('says what a restore brings back, and when a power is missing', async () => {
   expect(refused).not.toContain('grp-')
 })
 
+it('restores only the deletion that the page showed', async () => {
+  const { app, get, submit } = await browser()
+  const administration = { global: true, scopes: [] }
+  const contexts = [attached(a, powers)]
+  const admin = await contextualActor('user-1', { administration, contexts })
+  const id = await contextualDocument({ slug: 'gone', context: a, owner: 'user-9' })
+  app.facts = { administration, contexts }
+  await deleteArtefact(runtime, admin, 'gone', id)
+  await db.prepare('UPDATE artefacts SET deleted_at = deleted_at - 1000').run()
+  const shown = (await get('/admin/deleted')).html
+  await restoreDeletedArtefact(runtime, admin, 'gone', id)
+  await seedLink(id)
+  await deleteArtefact(runtime, admin, 'gone', id)
+  const before = await stored()
+  const late = await submit(shown, 'restore')
+  expect(await stored()).toEqual(before)
+  expect((await get(late.location ?? '')).html).toContain('role="alert"')
+  const again = (await get('/admin/deleted')).html
+  expect(text(again)).toContain('Share links (1)')
+  expect((await submit(again, 'restore')).status).toBe(303)
+  expect(await db.prepare('SELECT deleted_at FROM artefacts').first('deleted_at')).toBeNull()
+})
+
+it('never tells in the trash whether a group is external', async () => {
+  const { app, get } = await browser()
+  const administration = { global: true, scopes: [] }
+  const admin = await contextualActor('user-1', { administration })
+  app.facts = { administration, contexts: [attached(a, { ...powers, open_identified: false })] }
+  const pages = new Set<string>()
+  for (const affiliation of ['internal', 'external'] as const) {
+    const id = await contextualDocument({
+      slug: 'gone',
+      context: a,
+      owner: 'user-9',
+      grants: [{ ...hidden, affiliation }],
+    })
+    await deleteArtefact(runtime, admin, 'gone', id)
+    const page = text((await get('/admin/deleted')).html)
+    expect(page).toContain('if one of its groups is external and active, the restore will be refused')
+    expect(page).not.toContain('You lack a power')
+    pages.add(page.slice(page.indexOf('Restoring brings back')))
+    await db.batch([db.prepare('DELETE FROM artefact_grants'), db.prepare('DELETE FROM artefacts')])
+  }
+  expect(pages.size).toBe(1)
+})
+
 async function connection() {
   const send = standalone({ ALLOW_DCR: 'true' })
   const person = await mockProvider().signedIn(send, 'user-1')
@@ -726,6 +848,9 @@ it('announces in MCP the rules that the core applies', async () => {
   expect(tools.get('set_audience')?.description).toContain('a new internal group needs none')
   for (const name of ['set_visibility', 'create_share_link', 'create_short_link', 'update_short_link'])
     expect(tools.get(name)?.description).toContain('sharing.openings.anonymous')
+  for (const name of ['set_visibility', 'create_share_link'])
+    expect(tools.get(name)?.description).toContain('ceiling_route for a service')
+  expect(tools.get('set_visibility')?.description).toContain('Keeping it public')
 })
 
 describe.each([
