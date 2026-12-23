@@ -25,6 +25,7 @@ import {
   application,
   audits,
   type Call,
+  contract,
   lookups,
   mcp,
   putUpload,
@@ -444,6 +445,7 @@ it('a lost acknowledgement stays unknown: a retry looks the same whoever wrote t
   expect(retries[0]).toMatchObject({ isError: true, value: { error: 'conflict' } })
   expect(retries[1]).toEqual(retries[0])
   expect(lookups()).toHaveLength(asked + 2)
-  expect(await lastOutcomes(2)).toEqual(['failed', 'failed'])
+  // Version 2 records a refused change, a conflict included, as denied.
+  expect(await lastOutcomes(2)).toEqual(Array(2).fill(contract === '2' ? 'denied' : 'failed'))
   expect(await state()).toEqual(before)
 })

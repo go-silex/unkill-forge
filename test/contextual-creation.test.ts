@@ -18,6 +18,7 @@ import { lookupAuditAction } from '../src/core/operation-audit'
 import { receiveUpload } from '../src/core/upload-receive'
 import { createUploads } from '../src/core/uploads'
 import { db, delegated, localMember } from './actor-projection-helpers'
+import { contextualDocument, type DocumentSeed } from './contextual-documents'
 import { callerFor, contextual, type Sent, instance as v2Instance } from './contextual-operation-harness'
 import { audits, racing, runtime, setupDelegatedOperations } from './delegated-operation-harness'
 import { configuredEnv, setupStorage } from './http'
@@ -36,6 +37,15 @@ type Facts = {
 type Scenario = {
   id: string
   engine: {
+    before: {
+      artefacts: {
+        id: string
+        context: string
+        owner: { subject: string }
+        visibility: 'private'
+        internal_access: DocumentSeed['internalAccess']
+      }[]
+    }
     operation: {
       actor: DelegatedActor
       input: {
@@ -273,16 +283,19 @@ describe('the adopted creation examples, through the real operation', () => {
   it('CTX-C14, on the existing document by ID and by slug', async () => {
     const entry = scenario('CTX-C14')
     const { actor, input } = entry.engine.operation
-    const created = await operate(holding(A), 'artefact.create', actor, (by, target) =>
-      create(by, 'doc', {}, target),
-    )
-    expect(created).toMatchObject({ result: 'allowed', audit: { outcome: 'allowed', context: A.ref } })
-    const { id } = (await document('doc')) as { id: string }
+    const [stored] = entry.engine.before.artefacts
+    const id = await contextualDocument({
+      slug: stored.id,
+      context: stored.context,
+      owner: stored.owner.subject,
+      visibility: stored.visibility,
+      internalAccess: stored.internal_access,
+    })
     const before = await state()
     await play(entry, ({ actor: by, bindContext }) =>
       checkOwnedContext(db, { actor: by, bindContext }, id, input.context),
     )
-    await play(entry, (by, target) => create(by, 'doc', { context: input.context }, target))
+    await play(entry, (by, target) => create(by, stored.id, { context: input.context }, target))
     expect(await state()).toEqual(before)
   })
 })

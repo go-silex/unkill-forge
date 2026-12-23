@@ -25,14 +25,22 @@ import { prepareInContext, publishInContext } from '../src/core/contextual-publi
 import { setDelegatedAudience } from '../src/core/delegated-audience'
 import { transferToRecipient } from '../src/core/delegated-transfer'
 import { hasReadableFavourites, setFavourite } from '../src/core/favourites'
+import { runContextualOperation } from '../src/core/operation'
 import { commitRevision } from '../src/core/revision-commit'
 import { getNotes } from '../src/core/revision-notes'
 import { createShareLink } from '../src/core/share-management'
 import { createUploads } from '../src/core/uploads'
 import { db, rank } from './actor-projection-helpers'
 import { attached, contextualActor, contextualDocument, type DocumentSeed } from './contextual-documents'
-import { type Facts, instance } from './contextual-operation-harness'
-import { runtime, setupDelegatedOperations } from './delegated-operation-harness'
+import {
+  callerFor,
+  contextual,
+  type Facts,
+  instance,
+  type Sent,
+  scenario,
+} from './contextual-operation-harness'
+import { audits, runtime, setupDelegatedOperations } from './delegated-operation-harness'
 import { setupStorage } from './http'
 
 setupStorage()
@@ -111,6 +119,37 @@ describe('the adopted rank examples', () => {
     if (seed.context === null)
       return expect(accessLevel((await head(db, seed.id, actor))?.rank ?? 0)).toBe(expected.rank ?? null)
     expect((await decided(actor, seed.id)).access).toBe(expected.rank ?? null)
+  })
+
+  it('CTX-R07, by the external person themselves', async () => {
+    const example = scenario('CTX-R07')
+    const { engine } = example as unknown as Example
+    const { actor } = engine.operation
+    const [seed] = engine.before.artefacts
+    await contextualDocument({
+      slug: seed.id,
+      context: seed.context,
+      owner: seed.owner.subject,
+      visibility: seed.visibility,
+      internalAccess: seed.internal_access,
+      grants: seed.grants.map(({ group, ...grant }) => ({ reference: group, ...grant })),
+    })
+    const [{ request, response }] = example.wire
+    const own = (value: unknown, { body }: Sent) =>
+      JSON.parse(JSON.stringify(value).replaceAll(request.operation_id, body.operation_id))
+    const { target, sent } = contextual((call) => ({ body: own(response.body, call) }))
+    const documents = () => db.prepare('SELECT * FROM artefacts, revisions').all()
+    const before = (await documents()).results
+    const publication = { slug: seed.id, files: [page], mode: 'merge' as const, expectedRevision: 1 }
+    const attempt = runContextualOperation(target, 'artefact.publish', null, callerFor(actor), (by) =>
+      publishInContext(target, by, publication),
+    )
+    expect(await code(attempt)).toBe('forbidden')
+    expect(sent.map(({ body }) => body)).toEqual([own(request, sent[0])])
+    expect((await documents()).results).toEqual(before)
+    expect((await audits()).map(({ detail }) => detail)).toEqual([
+      expect.objectContaining(example.expected.audit[0]),
+    ])
   })
 })
 

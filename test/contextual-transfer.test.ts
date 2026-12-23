@@ -147,7 +147,6 @@ describe('the adopted transfer and recovery examples', () => {
       const { status, body } = wire[sent.length - 1].response
       return { status, body: own(body, call.body) }
     })
-    const v2 = { ...target, config: { ...target.config, contractVersion: '2' as const } }
     const session = await signedIn('local', actor.subject)
     const before = await Promise.all(ids.map(stored))
     let init = {}
@@ -165,7 +164,7 @@ describe('the adopted transfer and recovery examples', () => {
       })
       init = { method: 'POST', headers: { origin: manage }, body }
     }
-    const response = await visit(session, path, init, v2)
+    const response = await visit(session, path, init, target)
     const html = await response.text()
 
     expect(sent.map(({ path }) => path)).toEqual(wire.map(({ path }) => path))
@@ -290,11 +289,10 @@ describe('contextual ownership transfer', () => {
     const administration = { global: true, scopes: [] }
     const facts = { status: 'active', affiliation: 'internal', administration, groups: [], contexts: [] }
     const { target, sent } = contextual(({ body }: Sent) => ({ body: { ...body, facts } }))
-    const v2 = { ...target, config: { ...target.config, contractVersion: '2' as const } }
     const expectedOwnerId = await reference('owner')
     const change = { newOwner: { subject: 'next' }, expectedOwnerId, artefactId: id }
-    const attempt = runOperation(v2, 'transfer', service, (context) =>
-      transferToRecipient(v2, context, 'doc', change),
+    const attempt = runOperation(target, 'transfer', service, (context) =>
+      transferToRecipient(target, context, 'doc', change),
     )
     await expect(attempt).rejects.toMatchObject({ code: 'forbidden' })
     expect(sent).toHaveLength(1)

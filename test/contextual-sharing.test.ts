@@ -153,6 +153,7 @@ type Example = {
         internal_access?: DelegatedAudienceChange['internalAccess']
         share_link?: string
         presented?: { groups: { group: string }[] }
+        revision?: number
       }
     }
   }
@@ -203,6 +204,14 @@ describe('the adopted examples of an opening, through the real writes', () => {
     if (before.share_links.length) await seedLink(id, key)
     if (before.deleted)
       await db.prepare('UPDATE artefacts SET deleted_at = ? WHERE id = ?').bind(Date.now(), id).run()
+    // The example restores a retained revision: a later one is current.
+    const { revision = 0 } = input
+    if (revision) {
+      const author = await contextualActor(actor, wire[0].response.body?.facts)
+      const files = [{ path: 'index.html', content: '<p>Later</p>' }]
+      for (let head = 1; head <= revision; head++)
+        await publish(runtime, author, { slug, files, mode: 'merge', expectedRevision: head })
+    }
     let presentation: string | undefined
     if (input.groups) {
       const by = await contextualActor(actor, wire[0].response.body?.facts)
@@ -230,7 +239,7 @@ describe('the adopted examples of an opening, through the real writes', () => {
         case 'short_link.create':
           return createShortLink(target, by, { target: `${target.config.readOrigin}/s/${slug}/${key}/` })
         case 'artefact.restore_revision':
-          return restoreRevision(target, by, slug, 1, undefined, id)
+          return restoreRevision(target, by, slug, revision, undefined, id)
         case 'artefact.restore_trash':
           return restoreDeletedArtefact(target, by, slug, id, groups)
         default:
@@ -259,7 +268,10 @@ describe('the adopted examples of an opening, through the real writes', () => {
     if (expected.after === 'unchanged') {
       // A restored revision moves the head and leaves the audience.
       if (operation === 'artefact.restore_revision')
-        expect(await head(slug)).toMatchObject({ visibility: before.visibility, current_revision: 2 })
+        expect(await head(slug)).toMatchObject({
+          visibility: before.visibility,
+          current_revision: revision + 2,
+        })
       else expect(await state()).toEqual(untouched)
       return
     }
@@ -301,9 +313,8 @@ function installed() {
     const groups = described(app.groups, body.describe as string[], body.context as string)
     return { body: { ...body, groups } }
   })
-  const v2: Runtime = { ...target, config: { ...target.config, contractVersion: '2' } }
   const exchanges = () => sent.map(({ path }) => path.split('/').at(-1))
-  return { app, sent, exchanges, target: v2 }
+  return { app, sent, exchanges, target }
 }
 async function client() {
   const bearer = await token('user-1')

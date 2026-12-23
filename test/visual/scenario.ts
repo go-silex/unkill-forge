@@ -32,7 +32,7 @@ export async function scenario() {
   const common = { FORGE_NAME: 'Forge', MAX_INLINE_BYTES: '500000' }
   const directoryToken = 'a'.repeat(32)
   const delegated = delegatedJourney((path, init) => transports.default(path, init))
-  const contextual = contextualJourney((path, init) => transports.default(path, init))
+  const contextual = contextualJourney()
   const transports: Record<Mode, Handle> = {
     delegated: delegated.send,
     contextual: contextual.send,
@@ -108,8 +108,10 @@ export async function scenario() {
       sample === 'contextual-admin' ||
       sample === 'contextual-sharing' ||
       sample === 'contextual-reduced'
-    )
+    ) {
+      mode = 'contextual'
       return contextual.seed(sample)
+    }
     if (sample === 'bindings') {
       mode = 'bindings'
       await createGroup(owner, 'manual-team', 'Manual team', 'internal')
@@ -324,6 +326,7 @@ export async function scenario() {
   }
   async function tool(name: string, args: object): Promise<unknown> {
     if (mode === 'delegated') return delegated.lookups()
+    if (mode === 'contextual') return contextual.tool(name, args)
     ownerToken ??= await apiAccess(owner)
     return forgeTools(send, ownerToken)(name, args)
   }

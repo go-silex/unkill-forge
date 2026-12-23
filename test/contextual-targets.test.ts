@@ -25,7 +25,7 @@ import {
   scenario,
   wireFacts,
 } from './contextual-operation-harness'
-import { audits, racing, setupDelegatedOperations } from './delegated-operation-harness'
+import { audits, environment, racing, runtime, setupDelegatedOperations } from './delegated-operation-harness'
 import { setupStorage } from './http'
 
 setupStorage()
@@ -628,9 +628,10 @@ describe('an answer that does not settle the groups', () => {
       affiliation: 'internal',
     }
     const answered = (extra: object) => {
-      const { target } = contextual(({ path, body }) => ({
+      const reply = ({ path, body }: Sent) => ({
         body: { ...body, ...(path.endsWith('/groups') ? { groups: [{ ...group, ...extra }] } : { facts }) },
-      }))
+      })
+      const { target } = contextual(reply, runtime, String(environment.AUTHORITY))
       return runOperation(target, 'artefact.read', human('user-2001'), async ({ groups }) =>
         groups?.describe(['grp-a']),
       )
