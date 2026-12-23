@@ -21,8 +21,8 @@ const [command, , operation] = args
 assert.ok(args.includes('--env'), 'deploy.ts must pin the Wrangler environment')
 console.log('remote command', command, 'env', JSON.stringify(args[args.indexOf('--env') + 1]))
 const config = readFileSync(args[args.indexOf('--config') + 1], 'utf8')
-assert.deepEqual(JSON.parse(config), JSON.parse(process.env.FIXTURE_EXPECTED))
-if (!process.env.FIXTURE_ASSETS) assert.equal(config, process.env.FIXTURE_CONFIG)
+if (process.env.FIXTURE_ASSETS) assert.deepEqual(JSON.parse(config), JSON.parse(process.env.FIXTURE_EXPECTED))
+else assert.equal(config, process.env.FIXTURE_CONFIG)
 if (command === 'd1' && operation === 'apply') console.log('apply called', process.env.WRANGLER_LOG)
 if (command === 'd1' && operation === 'list' && process.env.WRANGLER_LOG === 'log') {
   console.log(process.env.FIXTURE_LISTING)
@@ -96,7 +96,8 @@ function deploy(
     mkdirSync(join(operator, 'theme'), { recursive: true })
     mkdirSync(wrangler, { recursive: true })
     copyFileSync(join(import.meta.dir, 'deploy.ts'), script)
-    copyFileSync(join(import.meta.dir, 'wrangler-policy.ts'), join(root, 'scripts/wrangler-policy.ts'))
+    for (const helper of ['wrangler-policy.ts', 'strict-json.ts'])
+      copyFileSync(join(import.meta.dir, helper), join(root, 'scripts', helper))
     // deploy.ts validates settings with the Worker's own rules, imported from the checkout.
     for (const shared of [
       'src',
@@ -346,6 +347,60 @@ const refused: [name: string, config: object, problem: string][] = [
     'Wrangler config staging declares unsupported bundling settings: alias',
   ],
 ]
+
+test('deploy accepts a complete contextual authority, and refuses one that could enforce less', () => {
+  const channel = { binding: 'AUTHORITY_CHANNEL', certificate_id: '00000000-0000-4000-8000-000000000000' }
+  const contextual = {
+    ...JSON.parse(delegatedConfig.vars.AUTHORITY),
+    mode: 'contextual',
+    contractVersion: '2',
+  }
+  const run = (authority: object, vars = {}) =>
+    deploy(
+      JSON.stringify({
+        ...delegatedConfig,
+        mtls_certificates: [channel],
+        vars: { ...delegatedConfig.vars, AUTHORITY: JSON.stringify(authority), ...vars },
+      }),
+    )
+  const accepted = run(contextual)
+  expect(accepted.status, accepted.stderr).toBe(0)
+  for (const [refused, problem] of [
+    [run({ ...contextual, contractVersion: undefined }), 'vars.AUTHORITY.contractVersion: '],
+    [run({ ...contextual, mode: 'delegated' }), 'vars.AUTHORITY: '],
+    [run(contextual, { EXTERNAL_SHARING: '{"restricted":false}' }), 'vars.EXTERNAL_SHARING: Must be omitted'],
+  ] as const) {
+    expect(refused.status).toBe(1)
+    expect(refused.stdout).not.toContain('remote command')
+    expect(refused.stderr).toContain(`Deployment aborted: ${problem}`)
+  }
+})
+
+test('deploy refuses a file that declares its authority, or what holds it, twice', () => {
+  const channel = { binding: 'AUTHORITY_CHANNEL', certificate_id: '00000000-0000-4000-8000-000000000000' }
+  const { AUTHORITY: legacy, ...vars } = delegatedConfig.vars
+  const contextual = JSON.stringify({ ...JSON.parse(legacy), mode: 'contextual', contractVersion: '2' })
+  const declared = (value: string) => `"AUTHORITY": ${JSON.stringify(value)}`
+  const others = JSON.stringify(vars).slice(1, -1)
+  const file = (sections: string) =>
+    JSON.stringify({ ...privateConfig, vars: undefined, mtls_certificates: [channel] })
+      .slice(0, -1)
+      .concat(', /* "vars": {} */ ', sections, ' // "vars"\n}')
+  const alone = `"vars": { ${others}, ${declared(contextual)} }`
+
+  const accepted = deploy(file(alone))
+  expect(accepted.status, accepted.stderr).toBe(0)
+  for (const [sections, key] of [
+    [`"vars": { ${others}, ${declared(contextual)}, ${declared(legacy)} }`, 'AUTHORITY'],
+    [`"vars": { ${others}, ${declared(legacy)}, ${declared(contextual)} }`, 'AUTHORITY'],
+    [`${alone}, "vars": ${JSON.stringify(bootstrapVars)}`, 'vars'],
+  ]) {
+    const refused = deploy(file(sections))
+    expect(refused.status).toBe(1)
+    expect(refused.stdout).not.toContain('remote command')
+    expect(refused.stderr.trim()).toBe(`Deployment aborted: Wrangler config repeats the key "${key}"`)
+  }
+})
 
 test('deploy accepts a complete delegated authority with its mutual TLS binding', () => {
   const channel = { binding: 'AUTHORITY_CHANNEL', certificate_id: '00000000-0000-4000-8000-000000000000' }

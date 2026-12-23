@@ -55,9 +55,8 @@ const groups = [
 ].map((group) => ({ ...group, discoverable: true, active: true, kind: 'team' }))
 export type ContextualSample = keyof typeof answers | 'contextual-admin'
 
-// The real Manage form under contract version 2, over a synthetic application. No setting selects
-// that version. The home and catalogue also answer as version 2 does, so a link that leads there shows it;
-// assets come from the ordinary Worker.
+// The real Manage form under contract version 2, over a synthetic application. The home and catalogue also
+// answer as version 2 does, so a link that leads there shows it; assets come from the ordinary Worker.
 export function contextualJourney(assets: Handle) {
   let cookie = ''
   let contexts: (typeof answers)[keyof typeof answers] = []

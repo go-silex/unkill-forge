@@ -108,6 +108,56 @@ describe('authority mode', () => {
     expect(config.authorityChannel).toBe(channel)
   })
 
+  describe('under contract version 2', () => {
+    const contextual = { ...delegated, mode: 'contextual', contractVersion: '2' }
+    const errorsOfContextual = (authority: object | string, overrides = {}) =>
+      errorsOf({
+        AUTHORITY: typeof authority === 'string' ? authority : JSON.stringify(authority),
+        ...overrides,
+      })
+
+    it('starts a complete contextual configuration', () => {
+      const config = instanceConfiguration(delegatedEnv({ AUTHORITY: JSON.stringify(contextual) }))?.default
+      expect(config?.contractVersion).toBe('2')
+      expect(config?.authority).toMatchObject({ ...delegated, mode: 'delegated' })
+      expect(config?.authorityChannel).toBe(channel)
+      expect(config?.allowManualGroups).toBe(false)
+      expect(config?.providers[0]).toMatchObject({ accessRequests: false, autoJoin: false })
+    })
+
+    it.each([
+      ['no version', { ...contextual, contractVersion: undefined }],
+      ['version 1', { ...contextual, contractVersion: '1' }],
+      ['a later version', { ...contextual, contractVersion: '3' }],
+      ['a numeric version', { ...contextual, contractVersion: 2 }],
+      ['several versions', { ...contextual, contractVersion: ['1', '2'] }],
+      ['a version 1 mode', { ...contextual, mode: 'delegated' }],
+      ['no mode', { ...contextual, mode: undefined }],
+      ['no instance', { ...contextual, instance: undefined }],
+      ['an unknown key', { ...contextual, externalSharing: false }],
+    ])('rejects %s', (_, authority) => {
+      expect(errorsOfContextual(authority)).toEqual([expect.stringMatching(/^AUTHORITY/)])
+    })
+
+    it.each([
+      ['two versions', `{"contractVersion":"1",${JSON.stringify(contextual).slice(1)}`],
+      ['two modes', `{"mode":"delegated",${JSON.stringify(contextual).slice(1)}`],
+    ])('rejects %s in one setting', (_, authority) => {
+      expect(errorsOfContextual(authority)).toEqual(['AUTHORITY: A key appears twice'])
+    })
+
+    it.each([
+      '{"restricted":false}',
+      '{"restricted":true}',
+      '{"restricted":true,"group":"sharing"}',
+      '{"restricted":true,"restricted":false}',
+    ])('rejects the binary sharing setting %s', (value) => {
+      expect(errorsOfContextual(contextual, { EXTERNAL_SHARING: value })).toEqual([
+        'EXTERNAL_SHARING: Must be omitted under contract version 2',
+      ])
+    })
+  })
+
   it('accepts explicit values that agree with delegated mode', () => {
     expect(errorsOf({ ALLOW_MANUAL_GROUPS: 'false' }, { ...source, accessRequests: false })).toEqual([])
     expect(errorsOf({ EXTERNAL_SHARING: JSON.stringify({ restricted: true }) })).toEqual([])

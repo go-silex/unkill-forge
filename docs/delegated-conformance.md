@@ -96,4 +96,6 @@ provider shows with its own tests, before activation:
   go-silex/unkill-forge#335. The outcome of a write does not depend on that entry: a committed write is still
   reported as done.
 - The startup tests begin with an empty installation. No test converts a standalone one.
-- Contract version 2 and its contexts have their own evidence.
+- Contract version 2 and its contexts have their own evidence. Its startup, its opening powers and every
+  pairing of an installation and an application by version enter through the Worker in
+  [`contextual-startup`](../test/contextual-startup.test.ts).
