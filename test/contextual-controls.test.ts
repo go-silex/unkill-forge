@@ -142,11 +142,11 @@ const option = (html: string, name: string, label: string) => {
   return select.match(/<option[^>]*>[^<]*/g)?.find((text) => text.endsWith(`>${label}`))
 }
 const fact = (html: string, label: string) => new RegExp(`<dt>${label}</dt><dd>(\\w+)`).exec(html)?.[1]
+// What a page says, piece by piece, for assertions only.
 const text = (html: string) =>
-  html
-    .replace(/<(script|style)[\s\S]*?<\/\1>/g, '')
-    .replace(/<[^>]*>/g, ' ')
-    .replace(/\s+/g, ' ')
+  Array.from(html.matchAll(/>([^<]+)/g), ([, piece]) => piece.trim())
+    .filter(Boolean)
+    .join(' ')
 
 describe('a document page', () => {
   it('shows receiving and opening as two facts, and gives neither to the other', async () => {

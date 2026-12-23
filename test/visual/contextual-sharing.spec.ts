@@ -44,7 +44,7 @@ test('a Manager finds a group, reviews the effect and confirms it, or is told wh
   await expect(page.locator('main')).not.toContainText('Harbour partners')
   await noOverflow(page)
   await shot('document')
-  await press('Enter', access.locator('a[href="/groups?artefact=river-atlas"]'))
+  await press('Enter', access.locator('a[href^="/groups?artefact=river-atlas&"]'))
   await expect(page).toHaveURL((url) => url.pathname === '/groups')
   await page.locator('.forge-content input[type="search"]').focus()
   await page.keyboard.type('reviewers')
