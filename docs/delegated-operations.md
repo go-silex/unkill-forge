@@ -147,10 +147,11 @@ setting selects it. `runOperation` in [`operation.ts`](../src/core/operation.ts)
 `runContextualOperation`, which keeps its lifecycle: the same credential checks, one lookup and one audit entry. It sends
 version 2 only and treats an answer in version 1 as unavailable.
 
-- An operation concerns one context at most: the one it was opened with, or the one it resolves from the
-  facts and binds with `bindContext`. The group query asks about that context only, and an answer
-  about another one is unavailable. The audit entry names the context and the kind of directory exchange, if
-  any, never the groups, the people or their eligibility.
+- The [recovery page](#transfer-and-recovery-under-contract-version-2) may describe owners in several
+  contexts at once. Any other operation concerns one context at most: the one it was opened with, or the
+  one it resolves from the facts and binds with `bindContext`. The group query asks about that context
+  only, and an answer about another one is unavailable. The audit entry names the context and the kind of
+  directory exchange, if any, never the groups, the people or their eligibility.
 - A visible group can be active and still not `eligible` in that context. `discoverTargets`
   ([`group-query.ts`](../src/core/group-query.ts)) lists it as such; a group hidden from the actor is
   not listed. Neither can become a new recipient, and both get the same refusal, decided on
@@ -495,7 +496,8 @@ document's own context ([`subject-confirmation.ts`](../src/core/subject-confirma
 - **Recipient.** The search lists only people the application says may own a document there. The
   transfer describes the chosen person again: an account active elsewhere is not enough. An ineligible,
   hidden or unknown person, or a service, gets the same refusal. The document ID guarded by the write
-  binds the context as well, since a stored context never changes.
+  binds the context as well, since a stored context never changes. Any other transfer completed during the
+  confirmation refuses the write, even when the document is back with the same owner.
 - **Taking a document over** describes the administrator too. Administration alone does not make them
   eligible: outside the document's context they choose someone attached to it.
 - **Recovery page.** `/admin/owners` shows a global administrator up to 50 live documents, in slug order,

@@ -28,7 +28,10 @@ const visibleSubject = z
     label: z.string().min(1).optional(),
   })
   .refine(({ known, eligible_owner, label }) => known === (label !== undefined) && (known || !eligible_owner))
+// The fields of a search answer: one never stands for a description.
+const searchOnly = { context: z.undefined().optional(), next_cursor: z.undefined().optional() }
 const describedPage = z.object({
+  ...searchOnly,
   subjects: z.array(z.discriminatedUnion('discoverable', [hiddenSubject, visibleSubject])),
 })
 const foundPage = z.object({ subjects: z.array(visibleSubject), next_cursor: reference.nullable() })

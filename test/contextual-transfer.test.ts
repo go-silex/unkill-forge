@@ -340,6 +340,7 @@ describe('contextual ownership transfer', () => {
     ['eligible but unknown', altered(({ label: _, ...entry }) => [{ ...entry, known: false }])],
     ['of another operation', ({ body }: Reply) => ({ body: { ...body, operation_id: 'op-other' } })],
     ['in version 1', ({ body }: Reply) => ({ body: { ...body, contract_version: '1' } })],
+    ['shaped as a search', ({ body }: Reply) => ({ body: { ...body, context: a, next_cursor: null } })],
     ['an outage', () => ({ status: 503, body: {} })],
   ] as [string, NonNullable<Directory['distort']>][])(
     'refuses temporarily, and writes nothing, when the answer is %s',
@@ -389,6 +390,40 @@ describe('contextual ownership transfer', () => {
     expect(status).toBe(503)
     expect(html).not.toContain('Recipient')
     expect(await lastAudit()).toEqual(['manage.transfer_recipients', 'unavailable', a, 'subjects.search'])
+  })
+
+  it('accepts back the long cursor and subject the application issued', async () => {
+    const id = await owned()
+    const cursor = 'c'.repeat(300)
+    const subject = 's'.repeat(300)
+    const app = await installed({
+      distort: (reply, { body }) =>
+        'search' in body ? { body: { ...reply.body, next_cursor: cursor } } : reply,
+    })
+    app.directory.people[subject] = { label: 'Long', contexts: [a] }
+    const owner = await app.session('owner')
+    const { html } = await app.get(owner, '/artefacts/doc/owner')
+    expect(html).toContain(`cursor=${cursor}`)
+    app.directory.distort = (reply, { body }) =>
+      'search' in body ? { body: { ...reply.body, subjects: [], next_cursor: null } } : reply
+    expect((await app.get(owner, `/artefacts/doc/owner?cursor=${cursor}`)).status).toBe(200)
+    expect((await app.post(owner, 'doc', await app.form(id, subject))).status).toBe(303)
+    expect(await ownerOf(id)).toBe(await reference(subject))
+  })
+
+  it('lets the application withdraw its last administrator and name one again', async () => {
+    const id = await owned()
+    const app = await installed()
+    const admin = await app.session('admin')
+    const form = await app.form(id, 'next')
+    app.directory.people.admin.admin = false
+    expect((await app.get(admin, '/admin/owners')).status).toBe(403)
+    expect((await app.post(admin, 'doc', form)).status).toBe(404)
+    expect(await ownerOf(id)).toBe(await reference('owner'))
+    app.directory.people.admin.admin = true
+    expect((await app.get(admin, '/admin/owners')).status).toBe(200)
+    expect((await app.post(admin, 'doc', form)).status).toBe(303)
+    expect(await ownerOf(id)).toBe(await reference('next'))
   })
 
   it('pages through a search with the application’s cursor', async () => {
@@ -480,6 +515,41 @@ describe('contextual ownership transfer', () => {
     expect(await ownerOf(id)).toBe(await reference('owner'))
     const others = await db.prepare('SELECT DISTINCT owner_id FROM artefacts').all()
     expect(others.results).toEqual([{ owner_id: await reference('owner') }])
+  })
+
+  it('refuses a transfer when another one completed meanwhile, even back to the same owner', async () => {
+    const id = await owned()
+    const app = await installed()
+    const admin = await app.session('admin')
+    const give = async (to: string, from = 'owner') => {
+      await app.post(admin, 'doc', await app.form(id, to, from))
+      expect(await ownerOf(id)).toBe(await reference(to))
+    }
+    const afterwards = (change: () => Promise<unknown>) => {
+      app.directory.during = async () => {
+        app.directory.during = undefined
+        await change()
+      }
+    }
+    // The owner's own request is waiting while the document leaves and returns.
+    const pending = await app.form(id, 'next')
+    afterwards(async () => {
+      await give('other')
+      await give('owner', 'other')
+    })
+    await app.post(await app.session('owner'), 'doc', pending)
+    expect(await ownerOf(id)).toBe(await reference('owner'))
+    expect((await lastAudit())[1]).toBe('denied')
+    // A form already stale when submitted, whose owner returns before the write.
+    const stale = await app.form(id, 'next')
+    await give('other')
+    afterwards(() => give('owner', 'other'))
+    await app.post(admin, 'doc', stale)
+    expect(await ownerOf(id)).toBe(await reference('owner'))
+    expect((await lastAudit())[1]).toBe('denied')
+    expect(await transfers(id)).toHaveLength(4)
+    // Submitted afresh, the same choice is accepted.
+    await give('next')
   })
 
   it('lets exactly one of two simultaneous transfers win', async () => {

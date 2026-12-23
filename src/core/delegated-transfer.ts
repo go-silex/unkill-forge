@@ -118,10 +118,14 @@ async function newOwnerReference(
   return reference
 }
 
+// Each transfer records one entry in its own batch, so the count tells an owner who left and came back
+// from one who never changed.
+const transferCountSql = (id: string) =>
+  `SELECT count(*) FROM audit_log WHERE artefact_id = ${id} AND action = 'artefact.transfer'`
+
 const transferSql = `UPDATE artefacts AS a SET owner_id = ?1, updated_at = MAX(?2, a.updated_at)
-  WHERE a.id = ?3 AND a.slug = ?4 AND a.owner_id = ?5 AND a.deleted_at IS NULL AND `.concat(
-  canTransferSql('a', '?6', '?7'),
-)
+  WHERE a.id = ?3 AND a.slug = ?4 AND a.owner_id = ?5 AND a.deleted_at IS NULL
+    AND (?8 IS NULL OR ?8 = (${transferCountSql('a.id')})) AND `.concat(canTransferSql('a', '?6', '?7'))
 
 // The batch compares the document, its owner and the actor's right again; a refusal writes nothing,
 // not even the recipient's reference.
@@ -134,31 +138,36 @@ export async function transferToRecipient(
   const db = runtime.env.DB
   const actor = transferring(context)
   const { newOwner, expectedOwnerId, artefactId } = change
-  const checkedTarget = async () => {
-    const { id, ownerId } = await transferTarget(db, actor, slug, artefactId)
-    if (ownerId !== expectedOwnerId) throw new ArtefactError('conflict', 'The artefact owner changed')
-    return { id, ownerId }
-  }
-  // Version 2 confirms the recipient before the owner is compared (CTX-R17): the write below compares it.
-  const { id } = isContextual(actor)
-    ? await transferTarget(db, actor, slug, artefactId)
-    : await checkedTarget()
   const ownerId = expectedOwnerId
+  const sameOwner = (target: { ownerId: string }) => {
+    if (target.ownerId !== ownerId) throw new ArtefactError('conflict', 'The artefact owner changed')
+  }
+  // Version 2 counts the transfers before it reads the owner: the write refuses any later one.
+  const observed = isContextual(actor)
+    ? await db.prepare(transferCountSql('?1')).bind(artefactId).first<number>('count(*)')
+    : null
+  const target = await transferTarget(db, actor, slug, artefactId)
+  const { id } = target
+  if (!isContextual(actor)) sameOwner(target)
   const recipients = await recipientsOf(runtime, context, id)
   const self = context.subjects?.self
   const recipient = await newOwnerReference(db, actor, recipients, newOwner, ownerId, self)
+  // Version 2 confirms the recipient before it reports a stale owner (CTX-R17).
+  sameOwner(target)
   const now = Date.now()
   const detail = { from: ownerId, to: recipient.memberId }
   try {
     await db.batch([
       actor.delegated.ensure,
       recipient.ensure,
-      db.prepare(transferSql).bind(recipient.memberId, now, id, slug, ownerId, actor.id, actorFacts(actor)),
+      db
+        .prepare(transferSql)
+        .bind(recipient.memberId, now, id, slug, ownerId, actor.id, actorFacts(actor), observed),
       auditGuarded(db, now, actor.id, 'artefact.transfer', detail, id),
     ])
   } catch (error) {
     if (!refusedChange(error)) throw error
-    await checkedTarget()
+    sameOwner(await transferTarget(db, actor, slug, artefactId))
     throw new ArtefactError('conflict', 'Artefact changed')
   }
 }
