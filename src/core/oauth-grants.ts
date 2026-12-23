@@ -1,5 +1,9 @@
 import type { Grant, Member } from './index'
 
+// An OAuth grant ends once no client has refreshed it for this long. Revocation records must outlive
+// it: daily maintenance derives their retention from this value.
+export const grantIdleSeconds = 90 * 24 * 3_600
+
 // Credential validity alone: identity, generation and revocations. Delegated mode stops here; the
 // operation's facts, not the local status, decide what the actor may do.
 export const grantCredentialSource = `FROM members m
