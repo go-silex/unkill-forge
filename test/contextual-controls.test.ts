@@ -377,6 +377,17 @@ describe('changing groups in Manage', () => {
     const { app, get, submit } = await browser()
     await contextualDocument({ slug: 'doc', context: a, owner: 'user-9', internalAccess: 'manager' })
     app.facts = { contexts: [attached(a, { ...powers, receive_internal: true })] }
+    const managed = (await get('/artefacts/doc')).html
+    const lower = await submit(managed, 'review-access', [
+      ['internalAccess', 'reader'],
+      ['shareLink', 'create'],
+    ])
+    const kept = await submit(lower.html, 'access')
+    expect(kept.location).toMatch(/^\/artefacts\/doc\?/)
+    const reader = await get(kept.location ?? '')
+    expect(text(reader.html)).toContain('no longer manage it. A share link was also created')
+    expect(reader.html).not.toContain('/s/doc/')
+    await db.prepare("UPDATE artefacts SET internal_access = 'manager'").run()
     const page = (await get('/artefacts/doc')).html
     const review = await submit(page, 'review-access', [['internalAccess', 'none']])
     expect(text(review.html)).toContain('you may lose this document')

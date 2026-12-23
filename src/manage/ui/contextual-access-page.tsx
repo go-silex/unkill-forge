@@ -2,7 +2,7 @@ import type { Hono } from 'hono'
 import type { Runtime } from '../../config'
 import type { BrowserSession } from '../../core'
 import { type ContextualProjection, isContextual } from '../../core/actor-projection'
-import { canReadArtefact } from '../../core/artefacts'
+import { currentAccess } from '../../core/artefact-queries'
 import { type GroupDescriber, setDelegatedAudience } from '../../core/delegated-audience'
 import { StaleAudience } from '../../core/delegated-audience-plan'
 import { previewDelegatedAudience } from '../../core/delegated-audience-preview'
@@ -176,11 +176,17 @@ export async function saveContextualAccess(request: Request, { artefactId, chang
   ): Promise<ActionResult> => {
     const { shareLink } = await setDelegatedAudience(runtime, actor, query, slug, change, artefactId)
     let lost = labels.savedWithoutAccess
+    let target = cataloguePath
     try {
-      if (await canReadArtefact(runtime, actor, slug, artefactId)) {
+      const access = await currentAccess(runtime, actor, slug, artefactId)
+      if (access === 'manager') {
         // The document's page alone can show the new link, to whoever still manages it.
         const link = shareLink && { id: shareLink.id, identity: actor.delegated.identity }
         return { message: 'accessSaved', path, link, actor }
+      }
+      if (access) {
+        lost = labels.savedLessAccess
+        target = path
       }
     } catch (error) {
       // The change is already recorded; a failed lookup must not invite a second submission.
@@ -190,7 +196,7 @@ export async function saveContextualAccess(request: Request, { artefactId, chang
       )
       lost = labels.savedUnconfirmed
     }
-    return { notice: shareLink ? `${lost} ${labels.savedLink}` : lost, path: cataloguePath, actor }
+    return { notice: shareLink ? `${lost} ${labels.savedLink}` : lost, path: target, actor }
   }
   let saved: Settled<ActionResult>
   try {
