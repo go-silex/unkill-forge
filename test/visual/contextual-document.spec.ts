@@ -24,12 +24,13 @@ test('shows an owner only the controls version 2 decides, and nothing once detac
 
   await page.goto(`${manage}/artefacts/field-notes`)
   await expect(page.locator('.forge-detail__meta').first()).toContainText(french ? 'Groupes' : 'Groups')
-  await expect(page.locator('[href$="/owner"], input[value="create-share"]')).toHaveCount(0)
+  await expect(page.locator('input[value="create-share"]')).toHaveCount(0)
   const settings = page.locator('summary', { hasText: french ? 'Réglages avancés' : 'Advanced settings' })
   await settings.focus()
   await focused(settings, page)
   await page.keyboard.press('Enter')
   await expect(page.locator('input[name="tags"]')).toBeVisible()
+  await expect(page.locator('a[href="/artefacts/field-notes/owner"]')).toBeVisible()
   await noOverflow(page)
   await shot('owner')
 

@@ -315,14 +315,10 @@ describe('Manage and the reading room', () => {
     const { status, html } = await shown(await visit(session, '/artefacts/doc', {}, target))
     expect(status).toBe(200)
     expect(html).toContain('value="rename"')
-    for (const absent of [
-      'create-share',
-      '/artefacts/doc/owner',
-      'delegated-access',
-      'href="/groups',
-      'grp-team',
-    ])
+    for (const absent of ['create-share', 'delegated-access', 'href="/groups', 'grp-team'])
       expect(html).not.toContain(absent)
+    // Transfer is decided (contextual-transfer.test.ts).
+    expect(html).toContain('/artefacts/doc/owner')
     const catalogue = await shown(await visit(session, '/artefacts', {}, target))
     expect(catalogue.html).not.toContain('formaction="/groups"')
     const account = await shown(await visit(session, '/account', {}, target))
@@ -331,7 +327,6 @@ describe('Manage and the reading room', () => {
     const share = new URLSearchParams({ action: 'create-share', artefactId: id, label: '', key: '' })
     for (const [path, init] of [
       ['/groups', {}],
-      ['/artefacts/doc/owner', {}],
       ['/artefacts/doc', { method: 'POST', body: share }],
     ] as const)
       expect([path, (await visit(session, path, init, target)).status].join(' ')).toMatch(/ 40[34]$/)

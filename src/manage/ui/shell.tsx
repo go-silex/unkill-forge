@@ -5,6 +5,7 @@ import type { Member } from '../../core'
 import { DocumentHead } from '../../head'
 import { messages } from '../../i18n'
 import { AccountMenu } from './account-menu'
+import { delegatedOwnerLabels } from './delegated-owner-labels'
 import { NavIcon } from './nav-icons'
 import { TraySearch } from './search'
 
@@ -72,7 +73,10 @@ export function ManageShell({
                 (minimum === 'group-access' && (member.affiliation === 'internal' || hasManagedGroups)) ||
                 (minimum === 'admin' && member.role === 'admin')) &&
               (label !== 'short' || config.shortOrigin) &&
-              (config.authority.mode !== 'delegated' || !localOnly.has(label)) &&
+              (config.authority.mode !== 'delegated' ||
+                !localOnly.has(label) ||
+                // Version 2 can ask the application about the owners of one page.
+                (label === 'owners' && config.contractVersion === '2')) &&
               // A version 2 group search needs the context of a document or a creation.
               (config.contractVersion !== '2' || label !== 'groups'),
           )
@@ -94,7 +98,9 @@ export function ManageShell({
                       ? t.short.manage.title
                       : label === 'groups'
                         ? t.groups.title
-                        : t[label]}
+                        : label === 'owners' && config.contractVersion === '2'
+                          ? delegatedOwnerLabels(config).recovery.title
+                          : t[label]}
                     {label === 'members' && pendingMembers && (
                       <span class="forge-nav__pending" role="img" aria-label={t.tray.pendingMembers} />
                     )}

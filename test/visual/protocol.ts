@@ -40,6 +40,7 @@ export type Command =
         | 'contextual-outage'
         | 'contextual-owner'
         | 'contextual-detached'
+        | 'contextual-admin'
         | 'sharing'
     }
   | { op: 'first-use'; identity: 'publisher' | 'reader' }
