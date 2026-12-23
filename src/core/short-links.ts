@@ -6,7 +6,7 @@ import { requireMember } from './artefact-access'
 import { ArtefactError } from './artefact-error'
 import { decodeCursor, guardedActor } from './artefact-head'
 import { auditGuarded, refusedChange } from './audit'
-import { ExternalSharingError, externalOpeningGuard, refusedOpening } from './external-sharing'
+import { externalOpeningGuard, openingRefusal, refusedOpening } from './external-sharing'
 import { trimLookahead } from './pagination'
 import { checkCode, generateCode } from './short-codes'
 import {
@@ -76,7 +76,8 @@ export async function createShortLink(
       ])
       return shortLink(runtime.config, created[created.length - 1].results[0])
     } catch (error) {
-      if (refusedOpening(error)) throw new ExternalSharingError()
+      if (refusedOpening(error))
+        throw await openingRefusal(db, runtime.config, actor, target.artefactId, { link: true })
       if (!refusedChange(error)) throw error
     }
     const current = guardedActor(actor, 'a', 1)
@@ -138,7 +139,8 @@ export async function updateShortLink(
     ])
     return shortLink(runtime.config, updated[updated.length - 1].results[0])
   } catch (error) {
-    if (refusedOpening(error)) throw new ExternalSharingError()
+    if (refusedOpening(error))
+      throw await openingRefusal(db, runtime.config, actor, target.artefactId, { link: moved })
     if (!refusedChange(error)) throw error
   }
   await requireUnchangedShortLink(db, actor, input.code, link)

@@ -132,7 +132,7 @@ export function ArtefactDetail({
   audience: grantable,
   contextual,
 }: DetailProps & {
-  // Contract version 2, whose new routes are not offered yet (#348, #349).
+  // Contract version 2, whose new routes are not offered yet (#349).
   contextual: boolean
 
   // The cover's address, as the page's decision issued it.

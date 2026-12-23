@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type { Runtime } from '../../config'
+import type { DocumentName } from '../../core/creation-context'
 import { type OperationContext, runOperation } from '../../core/operation'
 import { arrivalShortLink, type ShortLinkState } from '../../core/short-link-access'
 import {
@@ -11,6 +12,7 @@ import {
   shortLinkStats,
   updateShortLink,
 } from '../../core/short-links'
+import { targetDocument } from '../../core/short-targets'
 import { maxStatsDays } from '../../core/visits'
 import type { McpCaller } from './index'
 import { tool } from './tool'
@@ -27,15 +29,21 @@ function withoutId<T extends { id: string }>({ id: _id, ...link }: T) {
 // Each call is one operation (#356). A code names the link it named on arrival, never one that took the
 // code during the lookup; a change is also refused once that link's destination was replaced.
 export function shortLinkTools(runtime: Runtime, caller: McpCaller) {
-  const run = <T>(operation: string, decide: (context: OperationContext) => Promise<T>) =>
-    runOperation(runtime, `mcp.${operation}`, caller, decide)
+  const run = <T>(
+    operation: string,
+    decide: (context: OperationContext) => Promise<T>,
+    about?: DocumentName,
+  ) => runOperation(runtime, `mcp.${operation}`, caller, decide, about)
   const runOn = async <T>(
     operation: string,
     code: string,
     decide: (context: OperationContext, link: ShortLinkState) => Promise<T>,
+    newTarget?: string,
   ) => {
+    // First, before anything else is awaited: the code names the link it held on arrival.
     const link = await arrivalShortLink(runtime.env.DB, code)
-    return run(operation, (context) => decide(context, link))
+    const about = newTarget === undefined ? undefined : await targetDocument(runtime.config, newTarget)
+    return run(operation, (context) => decide(context, link), about)
   }
   return [
     tool(
@@ -43,7 +51,13 @@ export function shortLinkTools(runtime: Runtime, caller: McpCaller) {
       'Create a public short URL. An instance share URL can be used only by its artefact’s Managers. Anyone with the code follows it, so get explicit approval before creating one. Omit code to generate it.',
       z.strictObject({ target, code: code.optional() }),
       async (input) =>
-        withoutId(await run('create_short_link', ({ actor }) => createShortLink(runtime, actor, input))),
+        withoutId(
+          await run(
+            'create_short_link',
+            ({ actor }) => createShortLink(runtime, actor, input),
+            await targetDocument(runtime.config, input.target),
+          ),
+        ),
     ),
     tool(
       'update_short_link',
@@ -51,8 +65,11 @@ export function shortLinkTools(runtime: Runtime, caller: McpCaller) {
       z.strictObject({ code, target }),
       async (input) =>
         withoutId(
-          await runOn('update_short_link', input.code, ({ actor }, link) =>
-            updateShortLink(runtime, actor, input, link),
+          await runOn(
+            'update_short_link',
+            input.code,
+            ({ actor }, link) => updateShortLink(runtime, actor, input, link),
+            input.target,
           ),
         ),
     ),

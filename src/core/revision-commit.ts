@@ -13,7 +13,7 @@ import {
 import { type ArtefactFile, diagnostic } from './artefact-head'
 import { type ContextualCreator, insertArtefact, isCreator } from './artefact-insert'
 import { replaceArtefactTags } from './artefact-tags'
-import { ExternalSharingError, externalOpeningGuard, refusedOpening } from './external-sharing'
+import { externalOpeningGuard, type Opening, openingRefusal, refusedOpening } from './external-sharing'
 import { auditChange } from './index'
 import { type Receipt, receiptChunks, uploadScope, uploadTarget, usableUploadSql } from './publication-files'
 import { cacheRevisionEntries, computeRevisionEntry, entryUrl, type RevisionEntry } from './revision-entry'
@@ -52,6 +52,12 @@ type Commit = {
   | { action: 'artefact.restore_revision'; source: number }
   | { action: 'artefact.notes'; notes: StoredNotes | null }
 )
+
+// What a revision opens on a document that exists: only the audience published with it.
+function revisionOpening(commit: Commit): Opening {
+  const { groupsJson, internalAccess } = (commit.action === 'artefact.publish' && commit.audience) || {}
+  return { localGroups: groupsJson, internalAccess }
+}
 
 function appendPublicationFiles(
   db: D1Database,
@@ -162,9 +168,7 @@ function revisionBatch(
       ),
   )
   // After the revision's own guard, so a conflict or missing rank is reported as such.
-  const opening = creator
-    ? null
-    : externalOpeningGuard(db, config, member, id, { localGroups: groupsJson, internalAccess })
+  const opening = creator ? null : externalOpeningGuard(db, config, member, id, revisionOpening(commit))
   if (opening) statements.push(opening)
   if (action === 'artefact.publish') {
     appendPublicationFiles(db, statements, member, revision, commit)
@@ -243,8 +247,9 @@ export async function commitRevision(
   const returnAudience = commit.action === 'artefact.publish' && commit.audience !== undefined
   const entryIndex = statements.length - 1
   if (returnAudience) statements.push(db.prepare(audienceStateSql).bind(id))
-  const results = await db.batch<RevisionEntry | AudienceState>(statements).catch((error: unknown) => {
-    throw refusedOpening(error) ? new ExternalSharingError() : error
+  const results = await db.batch<RevisionEntry | AudienceState>(statements).catch(async (error: unknown) => {
+    if (isCreator(member) || !refusedOpening(error)) throw error
+    throw await openingRefusal(db, config, member, id, revisionOpening(commit))
   })
   const entry = results[entryIndex]?.results[0]
   if (!entry || !('path' in entry) || !entry.path) throw new Error('Committed revision has no entry file')

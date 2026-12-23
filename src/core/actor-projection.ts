@@ -37,7 +37,8 @@ type Projected = {
 type Legacy = Projected & { version: '1'; externalSharing: boolean }
 // Contract version 2 (docs/proposals/contextual-authority-v2 §4): every context the actor is attached to,
 // sorted by reference, including those without any power.
-type Contextual = Projected & { version: '2'; contexts: readonly ContextFacts[] }
+// A service never opens a new route, whatever its rank.
+type Contextual = Projected & { version: '2'; contexts: readonly ContextFacts[]; service: boolean }
 export type DelegatedProjection = { id: string; delegated: Legacy | Contextual }
 export type ContextualProjection = { id: string; delegated: Contextual }
 export type Actor = Member | DelegatedProjection
@@ -119,6 +120,7 @@ export async function projectContextualActor(
         receives: refs(contexts.filter(({ receive_internal }) => receive_internal)),
       }),
       contexts,
+      service: bound.actor.kind === 'service',
     },
   }
 }

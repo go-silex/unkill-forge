@@ -12,6 +12,7 @@ import {
   shortLinkStats,
   updateShortLink,
 } from '../../core/short-links'
+import { targetDocument } from '../../core/short-targets'
 import { messages } from '../../i18n'
 import type { enShort } from '../../i18n-short'
 import { manageError } from '../access'
@@ -151,6 +152,7 @@ shortLinkPages.post(
           return flash(c, session, detailPath(link.code), created, { recorded: true, list: linksPath, actor })
         },
         'internal',
+        await targetDocument(c.env.config, target),
       )
     }),
   ),
@@ -258,6 +260,7 @@ shortLinkPages.post(
           })
         },
         'internal',
+        input.action === 'retarget' ? await targetDocument(c.env.config, input.target) : undefined,
       )
     }),
   ),

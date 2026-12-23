@@ -20,13 +20,13 @@ Workflow:
 5. Right before an update, recheck head, visibility, internal access, group grants and active link IDs. Stop if anything differs from the approved baseline or group membership has changed who can read. expectedRevision guards only the head.
 6. With get_artefact, verify head, entry URL, visibility, internal access and group grants against the approved result. A new slug must have no links; an existing slug must retain the approved link IDs. Report a mismatch as a verification failure, not a publication. Otherwise report the entry URL and revision. If uncertain, check get_artefact or list_revisions before retrying.`
 
-// Contract version 2: publication by context, and no tool to widen an audience yet. Complete on its own, within the same limit.
+// Contract version 2: publication and sharing by context. Complete on its own, within the same limit.
 export const contextualInstructions = (manageOrigin: string) =>
   `Forge hosts static artefacts: each slug holds files served under a canonical URL.
 
 Rules:
 - An update reaches everyone who already has access, share links included: call get_artefact first, and get approval for that audience, for every revision, rename, deletion or audience change. To revise, pass mode and the expectedRevision you read. On conflict, stop and ask.
-- An existing artefact keeps its context and cannot be opened to anyone new here; its access can only be lowered. Groups with access show only as hasGroups.
+- An existing artefact keeps its context. Opening it to anyone new needs explicit approval and the power for that route in its context. To change groups, call set_audience: audience_changed writes nothing and shows the current ones to confirm.
 - Every new artefact belongs to one context, for good. If the person chose one, always pass its ref as context, even when they could create in only one unit. If they chose none, omit context: Forge takes the only unit they may create in and returns it, and you report it. Without such a unit the call is refused with context_required, nothing is written, and contexts lists every choice as {ref, kind}. Show each kind and exact ref, let the person choose, then repeat the call with context set to that ref, unchanged.
 - A ref is an identifier, not a name. If the person gives only a name, stop and ask which ref it is. Never infer it from resemblance, order, a filter or an earlier artefact. An aggregate is never chosen for them, even when it is the only choice.
 - context_not_allowed: that ref cannot be used. preparedContext means the choice made at preparation was withdrawn since. Ask again; never switch to another context yourself, even if one remains. no_creation_context: the person can create nowhere. unavailable: temporary; retry later with the same choice.

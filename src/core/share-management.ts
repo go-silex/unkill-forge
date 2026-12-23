@@ -4,17 +4,15 @@ import { requireArtefactAccess, requireMember } from './artefact-access'
 import { ArtefactError } from './artefact-error'
 import { checkArtefactId, checkSlug, guardedActor, liveHead, tooLarge } from './artefact-head'
 import { auditGuarded, refusedChange } from './audit'
-import { ExternalSharingError, externalOpeningGuard, refusedOpening } from './external-sharing'
-import { hashSecret } from './index'
-import { generateShareKey, sealShareKey, unsealShareKey, validShareKey } from './share-keys'
+import { externalOpeningGuard, openingRefusal, refusedOpening } from './external-sharing'
+import { maxActiveShareLinks, newShareLink, shareUrl } from './new-share-link'
+import { unsealShareKey, validShareKey } from './share-keys'
 import { type ShareLinkMetadata, shareLinkColumns } from './share-usage'
 
 // The one owner of share-link management. Every decision reads the operation's actor, and every write
 // checks again in its own statement, with the same facts, the artefact ID, slug, liveness, Manager rank
 // and the active links it relies on. A refused write aborts its whole batch (`auditGuarded`), and the
 // decision is read again to report it. Anonymous delivery by key never comes through here.
-
-const maxActiveShareLinks = 100
 
 export class AccessConfirmationError extends ArtefactError {
   constructor(readonly activeLinks: number) {
@@ -46,10 +44,6 @@ export async function shareLinkMetadata(
   return results
 }
 
-function shareUrl(origin: string, slug: string, key: string) {
-  return `${origin}/s/${slug}/${key}/`
-}
-
 export async function createShareLink(
   { env: { DB: db }, config }: Runtime,
   actor: Actor,
@@ -61,50 +55,14 @@ export async function createShareLink(
   if (suppliedKey !== undefined && (typeof suppliedKey !== 'string' || !validShareKey(suppliedKey))) {
     throw new ArtefactError('invalid_input', 'Share keys must contain 16–128 URL-safe characters')
   }
-  const key = suppliedKey ?? generateShareKey()
-  const id = crypto.randomUUID()
-  const now = Date.now()
-  const [keyHash, sealed] = await Promise.all([
-    hashSecret(key),
-    sealShareKey(config.sealKey, id, artefact.id, key),
-  ])
-  const guarded = guardedActor(actor, 'a', 10)
+  const link = await newShareLink(db, config, actor, { id: artefact.id, slug }, { label, key: suppliedKey })
   // After the guarded insert and its entry: every new share link is a new route.
   const opening = externalOpeningGuard(db, config, actor, artefact.id, { link: true })
   try {
-    await db.batch([
-      ...guarded.first,
-      db
-        .prepare(
-          `INSERT INTO share_links (id, artefact_id, label, key_hash, key_sealed, created_by, created_at)
-          SELECT ?1, a.id, ?2, ?3, ?4, ?10, ?5 FROM artefacts a
-          WHERE a.id = ?6 AND a.slug = ?7 AND a.deleted_at IS NULL AND `.concat(
-            guarded.rank,
-            ' = 3 AND (NOT ?9 OR ',
-            guarded.admin,
-            `) AND NOT EXISTS (
-              SELECT 1 FROM share_links WHERE artefact_id = a.id AND revoked_at IS NULL LIMIT 1 OFFSET ?8
-            ) ON CONFLICT(key_hash) DO NOTHING`,
-          ),
-        )
-        .bind(
-          id,
-          label ?? null,
-          keyHash,
-          sealed,
-          now,
-          artefact.id,
-          slug,
-          maxActiveShareLinks - 1,
-          Number(suppliedKey !== undefined),
-          ...guarded.values,
-        ),
-      auditGuarded(db, now, actor.id, 'share.create', { id }, artefact.id),
-      ...(opening ? [opening] : []),
-    ])
-    return { id, url: shareUrl(config.readOrigin, slug, key) }
+    await db.batch([...link.first, ...link.insert, ...(opening ? [opening] : [])])
+    return { id: link.id, url: link.url }
   } catch (error) {
-    if (refusedOpening(error)) throw new ExternalSharingError()
+    if (refusedOpening(error)) throw await openingRefusal(db, config, actor, artefact.id, { link: true })
     if (!refusedChange(error)) throw error
   }
   await liveHead(db, actor, slug, 'manager', artefact.id)
@@ -116,7 +74,10 @@ export async function createShareLink(
       .first()
     if (!admin) throw new ArtefactError('forbidden', 'Only an admin can supply a share key')
   }
-  const keyExists = await db.prepare('SELECT 1 FROM share_links WHERE key_hash = ?').bind(keyHash).first()
+  const keyExists = await db
+    .prepare('SELECT 1 FROM share_links WHERE key_hash = ?')
+    .bind(link.keyHash)
+    .first()
   if (keyExists) throw new ArtefactError('conflict', 'Share key is unavailable')
   throw tooLarge('Active share link count', maxActiveShareLinks)
 }

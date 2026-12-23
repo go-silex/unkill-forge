@@ -4,7 +4,7 @@ import { maxGroupGrants } from '../../core/artefact-grants'
 import { groupSlug } from '../../core/groups'
 import { artefactPath } from '../../core/read-path'
 import { maxShareLabelLength } from './artefact-settings'
-import { delegatedAccess } from './delegated-access-form'
+import { contextualAccess, delegatedAccess } from './delegated-access-form'
 
 // The forms of the Manage document detail.
 export const id = z.uuid()
@@ -81,12 +81,15 @@ export const artefactAction = z.discriminatedUnion('action', [
 ])
 // The forms delegated mode serves, each on its operation's facts (#353, #354, #355). Any other form, such as
 // one saved from a standalone page, is malformed and refused before a lookup.
-export const delegatedAction = z.discriminatedUnion('action', [
-  delegatedAccess,
+const delegatedForms = [
   tagsForm,
   renameForm,
   deleteForm,
   createShareForm,
   revokeShareForm,
   revokeAllForm,
-])
+] as const
+export const delegatedAction = {
+  '1': z.discriminatedUnion('action', [delegatedAccess, ...delegatedForms]),
+  '2': z.discriminatedUnion('action', [contextualAccess, ...delegatedForms]),
+}

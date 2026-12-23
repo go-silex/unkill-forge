@@ -24,12 +24,14 @@ import {
 import { auditGuarded, refusedChange } from './audit'
 import { blobText, MAX_TEXT_BYTES } from './blobs'
 import {
-  ExternalSharingError,
   externalOpeningGuard,
+  openingRefusal,
   refusedOpening,
   requireExternalOpening,
+  restoredRoutes,
 } from './external-sharing'
 import { trimLookahead } from './pagination'
+import type { GroupQuery } from './provider-client'
 import { type PublicationFile, readFiles, stageFiles, uploadTarget } from './publication-files'
 import { redirectPrefix } from './read-path'
 import { commitRevision, revisionCommitConflict } from './revision-commit'
@@ -451,11 +453,13 @@ export async function listDeletedArtefacts(
   }
 }
 
+// `describer` is the operation's group query, which only contract version 2 uses here.
 export async function restoreDeletedArtefact(
   { env: { DB: db }, config }: Runtime,
   actor: Actor,
   slug: string,
   expectedId?: string,
+  describer: Pick<GroupQuery, 'describe'> | null = null,
 ) {
   requireMember(actor, 'admin')
   checkSlug(slug)
@@ -463,9 +467,10 @@ export async function restoreDeletedArtefact(
   if (!artefact || artefact.deletedAt === null)
     throw new ArtefactError('not_found', 'Deleted artefact not found')
   checkArtefactId(artefact, expectedId)
+  const routes = await restoredRoutes(db, config, actor, describer, artefact.id)
   const now = Date.now()
   // After the restore and its entry, against the routes it resumes.
-  const opening = externalOpeningGuard(db, config, actor, artefact.id, { restore: true })
+  const opening = externalOpeningGuard(db, config, actor, artefact.id, routes)
   const guarded = guardedActor(actor, 'a', 6)
   await db
     .batch([
@@ -483,9 +488,9 @@ export async function restoreDeletedArtefact(
       auditGuarded(db, now, actor.id, 'artefact.restore_deleted', {}, artefact.id),
       ...(opening ? [opening] : []),
     ])
-    .catch((error: unknown) => {
+    .catch(async (error: unknown) => {
       if (refusedChange(error)) throw new ArtefactError('conflict', 'The artefact is no longer restorable')
-      throw refusedOpening(error) ? new ExternalSharingError() : error
+      throw refusedOpening(error) ? await openingRefusal(db, config, actor, artefact.id, routes) : error
     })
   return {}
 }

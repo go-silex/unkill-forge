@@ -133,10 +133,15 @@ export async function runOperation<T>(
     return run({ actor: caller.member, groups: null })
   }
   if (runtime.config.contractVersion === '2') {
-    // None of these operations may ask about groups; a transfer asks about people (contextual-authority-v2 §9).
+    // Only an audience change that names groups and a restore from trash ask about groups, in the context of
+    // their document; a transfer asks about people (contextual-authority-v2 §9).
     const context = about ? await documentContext(runtime, about) : null
-    return runContextualOperation(runtime, operation, context, caller, ({ actor, operationId, subjects }) =>
-      run({ actor, groups: null, operationId, subjects, context }),
+    return runContextualOperation(
+      runtime,
+      operation,
+      context,
+      caller,
+      ({ actor, groups, operationId, subjects }) => run({ actor, groups, operationId, subjects, context }),
     )
   }
   const contract = { audit: { contract_version: '1' as const }, lookup: lookupOperation }

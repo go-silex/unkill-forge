@@ -2,10 +2,13 @@ import { z } from 'zod'
 import type { Runtime } from '../../config'
 import { isDelegated } from '../../core/actor-projection'
 import { internalAccessValues } from '../../core/artefact-access'
+import { ArtefactError } from '../../core/artefact-error'
 import { maxGroupGrants } from '../../core/artefact-grants'
 import { arrivalId } from '../../core/artefact-head'
+import { publicAudience } from '../../core/artefact-view'
 import { prepareInContext, publishInContext } from '../../core/contextual-publication'
-import { setDelegatedAudience } from '../../core/delegated-audience'
+import { type DelegatedAudience, setDelegatedAudience } from '../../core/delegated-audience'
+import { StaleAudience } from '../../core/delegated-audience-plan'
 import { type ContextualOperation, runContextualOperation } from '../../core/operation'
 import { MAX_ARTEFACT_FILES } from '../../settings'
 import type { McpCaller } from '.'
@@ -57,7 +60,7 @@ export function publicationTools(runtime: Runtime, caller: McpCaller, ctx: Execu
           })
           .optional()
           .describe(
-            'Separate from the context. For a new artefact, a field left out keeps its default. With a revision, only a Manager may name internalAccess, alone, and only to lower it.',
+            'Separate from the context. For a new artefact, a field left out keeps its default. With a revision, only a Manager may name internalAccess, alone; raising it needs the power to open to that context internally. Change visibility and groups with set_audience.',
           ),
         mode: z
           .enum(['merge', 'replace'])
@@ -89,29 +92,50 @@ export function publicationTools(runtime: Runtime, caller: McpCaller, ctx: Execu
   ]
 }
 
-// Until the powers to open access arrive (#348), a Manager can lower the audience but not widen it.
+// The whole audience as one write. No read names the groups under contract version 2, so a change of
+// groups that does not confirm the current ones is refused with what the Manager may see of them.
 export function contextualAudienceTool(runtime: Runtime, caller: McpCaller) {
   const run = documentOperation(runtime, caller)
   return tool(
     'set_audience',
-    'Lower the internal access of an artefact, or make it private, without publishing a revision. Requires Manager access. Omitted values, group grants and share links are unchanged. It cannot open an artefact to anyone new.',
+    'Change visibility, internal access and group grants as one write, without publishing a revision. Requires Manager access, and for anyone new the matching power in the context of the artefact. Omitted values are unchanged; share links never change. Any change of groups must confirm the current ones: without a current presentation nothing is written, and the refusal audience_changed returns them with a presentation. Show them, get approval, then call again with it.',
     z.strictObject({
       slug,
-      visibility: z.literal('private').optional(),
+      visibility: z.enum(['private', 'public']).optional(),
       internalAccess: z.enum(internalAccessValues).optional(),
+      groups: groupReferences
+        .max(maxGroupGrants)
+        .optional()
+        .describe(
+          'The complete list of visible groups to keep or add, by reference; a visible group left out loses its grant. Omit to keep every grant. Hidden grants are never listed and stay. External groups are Reader only.',
+        ),
+      removeHiddenGroups: z
+        .literal(true)
+        .optional()
+        .describe('Remove every hidden grant counted. Only with explicit approval of that count.'),
+      presentation: z
+        .string()
+        .max(64)
+        .optional()
+        .describe('audience.presentation from audience_changed, or from the last change of groups'),
     }),
-    ({ slug, ...change }) =>
-      run('set_audience', slug, async ({ actor }, id) => {
+    ({ slug, removeHiddenGroups: removeHidden, ...fields }) =>
+      run('set_audience', slug, async ({ actor, groups: query }, id) => {
         if (!isDelegated(actor)) throw new Error('Contract version 2 requires delegated mode')
-        const { visibility, internalAccess } = await setDelegatedAudience(
-          runtime,
-          actor,
-          null,
-          slug,
-          change,
-          id,
-        )
-        return { visibility, internalAccess }
+        const change = { ...fields, removeHidden }
+        try {
+          const audience = await setDelegatedAudience(runtime, actor, query, slug, change, id)
+          const { visibility, internalAccess } = audience
+          // Without groups in the change, the application described none.
+          return fields.groups || removeHidden
+            ? { visibility, ...publicAudience(audience) }
+            : { visibility, internalAccess }
+        } catch (error) {
+          if (!(error instanceof StaleAudience) || !error.current) throw error
+          const audience = publicAudience(error.current as DelegatedAudience)
+          const extra = { reason: 'audience_changed', audience }
+          throw new ArtefactError(error.code, error.message, extra)
+        }
       }),
   )
 }
