@@ -55,12 +55,11 @@ let proof: string | undefined
     }
   }
   if (!problems.length) {
-    // Wrangler refuses here most second bindings of one name, but not the types it keys by `name`.
-    const effective = unstable_readConfig(
+    // Wrangler refuses here a second binding of one name, except the two types it keys by `name`.
+    const { vars, assets, mtls_certificates, services, ratelimits, send_email } = unstable_readConfig(
       { config: external, env: target },
       { hideWarnings: true, useRedirectIfAvailable: false },
     )
-    const { vars, assets, mtls_certificates, services } = effective
     // Check what the Worker would refuse before any remote change. Secrets are set separately and
     // are not needed here, so the first, unrouted deploy passes.
     const parsed = settings
@@ -73,17 +72,12 @@ let proof: string | undefined
     if (parsed.success) {
       // Only here can the type and target of the channel be told: the Worker sees just its `fetch`.
       const authority = parsed.data.AUTHORITY
-      const channelName = 'AUTHORITY_CHANNEL'
-      const isChannel = ({ binding }: { binding: string }) => binding === channelName
-      if (authority.mode === 'delegated') {
-        // A competing binding would replace the channel at upload. `previews` is not what is deployed.
-        let named = 0
-        JSON.stringify({ ...effective, previews: undefined }, (key, value) => {
-          if (key === channelName || value?.binding === channelName || value?.name === channelName) named++
-          return value
-        })
-        if (named > 1) problems.push('AUTHORITY_CHANNEL: Must name exactly one binding')
-      }
+      const isChannel = ({ binding }: { binding: string }) => binding === 'AUTHORITY_CHANNEL'
+      if (
+        authority.mode === 'delegated' &&
+        [...ratelimits, ...send_email].some(({ name }) => name === 'AUTHORITY_CHANNEL')
+      )
+        problems.push('AUTHORITY_CHANNEL: Must not also name a rate limiter or an email binding')
       if ('service' in authority && authority.service !== undefined) {
         // Strict, so that no other environment, account or remote target can be named beside the service.
         const channel = z.strictObject({

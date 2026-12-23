@@ -412,6 +412,20 @@ test.each([
       previews: { services: [privateChannel] },
     },
   ],
+  [
+    'beside a resource of that name bound under another',
+    {
+      services: [privateChannel],
+      workflows: [
+        {
+          binding: 'AUTHORITY_WORKFLOW',
+          name: 'AUTHORITY_CHANNEL',
+          class_name: 'Example',
+          script_name: 'example-workflows',
+        },
+      ],
+    },
+  ],
 ])('deploy accepts the private channel of contract version 3 %s', (_, bindings) => {
   const accepted = deployPrivate(privateAuthority, bindings)
   expect(accepted.status, accepted.stderr).toBe(0)
@@ -453,19 +467,19 @@ test.each<[string, object, object, string]>([
     'a competing rate limiter',
     privateAuthority,
     { services, ratelimits: [rateLimiter] },
-    'Deployment aborted: AUTHORITY_CHANNEL: Must name exactly one binding',
+    'Deployment aborted: AUTHORITY_CHANNEL: Must not also name',
   ],
   [
     'a competing email binding',
     privateAuthority,
     { services, send_email: [{ name: 'AUTHORITY_CHANNEL' }] },
-    'Deployment aborted: AUTHORITY_CHANNEL: Must name exactly one binding',
+    'Deployment aborted: AUTHORITY_CHANNEL: Must not also name',
   ],
   [
     'a rate limiter that competes with the certificate',
     inherited,
     { mtls_certificates: [certificate], ratelimits: [rateLimiter] },
-    'Deployment aborted: AUTHORITY_CHANNEL: Must name exactly one binding',
+    'Deployment aborted: AUTHORITY_CHANNEL: Must not also name',
   ],
   [
     'a competing certificate binding without the option',
@@ -550,6 +564,13 @@ test.each([
   expect(refused.status).toBe(1)
   expect(refused.stdout).not.toContain('remote command')
   expect(refused.stderr).toContain(`Wrangler config repeats the key "${key}"`)
+})
+
+test('deploy accepts a private channel beside a JSON variable that mentions its name', () => {
+  const section = privateSection(privateAuthority, { services })
+  const vars = { ...section.vars, EXTRA: { name: 'AUTHORITY_CHANNEL' } }
+  const accepted = deploy(JSON.stringify({ ...delegatedConfig, ...section, vars }))
+  expect(accepted.status, accepted.stderr).toBe(0)
 })
 
 test('deploy reads an escaped AUTHORITY key when it looks for repeated keys', () => {
