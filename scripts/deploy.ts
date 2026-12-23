@@ -6,6 +6,7 @@ import { z } from 'zod'
 import { checkAuthority } from '../src/authority.ts'
 import { distinctDnsHosts, reservedSameSite } from '../src/same-site.ts'
 import { checkSettings, settings, settingsIssues } from '../src/settings.ts'
+import { assertUnambiguousJson } from './strict-json.ts'
 import { blockedSettings } from './wrangler-policy.ts'
 
 const args = process.argv.slice(2)
@@ -30,6 +31,20 @@ let proof: string | undefined
   // Check these settings before Wrangler's schema diagnostics can print their values.
   const configuredAssets = (target ? rawConfig.env?.[target]?.assets : undefined) ?? rawConfig.assets
   const problems: string[] = []
+  // Wrangler keeps the last of two equal keys without a word, so a file that declares an authority could
+  // name two, or a second `vars` could drop it. Only the text still shows both.
+  const text = readFileSync(external, 'utf8')
+  if (text.includes('"AUTHORITY"')) {
+    const comments = /"(?:[^"\\]|\\.)*"|\/\/.*|\/\*[\s\S]*?\*\//g
+    try {
+      assertUnambiguousJson(
+        text.replace(comments, (match) => (match.startsWith('"') ? match : ' ')),
+        'Wrangler config',
+      )
+    } catch (error) {
+      problems.push(error instanceof Error ? error.message : 'Wrangler config is ambiguous')
+    }
+  }
   if (configuredAssets) {
     if (configuredAssets.run_worker_first !== true) {
       problems.push('assets.run_worker_first: Must be true')

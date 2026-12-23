@@ -130,8 +130,7 @@ if (!admitted) throw new Error('Expected the Worker to admit the delegated confi
 export const runtime: Runtime = { config: admitted, env: environment }
 
 // A request enters through the Worker, which admits the target's environment itself. Only a target that
-// changes the configuration, to a locale or to contract version 2 that no setting selects, goes to the
-// handler directly.
+// replaces the configuration, such as its locale or contract version, goes to the handler directly.
 async function enter(
   request: Request,
   target: Runtime,

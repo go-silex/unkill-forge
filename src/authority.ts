@@ -69,7 +69,6 @@ export function checkAuthority<T extends Inputs>(
   unambiguous('AUTHORITY')
   if (authority.mode !== 'delegated') return
   unambiguous('AUTH_PROVIDERS')
-  unambiguous('EXTERNAL_SHARING')
   if (value.AUTH_PROVIDERS.length !== 1)
     issue(['AUTH_PROVIDERS'], 'Delegated authority requires exactly one sign-in provider')
   const source = value.AUTH_PROVIDERS.find((provider) => provider.id === authority.identitySource)
@@ -78,9 +77,16 @@ export function checkAuthority<T extends Inputs>(
   if ([value.READ_ORIGIN, value.MANAGE_ORIGIN, value.SHORT_ORIGIN].includes(authority.application))
     issue(['AUTHORITY', 'application'], 'The application must not be a Forge origin')
   if (value.ADMIN_EMAILS.length) issue(['ADMIN_EMAILS'], 'Must be empty in delegated mode')
-  // The application owns the capability; a local group would be a second source of it.
-  if (value.EXTERNAL_SHARING.restricted && value.EXTERNAL_SHARING.group !== undefined)
-    issue(['EXTERNAL_SHARING', 'group'], 'Not allowed in delegated mode')
+  if ('contractVersion' in authority) {
+    // One switch cannot stand for the two opening powers of version 2, not even switched off.
+    if (raw.EXTERNAL_SHARING !== undefined)
+      issue(['EXTERNAL_SHARING'], 'Must be omitted under contract version 2')
+  } else {
+    unambiguous('EXTERNAL_SHARING')
+    // The application owns the capability; a local group would be a second source of it.
+    if (value.EXTERNAL_SHARING.restricted && value.EXTERNAL_SHARING.group !== undefined)
+      issue(['EXTERNAL_SHARING', 'group'], 'Not allowed in delegated mode')
+  }
   if (value.ALLOW_MANUAL_GROUPS && raw.ALLOW_MANUAL_GROUPS !== undefined)
     issue(['ALLOW_MANUAL_GROUPS'], 'Must be omitted or false in delegated mode')
   const explicit = explicitKeys(raw.AUTH_PROVIDERS)

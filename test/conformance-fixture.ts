@@ -244,8 +244,8 @@ export async function consent(browser: Browser, clientId?: string) {
   return { ...connection, ...(await tokens(await connection.exchange())) }
 }
 
-export async function createToken(browser: Browser) {
-  const created = await post(sessionOf(browser), '/tokens', { action: 'create', name: 'Assistant' })
+export async function createToken(browser: Browser, target?: Runtime) {
+  const created = await post(sessionOf(browser), '/tokens', { action: 'create', name: 'Assistant' }, target)
   expect(created.status).toBe(200)
   const bearer = /fgt_[A-Za-z0-9_-]{43}/.exec(await created.text())?.[0]
   if (!bearer) throw new Error('Expected a token')
