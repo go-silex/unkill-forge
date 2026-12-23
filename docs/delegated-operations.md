@@ -328,10 +328,10 @@ document, whatever became of it. An outage stays `unavailable`, except for the s
 - **After a change.** It may remove the Manager's own access: Manage then says that the change was saved and
   opens the catalogue. If Forge cannot check that access, it says so and does not invite a second submission.
 - **Trash.** Each document that can be restored shows which routes would come back, short URLs to its links
-  included, and whether a power is missing for those that are not groups. No group is described there, so the page
-  never says what its groups are: without `open_identified`, it only warns that an active external one would refuse
-  the restore. The form carries the time of the deletion shown, and a document restored and deleted again since then
-  is not restored.
+  included, and whether the restore would be refused for those that are not groups. The listing reads all this in
+  the same statement as the deletion. No group is described there, so the page never says what its groups are:
+  without `open_identified`, it only warns that an active external one would refuse the restore. The form carries
+  the deletion date shown, which contract version 2 requires: once the date is another one, nothing is restored.
 
 ## Document settings and favourites
 

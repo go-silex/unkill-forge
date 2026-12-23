@@ -11,7 +11,6 @@ import {
   restoreDeletedArtefact,
   transferArtefact,
 } from '../../core/artefacts'
-import { restoredAccess } from '../../core/document-sharing'
 import { purgeArtefact } from '../../core/purge'
 import { artefactPath } from '../../core/read-path'
 import { absoluteTime, time } from '../../dates'
@@ -110,8 +109,6 @@ export function registerOwnerAndDeletedPages(app: Hono<{ Bindings: Runtime }>) {
       const actionPath = cursor ? `${deletedPath}?${new URLSearchParams({ cursor })}` : deletedPath
       const { artefacts, nextCursor } = await listDeletedArtefacts(runtime, actor, cursor, now)
       const { adminSheets, confirmation } = messages(c.env.config)
-      const restorable = artefacts.flatMap((entry) => (entry.restorable ? [entry.id] : []))
-      const restored = isContextual(actor) ? await restoredAccess(runtime, actor, restorable) : null
       return page(
         c,
         session,
@@ -129,7 +126,7 @@ export function registerOwnerAndDeletedPages(app: Hono<{ Bindings: Runtime }>) {
               const remaining = deadline === null ? 0 : deadline - now
               const unit = remaining >= dayMs ? 'day' : 'hour'
               const quantity = Math.floor(remaining / (unit === 'day' ? dayMs : hourMs))
-              const access = restored?.get(entry.id)
+              const { access } = entry
               const status = (
                 <>
                   <Badge variant={entry.purging ? 'warn' : entry.restorable ? 'ok' : 'muted'}>

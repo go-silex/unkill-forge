@@ -75,7 +75,8 @@ function openedRoutes(opening: Opening, instance: string, bind: (value: unknown)
     )
     opened.group.push(`${held})`)
     // Any external grant that is not known to be inactive counts, so one described by nobody does.
-    opened.identified.push(`${held} AND held.delegated_affiliation = 'external' AND held.delegated_group
+    if (opening.inactive !== 'all')
+      opened.identified.push(`${held} AND held.delegated_affiliation = 'external' AND held.delegated_group
       NOT IN (SELECT value FROM json_each(${bind(JSON.stringify(opening.inactive ?? []))})))`)
   }
   return opened

@@ -30,7 +30,13 @@ import { getNotes } from '../src/core/revision-notes'
 import { createShareLink } from '../src/core/share-management'
 import { createUploads } from '../src/core/uploads'
 import { db, rank } from './actor-projection-helpers'
-import { attached, contextualActor, contextualDocument, type DocumentSeed } from './contextual-documents'
+import {
+  attached,
+  contextualActor,
+  contextualDocument,
+  type DocumentSeed,
+  deletion,
+} from './contextual-documents'
 import { type Facts, instance } from './contextual-operation-harness'
 import { runtime, setupDelegatedOperations } from './delegated-operation-harness'
 import { setupStorage } from './http'
@@ -46,6 +52,8 @@ const code = (attempt: Promise<unknown>) =>
     () => 'allowed',
     (error: { code?: string }) => error.code ?? String(error),
   )
+const restoreShown = async (by: ContextualProjection, slug: string, id: string) =>
+  restoreDeletedArtefact(runtime, by, slug, id, null, (await deletion(id)) ?? 0)
 // Every table a refused operation could have changed.
 const tables = ['artefacts', 'revisions', 'files', 'artefact_grants', 'share_links', 'comments', 'members']
 const state = async () =>
@@ -427,7 +435,7 @@ describe('guarded writes', () => {
     )
     // A restore would resume the internal audience.
     await deleteArtefact(runtime, by, 'owned', id)
-    expect(await code(restoreDeletedArtefact(runtime, by, 'owned', id))).toBe('forbidden')
+    expect(await code(restoreShown(by, 'owned', id))).toBe('forbidden')
     const kept = await contextualDocument({
       slug: 'closed',
       context: a,
@@ -438,12 +446,12 @@ describe('guarded writes', () => {
       'allowed',
     )
     await deleteArtefact(runtime, by, 'closed', kept)
-    expect(await code(restoreDeletedArtefact(runtime, by, 'closed', kept))).toBe('allowed')
+    expect(await code(restoreShown(by, 'closed', kept))).toBe('allowed')
     // The grant of an internal group needs no power: its members already belong inside.
     const team = { reference: 'grp-team', affiliation: 'internal', access: 'reader' } as const
     const granted = await contextualDocument({ slug: 'team', context: a, owner: 'owner', grants: [team] })
     await deleteArtefact(runtime, by, 'team', granted)
-    expect(await code(restoreDeletedArtefact(runtime, by, 'team', granted))).toBe('allowed')
+    expect(await code(restoreShown(by, 'team', granted))).toBe('allowed')
   })
 
   it('show a Manager that groups hold access without naming them', async () => {

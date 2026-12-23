@@ -53,9 +53,10 @@ export type Opening = {
   // visibility, grants to external groups, active share links and the short links to them. A local
   // archived group opens nothing. An application group counts whatever its state, which Forge does not
   // know without asking: the restore also covers the groups the actor cannot see. Under contract version 2
-  // internal access is a route too, and the application was asked: `inactive` names the groups that do not count.
+  // internal access is a route too, and the application was asked: `inactive` names the groups that do not count,
+  // or says that none does, for a listing that describes no group.
   restore?: true
-  inactive?: string[]
+  inactive?: string[] | 'all'
 }
 
 function predicates(actor: Actor, opening: Opening, bind: (value: unknown) => string) {

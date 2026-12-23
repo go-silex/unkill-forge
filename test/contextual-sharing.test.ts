@@ -23,7 +23,13 @@ import { getShareLink } from '../src/core/share-management'
 import { createShortLink, updateShortLink } from '../src/core/short-links'
 import { grantField, grantValue } from '../src/manage/ui/delegated-access-form'
 import { db, grantReference } from './actor-projection-helpers'
-import { attached, contextualActor, contextualDocument, type DocumentSeed } from './contextual-documents'
+import {
+  attached,
+  contextualActor,
+  contextualDocument,
+  type DocumentSeed,
+  deletion,
+} from './contextual-documents'
 import {
   callerFor,
   contextual,
@@ -226,7 +232,9 @@ describe('the adopted examples of an opening, through the real writes', () => {
         case 'artefact.restore_revision':
           return restoreRevision(target, by, slug, 1, undefined, id)
         case 'artefact.restore_trash':
-          return restoreDeletedArtefact(target, by, slug, id, groups)
+          return deletion(id).then((shown) =>
+            restoreDeletedArtefact(target, by, slug, id, groups, shown ?? 0),
+          )
         default:
           return setDelegatedAudience(target, by, groups, slug, {
             groups: input.groups?.map(({ group, access }) => ({ reference: group, access })),
@@ -796,7 +804,7 @@ describe('Manage', () => {
       await deleteArtefact(runtime, admin, slug, id)
       return async (held: object) => {
         app.facts = { contexts: [attached(a, held), attached(b, powers)], administration }
-        const form = post({ action: 'restore', slug, artefactId: id })
+        const form = post({ action: 'restore', slug, artefactId: id, deletedAt: String(await deletion(id)) })
         const response = await visit(session, '/admin/deleted', form, target)
         expect(await response.text()).not.toMatch(/grp-/)
         return [response.status, (await head(slug))?.deleted_at === null]

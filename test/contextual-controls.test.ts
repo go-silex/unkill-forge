@@ -3,9 +3,9 @@ import type { Runtime } from '../src/config'
 import { deleteArtefact, restoreDeletedArtefact } from '../src/core/artefacts'
 import { grantField, grantValue } from '../src/manage/ui/delegated-access-form'
 import { db } from './actor-projection-helpers'
-import { attached, contextualActor, contextualDocument } from './contextual-documents'
+import { attached, contextualActor, contextualDocument, deletion } from './contextual-documents'
 import { contextual, type Facts, type Sent } from './contextual-operation-harness'
-import { owned, withdrawnAtEachRead } from './contextual-release-harness'
+import { observed, owned, withdrawnAtEachRead } from './contextual-release-harness'
 import {
   audits,
   mcp,
@@ -794,7 +794,7 @@ it('restores only the deletion that the page showed', async () => {
   await deleteArtefact(runtime, admin, 'gone', id)
   await db.prepare('UPDATE artefacts SET deleted_at = deleted_at - 1000').run()
   const shown = (await get('/admin/deleted')).html
-  await restoreDeletedArtefact(runtime, admin, 'gone', id)
+  await restoreDeletedArtefact(runtime, admin, 'gone', id, null, (await deletion(id)) ?? 0)
   await seedLink(id)
   await deleteArtefact(runtime, admin, 'gone', id)
   const before = await stored()
@@ -805,6 +805,115 @@ it('restores only the deletion that the page showed', async () => {
   expect(text(again)).toContain('Share links (1)')
   expect((await submit(again, 'restore')).status).toBe(303)
   expect(await db.prepare('SELECT deleted_at FROM artefacts').first('deleted_at')).toBeNull()
+})
+
+// The page of the trash, `change` running right before each of its reads in turn, on a new document each time.
+async function trashAtEachRead(
+  { app, get, submit, target }: Awaited<ReturnType<typeof browser>>,
+  seed: () => Promise<string>,
+  change: (id: string) => Promise<unknown>,
+  check: (html: string) => Promise<void>,
+) {
+  const administration = { global: true, scopes: [] }
+  app.facts = { administration, contexts: [attached(a, { ...powers, open_identified: false })] }
+  for (let at = 1; ; at++) {
+    await db.batch(
+      ['artefact_grants', 'share_links', 'artefacts'].map((table) =>
+        db.prepare('DELETE FROM '.concat(table)),
+      ),
+    )
+    const id = await seed()
+    const { step, target: watched } = observed(target, () => change(id))
+    step.at = at
+    const { html } = await get('/admin/deleted', watched)
+    if (step.seen < at) return at - 1
+    await check(html)
+    if (html.includes('value="restore"')) {
+      const before = await stored()
+      const shown = text(html).includes('Share links (1)')
+      await submit(html, 'restore')
+      if (!shown && (await db.prepare('SELECT count(*) AS links FROM share_links').first('links')))
+        expect(await stored(), `read ${at}`).toEqual(before)
+    }
+  }
+}
+const seedDeleted = async () => {
+  const id = await contextualDocument({ slug: 'gone', context: a, owner: 'user-9' })
+  await db
+    .prepare('UPDATE artefacts SET deleted_at = ? WHERE id = ?')
+    .bind(Date.now() - 1000, id)
+    .run()
+  return id
+}
+
+it('shows and restores one same deletion, whatever changes while the page is read', async () => {
+  const manage = await browser()
+  const again = async (id: string) => {
+    await seedLink(id)
+    await db.prepare('UPDATE artefacts SET deleted_at = deleted_at + 1').run()
+  }
+  expect(await trashAtEachRead(manage, seedDeleted, again, async () => {})).toBeGreaterThan(1)
+  const live = (id: string) =>
+    db.prepare('UPDATE artefacts SET deleted_at = NULL WHERE id = ?').bind(id).run()
+  const reads = trashAtEachRead(manage, seedDeleted, live, async (html) => {
+    if (html.includes('value="restore"')) expect(html).toContain('name="deletedAt"')
+  })
+  expect(await reads).toBeGreaterThan(1)
+})
+
+it('gives one same warning whatever hidden group appears while the page is read', async () => {
+  const manage = await browser()
+  const pages = { internal: [] as string[], external: [] as string[] }
+  for (const affiliation of ['internal', 'external'] as const) {
+    const seed = async () => {
+      await contextualDocument({
+        slug: 'other',
+        context: a,
+        owner: 'user-9',
+        grants: [{ ...hidden, affiliation }],
+      })
+      return seedDeleted()
+    }
+    const appear = (id: string) =>
+      db.batch([
+        db.prepare('UPDATE artefact_grants SET artefact_id = ?').bind(id),
+        db.prepare('UPDATE artefacts SET deleted_at = NULL WHERE id = ?').bind(id),
+      ])
+    await trashAtEachRead(manage, seed, appear, async (html) => {
+      const page = text(html)
+      pages[affiliation].push(page.slice(page.indexOf('Actions')))
+    })
+  }
+  expect(pages.internal.length).toBeGreaterThan(1)
+  expect(pages.external).toEqual(pages.internal)
+})
+
+it('predicts in the trash what the restore answers, and requires the deletion shown', async () => {
+  const { app, get, post, submit } = await browser()
+  const administration = { global: true, scopes: [] }
+  const power = 'You lack a power'
+  for (const [seed, held, warning] of [
+    [{ internalAccess: 'reader' }, { ...powers, target_internal: false }, power],
+    [{ visibility: 'public' }, { ...powers, open_anonymous: false }, power],
+    [{ context: null, internalAccess: 'reader' }, powers, 'has no context'],
+    [{ internalAccess: 'reader', visibility: 'public' }, powers, null],
+  ] as const) {
+    await db.prepare('DELETE FROM artefacts').run()
+    const id = await contextualDocument({ slug: 'gone', context: a, owner: 'user-9', ...seed })
+    await db.prepare('UPDATE artefacts SET deleted_at = ?').bind(Date.now()).run()
+    app.facts = { administration, contexts: [attached(a, held)] }
+    const { html } = await get('/admin/deleted')
+    for (const reason of [power, 'has no context'])
+      expect(text(html).includes(reason), reason).toBe(reason === warning)
+    const before = await stored()
+    await post('/admin/deleted', [
+      ['action', 'restore'],
+      ['slug', 'gone'],
+      ['artefactId', id],
+    ])
+    expect(await stored()).toEqual(before)
+    expect((await submit(html, 'restore')).status).toBe(warning ? 403 : 303)
+  }
 })
 
 it('never tells in the trash whether a group is external', async () => {

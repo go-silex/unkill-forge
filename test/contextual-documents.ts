@@ -105,3 +105,7 @@ export async function contextualDocument(seed: DocumentSeed) {
   )
   return id
 }
+
+// The date a trash page shows for this document, which its restore form sends back.
+export const deletion = (id: string) =>
+  db.prepare('SELECT deleted_at FROM artefacts WHERE id = ?').bind(id).first<number>('deleted_at')
