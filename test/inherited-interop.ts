@@ -376,6 +376,11 @@ export function inheritedConformance(
         expect(await forge.seen(D)).toBe('manager')
       })
       expect(await stored()).toEqual(alone)
+      await forge.commit({ [A]: person('Ada', [at(C, 'manager', { ...creating, open_anonymous: true })]) })
+      for (const visibility of ['public', 'private'])
+        expect((await forge.call(A, 'set_visibility', { slug, visibility })).isError).toBe(false)
+      expect(await forge.seen(B)).toBe('reader')
+      expect(await forge.seen(D)).toBe('manager')
     })
 
     it.each(['none', 'reader', 'editor', 'manager', 'inherit', '', null])(
@@ -399,11 +404,15 @@ export function inheritedConformance(
             expect(await forge.call(A, 'set_audience', { slug, internalAccess, ...change })).toMatchObject(
               fixed,
             )
+          for (const visibility of ['private', 'public'])
+            expect(await forge.call(A, 'set_visibility', { slug, internalAccess, visibility })).toMatchObject(
+              fixed,
+            )
         })
         expect(forge.calls.slice(from[0]).map(({ path }) => path)).toEqual(
-          Array(6).fill('/forge-authority/v3/actor'),
+          Array(8).fill('/forge-authority/v3/actor'),
         )
-        expect(await outcomes(from[1])).toEqual(Array(6).fill(['denied', '3']))
+        expect(await outcomes(from[1])).toEqual(Array(8).fill(['denied', '3']))
       },
     )
 
@@ -415,6 +424,8 @@ export function inheritedConformance(
         const revision = { slug, files: edited, mode: 'replace', audience }
         expect(await forge.call(B, 'publish', revision)).toMatchObject(rankInsufficient)
         expect(await forge.call(B, 'set_audience', { slug, ...audience })).toMatchObject(rankInsufficient)
+        const visibility = { slug, visibility: 'private', ...audience }
+        expect(await forge.call(B, 'set_visibility', visibility)).toMatchObject(rankInsufficient)
         const elsewhere = { slug: 'other', files, context: Z, audience }
         expect(await forge.call(A, 'publish', elsewhere)).toMatchObject(
           refused('forbidden', 'context_not_allowed'),
@@ -433,6 +444,11 @@ export function inheritedConformance(
       const tools = await forge.listed(D)
       expect(tools.map(({ name }) => name)).toEqual(expect.arrayContaining(['publish', 'set_audience']))
       expect(JSON.stringify(tools.map(({ inputSchema }) => inputSchema))).not.toContain('internalAccess')
+      // The page that explains the connection names only tools this server has.
+      const page = await (await (await forge.browser(D)).request('/connect')).text()
+      const named = page.match(/\b(?:whoami|(?:list|get|create|set|read|edit|delete)_[a-z_]+)\b/g) ?? []
+      expect(named).toContain('list_artefacts')
+      expect(tools.map(({ name }) => name)).toEqual(expect.arrayContaining(named))
       const { value } = await forge.call(D, 'get_artefact', { slug })
       expect(value).toMatchObject({ sharing: { inheritedRank: 'manager' } })
       expect(JSON.stringify(value)).not.toContain('internalAccess')
@@ -511,6 +527,8 @@ export function inheritedConformance(
           )
         })
         forge.wire.distort = undefined
+        // Both powers suffice, whatever the rank.
+        await forge.commit({ [A]: person('Ada', [at(C, 'none', creating)]) })
         expect(await publish()).toMatchObject({ isError: false, value: { context: C, revision: 1 } })
       })
     })

@@ -210,9 +210,9 @@ change.
   version 2 reads the document's internal access. It then takes the highest source, as always: `none`
   removes nothing that a grant, ownership, administration or public visibility gives. A changed rank applies
   from the next operation, and writes nothing to any document.
-- **No level.** `publish` and `set_audience` do not offer `internalAccess`, and no answer or page shows one.
-  A request that names it, even as `none`, is refused whole as `inherited_access_fixed`, once the caller's
-  rank is known. Private means not public: it does not take the inherited ranks away.
+- **No level.** `publish`, `set_audience` and `set_visibility` do not offer `internalAccess`, and no answer or
+  page shows one. A request that names it, even as `none`, is refused whole as `inherited_access_fixed`, once
+  the caller's rank is known. Private means not public: it does not take the inherited ranks away.
 - **Creation and restore from trash** always open the document to its context, so both need
   `target_internal` there, at preparation and again at publication. Without it they are refused as
   `power_missing`, even for someone who may create, and even for an administrator.

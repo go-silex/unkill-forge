@@ -165,7 +165,13 @@ export function ArtefactDetail({
   return (
     <div class="forge-detail">
       <div class="forge-detail__meta">
-        <AudienceBadges config={config} scope={artefact.scope} shared={artefact.activeShareLinks > 0} t={t} />
+        <AudienceBadges
+          config={config}
+          scope={artefact.scope}
+          shared={artefact.activeShareLinks > 0}
+          t={t}
+          groupsKnown={artefact.access === 'manager'}
+        />
         <span>
           {audience.owner}: {artefact.owner.name}{' '}
           {artefact.owner.active === false && <Badge variant="warn">{audience.inactive}</Badge>}

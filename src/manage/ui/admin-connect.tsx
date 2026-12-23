@@ -136,7 +136,7 @@ export function registerConnectPage(app: Hono<{ Bindings: Runtime }>) {
             )}
           </section>
           <Notice config={c.env.config} tone="info" title={t('verifyConnection')}>
-            <p>{t('verifyAgent')}</p>
+            <p>{inherited?.verifyAgent ?? t('verifyAgent')}</p>
             {isDelegated(actor) && pageLink('/connections', delegatedAccountLabels(c.env.config).connections)}
           </Notice>
           {(isDelegated(actor) ? actor.delegated : actor).affiliation === 'internal' && (

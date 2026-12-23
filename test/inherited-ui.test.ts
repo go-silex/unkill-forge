@@ -130,6 +130,30 @@ const mine = (grants: DocumentSeed['grants'] = []) =>
 const shared = () => mine([{ reference: 'grp-team', affiliation: 'internal', access: 'reader' }])
 const reading = inheriting(a, { inherited_rank: 'reader', create: true, ...powers })
 
+it.each([
+  ['en', 'Not public', 'no groups', 'one of the powers needed to create or restore one'],
+  ['fr', 'Non public', 'sans groupe', 'l’un des pouvoirs exigés pour en créer ou en restaurer un'],
+] as const)(
+  'claims only what it checked or what the person holds (%s)',
+  async (locale, label, none, power) => {
+    const team = [{ reference: 'grp-team', affiliation: 'internal', access: 'reader' }] as const
+    await contextualDocument({ slug: 'field-notes', context: a, owner: 'user-2', grants: [...team] })
+    const { app, get } = await browser(locale)
+    // A Reader through a group, who may open the context internally but may not create in it.
+    app.facts = {
+      groups: ['grp-team'],
+      contexts: [inheriting(a, { inherited_rank: 'none', create: false, ...powers })],
+    }
+    const detail = (await get('/artefacts/field-notes')).html
+    expect(detail).toContain(`>${label}</span>`)
+    expect(detail).not.toContain(none)
+    expect(detail).toContain(power)
+    const connect = (await get('/connect')).html
+    expect(connect).toContain('list_artefacts')
+    expect(connect).not.toContain('whoami')
+  },
+)
+
 it.each(['en', 'fr'] as const)('asks for and shows no collective level (%s)', async (locale) => {
   await shared()
   const { app, get, post, submit } = await browser(locale)
