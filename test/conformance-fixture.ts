@@ -3,7 +3,7 @@ import { expect, vi } from 'vitest'
 import type { Runtime } from '../src/config'
 import type { ArtefactAccess } from '../src/core/artefact-access'
 import { publish } from '../src/core/artefacts'
-import { lookupAuditAction } from '../src/core/operation'
+import { lookupAuditAction } from '../src/core/operation-audit'
 import { db, delegated, grantReference } from './actor-projection-helpers'
 import {
   type Answer,

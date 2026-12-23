@@ -101,13 +101,14 @@ describe('the adopted examples, played at the operation boundary', () => {
       return
     }
     const facts = response.body?.facts as Facts
-    expect(seen).toMatchObject({
+    expect(seen?.delegated).toMatchObject({
+      version: '2',
       instance,
       affiliation: facts.affiliation,
       admin: facts.administration.global,
     })
-    expect(seen?.groups).toEqual([...facts.groups].sort())
-    expect(new Set(seen?.contexts)).toEqual(new Set(facts.contexts))
+    expect(seen?.delegated.groups).toEqual([...facts.groups].sort())
+    expect(new Set(seen?.delegated.contexts)).toEqual(new Set(facts.contexts))
   }
 
   it.each(Object.entries(files))('%s', async (_, entries) => {
@@ -154,7 +155,9 @@ describe('the facts of one selected context', () => {
     const facts = { ...wireFacts('CTX-A01'), groups: ['grp-b', 'grp-a', 'grp-b'] }
     const reversed = { ...facts, groups: ['grp-a', 'grp-b'], contexts: facts.contexts.toReversed() }
     const [one, two] = [await project(facts), await project(reversed)]
-    expect({ ...one, ensure: null }).toEqual({ ...two, ensure: null })
+    const { ensure: _one, ...first } = one.delegated
+    const { ensure: _two, ...second } = two.delegated
+    expect({ ...one, delegated: first }).toEqual({ ...two, delegated: second })
   })
 })
 

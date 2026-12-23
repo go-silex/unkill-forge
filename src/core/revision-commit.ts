@@ -15,7 +15,7 @@ import { type ContextualCreator, insertArtefact, isCreator } from './artefact-in
 import { replaceArtefactTags } from './artefact-tags'
 import { ExternalSharingError, externalOpeningGuard, refusedOpening } from './external-sharing'
 import { auditChange } from './index'
-import { type Receipt, receiptChunks, usableUploadSql } from './publication-files'
+import { type Receipt, receiptChunks, uploadScope, uploadTarget, usableUploadSql } from './publication-files'
 import { cacheRevisionEntries, computeRevisionEntry, entryUrl, type RevisionEntry } from './revision-entry'
 import { expiredRevisionSql, supersededBefore } from './revision-expiry'
 import type { StoredNotes } from './revision-notes'
@@ -79,15 +79,15 @@ function appendPublicationFiles(
         .bind(id, revision, JSON.stringify(newFiles.slice(start, start + 256))),
     )
   }
-  const context = isCreator(member) ? member.context : null
+  const target = isCreator(member) ? { context: member.context } : uploadTarget(member, id)
   for (const chunk of receiptChunks(uploaded)) {
     // Invalid receipts abort the entire revision, including earlier chunks.
     statements.push(
       db
         .prepare(`INSERT INTO files (artefact_id, revision, path, sha256, size, content_type)
           SELECT ?6, ?7, json_extract(entry.value, '$.path'), u.sha256, u.size, u.content_type
-          FROM json_each(?1) AS entry LEFT JOIN uploads AS u ON ${usableUploadSql}`)
-        .bind(chunk, slug, member.id, context, admittedAt ?? null, id, revision),
+          FROM json_each(?1) AS entry LEFT JOIN uploads AS u ON ${usableUploadSql(target)}`)
+        .bind(chunk, slug, member.id, uploadScope(target), admittedAt ?? null, id, revision),
       db
         .prepare(`UPDATE uploads SET state = 'consumed'
           WHERE upload_id IN (SELECT json_extract(value, '$.uploadId') FROM json_each(?))`)
@@ -162,7 +162,9 @@ function revisionBatch(
       ),
   )
   // After the revision's own guard, so a conflict or missing rank is reported as such.
-  const opening = creator ? null : externalOpeningGuard(db, config, member, id, { localGroups: groupsJson })
+  const opening = creator
+    ? null
+    : externalOpeningGuard(db, config, member, id, { localGroups: groupsJson, internalAccess })
   if (opening) statements.push(opening)
   if (action === 'artefact.publish') {
     appendPublicationFiles(db, statements, member, revision, commit)

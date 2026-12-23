@@ -2,7 +2,7 @@ import type { Hono } from 'hono'
 import { z } from 'zod'
 import type { Config, Runtime } from '../../config'
 import type { GroupDescriptor } from '../../core/actor-confirmation'
-import { isDelegated } from '../../core/actor-projection'
+import { isContextual, isDelegated, opensExternally } from '../../core/actor-projection'
 import { describeGroups } from '../../core/group-query'
 import { sessionRuntime } from '../../core/mcp-authority'
 import { maxDescribedGroups } from '../../core/provider-client'
@@ -62,9 +62,13 @@ const accessPage = operationBrowser('manage.account', 'member', async (c, sessio
   const { actor, groups: query } = context
   if (config.authority.mode !== 'delegated' || !isDelegated(actor))
     throw new Error('This page shows delegated facts')
-  const { affiliation, admin, scopes, groups, externalSharing } = actor.delegated
+  const { affiliation, admin, scopes, groups } = actor.delegated
+  const externalSharing = opensExternally(actor)
+  // Under contract version 2 this page has no context to describe groups in, and each context has its own
+  // powers to open access: it counts the groups and says nothing about sharing.
+  const contextual = isContextual(actor)
   const references = [...new Set([...groups, ...scopes])].slice(0, maxDescribedGroups)
-  const descriptors = references.length ? await describeGroups(query, references) : []
+  const descriptors = references.length && !contextual ? await describeGroups(query, references) : []
   const described = new Map(descriptors.map((group) => [group.ref, group]))
   const t = messages(config)
   const labels = delegatedAccountLabels(config)
@@ -109,19 +113,21 @@ const accessPage = operationBrowser('manage.account', 'member', async (c, sessio
             )}
           </dd>
         </div>
-        <div>
-          <dt>{t.sharing.title}</dt>
-          <dd>
-            {config.externalSharing.restricted ? (
-              <>
-                {externalSharing ? labels.sharingHeld : labels.sharingMissing}
-                <p class="forge-admin-meta">{labels.sharingNote}</p>
-              </>
-            ) : (
-              labels.sharingFree
-            )}
-          </dd>
-        </div>
+        {!contextual && (
+          <div>
+            <dt>{t.sharing.title}</dt>
+            <dd>
+              {config.externalSharing.restricted ? (
+                <>
+                  {externalSharing ? labels.sharingHeld : labels.sharingMissing}
+                  <p class="forge-admin-meta">{labels.sharingNote}</p>
+                </>
+              ) : (
+                labels.sharingFree
+              )}
+            </dd>
+          </div>
+        )}
       </dl>
       <section class="forge-panel-card" aria-labelledby="access-change">
         <h2 id="access-change">{labels.changeTitle}</h2>

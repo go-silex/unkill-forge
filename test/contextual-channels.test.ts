@@ -250,12 +250,12 @@ describe.each(Object.entries(bearers))('MCP creation with %s', (_, connect) => {
     const before = await written()
     const publish = async (more: object) =>
       (await call(bearer, target, 'publish', { slug: 'kept', files, ...more })).value
-    expect(await publish({})).toEqual({ error: 'conflict', message: 'The slug is unavailable' })
+    // Without a mode the caller means a new artefact.
+    expect(await publish({})).toMatchObject({ error: 'conflict' })
     expect(await publish({ context: 'ctx-unit-b' })).toMatchObject({ reason: 'context_change_refused' })
-    const calls = sent.length
-    expect(await publish({ expectedRevision: 1 })).toMatchObject({ error: 'invalid_input' })
-    expect(sent).toHaveLength(calls)
+    expect(await publish({ expectedRevision: 0, mode: 'merge' })).toMatchObject({ error: 'conflict' })
     expect(await written()).toEqual(before)
+    expect(sent).toHaveLength(4)
   })
 })
 
@@ -396,10 +396,10 @@ describe('installations of version 1 and standalone', () => {
     expect(publish?.inputSchema).not.toHaveProperty('properties.context')
   })
 
-  it('never send a version 1 query under version 2', async () => {
-    const { target, sent } = installed(holding(A))
+  it('never fall back to a version 1 query under version 2', async () => {
+    const { target, sent } = installed(() => ({ status: 409, body: { contract_version: '1' } }))
     const session = await signedIn('reader-one', 'user-1001')
     expect((await visit(session, '/artefacts', {}, target)).status).toBe(503)
-    expect(sent).toEqual([])
+    expect(sent.map(({ body }) => body.contract_version)).toEqual(['2'])
   })
 })

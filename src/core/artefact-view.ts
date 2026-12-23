@@ -1,5 +1,6 @@
 import type { Runtime } from '../config'
-import { isDelegated } from './actor-projection'
+import { isContextual, isDelegated } from './actor-projection'
+import { audiencePreset } from './artefact-grants'
 import { type ArtefactDetails, getArtefactDetails } from './artefact-queries'
 import { delegatedAudience, type OfferedAudience } from './delegated-audience'
 import type { OperationContext } from './operation'
@@ -8,7 +9,8 @@ type ViewOptions = { cursor?: string; ctx?: ExecutionContext; ui?: boolean; choi
 
 // The document detail of one operation. A delegated Manager also gets the audience they may edit, with
 // the operation's one group description; its visibility and internal access replace the detail's, so
-// everything shown about the audience was read together with its presentation.
+// everything shown about the audience was read together with its presentation. Under contract version 2 a
+// read asks the directory nothing (contextual-authority-v2 §9): no grant is named, only counted in the scope.
 export async function artefactView(
   runtime: Runtime,
   { actor, groups }: OperationContext,
@@ -17,6 +19,18 @@ export async function artefactView(
 ): Promise<{ artefact: ArtefactDetails; audience?: OfferedAudience }> {
   const artefact = await getArtefactDetails(runtime, actor, slug, cursor, ctx, ui)
   if (!isDelegated(actor) || artefact.access !== 'manager') return { artefact }
+  if (isContextual(actor)) {
+    const { visibility, internalAccess, id } = artefact
+    const granted = await runtime.env.DB.prepare(
+      'SELECT 1 FROM artefact_grants WHERE artefact_id = ? AND delegated_instance = ? LIMIT 1',
+    )
+      .bind(id, actor.delegated.instance)
+      .first()
+    const scope = audiencePreset({ visibility, internalAccess, hasGroups: granted !== null })
+    // Transfer (#347) is not offered either.
+    const shown = { internalAccess, hasGroups: granted !== null }
+    return { artefact: { ...artefact, scope, audience: shown, canTransfer: false } }
+  }
   const audience = await delegatedAudience(runtime, actor, groups, slug, artefact.id, choice)
   const { visibility, internalAccess, preset: scope } = audience
   return { artefact: { ...artefact, visibility, internalAccess, scope }, audience }

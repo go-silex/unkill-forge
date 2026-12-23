@@ -1,5 +1,5 @@
 import type { Runtime } from '../config'
-import { actorFacts, type DelegatedProjection, isDelegated } from './actor-projection'
+import { actorFacts, type DelegatedProjection, isContextual, isDelegated } from './actor-projection'
 import { transferTarget } from './artefact-audience'
 import { ArtefactError } from './artefact-error'
 import { canTransferSql } from './artefact-head'
@@ -15,6 +15,8 @@ import type { RecipientQuery } from './provider-client'
 // keeps no directory and reads no local member, so it never says whether the current owner is active.
 
 function transferring({ actor, recipients }: OperationContext) {
+  // Contract version 2 confirms a recipient in the document's context (go-silex/unkill-forge#347).
+  if (isContextual(actor)) throw new ArtefactError('forbidden', 'Ownership transfer is not available')
   if (!isDelegated(actor) || !recipients) throw new Error('An application recipient requires delegated mode')
   return { actor, recipients }
 }

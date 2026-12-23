@@ -27,6 +27,8 @@ type Forge = {
       | 'contextual-withdrawn'
       | 'contextual-none'
       | 'contextual-outage'
+      | 'contextual-owner'
+      | 'contextual-detached'
       | 'sharing',
   ): Promise<void>
   firstUse(identity: 'publisher' | 'reader'): Promise<void>

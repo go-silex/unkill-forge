@@ -1,5 +1,4 @@
 import type { Config } from '../../config'
-import { internalAccessValues } from '../../core/artefact-access'
 import { maxGroupGrants } from '../../core/artefact-grants'
 import type { ArtefactGroupOption } from '../../core/artefact-group-options'
 import { type ArtefactDetails, deletedRetentionMs } from '../../core/artefacts'
@@ -8,6 +7,7 @@ import { time } from '../../dates'
 import { type AdminTranslate, messages } from '../../i18n'
 import { ArtefactGroupPicker } from './artefact-group-picker'
 import { artefactLabels } from './artefact-labels'
+import { AudienceFields } from './audience-fields'
 import { ShareLinkCopy } from './copy'
 import { delegatedAccountLabels } from './delegated-account-labels'
 import { Action } from './page'
@@ -106,8 +106,10 @@ function ShareLinkList({
   )
 }
 
-export function ShareLinks(props: SettingsProps & { customKeys: boolean; capable: boolean | null }) {
-  const { config, artefact, path, t, customKeys, capable } = props
+export function ShareLinks(
+  props: SettingsProps & { customKeys: boolean; capable: boolean | null; closed: boolean },
+) {
+  const { config, artefact, path, t, customKeys, capable, closed } = props
   const { detail: labels } = messages(config)
   const { shareLinks } = artefact
   return (
@@ -115,7 +117,7 @@ export function ShareLinks(props: SettingsProps & { customKeys: boolean; capable
       <h2>{t('shareLinks')}</h2>
       <strong>{labels.activeLinks(artefact.activeShareLinks)}</strong>
       <p>{t('shareWarning')}</p>
-      {shareLinks && (
+      {shareLinks && !closed && (
         <details class="forge-detail__disclosure">
           <summary>{labels.addLink}</summary>
           <LinkSharingNote config={config} capable={capable} reason="missingLink" />
@@ -145,53 +147,6 @@ export function ShareLinks(props: SettingsProps & { customKeys: boolean; capable
       )}
       {shareLinks && shareLinks.length > 0 && <ShareLinkList {...props} shareLinks={shareLinks} />}
     </section>
-  )
-}
-
-// Visibility and internal access, shared by the local and the delegated access forms. With
-// `changesOnly`, the current value submits as empty: nothing to change.
-export function AudienceFields({
-  config,
-  artefact,
-  t,
-  changesOnly,
-}: Omit<SettingsProps, 'path'> & { changesOnly?: true }) {
-  const copy = artefactLabels(config)
-  const submitted = (value: string, current: string) => (changesOnly && value === current ? '' : value)
-  return (
-    <>
-      <label>
-        {t('visibility')}{' '}
-        <select name="visibility" aria-describedby="forge-visibility-help">
-          <option
-            value={submitted('private', artefact.visibility)}
-            selected={artefact.visibility === 'private'}
-          >
-            {t('private')}
-          </option>
-          <option
-            value={submitted('public', artefact.visibility)}
-            selected={artefact.visibility === 'public'}
-          >
-            {t('public')}
-          </option>
-        </select>
-      </label>
-      <label>
-        {copy.internalAccess}{' '}
-        <select name="internalAccess">
-          {internalAccessValues.map((level) => (
-            <option
-              value={submitted(level, artefact.internalAccess)}
-              selected={artefact.internalAccess === level}
-            >
-              {copy.levels[level]}
-            </option>
-          ))}
-        </select>
-      </label>
-      <p id="forge-visibility-help">{copy.visibilityHelp}</p>
-    </>
   )
 }
 

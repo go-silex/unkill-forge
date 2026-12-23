@@ -5,6 +5,7 @@ import { type MemberRequirement, requireMember } from '../../core/artefact-acces
 import { ArtefactError } from '../../core/artefact-error'
 import { GroupGrantWriteError } from '../../core/artefact-grants'
 import { AccessConfirmationError } from '../../core/artefacts'
+import type { DocumentName } from '../../core/creation-context'
 import { ExternalSharingError } from '../../core/external-sharing'
 import type { BrowserSession, Member } from '../../core/index'
 import { sessionRuntime } from '../../core/mcp-authority'
@@ -45,6 +46,7 @@ export type OperationRunner = <T>(
   operation: string,
   decide: (context: OperationContext, runtime: Runtime) => Promise<T>,
   minimum?: MemberRequirement,
+  about?: DocumentName,
 ) => Promise<T>
 // `recorded`: the action committed. Returned results default to true; refusals and repeatable steps pass false.
 // `actor`: the operation's actor, so a page rendered for the result shows its facts.
@@ -152,11 +154,19 @@ export function sessionOperation(
   hideForbidden = false,
 ) {
   return sessionRoute((c, session, t, runtime, caller) => {
-    const run: OperationRunner = (operation, decide, minimum = 'member') =>
-      runOperation(runtime, operation, caller, (context) => {
-        requireMember(context.actor, minimum)
-        return decide(context, runtime)
-      })
+    // Every such route names the slug of an artefact.
+    const slug = c.req.param('slug')
+    const run: OperationRunner = (operation, decide, minimum = 'member', about) =>
+      runOperation(
+        runtime,
+        operation,
+        caller,
+        (context) => {
+          requireMember(context.actor, minimum)
+          return decide(context, runtime)
+        },
+        about ?? (slug === undefined ? undefined : { slug }),
+      )
     return handler(c, session, t, run)
   }, hideForbidden)
 }

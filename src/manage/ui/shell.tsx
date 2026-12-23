@@ -72,7 +72,9 @@ export function ManageShell({
                 (minimum === 'group-access' && (member.affiliation === 'internal' || hasManagedGroups)) ||
                 (minimum === 'admin' && member.role === 'admin')) &&
               (label !== 'short' || config.shortOrigin) &&
-              (config.authority.mode !== 'delegated' || !localOnly.has(label)),
+              (config.authority.mode !== 'delegated' || !localOnly.has(label)) &&
+              // A version 2 group search needs the context of a document or a creation.
+              (config.contractVersion !== '2' || label !== 'groups'),
           )
           return (
             visible.length > 0 && (

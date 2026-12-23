@@ -102,7 +102,9 @@ export async function scenario() {
       sample === 'contextual' ||
       sample === 'contextual-withdrawn' ||
       sample === 'contextual-none' ||
-      sample === 'contextual-outage'
+      sample === 'contextual-outage' ||
+      sample === 'contextual-owner' ||
+      sample === 'contextual-detached'
     )
       return contextual.seed(sample)
     if (sample === 'bindings') {

@@ -141,10 +141,10 @@ the reference that `list_artefacts` takes.
 
 ## Contract version 2
 
-Only the creation of documents uses the [contextual contract](proposals/contextual-authority-v2/README.md),
-and no deployment can start it: no setting selects it, and every operation above is refused under it.
-`runContextualOperation` in [`operation.ts`](../src/core/operation.ts) runs an operation under it with
-the lifecycle of `runOperation`: the same credential checks, one lookup and one audit entry. It sends
+Every operation of this document also has a decision under the
+[contextual contract](proposals/contextual-authority-v2/README.md), but no deployment can start it: no
+setting selects it. `runOperation` in [`operation.ts`](../src/core/operation.ts) sends each one to
+`runContextualOperation`, which keeps its lifecycle: the same credential checks, one lookup and one audit entry. It sends
 version 2 only and treats an answer in version 1 as unavailable.
 
 - An operation concerns one context at most: the one it was opened with, or the one it resolves from the
@@ -162,8 +162,9 @@ version 2 only and treats an answer in version 1 as unavailable.
 
 - The callback receives every context the actor is attached to. `contextFacts` returns the facts of one
   context, or nothing when the actor is not attached to it.
-- These facts are not an `Actor`, so the version 1 document rules cannot read them. Rules by context for
-  existing documents, the ownership directory and startup settings are still to come.
+- The contextual actor is a separate variant of `Actor`: version 1 facts never stand for it. The document
+  rules are described [below](#existing-documents). The ownership directory, the powers to open access to
+  an existing document and startup settings are still to come.
 - [`creation-context.ts`](../src/core/creation-context.ts) alone chooses the context of a new document:
   the explicit choice if it may be used, otherwise the sole unit where the person may create. Several
   units, or an aggregate, need an explicit choice.
@@ -188,8 +189,8 @@ version 2 only and treats an answer in version 1 as unavailable.
 An agent can create a document from the conversation alone. All channels get the same decision from
 `creation-context.ts` and add none of their own.
 
-- **MCP**, with an OAuth connection or a personal API token, offers two tools under this version, `publish`
-  and `create_uploads`. Both only create. `context` is optional and takes one reference. Both return the
+- **MCP**, with an OAuth connection or a personal API token, has two tools, `publish`
+  and `create_uploads`, that can create. `context` is optional and takes one reference. Both return the
   context used; `publish` also returns the initial audience.
 - A refusal about the context names its `reason`. `context_required` and `context_not_allowed` also list
   `contexts`: the reference and kind (`unit` or `aggregate`) of each context the person may create in,
@@ -200,9 +201,43 @@ An agent can create a document from the conversation alone. All channels get the
 - **Manage** has an optional form at `/create`, in English and French. It shows the same choices, selects
   only a sole unit, then shows the context and the default audience separately, with a message to copy to
   the assistant. It stores, grants and publishes nothing. After a refusal it selects nothing.
-- The owner of a document that exists is never asked for a context: `publish` answers that the slug is
-  taken. For anyone else the slug counts as new until their own choice is settled, so the answer does not
-  reveal the document.
+- `publish` revises a document only when the caller may edit it and passes `mode`; without `mode`, they
+  meant a new document and get a conflict. A revision asks for no context, and naming another one is
+  refused as `context_change_refused`. For anyone who cannot read the document, the slug counts as new
+  until their own choice is settled, so the answer does not reveal it
+  ([`contextual-publication.ts`](../src/core/contextual-publication.ts)).
+
+### Existing documents
+
+The rank keeps one definition, `accessRankSql` in [`artefact-access.ts`](../src/core/artefact-access.ts):
+the head, details, lists, counts, facets, previews, openings, comments and every guarded write bind the
+facts of their one lookup to it. Under version 2 those facts also list the contexts the actor is attached
+to and those whose internal audience they receive.
+
+- **Owner.** The recorded owner is effective only while an active internal person attached to the context
+  stored with the document; an agent follows its person. The power to create, a scope or a role elsewhere
+  never stands for that attachment. A detached owner keeps every other source of access, and gets the
+  owner's back when attached again, unless ownership was transferred since.
+- **Internal access** goes only to internal people who receive the internal audience of that same context.
+- **Group grants, public visibility and global administration** depend on no context. A group reference
+  never matches a context of the same name. An external person is at most a Reader: shared threads only,
+  no notes, no edits.
+- A document **without a stored context** has no effective owner and no internal audience.
+- **Audit.** The entry names the stored context of the document, also when the actor may not know the
+  document exists, and `null` for a catalogue page. `publish` and `create_uploads` on a slug whose document
+  the actor cannot read are judged as creations: their entry names the context a creation settled, or `null`.
+- **Uploads** prepared for a revision keep the context of their document. The issue, the
+  publication before it stores an inline file, and its batch each require the chosen document itself, still
+  at its slug and in that context. A document of another instance takes inline files only. Storage and D1
+  share no transaction: a document lost while files are stored publishes nothing but may leave a blob.
+  As for a creation, the limit on inline files counts every distinct file.
+- **No directory exchange.** Reads, openings and catalogue pages make one lookup only. A Manager sees that
+  groups have access (`audience.hasGroups`), not which; no catalogue filter by group selects anything, and
+  the account page only counts the groups.
+- **Still closed.** No change makes an existing document reachable by anyone new: public visibility,
+  higher internal access, group grants, share links, and a restore from trash that would bring back any
+  access other than the owner's are refused, whatever the powers held. Lowering, revoking and editing work. Ownership transfer is
+  refused. Manage hides these controls and MCP has neither `list_groups` nor `create_share_link`.
 
 ## Document settings and favourites
 

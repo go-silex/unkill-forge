@@ -2,7 +2,7 @@ import type { Config, Runtime } from '../config'
 import { type ArtefactHead, liveHead } from './artefact-head'
 import type { BrowserSession } from './index'
 import { sessionRuntime } from './mcp-authority'
-import { runOperation } from './operation'
+import { type OperationContext, runOperation } from './operation'
 import { signRead, verifyRead } from './read-signature'
 import { expiredRevisionSql, openingMs, supersededBefore } from './revision-expiry'
 
@@ -30,11 +30,12 @@ export async function decideRead<T>(
 ): Promise<T> {
   const guarded = sessionRuntime(runtime, session)
   const caller = { credential: { type: 'session' as const, session }, member: session.member }
-  return runOperation(guarded, operation, caller, async ({ actor, operationId }) => {
+  const decide = async ({ actor, operationId }: OperationContext) => {
     if (!operationId) throw new Error('A protected read is bound to its operation')
     const { DB: db } = guarded.env
     return resolve(db, await liveHead(db, actor, slug, 'reader', id), operationId)
-  })
+  }
+  return runOperation(guarded, operation, caller, decide, { id })
 }
 
 // Every opening of one address ends with the address, `openingMs` after it was issued: none can

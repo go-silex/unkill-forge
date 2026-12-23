@@ -8,6 +8,7 @@ import {
 } from './actor-projection'
 import { ArtefactError, HiddenArtefactError } from './artefact-error'
 import { arrivalId } from './artefact-head'
+import { type DocumentName, documentContext } from './creation-context'
 import {
   type AuthenticatedCredential,
   auditAttribution,
@@ -15,7 +16,8 @@ import {
   bindIdentity,
 } from './delegated-identity'
 import { type Member, randomSecret } from './index'
-import { McpCredentialRevoked, unguarded } from './mcp-authority'
+import { McpCredentialRevoked } from './mcp-authority'
+import { type Outcome, record } from './operation-audit'
 import {
   type ActorLookup,
   type ContextualLookup,
@@ -55,19 +57,12 @@ export type ContextualOperation = {
   bindContext: (ref: string) => void
   groups: GroupQuery
 }
-// `failed`: the operation ended after its decision for another reason, such as invalid input.
-type Outcome = 'allowed' | 'denied' | 'unavailable' | 'failed'
-// What the application said about the identity, whatever the facts then decide.
-type Confirmation = 'unbound' | 'confirmed' | 'refused' | 'unavailable'
-
 // A temporary refusal: HTTP answers 503 with Retry-After, MCP a retryable error. Nothing was written.
 export class AuthorityUnavailable extends Error {
   constructor() {
     super('Authority is temporarily unavailable')
   }
 }
-
-export const lookupAuditAction = 'authority.lookup'
 
 const noAccess = 'This identity has no access'
 
@@ -85,26 +80,6 @@ function outcomeOf(error: unknown, version: ContractVersion): Outcome {
   return 'failed'
 }
 
-// One entry per lookup (ADR-0002 §7): identities, the operation and its outcome only. Never a
-// credential, grant or token ID, group, scope, label or other fact. It records what happened, so a
-// credential revoked after the operation's writes neither loses the entry nor turns a committed
-// write into a refusal.
-function record(
-  db: D1Database,
-  at: number,
-  entry: { operation_id: string; subject: object; kind?: string; contract_version: ContractVersion },
-  operation: string,
-  confirmation: Confirmation,
-  outcome: Outcome,
-) {
-  const detail = { ...entry, operation, confirmation, outcome }
-  return unguarded(db)
-    .prepare(`INSERT INTO audit_log (id, at, member_id, action, artefact_id, detail_json)
-      VALUES (?1, ?2, NULL, ?3, NULL, ?4)`)
-    .bind(crypto.randomUUID(), at, lookupAuditAction, JSON.stringify(detail))
-    .run()
-}
-
 type DocumentRun<T> = (context: OperationContext, expectedId: string) => Promise<T>
 
 // Opens an operation that names its document by slug alone: reads the ID the slug names now and returns
@@ -119,10 +94,10 @@ export async function openDocumentOperation(
 ) {
   const expectedId = await arrivalId(runtime.env.DB, slug)
   return <T>(run: DocumentRun<T>): Promise<T> =>
-    runOperation(runtime, operation, caller, (context) => run(context, expectedId))
+    runOperation(runtime, operation, caller, (context) => run(context, expectedId), { id: expectedId })
 }
 
-// Opens and runs at once, for a request with nothing left to wait for.
+// Opens and runs at once.
 export async function runDocumentOperation<T>(
   runtime: Runtime,
   operation: string,
@@ -137,19 +112,26 @@ export async function runDocumentOperation<T>(
 // The lifetime of one protected operation: a Manage request or catalogue page, or one MCP tool call.
 // Delegated, it binds the credential, makes one fresh lookup through the configured channel,
 // projects the confirmed facts and records the outcome; no answer is cached, replayed or replaced
-// by local rights. Standalone keeps the local member and records nothing.
+// by local rights. Standalone keeps the local member and records nothing. Version 2 records the stored
+// context of the document it is `about`, if any.
 export async function runOperation<T>(
   runtime: Runtime,
   operation: string,
   caller: OperationCaller,
   run: (context: OperationContext) => Promise<T>,
+  about?: DocumentName,
 ): Promise<T> {
   if (runtime.config.authority.mode !== 'delegated') {
     if (!caller.member) throw new Error('A standalone operation runs as its local member')
     return run({ actor: caller.member, groups: null })
   }
-  // An installation never mixes versions: what has not moved to version 2 does not run under it.
-  if (runtime.config.contractVersion === '2') throw new Error('This operation has no version 2 rules yet')
+  if (runtime.config.contractVersion === '2') {
+    // None of these operations may ask the directory anything (contextual-authority-v2 §9).
+    const context = about ? await documentContext(runtime, about) : null
+    return runContextualOperation(runtime, operation, context, caller, ({ actor, operationId }) =>
+      run({ actor, groups: null, operationId }),
+    )
+  }
   const contract = { audit: { contract_version: '1' as const }, lookup: lookupOperation }
   return runDelegated<Settled<ActorLookup>, T>(runtime, operation, caller, contract, async (confirmed) => {
     const { bound, lookup, operationId, stillValid } = confirmed
@@ -168,9 +150,8 @@ export async function runOperation<T>(
   })
 }
 
-// One protected operation under contract version 2 (docs/proposals/contextual-authority-v2). Only the
-// creation of documents calls it: the other surfaces move to it together with the document rules by
-// context, and until then a deployment cannot start this version. `context` is the context of the
+// One protected operation under contract version 2 (docs/proposals/contextual-authority-v2). No
+// deployment can start this version yet. `context` is the context of the
 // document the operation names, or `null` when none applies or the operation has yet to resolve it; it
 // neither selects nor grants a power.
 export async function runContextualOperation<T>(

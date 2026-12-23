@@ -1,6 +1,6 @@
 import type { Runtime } from '../config'
 import { MAX_ARTEFACT_FILES } from '../settings'
-import { type Actor, actorFacts, isDelegated } from './actor-projection'
+import { type Actor, actorFacts, isContextual, isDelegated } from './actor-projection'
 import { activeInternalSql, requireArtefactAccess, requireMember } from './artefact-access'
 import { ArtefactError, HiddenArtefactError } from './artefact-error'
 import { type Audience, checkGrantWrite, prepareAudience } from './artefact-grants'
@@ -30,7 +30,7 @@ import {
   requireExternalOpening,
 } from './external-sharing'
 import { trimLookahead } from './pagination'
-import { type PublicationFile, readFiles, stageFiles } from './publication-files'
+import { type PublicationFile, readFiles, stageFiles, uploadTarget } from './publication-files'
 import { redirectPrefix } from './read-path'
 import { commitRevision, revisionCommitConflict } from './revision-commit'
 import { normaliseNotes, type RevisionNotesInput } from './revision-notes'
@@ -190,8 +190,20 @@ export async function publish(
 
     if (pending.length > 0) {
       // A refused batch cannot remove staged blobs, so a refused opening stops before them.
-      await requireExternalOpening(db, config, actor, id, { localGroups: audience?.groupsJson })
-      const staged = await stageFiles(db, blobs, pending, config.maxBlobWritesPerCall)
+      await requireExternalOpening(db, config, actor, id, {
+        localGroups: audience?.groupsJson,
+        internalAccess: audience?.internalAccess,
+      })
+      const staged = await stageFiles(
+        db,
+        blobs,
+        pending,
+        config.maxBlobWritesPerCall,
+        isContextual(actor) ? 'every' : 'new',
+        isContextual(actor)
+          ? { memberId: actor.id, slug: input.slug, target: uploadTarget(actor, id), uploaded }
+          : undefined,
+      )
       epoch = staged.epoch
       newFiles.push(...staged.newFiles)
       pending.length = 0
@@ -262,7 +274,9 @@ function checkPublishAccess(
 ) {
   if (!artefact) {
     // A slug freed since the request arrived answers like one a hidden document holds.
-    if (expectedId !== undefined && expectedId !== noDocument) throw new HiddenArtefactError()
+    // Under contract version 2 only `contextual-creation.ts` creates a document, with its context.
+    if ((expectedId !== undefined && expectedId !== noDocument) || isContextual(actor))
+      throw new HiddenArtefactError()
     requireMember(actor, 'internal')
     return
   }

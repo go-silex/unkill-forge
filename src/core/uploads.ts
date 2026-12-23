@@ -5,6 +5,7 @@ import { ArtefactError } from './artefact-error'
 import { checkPath, checkSlug } from './artefacts'
 import { contentType } from './blobs'
 import { hashSecret, type Member, randomSecret } from './index'
+import { takesUploadsSql } from './publication-files'
 
 const putLifetime = 15 * 60_000
 export const publishLifetime = 60 * 60_000
@@ -53,20 +54,27 @@ const delegatedReadable = [
   retainedSource('?2', '?3', '?4'),
   'LIMIT 1) AS size FROM json_each(?1) j',
 ].join(' ')
+// The rank for a slug without a live document: an internal actor may create there, except under contract
+// version 2, whose creations prepare their uploads with a context (`contextual-creation.ts`).
+const absentRank = (facts: string) => `CASE WHEN json_type(${facts}, '$.owns') IS NULL THEN 2 ELSE 0 END`
 const issueDelegated = [
   'INSERT INTO uploads (token_hash, upload_id, member_id, slug, path, sha256, size,',
-  'content_type, state, expires_at, created_at, member_generation)',
+  'content_type, state, expires_at, created_at, member_generation, context_ref)',
   'SELECT j.value ->> 0, j.value ->> 1, m.id, ?1, j.value ->> 2, j.value ->> 3, j.value ->> 4,',
   "j.value ->> 5, CASE WHEN j.value ->> 6 = 'stored' AND NOT EXISTS (",
   'SELECT 1 FROM files f JOIN artefacts a ON a.id = f.artefact_id',
   'WHERE f.sha256 = (j.value ->> 3) AND f.size = (j.value ->> 4)',
   retainedSource('?4', '?6', '?5'),
-  ') THEN NULL ELSE j.value ->> 6 END, j.value ->> 7, ?2, m.generation',
+  ') THEN NULL ELSE j.value ->> 6 END, j.value ->> 7, ?2, m.generation, ?7',
   "FROM members m CROSS JOIN json_each(?3) j WHERE m.id = ?4 AND m.kind = 'delegated' AND",
   activeInternalSql('?4', '?5'),
   'AND COALESCE((SELECT',
   accessRankSql('a', '?4', '?5'),
-  'FROM artefacts a WHERE a.slug = ?1 AND a.deleted_at IS NULL), 2) >= 2',
+  'FROM artefacts a WHERE a.slug = ?1 AND a.deleted_at IS NULL),',
+  absentRank('?5'),
+  ') >= 2 AND (?8 IS NULL OR',
+  takesUploadsSql({ id: '?8', slug: '?1', instance: '?9', context: '?7' }),
+  ')',
 ].join(' ')
 
 type UploadIssuer = DelegatedProjection | (Member & { generation: number })
@@ -78,7 +86,9 @@ async function checkIssuer(db: D1Database, actor: UploadIssuer, slug: string) {
           [
             'SELECT COALESCE((SELECT',
             accessRankSql('a', '?2', '?3'),
-            'FROM artefacts a WHERE a.slug = ?1 AND a.deleted_at IS NULL), 2) AS rank WHERE',
+            'FROM artefacts a WHERE a.slug = ?1 AND a.deleted_at IS NULL),',
+            absentRank('?3'),
+            ') AS rank WHERE',
             activeInternalSql('?2', '?3'),
           ].join(' '),
         )
@@ -184,6 +194,8 @@ export async function createUploads(
   { env: { DB: db }, config }: Runtime,
   issuer: UploadIssuer,
   { slug, files }: { slug: string; files: UploadRequest[] },
+  // Under contract version 2, the document to revise and its stored context, chosen on arrival.
+  target?: { id: string; context: string | null },
 ) {
   requireMember(issuer, 'internal')
   checkSlug(slug)
@@ -220,7 +232,17 @@ export async function createUploads(
       isDelegated(issuer)
         ? db
             .prepare(issueDelegated)
-            .bind(slug, now, chunk, issuer.id, issuer.delegated.facts, config.revisionRetention)
+            .bind(
+              slug,
+              now,
+              chunk,
+              issuer.id,
+              issuer.delegated.facts,
+              config.revisionRetention,
+              target?.context ?? null,
+              target?.id ?? null,
+              issuer.delegated.instance,
+            )
         : db
             .prepare(issueUploads)
             .bind(slug, now, chunk, issuer.id, issuer.generation, config.revisionRetention),
@@ -244,6 +266,11 @@ export async function createUploads(
       throw new ArtefactError('conflict', 'Blob references changed; request new uploads')
     if (!message.includes(refusedIssue)) throw error
     await checkIssuer(db, issuer, slug)
-    throw new ArtefactError('conflict', 'The slug is unavailable')
+    throw new ArtefactError(
+      'conflict',
+      target
+        ? 'This artefact changed or belongs to another installation. Read it again or publish its files inline.'
+        : 'The slug is unavailable',
+    )
   }
 }

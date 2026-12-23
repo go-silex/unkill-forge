@@ -1,5 +1,7 @@
+import type { Runtime } from '../config'
 import type { ContextFacts } from './actor-confirmation'
 import { type ContextualProjection, contextFacts } from './actor-projection'
+import { activeInternalSql, ownsSql } from './artefact-access'
 import { ArtefactError } from './artefact-error'
 import type { ContextualOperation } from './operation'
 
@@ -40,8 +42,8 @@ function single(named: ContextChoice): string {
   throw new ContextRefusal('context_not_single')
 }
 
-function creationOptions({ contexts }: ContextualProjection): CreationOption[] {
-  return contexts.filter(({ create }) => create).map(({ ref, kind }) => ({ ref, kind }))
+function creationOptions({ delegated }: ContextualProjection): CreationOption[] {
+  return delegated.contexts.filter(({ create }) => create).map(({ ref, kind }) => ({ ref, kind }))
 }
 
 // Every context the actor may create in, and the one chosen without an explicit choice: only a sole
@@ -76,6 +78,13 @@ export function creationContext(
 
 export type ContextBinding = Pick<ContextualOperation, 'actor' | 'bindContext'>
 
+const ownedContextSql = 'SELECT a.context_ref AS ref FROM artefacts a WHERE a.id = ?1 AND '.concat(
+  'a.deleted_at IS NULL AND ',
+  activeInternalSql('?2', '?3'),
+  ' AND ',
+  ownsSql('a', '?2', '?3'),
+)
+
 // A write that names a context for the existing document `id`: refused unless it is the stored one. Returns
 // whether the actor is the effective owner (§6.2: recorded owner, internal, attached to that context), the
 // only person this answers; the power to create plays no part. It authorizes nothing: for anyone else, and
@@ -87,12 +96,45 @@ export async function checkOwnedContext(
   named: ContextChoice | undefined,
 ): Promise<boolean> {
   const stored = await db
-    .prepare(`SELECT context_ref AS ref FROM artefacts
-      WHERE id = ? AND owner_id = ? AND context_instance = ? AND deleted_at IS NULL`)
-    .bind(id, actor.id, actor.instance)
+    .prepare(ownedContextSql)
+    .bind(id, actor.id, actor.delegated.facts)
     .first<string>('ref')
-  if (stored === null || actor.affiliation !== 'internal' || !contextFacts(actor, stored)) return false
+  if (stored === null) return false
   bindContext(stored)
   if (named !== undefined && single(named) !== stored) throw new ContextRefusal('context_change_refused')
   return true
+}
+
+// The context of the existing document `id` that the operation writes to, or `null` without one in this
+// instance. Naming another is refused. The caller has already checked that the actor may edit it.
+export async function checkStoredContext(
+  db: D1Database,
+  { actor, bindContext }: ContextBinding,
+  id: string,
+  named: ContextChoice | undefined,
+): Promise<string | null> {
+  const stored = await db
+    .prepare('SELECT context_ref AS ref FROM artefacts WHERE id = ?1 AND context_instance = ?2')
+    .bind(id, actor.delegated.instance)
+    .first<string>('ref')
+  if (stored !== null) bindContext(stored)
+  if (named !== undefined && single(named) !== stored) throw new ContextRefusal('context_change_refused')
+  return stored
+}
+
+export type DocumentName = { id: string } | { slug: string } | { shareLink: string }
+
+// The stored context of the document an operation names, or `null` without one in this instance. Read
+// before the lookup and for the audit entry only: it says nothing to the caller.
+export async function documentContext({ config, env }: Runtime, name: DocumentName): Promise<string | null> {
+  if (config.authority.mode !== 'delegated') return null
+  const [named, value] =
+    'id' in name
+      ? ['id = ?1', name.id]
+      : 'slug' in name
+        ? ['slug = ?1', name.slug]
+        : ['id = (SELECT artefact_id FROM share_links WHERE id = ?1)', name.shareLink]
+  return env.DB.prepare(`SELECT context_ref AS ref FROM artefacts WHERE ${named} AND context_instance = ?2`)
+    .bind(value, config.authority.instance)
+    .first<string>('ref')
 }

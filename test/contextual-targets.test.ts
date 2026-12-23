@@ -734,16 +734,17 @@ describe('a retained grant', () => {
       const { reply, conforms, audit, actor } = example(name)
       const { target, sent } = contextual(reply)
       const read = (operation: { actor: ContextualProjection }) => Promise.resolve(operation.actor)
-      const facts = await run(target, 'artefact.read', unitA, actor.subject, read, callerFor(actor))
+      const reader = await run(target, 'artefact.read', unitA, actor.subject, read, callerFor(actor))
       conforms(sent)
       expect(await lastAudit()).toEqual({ ...audit, outcome: 'allowed' })
       const held = (await grants(shared)).filter(
-        ({ group, affiliation }) => facts.groups.includes(group) && affiliation === facts.affiliation,
+        ({ group, affiliation }) =>
+          reader.delegated.groups.includes(group) && affiliation === reader.delegated.affiliation,
       )
       const { subject } = actor
       return {
         subject,
-        collection: contextFacts(facts, unitA)?.receive_internal ?? false,
+        collection: contextFacts(reader, unitA)?.receive_internal ?? false,
         held: held.map(({ group }) => group),
       }
     }
