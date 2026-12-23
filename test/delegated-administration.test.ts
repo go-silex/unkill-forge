@@ -223,6 +223,15 @@ describe('delegated trash', () => {
     expect((await post(session, '/admin/deleted', restore)).status).toBe(303)
     expect(await deletedAt(id)).toBeNull()
 
+    // Contract version 1 has no deletion date in this form, whichever date is sent.
+    const now = Date.now()
+    await db.prepare('UPDATE artefacts SET deleted_at = ? WHERE id = ?').bind(now, id).run()
+    for (const date of [now - 1, now]) {
+      const dated = { ...restore, deletedAt: String(date) }
+      expect((await post(session, '/admin/deleted', dated)).status).toBe(400)
+      expect(await deletedAt(id)).toBe(now)
+    }
+
     // A concurrent restore leaves nothing behind.
     await db.prepare('UPDATE artefacts SET deleted_at = ? WHERE id = ?').bind(Date.now(), id).run()
     const other = await signedIn('deputy', 'user-deputy')

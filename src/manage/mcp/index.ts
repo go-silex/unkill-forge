@@ -8,7 +8,12 @@ import type { OperationCaller } from '../../core/operation'
 import { delegatedAudienceTools } from './audience'
 import { listArtefactsTool, listGroupsTool } from './catalogue'
 import { commentTools } from './comments'
-import { contextualAudienceTool, contextualGroupsTool, publicationTools } from './contextual'
+import {
+  contextualAudienceTool,
+  contextualDescriptions,
+  contextualGroupsTool,
+  publicationTools,
+} from './contextual'
 import { notesTools } from './notes'
 import { redirectsTool } from './redirects'
 import { revisionTools } from './revisions'
@@ -78,7 +83,7 @@ function operationTools(runtime: Runtime, caller: McpCaller, ctx: ExecutionConte
 }
 
 // The same under contract version 2. Its own tools replace those that create, or that describe or search
-// groups in the context of a document.
+// groups in the context of a document. The others keep their schema, with what an opening needs.
 function contextualTools(runtime: Runtime, caller: McpCaller, ctx: ExecutionContext) {
   const own = [
     ...publicationTools(runtime, caller, ctx),
@@ -88,7 +93,12 @@ function contextualTools(runtime: Runtime, caller: McpCaller, ctx: ExecutionCont
   const replaced = new Set(own.map(({ definition }) => definition.name))
   return [
     ...own,
-    ...operationTools(runtime, caller, ctx).filter(({ definition }) => !replaced.has(definition.name)),
+    ...operationTools(runtime, caller, ctx)
+      .filter(({ definition }) => !replaced.has(definition.name))
+      .map(({ definition, call }) => {
+        const description = contextualDescriptions[definition.name] ?? definition.description
+        return { definition: { ...definition, description }, call }
+      }),
   ]
 }
 

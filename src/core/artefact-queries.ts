@@ -128,15 +128,18 @@ export type ArtefactDetails = Pick<
   canTransfer: boolean
 }
 
-export async function canReadArtefact(
+// The actor's access to one document now, or null when it is not theirs to read or no longer that document.
+export async function currentAccess(
   { env: { DB: db } }: Runtime,
   actor: Actor,
   slug: string,
   expectedId: string,
 ) {
   const row = await head(db, slug, actor)
-  return row !== null && row.id === expectedId && row.rank > 0
+  return row?.id === expectedId ? accessLevel(row.rank) : null
 }
+export const canReadArtefact = async (...document: Parameters<typeof currentAccess>) =>
+  (await currentAccess(...document)) !== null
 export async function getArtefactDetails(
   { env: { DB: db }, config }: Runtime,
   actor: Actor,

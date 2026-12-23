@@ -10,7 +10,7 @@ export const owned = (subject: string) =>
 
 // The target with every access to the database observed: `change` runs right before the one at `at`, and
 // `after` receives the SQL of that access and of those that follow.
-function observed(target: Runtime, change: () => Promise<unknown>) {
+export function observed(target: Runtime, change: () => Promise<unknown>) {
   const step = { at: 0, seen: 0, after: [] as string[] }
   const inner = new WeakMap<object, { statement: D1PreparedStatement; sql: string }>()
   const reach = async (sql: string) => {

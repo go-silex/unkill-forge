@@ -1,24 +1,8 @@
-import { expect, type Locator, type Page } from '@playwright/test'
+import { expect } from '@playwright/test'
 import { manage, test } from './fixture'
-import { contrast, focused, noOverflow } from './theme-checks'
+import { contrast, focused, noOverflow, pick } from './theme-checks'
 
 const guide = `${manage}/artefacts/field-guide`
-
-// Moves a focused native select to an option with the keyboard alone.
-async function pick(page: Page, select: Locator, label: string | RegExp) {
-  await select.focus()
-  const steps = await select.evaluate(
-    (element, wanted) => {
-      const { options, selectedIndex } = element as HTMLSelectElement
-      const pattern = new RegExp(wanted.source, wanted.flags)
-      return Array.from(options).findIndex(({ text }) => pattern.test(text)) - selectedIndex
-    },
-    label instanceof RegExp ? { source: label.source, flags: label.flags } : { source: label, flags: '' },
-  )
-  for (let step = 0; step < Math.abs(steps); step++)
-    await page.keyboard.press(steps > 0 ? 'ArrowDown' : 'ArrowUp')
-  await expect(select.locator('option:checked')).toHaveText(label)
-}
 
 test('a delegated Manager finds a group and saves the audience with the keyboard', async ({
   page,

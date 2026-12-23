@@ -34,7 +34,11 @@ export type RequestedChange = {
 // A grant change confirmed on another audience than the current one. Under contract version 2 no read
 // presents an audience to change (§9), so the refusal carries the current one.
 export class StaleAudience<T = unknown> extends ArtefactError {
-  constructor(readonly current?: T) {
+  constructor(
+    readonly current?: T,
+    // The document's context, read with that audience.
+    readonly context: string | null = null,
+  ) {
     super('conflict', 'The audience changed. Review it again.')
   }
 }

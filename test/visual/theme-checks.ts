@@ -116,3 +116,19 @@ export async function capture(page: Page, theme: string, project: string, surfac
     animations: 'disabled',
   })
 }
+
+// Moves a focused native select to an option with the keyboard alone.
+export async function pick(page: Page, select: Locator, label: string | RegExp) {
+  await select.focus()
+  const steps = await select.evaluate(
+    (element, wanted) => {
+      const { options, selectedIndex } = element as HTMLSelectElement
+      const pattern = new RegExp(wanted.source, wanted.flags)
+      return Array.from(options).findIndex(({ text }) => pattern.test(text)) - selectedIndex
+    },
+    label instanceof RegExp ? { source: label.source, flags: label.flags } : { source: label, flags: '' },
+  )
+  for (let step = 0; step < Math.abs(steps); step++)
+    await page.keyboard.press(steps > 0 ? 'ArrowDown' : 'ArrowUp')
+  await expect(select.locator('option:checked')).toHaveText(label)
+}

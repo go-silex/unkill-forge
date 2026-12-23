@@ -28,6 +28,7 @@ import { artefactLabels } from './artefact-labels'
 import { InactiveOwners, ownerQuery, ownersPath } from './artefact-owners'
 import { cataloguePath } from './catalogue-page'
 import { Action, Badge, Fold, Notice, page, Table, type TableColumn } from './page'
+import { RestoredRoutes } from './restored-routes'
 
 const deletedPath = '/admin/deleted'
 const detailPath = (slug: string) => `${cataloguePath}/${slug}`
@@ -40,10 +41,15 @@ const slug = z
   .refine((value) => artefactPath(`/a/${value}`)?.slug === value)
 const transferFields = { artefactId: id, expectedOwnerId: id, newOwnerId: id }
 const inactiveOwnerAction = z.strictObject({ action: z.literal('transfer'), slug, ...transferFields })
-const deletedAction = z.discriminatedUnion('action', [
-  z.strictObject({ action: z.literal('restore'), slug, artefactId: id }),
-  z.strictObject({ action: z.literal('purge'), slug, id }),
+const restoreAction = z.strictObject({ action: z.literal('restore'), slug, artefactId: id })
+const purgeAction = z.strictObject({ action: z.literal('purge'), slug, id })
+const deletedAction = z.discriminatedUnion('action', [restoreAction, purgeAction])
+// Contract version 2 shows what a restore brings back, so its form names the deletion this belongs to.
+const contextualDeletedAction = z.discriminatedUnion('action', [
+  restoreAction.extend({ deletedAt: z.coerce.number().int().positive() }),
+  purgeAction,
 ])
+type DeletedAction = z.infer<typeof deletedAction> | z.infer<typeof contextualDeletedAction>
 
 function table(columns: TableColumn[], rows: Child[], t: AdminTranslate) {
   if (rows.length === 0) return <p class="forge-empty">{t('noResults')}</p>
@@ -119,6 +125,7 @@ export function registerOwnerAndDeletedPages(app: Hono<{ Bindings: Runtime }>) {
               const remaining = deadline === null ? 0 : deadline - now
               const unit = remaining >= dayMs ? 'day' : 'hour'
               const quantity = Math.floor(remaining / (unit === 'day' ? dayMs : hourMs))
+              const { access } = entry
               const status = (
                 <>
                   <Badge variant={entry.purging ? 'warn' : entry.restorable ? 'ok' : 'muted'}>
@@ -138,6 +145,7 @@ export function registerOwnerAndDeletedPages(app: Hono<{ Bindings: Runtime }>) {
                     <code class="forge-admin-meta">{entry.slug}</code>
                     <Fold label={t('deletedAt')}>{deletedAt}</Fold>
                     <Fold>{status}</Fold>
+                    {access && <RestoredRoutes config={c.env.config} t={t} access={access} />}
                   </td>
                   <td class="forge-col--folded">{deletedAt}</td>
                   <td class="forge-col--folded">{status}</td>
@@ -148,7 +156,11 @@ export function registerOwnerAndDeletedPages(app: Hono<{ Bindings: Runtime }>) {
                           path={actionPath}
                           action="restore"
                           label={t('restoreDeleted')}
-                          fields={{ slug: entry.slug, artefactId: entry.id }}
+                          fields={{
+                            slug: entry.slug,
+                            artefactId: entry.id,
+                            ...(access && { deletedAt: String(entry.deletedAt) }),
+                          }}
                         />
                       )}
                       <Action
@@ -187,14 +199,23 @@ export function registerOwnerAndDeletedPages(app: Hono<{ Bindings: Runtime }>) {
     sessionOperation(async (c, session, t, run) => {
       const cursor = c.req.query('cursor')
       const path = cursor ? `${deletedPath}?${new URLSearchParams({ cursor })}` : deletedPath
-      const input = await readAction(c, t, deletedAction)
+      const schema: z.ZodType<DeletedAction> =
+        c.env.config.contractVersion === '2' ? contextualDeletedAction : deletedAction
+      const input = await readAction(c, t, schema)
       if (input instanceof Response) return input
       return settleAction(c, session, path, () =>
         run(
           'manage.deleted_action',
           async ({ actor, groups }, runtime): Promise<ActionResult> => {
             if (input.action === 'restore') {
-              await restoreDeletedArtefact(runtime, actor, input.slug, input.artefactId, groups)
+              await restoreDeletedArtefact(
+                runtime,
+                actor,
+                input.slug,
+                input.artefactId,
+                groups,
+                'deletedAt' in input ? input.deletedAt : undefined,
+              )
               return { message: 'artefactRestored', path: detailPath(input.slug), actor }
             }
             const { done } = await purgeArtefact(runtime, actor, input.id, input.slug)

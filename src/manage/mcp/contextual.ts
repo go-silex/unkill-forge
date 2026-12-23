@@ -3,7 +3,7 @@ import type { Runtime } from '../../config'
 import { isDelegated } from '../../core/actor-projection'
 import { internalAccessValues } from '../../core/artefact-access'
 import { ArtefactError } from '../../core/artefact-error'
-import { maxGroupGrants } from '../../core/artefact-grants'
+import { GroupGrantWriteError, maxGroupGrants } from '../../core/artefact-grants'
 import { arrivalId } from '../../core/artefact-head'
 import { publicAudience } from '../../core/artefact-view'
 import { prepareInContext, publishInContext } from '../../core/contextual-publication'
@@ -12,6 +12,7 @@ import { StaleAudience } from '../../core/delegated-audience-plan'
 import type { DelegatedAudience } from '../../core/delegated-audience-view'
 import { discoverRecipients } from '../../core/group-query'
 import { type ContextualOperation, runContextualOperation } from '../../core/operation'
+import { recipientExplanation } from '../../i18n-sharing'
 import { MAX_ARTEFACT_FILES } from '../../settings'
 import type { McpCaller } from '.'
 import { checkBatch, checkContent, revisionContent, uploadBatch } from './revisions'
@@ -117,13 +118,29 @@ export function contextualGroupsTool(runtime: Runtime, caller: McpCaller) {
   )
 }
 
+// What version 2 changes for the caller of a tool it shares with version 1.
+export const contextualDescriptions: Record<string, string> = {
+  get_artefact:
+    'Inspect the head, owner, your access, tags, files and entry URL. Internal members also see whether the head has speaker notes. sharing gives the context, when you are attached to it, and independent facts about you there: receivesInternal, and openings to its internal audience, to identified external groups and to anonymous readers. They are no right on the artefact: only a Manager can use an opening. Managers also see internal access, whether groups have access (never which: see set_audience) and keyless share-link metadata. Keep the revision for conditional writes.',
+  set_visibility:
+    'Change canonical visibility without publishing a revision. Private uses the artefact audience; public lets everyone read. Making a private artefact public needs a context (else unbound_context) and sharing.openings.anonymous (else power_missing, or ceiling_route for a service): a refusal changes nothing. Keeping it public or making it private needs neither. This does not change the audience or share links. Report the resulting visibility.',
+  create_share_link:
+    'Create a bearer URL that anyone can use until revoked, even for a private artefact. Needs Manager access, a context (else unbound_context) and sharing.openings.anonymous (else power_missing, or ceiling_route for a service): a refusal creates no link; never make the artefact public instead. Share the URL only with its intended recipients. Only admins may supply their own key.',
+  create_short_link:
+    'Create a public short URL. An instance share URL can be used only by its artefact’s Managers, and needs sharing.openings.anonymous there. Anyone with the code follows it, so get explicit approval before creating one. Omit code to generate it.',
+  update_short_link:
+    'Point a short code at a new target, keeping its code and visit history. Another share URL requires Manager access to its artefact and sharing.openings.anonymous there. Get explicit approval first.',
+}
+
+const targetRefused = { reason: 'target_not_eligible', explanation: recipientExplanation }
+
 // The whole audience as one write. No read names the groups under contract version 2, so a change of
 // groups that does not confirm the current ones is refused with what the Manager may see of them.
 export function contextualAudienceTool(runtime: Runtime, caller: McpCaller) {
   const run = documentOperation(runtime, caller)
   return tool(
     'set_audience',
-    'Change visibility, internal access and group grants as one write, without publishing a revision. Requires Manager access, and for anyone new the matching power in the context of the artefact. Omitted values are unchanged; share links never change. Any change of groups must confirm the current ones: without a current presentation nothing is written, and the refusal audience_changed returns them with a presentation. Show them, get approval, then call again with it.',
+    'Change visibility, internal access and group grants as one write, without publishing a revision. Requires Manager access. In the context of the artefact, a higher internal access, a new external group and public visibility each need their own power (sharing.openings in get_artefact); a new internal group needs none, only that it is eligible there. Omitted values are unchanged; share links never change. Any change of groups must confirm the current ones: without a current presentation nothing is written, and the refusal audience_changed returns them with a presentation. Show them, get approval, then call again with it. Find groups to add with list_groups. power_missing, unbound_context, ceiling_route and target_not_eligible are refusals: do not retry them. target_not_eligible never says which group or why. unavailable is temporary. In every case nothing was written.',
     z.strictObject({
       slug,
       visibility: z.enum(['private', 'public']).optional(),
@@ -156,6 +173,9 @@ export function contextualAudienceTool(runtime: Runtime, caller: McpCaller) {
             ? { visibility, ...publicAudience(audience) }
             : { visibility, internalAccess }
         } catch (error) {
+          // The same answer for an unknown, hidden, archived or ineligible group.
+          if (error instanceof GroupGrantWriteError)
+            throw new ArtefactError(error.code, error.message, targetRefused)
           if (!(error instanceof StaleAudience) || !error.current) throw error
           const audience = publicAudience(error.current as DelegatedAudience)
           const extra = { reason: 'audience_changed', audience }

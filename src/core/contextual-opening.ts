@@ -21,6 +21,15 @@ export function requirePower(facts: ContextFacts | null, route: Route) {
   if (!facts?.[powers[route]]) throw new ContextRefusal('power_missing')
 }
 
+// What the actor may open in `context`, for an interface to explain. It authorizes nothing: a write decides
+// again, and only for a Manager of the document.
+export type Openings = Record<Route, boolean>
+export function openings(actor: ContextualProjection, context: string | null): Openings {
+  const facts = context === null || actor.delegated.service ? null : contextFacts(actor, context)
+  const held = (route: Route) => facts?.[powers[route]] ?? false
+  return { internal: held('internal'), identified: held('identified'), anonymous: held('anonymous') }
+}
+
 // Of the groups about to become recipients, each one shown as external needs the power. A hidden one tells
 // nothing here: it is only ever refused as not eligible.
 const needsIdentified = (group: Descriptor) => group.discoverable && group.affiliation === 'external'
@@ -29,15 +38,14 @@ export function requireIdentifiedPower(facts: ContextFacts | null, added: Iterab
 }
 
 // Why the actor cannot add this group to a document of `context`, in the order a write refuses it, or null.
-type RecipientRefusal = 'ceiling_route' | 'power_missing' | 'target_not_eligible'
+export type RecipientRefusal = 'ceiling_route' | 'power_missing' | 'target_not_eligible'
 export function recipientRefusal(
   actor: ContextualProjection,
   context: string | null,
   group: Descriptor,
 ): RecipientRefusal | null {
   if (actor.delegated.service) return 'ceiling_route'
-  const facts = context === null ? null : contextFacts(actor, context)
-  if (needsIdentified(group) && !facts?.[powers.identified]) return 'power_missing'
+  if (needsIdentified(group) && !openings(actor, context).identified) return 'power_missing'
   return mayReceive(group) ? null : 'target_not_eligible'
 }
 
@@ -67,7 +75,8 @@ function openedRoutes(opening: Opening, instance: string, bind: (value: unknown)
     )
     opened.group.push(`${held})`)
     // Any external grant that is not known to be inactive counts, so one described by nobody does.
-    opened.identified.push(`${held} AND held.delegated_affiliation = 'external' AND held.delegated_group
+    if (opening.inactive !== 'all')
+      opened.identified.push(`${held} AND held.delegated_affiliation = 'external' AND held.delegated_group
       NOT IN (SELECT value FROM json_each(${bind(JSON.stringify(opening.inactive ?? []))})))`)
   }
   return opened

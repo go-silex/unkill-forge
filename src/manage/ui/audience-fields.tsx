@@ -11,11 +11,14 @@ export function AudienceFields({
   artefact,
   t,
   changesOnly,
+  closed = {},
 }: {
   config: Config
-  artefact: ArtefactDetails
+  artefact: Pick<ArtefactDetails, 'visibility' | 'internalAccess'>
   t: AdminTranslate
   changesOnly?: true
+  // Why the core refuses to open one of these further, when it does. What is already open stays available.
+  closed?: { public?: string; internal?: string }
 }) {
   const copy = artefactLabels(config)
   const submitted = (value: string, current: string) => (changesOnly && value === current ? '' : value)
@@ -33,6 +36,7 @@ export function AudienceFields({
           <option
             value={submitted('public', artefact.visibility)}
             selected={artefact.visibility === 'public'}
+            disabled={closed.public !== undefined && artefact.visibility !== 'public'}
           >
             {t('public')}
           </option>
@@ -40,18 +44,25 @@ export function AudienceFields({
       </label>
       <label>
         {copy.internalAccess}{' '}
-        <select name="internalAccess">
-          {internalAccessValues.map((level) => (
+        <select name="internalAccess" aria-describedby={closed.internal && 'forge-internal-closed'}>
+          {internalAccessValues.map((level, rank) => (
             <option
               value={submitted(level, artefact.internalAccess)}
               selected={artefact.internalAccess === level}
+              disabled={
+                closed.internal !== undefined && rank > internalAccessValues.indexOf(artefact.internalAccess)
+              }
             >
               {copy.levels[level]}
             </option>
           ))}
         </select>
       </label>
-      <p id="forge-visibility-help">{copy.visibilityHelp}</p>
+      {closed.internal && <p id="forge-internal-closed">{closed.internal}</p>}
+      <p id="forge-visibility-help">
+        {copy.visibilityHelp}
+        {closed.public && ` ${closed.public}`}
+      </p>
     </>
   )
 }

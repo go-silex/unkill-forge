@@ -23,6 +23,7 @@ import {
 } from './artefact-head'
 import { auditGuarded, refusedChange } from './audit'
 import { blobText, MAX_TEXT_BYTES } from './blobs'
+import { readRestoredAccess, restoredAccessSql } from './document-sharing'
 import {
   externalOpeningGuard,
   openingRefusal,
@@ -413,6 +414,8 @@ export async function editFile(
 
 export const deletedRetentionMs = 30 * 24 * 60 * 60 * 1_000
 
+// Under contract version 2, each document that can be restored comes with the access this would bring back,
+// read with its deletion in one statement: a page never shows the date of one and the access of another.
 export async function listDeletedArtefacts(
   { env: { DB: db } }: Runtime,
   actor: Actor,
@@ -421,23 +424,27 @@ export async function listDeletedArtefacts(
 ) {
   requireMember(actor, 'admin')
   const guarded = guardedActor(actor, 'a', 3)
+  const values: unknown[] = [after, now - deletedRetentionMs, ...guarded.values]
+  const access = isContextual(actor) ? restoredAccessSql(actor, (value) => `?${values.push(value)}`) : 'NULL'
   const { results: artefacts } = await db
     .prepare(
       `SELECT a.id, a.slug, a.title, a.deleted_at AS deletedAt,
-      p.artefact_id IS NOT NULL AS purging, p.artefact_id IS NULL AND a.deleted_at > ?2 AS restorable
+      p.artefact_id IS NOT NULL AS purging, p.artefact_id IS NULL AND a.deleted_at > ?2 AS restorable, `.concat(
+        access,
+        ` AS access
     FROM artefacts a LEFT JOIN artefact_purges p ON p.artefact_id = a.id
-    WHERE a.deleted_at IS NOT NULL AND a.slug > ?1 AND `.concat(
+    WHERE a.deleted_at IS NOT NULL AND a.slug > ?1 AND `,
         guarded.admin,
         `
     UNION ALL
-    SELECT p.artefact_id, p.slug, NULL, NULL, 1, 0 FROM artefact_purges p
+    SELECT p.artefact_id, p.slug, NULL, NULL, 1, 0, NULL FROM artefact_purges p
     WHERE p.slug > ?1 AND NOT EXISTS (SELECT 1 FROM artefacts WHERE id = p.artefact_id)
       AND `,
         guarded.admin,
         ' ORDER BY slug LIMIT 51',
       ),
     )
-    .bind(after, now - deletedRetentionMs, ...guarded.values)
+    .bind(...values)
     .all<{
       id: string
       slug: string
@@ -445,10 +452,17 @@ export async function listDeletedArtefacts(
       deletedAt: number | null
       purging: number
       restorable: number
+      access: string | null
     }>()
   const last = trimLookahead(artefacts, 50)
   return {
-    artefacts: artefacts.map((row) => ({ ...row, purging: !!row.purging, restorable: !!row.restorable })),
+    artefacts: artefacts.map((row) => ({
+      ...row,
+      purging: !!row.purging,
+      restorable: !!row.restorable,
+      access:
+        isContextual(actor) && row.restorable && row.access ? readRestoredAccess(actor, row.access) : null,
+    })),
     nextCursor: last?.slug,
   }
 }
@@ -460,6 +474,8 @@ export async function restoreDeletedArtefact(
   slug: string,
   expectedId?: string,
   describer: Pick<GroupQuery, 'describe'> | null = null,
+  // The deletion date that was shown: once it is another one, that later deletion may bring back other access.
+  shownDeletion?: number,
 ) {
   requireMember(actor, 'admin')
   checkSlug(slug)
@@ -467,6 +483,8 @@ export async function restoreDeletedArtefact(
   if (!artefact || artefact.deletedAt === null)
     throw new ArtefactError('not_found', 'Deleted artefact not found')
   checkArtefactId(artefact, expectedId)
+  if (shownDeletion !== undefined && shownDeletion !== artefact.deletedAt)
+    throw new ArtefactError('conflict', 'The artefact was restored and deleted again')
   const routes = await restoredRoutes(db, config, actor, describer, artefact.id)
   const now = Date.now()
   // After the restore and its entry, against the routes it resumes.

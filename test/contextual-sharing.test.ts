@@ -23,7 +23,13 @@ import { getShareLink } from '../src/core/share-management'
 import { createShortLink, updateShortLink } from '../src/core/short-links'
 import { grantField, grantValue } from '../src/manage/ui/delegated-access-form'
 import { db, grantReference } from './actor-projection-helpers'
-import { attached, contextualActor, contextualDocument, type DocumentSeed } from './contextual-documents'
+import {
+  attached,
+  contextualActor,
+  contextualDocument,
+  type DocumentSeed,
+  deletion,
+} from './contextual-documents'
 import {
   callerFor,
   contextual,
@@ -476,7 +482,8 @@ describe('the powers of a context, over MCP', () => {
       answers.add(JSON.stringify((await share('doc', { groups })).value))
     }
     expect(answers.size).toBe(1)
-    expect([...answers][0]).not.toMatch(/grp-|eligib|hidden/)
+    expect([...answers][0]).not.toMatch(/grp-|hidden/)
+    expect(JSON.parse([...answers][0])).toMatchObject({ reason: 'target_not_eligible' })
     app.down = true
     const unavailable = (await call('set_audience', { slug: 'doc', groups: [others] })).value
     expect(unavailable).toMatchObject({ error: 'unavailable', retryable: true })
@@ -712,8 +719,8 @@ describe('Manage', () => {
     app.facts = { contexts: [attached(a, powers)] }
     const added = { ...access, [grantField]: grantValue('grp-others', 'reader') }
     sent.length = 0
-    // A stale confirmation changes nothing; the current one adds the group.
-    expect(await submit(added)).toBe(303)
+    // A stale confirmation changes nothing and shows the current audience; the current one adds the group.
+    expect(await submit(added)).toBe(409)
     expect(await granted()).toEqual([])
     const by = await contextualActor('user-1', app.facts)
     const { presentation } = await delegatedAudience(target, by, describer(directory), 'doc')
@@ -750,7 +757,7 @@ describe('Manage', () => {
       [{ open_identified: true }, {}, 403, ['actor']],
       [{ open_anonymous: true }, {}, 403, ['actor', 'groups']],
       [powers, { [grantField]: grantValue('grp-elsewhere', 'reader') }, 400, ['actor', 'groups']],
-      [powers, { presentation: 'none' }, 303, ['actor', 'groups']],
+      [powers, { presentation: 'none' }, 409, ['actor', 'groups']],
     ]
     for (const [held, more, status, calls] of refused) {
       app.facts = { contexts: [attached(a, held), attached(b, powers)] }
@@ -795,7 +802,7 @@ describe('Manage', () => {
       await deleteArtefact(runtime, admin, slug, id)
       return async (held: object) => {
         app.facts = { contexts: [attached(a, held), attached(b, powers)], administration }
-        const form = post({ action: 'restore', slug, artefactId: id })
+        const form = post({ action: 'restore', slug, artefactId: id, deletedAt: String(await deletion(id)) })
         const response = await visit(session, '/admin/deleted', form, target)
         expect(await response.text()).not.toMatch(/grp-/)
         return [response.status, (await head(slug))?.deleted_at === null]

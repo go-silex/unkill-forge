@@ -36,6 +36,17 @@ export const enSharing = {
     'Nobody will be able to open new external access. External access that is already open stays open, but any access artefacts give to this group ends.',
   removeBody:
     'They will no longer be able to open new external access, from their next action, and will lose any access artefacts give to this group. External access that is already open stays open.',
+  // Contract version 2: why a new route is refused in the context of a document.
+  contextual: {
+    power_missing:
+      'You don’t have the power this new access needs in the document’s context, or no longer have it. This is a refusal, not an outage. No artefact, access or link was changed. You can still edit, reduce access and revoke links within your access.',
+    unbound_context:
+      'This document has no context, so it cannot be opened to anyone new and its groups cannot change. No artefact, access or link was changed. You can still edit, reduce visibility or internal access and revoke links within your access.',
+    ceiling_route:
+      'A service never opens new access. No artefact, access or link was changed. A person who manages the document must do it.',
+  },
+  recipientRefused:
+    'A group you chose cannot be added or changed. No artefact, access or link was changed. Search again to see the groups available for this document.',
 }
 
 export const frSharing: typeof enSharing = {
@@ -75,6 +86,16 @@ export const frSharing: typeof enSharing = {
     'Plus personne ne pourra ouvrir de nouvel accès externe. Les accès externes déjà ouverts le restent, mais tout accès donné à ce groupe par des artefacts prend fin.',
   removeBody:
     'Cette personne ne pourra plus ouvrir de nouvel accès externe, dès sa prochaine action, et perdra tout accès donné à ce groupe par des artefacts. Les accès externes déjà ouverts le restent.',
+  contextual: {
+    power_missing:
+      'Vous n’avez pas, ou plus, le pouvoir que ce nouvel accès demande dans le contexte du document. C’est un refus, pas une panne. Aucun artefact, accès ou lien n’a été modifié. Vous pouvez toujours modifier, réduire les accès et révoquer les liens selon vos droits.',
+    unbound_context:
+      'Ce document n’a pas de contexte : il ne peut être ouvert à personne de plus et ses groupes ne peuvent pas changer. Aucun artefact, accès ou lien n’a été modifié. Vous pouvez toujours modifier, réduire la visibilité ou l’accès interne et révoquer les liens selon vos droits.',
+    ceiling_route:
+      'Un service n’ouvre jamais de nouvel accès. Aucun artefact, accès ou lien n’a été modifié. Une personne qui gère le document doit le faire.',
+  },
+  recipientRefused:
+    'Un groupe choisi ne peut pas être ajouté ou modifié. Aucun artefact, accès ou lien n’a été modifié. Relancez la recherche pour voir les groupes disponibles pour ce document.',
 }
 
 // A decision explained in both languages, for a client that answers in its user's own.
@@ -83,3 +104,13 @@ export function sharingExplanation(decision: 'refused' | 'unavailable') {
     decision === 'refused' ? `${t.refused} ${t.stillAllowed}` : t.unavailable
   return { en: explain(enSharing), fr: explain(frSharing) }
 }
+
+export const recipientExplanation = { en: enSharing.recipientRefused, fr: frSharing.recipientRefused }
+
+type OpeningRefusal = keyof typeof enSharing.contextual
+export const isOpeningRefusal = (reason: string): reason is OpeningRefusal =>
+  Object.hasOwn(enSharing.contextual, reason)
+export const openingExplanation = (reason: OpeningRefusal) => ({
+  en: enSharing.contextual[reason],
+  fr: frSharing.contextual[reason],
+})
