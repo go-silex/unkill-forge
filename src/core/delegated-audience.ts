@@ -1,15 +1,11 @@
 import type { Runtime } from '../config'
-import { type DelegatedProjection, isContextual } from './actor-projection'
-import {
-  type ArtefactAccess,
-  accessRankSql,
-  type InternalAccess,
-  requireArtefactAccess,
-  requireMember,
-} from './artefact-access'
+import { contextFacts, type DelegatedProjection, isContextual } from './actor-projection'
+import { type ArtefactAccess, accessRankSql, type InternalAccess } from './artefact-access'
 import { ArtefactError } from './artefact-error'
 import { type AudiencePreset, audiencePreset, prepareAudience } from './artefact-grants'
-import { checkArtefactId, checkSlug, diagnostic, type Visibility } from './artefact-head'
+import { diagnostic, type Visibility } from './artefact-head'
+import { requireIdentifiedPower } from './contextual-opening'
+import { ContextRefusal } from './creation-context'
 import {
   auditDetail,
   classify,
@@ -18,8 +14,9 @@ import {
   plan,
   presentation,
   type RequestedChange,
-  type StoredGrant,
+  StaleAudience,
 } from './delegated-audience-plan'
+import { type Row, readState, resultSql, type State, snapshotSql, state } from './delegated-audience-state'
 import {
   checkDelegatedGrantWrite,
   checkRequestedGrants,
@@ -27,7 +24,12 @@ import {
   removeDelegatedGrants,
   upsertDelegatedGrants,
 } from './delegated-grants'
-import { ExternalSharingError, externalOpeningGuard, refusedOpening } from './external-sharing'
+import {
+  externalOpeningGuard,
+  openingRefusal,
+  refusedOpening,
+  requireExternalOpening,
+} from './external-sharing'
 import { describeByReference } from './group-query'
 import type { Affiliation } from './index'
 import type { GroupQuery } from './provider-client'
@@ -73,49 +75,6 @@ export type DelegatedAudienceChange = RequestedChange & {
   visibility?: Visibility
 }
 
-type Row = {
-  id: string
-  visibility: Visibility
-  internalAccess: InternalAccess
-  rank: number
-  grants: string
-}
-type State = Row & { stored: StoredGrant[]; version: number }
-
-// The version of the instance's grants on the artefact: how many changes of them were committed.
-// Equal values and an equal time do not make a recreated grant the one presented (#327), so neither
-// the presentation nor the guard compares grants alone. Every write of these grants is
-// `setDelegatedAudience`, which records in the same batch an `artefact.audience` entry by a delegated
-// actor of the instance whose grants differ before and after (`auditDetail`); internal access alone
-// leaves them equal and does not count. Entries are never deleted, so the count only grows, whatever
-// the clock or the order of entries with equal times.
-function versionSql(facts: string) {
-  return `(SELECT count(*) FROM audit_log change
-    JOIN members author ON author.id = change.member_id AND author.kind = 'delegated'
-      AND author.delegated_instance = json_extract(${facts}, '$.instance')
-    WHERE change.artefact_id = a.id AND change.action = 'artefact.audience'
-      AND (json_extract(change.detail_json, '$.before.groups') IS NOT json_extract(change.detail_json, '$.after.groups')
-        OR json_extract(change.detail_json, '$.before.hiddenGroups')
-          IS NOT json_extract(change.detail_json, '$.after.hiddenGroups')))`
-}
-
-// The artefact's grants of the facts' instance and their version, in a stable order and text.
-function snapshotSql(facts: string) {
-  return `json_object('version', ${versionSql(facts)}, 'grants', (SELECT json_group_array(json_object(
-    'reference', delegated_group, 'affiliation', delegated_affiliation, 'access', access,
-    'grantedBy', granted_by, 'grantedAt', granted_at) ORDER BY delegated_group)
-    FROM artefact_grants WHERE artefact_id = a.id AND group_id IS NULL
-      AND delegated_instance = json_extract(${facts}, '$.instance')))`
-}
-const stateColumns = `SELECT a.id, a.visibility, a.internal_access AS internalAccess, `.concat(
-  accessRankSql('a', '?2', '?3'),
-  ' AS rank, ',
-  snapshotSql('?3'),
-  ' AS grants FROM artefacts a WHERE ',
-)
-const headSql = stateColumns.concat('a.slug = ?1 AND a.deleted_at IS NULL')
-const resultSql = stateColumns.concat('a.id = ?1')
-
 // Writes only when the artefact, the Manager rank under these facts, the audience and every grant
 // of the instance are still those the decision read; otherwise the NOT NULL failure aborts the batch.
 const guardSql = `UPDATE artefacts AS a
@@ -131,21 +90,6 @@ const guardSql = `UPDATE artefacts AS a
 
 const auditSql = `INSERT INTO audit_log (id, at, member_id, action, artefact_id, detail_json)
   VALUES (?1, ?2, ?3, ?4, ?5, CASE WHEN changes() = 1 THEN ?6 END)`
-
-function state(row: Row): State {
-  const { version, grants } = JSON.parse(row.grants) as { version: number; grants: StoredGrant[] }
-  return { ...row, stored: grants, version }
-}
-
-async function readState(db: D1Database, actor: DelegatedProjection, slug: string, expectedId?: string) {
-  requireMember(actor)
-  checkSlug(slug)
-  const row = await db.prepare(headSql).bind(slug, actor.id, actor.delegated.facts).first<Row>()
-  if (!row) throw new ArtefactError('not_found', 'Artefact not found')
-  requireArtefactAccess(row.rank, 'manager')
-  checkArtefactId(row, expectedId)
-  return state(row)
-}
 
 function binding(actor: DelegatedProjection, { id, version }: State) {
   return { identity: actor.delegated.identity, artefactId: id, version }
@@ -220,21 +164,39 @@ export async function setDelegatedAudience(
   })
   if (change.groups) checkRequestedGrants(change.groups)
   const current = await readState(db, actor, slug, expectedId)
-  // #348 owns explicit grants under contract version 2. The Manage form always sends both lists.
+  const { facts, ensure, instance } = actor.delegated
+  // The Manage form always sends both lists; empty, they name no group.
   const listed = change.removed ? change.groups?.length || change.removed.length : change.groups
-  if (isContextual(actor) && (listed || change.removeHidden))
-    throw new ArtefactError('forbidden', 'Changing group grants is not available')
-  const grants: DelegatedAudienceChange = isContextual(actor) ? {} : change
+  const asks = !isContextual(actor) || !!listed || !!change.removeHidden
+  const grants: DelegatedAudienceChange = asks ? change : {}
+  if (isContextual(actor)) {
+    // What is refused without the application is refused before it is asked anything (§6.3).
+    const added = grants.groups && { instance, writes: JSON.stringify(grants.groups) }
+    const known = { visibility, internalAccess, ...(added && { delegatedGroups: added }) }
+    await requireExternalOpening(db, runtime.config, actor, current.id, known)
+    if (asks && current.context === null) throw new ContextRefusal('unbound_context')
+  }
   const refs = [...new Set([...current.stored, ...(grants.groups ?? [])].map((grant) => grant.reference))]
-  const described = isContextual(actor) ? undisclosed(refs) : await describeByReference(describer, refs)
-  const decided = await plan(runtime.config, binding(actor, current), current.stored, described, grants)
+  const described = asks ? await describeByReference(describer, refs) : undisclosed(refs)
+  const decided = await plan(
+    runtime.config,
+    binding(actor, current),
+    current.stored,
+    described,
+    grants,
+    (added) => {
+      if (isContextual(actor)) requireIdentifiedPower(contextFacts(actor, current.context ?? ''), added)
+    },
+  ).catch(async (error: unknown) => {
+    if (!isContextual(actor) || !(error instanceof StaleAudience)) throw error
+    throw new StaleAudience(await present(runtime, actor, current, described))
+  })
   const { removed, writes } = decided
   const grantsChanged = removed.length > 0 || writes.length > 0
   const internalChanged = internalAccess !== null && internalAccess !== current.internalAccess
   const visibilityChanged = visibility !== null && visibility !== current.visibility
   const now = Date.now()
   const { id } = current
-  const { facts, ensure, instance } = actor.delegated
   const audits: [string, object][] = []
   if (grantsChanged || internalChanged) {
     const access = { before: current.internalAccess, after: internalAccess ?? current.internalAccess }
@@ -245,11 +207,12 @@ export async function setDelegatedAudience(
   // A change writes the actor's reference, so `ensure` runs first, but only for a change.
   const statements = audits.length ? [ensure] : []
   // Before the guard below reads its own `changes()`, against the audience it compares.
-  const opening = externalOpeningGuard(db, runtime.config, actor, id, {
+  const routes = {
     visibility,
     internalAccess,
     ...(prepared && { delegatedGroups: { instance, writes: prepared } }),
-  })
+  }
+  const opening = externalOpeningGuard(db, runtime.config, actor, id, routes)
   if (opening) statements.push(opening)
   statements.push(
     db
@@ -284,7 +247,7 @@ export async function setDelegatedAudience(
     checkDelegatedGrantWrite(error)
     if (refusedOpening(error)) {
       await readState(db, actor, slug, id)
-      throw new ExternalSharingError()
+      throw await openingRefusal(db, runtime.config, actor, id, routes)
     }
     if (
       !/NOT NULL constraint failed: (artefacts\.internal_access|audit_log\.detail_json)\b/.test(

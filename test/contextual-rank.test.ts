@@ -398,7 +398,7 @@ describe('guarded writes', () => {
     })
   })
 
-  it('open no route yet, whoever asks, and still reduce', async () => {
+  it('open no route on the powers of another context, whoever asks, and still reduce', async () => {
     const id = await contextualDocument({
       slug: 'owned',
       context: a,
@@ -406,7 +406,8 @@ describe('guarded writes', () => {
       internalAccess: 'reader',
     })
     const every = { create: true, target_internal: true, open_identified: true, open_anonymous: true }
-    const facts = { contexts: [attached(a, every)], administration: { global: true, scopes: [] } }
+    const contexts = [attached(a), attached(b, every)]
+    const facts = { contexts, administration: { global: true, scopes: [] } }
     const by = await contextualActor('owner', facts)
     const raised = { internalAccess: 'editor' as const }
     const revision = { slug: 'owned', files: [page], mode: 'merge' as const }
@@ -438,14 +439,14 @@ describe('guarded writes', () => {
     )
     await deleteArtefact(runtime, by, 'closed', kept)
     expect(await code(restoreDeletedArtefact(runtime, by, 'closed', kept))).toBe('allowed')
-    // It would also resume the explicit grants, whatever the affiliation of their groups.
+    // The grant of an internal group needs no power: its members already belong inside.
     const team = { reference: 'grp-team', affiliation: 'internal', access: 'reader' } as const
     const granted = await contextualDocument({ slug: 'team', context: a, owner: 'owner', grants: [team] })
     await deleteArtefact(runtime, by, 'team', granted)
-    expect(await code(restoreDeletedArtefact(runtime, by, 'team', granted))).toBe('forbidden')
+    expect(await code(restoreDeletedArtefact(runtime, by, 'team', granted))).toBe('allowed')
   })
 
-  it('show a Manager that groups hold access without naming or changing them', async () => {
+  it('show a Manager that groups hold access without naming them', async () => {
     const grants = [{ reference: 'grp-team', affiliation: 'internal', access: 'reader' }] as const
     await contextualDocument({
       slug: 'owned',
@@ -463,8 +464,6 @@ describe('guarded writes', () => {
     expect((await catalogueFacets(runtime, context, 'grp-team')).groups).toEqual([])
     expect(await selectableGroup(context, 'grp-team')).toBe(false)
     const change = (input: object) => setDelegatedAudience(runtime, by, null, 'owned', input)
-    expect(await code(change({ groups: [] }))).toBe('forbidden')
-    expect(await code(change({ removeHidden: true }))).toBe('forbidden')
     expect(await change({ internalAccess: 'reader' })).toMatchObject({ internalAccess: 'reader', groups: [] })
     const member = await contextualActor('user-1', { groups: ['grp-team'] })
     expect((await decided(member, 'owned')).access).toBe('reader')

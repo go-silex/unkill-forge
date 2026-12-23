@@ -212,10 +212,11 @@ describe.each(Object.entries(bearers))('MCP with %s', (_, connect) => {
     const names = result.tools.map(({ name }) => name)
     expect(new Set(names).size).toBe(names.length)
     expect(names).toEqual(expect.arrayContaining(['publish', 'get_artefact', 'edit_file', 'set_audience']))
+    expect(names).toContain('create_share_link')
     expect(names).not.toContain('list_groups')
-    expect(names).not.toContain('create_share_link')
     const every = { create: true, target_internal: true, open_identified: true, open_anonymous: true }
-    state.facts = { contexts: [attached(a, every)] }
+    // Every power, in another context.
+    state.facts = { contexts: [attached(a), attached(b, every)] }
     const { audience } = await answer('get_artefact', { slug: 'doc' })
     expect(audience).toEqual({ internalAccess: 'editor', hasGroups: true })
     expect(await answer('set_audience', { slug: 'doc', internalAccess: 'manager' })).toBe('forbidden')
@@ -307,7 +308,7 @@ describe('Manage and the reading room', () => {
     expect((await visit(session, '/artefacts', {}, target)).status).toBe(503)
   })
 
-  it('offer a Manager no control that version 2 does not decide yet', async () => {
+  it('offer a Manager no control that version 2 does not present yet', async () => {
     const id = await contextualDocument({ slug: 'doc', context: a, owner: 'user-ada', grants: [team] })
     const { target, state } = installed()
     const session = await signedIn('ada', 'user-ada')
@@ -343,7 +344,8 @@ describe('Manage and the reading room', () => {
     const save = new URLSearchParams({ save: id })
     expect((await visit(session, '/artefacts', { method: 'POST', body: save }, target)).status).toBe(303)
     expect(await lastAudit()).toEqual(['manage.favourite', 'allowed', a, null])
-    // A form that asks for no group change lowers the audience as MCP does, and raises nothing.
+    // A form lowers the audience as MCP does. It raises nothing without the power, and changes no group
+    // while the application does not describe them.
     const access = (fields: Record<string, string>) => {
       const body = new URLSearchParams({
         action: 'access',
@@ -358,7 +360,7 @@ describe('Manage and the reading room', () => {
     await db.prepare("UPDATE artefacts SET internal_access = 'editor'").run()
     expect((await access({ internalAccess: 'manager' })).status).toBe(403)
     expect((await lastAudit())[1]).toBe('denied')
-    expect((await access({ internalAccess: 'none', removeHidden: 'all' })).status).toBe(404)
+    expect((await access({ internalAccess: 'none', removeHidden: 'all' })).status).toBe(503)
     expect(await internal()).toBe('editor')
     expect((await access({ internalAccess: 'none' })).status).toBe(303)
     expect(await internal()).toBe('none')

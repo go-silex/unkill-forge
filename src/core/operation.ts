@@ -126,10 +126,11 @@ export async function runOperation<T>(
     return run({ actor: caller.member, groups: null })
   }
   if (runtime.config.contractVersion === '2') {
-    // None of these operations may ask the directory anything (contextual-authority-v2 §9).
+    // Only an audience change that names groups and a restore from trash ask the directory anything, in
+    // the context of their document (contextual-authority-v2 §9).
     const context = about ? await documentContext(runtime, about) : null
-    return runContextualOperation(runtime, operation, context, caller, ({ actor, operationId }) =>
-      run({ actor, groups: null, operationId }),
+    return runContextualOperation(runtime, operation, context, caller, ({ actor, groups, operationId }) =>
+      run({ actor, groups, operationId }),
     )
   }
   const contract = { audit: { contract_version: '1' as const }, lookup: lookupOperation }

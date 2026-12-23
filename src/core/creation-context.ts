@@ -16,6 +16,8 @@ const refusals = {
   context_not_allowed: ['forbidden', 'This context cannot be used to create a document'],
   no_creation_context: ['forbidden', 'No context allows this identity to create a document'],
   power_missing: ['forbidden', 'This context does not allow the requested access'],
+  ceiling_route: ['forbidden', 'A service never opens new access'],
+  unbound_context: ['forbidden', 'A document without a context takes no new access'],
 } as const
 
 // What a person choosing a context is shown. The reference is opaque: it is an identifier, not a name.
@@ -122,7 +124,11 @@ export async function checkStoredContext(
   return stored
 }
 
-export type DocumentName = { id: string } | { slug: string } | { shareLink: string }
+export type DocumentName =
+  | { id: string }
+  | { slug: string }
+  | { shareLink: string }
+  | { shareKeyHash: string }
 
 // The stored context of the document an operation names, or `null` without one in this instance. Read
 // before the lookup and for the audit entry only: it says nothing to the caller.
@@ -133,7 +139,9 @@ export async function documentContext({ config, env }: Runtime, name: DocumentNa
       ? ['id = ?1', name.id]
       : 'slug' in name
         ? ['slug = ?1', name.slug]
-        : ['id = (SELECT artefact_id FROM share_links WHERE id = ?1)', name.shareLink]
+        : 'shareLink' in name
+          ? ['id = (SELECT artefact_id FROM share_links WHERE id = ?1)', name.shareLink]
+          : ['id = (SELECT artefact_id FROM share_links WHERE key_hash = ?1)', name.shareKeyHash]
   return env.DB.prepare(`SELECT context_ref AS ref FROM artefacts WHERE ${named} AND context_instance = ?2`)
     .bind(value, config.authority.instance)
     .first<string>('ref')

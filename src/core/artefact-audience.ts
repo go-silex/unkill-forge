@@ -30,7 +30,12 @@ import {
   type OwnerColumns,
 } from './artefact-queries'
 import { auditGuarded, refusedChange } from './audit'
-import { ExternalSharingError, externalOpeningGuard, refusedOpening } from './external-sharing'
+import {
+  ExternalSharingError,
+  externalOpeningGuard,
+  openingRefusal,
+  refusedOpening,
+} from './external-sharing'
 import { auditChange, type Member } from './index'
 import { localAdministration } from './local-authority'
 import { trimLookahead } from './pagination'
@@ -139,7 +144,7 @@ export async function setVisibility(
   } catch (error) {
     if (refusedOpening(error)) {
       await liveHead(db, actor, slug, 'manager', id)
-      throw new ExternalSharingError()
+      throw await openingRefusal(db, config, actor, id, { visibility })
     }
     // A refused rank aborts on the NOT NULL visibility; an unchanged one on the missing audit detail.
     if (

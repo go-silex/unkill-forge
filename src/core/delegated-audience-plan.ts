@@ -31,6 +31,13 @@ export type RequestedChange = {
   // The `presentation` of the audience this change was decided on; required to change grants.
   presentation?: string
 }
+// A grant change confirmed on another audience than the current one. Under contract version 2 no read
+// presents an audience to change (§9), so the refusal carries the current one.
+export class StaleAudience<T = unknown> extends ArtefactError {
+  constructor(readonly current?: T) {
+    super('conflict', 'The audience changed. Review it again.')
+  }
+}
 export type Plan = {
   removed: string[]
   writes: DelegatedGrant[]
@@ -120,11 +127,13 @@ export async function plan(
   grants: StoredGrant[],
   described: Map<string, Descriptor>,
   { groups: requested, removeHidden, removed: named, presentation: token }: RequestedChange,
+  // The caller's own check of the groups not granted yet: after the presentation, before any eligibility.
+  checkAdded: (added: Descriptor[]) => void = () => {},
 ): Promise<Plan> {
   const classified = classify(grants, described)
   const { visible, hidden } = classified
   if ((requested !== undefined || removeHidden) && !(await presented(config, binding, classified, token)))
-    throw new ArtefactError('conflict', 'The audience changed. Review it again.')
+    throw new StaleAudience()
   const removed = removeHidden ? hidden.map(({ reference }) => reference) : []
   const writes: DelegatedGrant[] = []
   if (requested !== undefined) {
@@ -139,7 +148,8 @@ export async function plan(
       removed.push(reference)
     }
     const existing = new Map(grants.map((grant) => [grant.reference, grant]))
-    let added = 0
+    const targets = requested.filter(({ reference }) => !existing.has(reference))
+    checkAdded(targets.map(({ reference }) => described.get(reference) as Descriptor))
     for (const { reference, access } of requested) {
       const descriptor = described.get(reference) as Descriptor
       const previous = existing.get(reference)
@@ -147,11 +157,10 @@ export async function plan(
       if (!descriptor.discoverable) throw new GroupGrantWriteError()
       if (previous?.access === access) continue
       if (previous ? !descriptor.active : !mayReceive(descriptor)) throw new GroupGrantWriteError()
-      if (!previous) added += 1
       // A recipient keeps the affiliation recorded when it was first granted.
       writes.push({ reference, access, affiliation: previous?.affiliation ?? descriptor.affiliation })
     }
-    if (grants.length - removed.length + added > maxGroupGrants)
+    if (grants.length - removed.length + targets.length > maxGroupGrants)
       throw new ArtefactError('invalid_input', `An artefact can have at most ${maxGroupGrants} group grants`)
   }
   return { removed, writes, before: visible.map(([grant]) => grant), hidden }

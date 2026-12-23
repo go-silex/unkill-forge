@@ -5,6 +5,7 @@ import type { ArtefactAccess, InternalAccess } from './artefact-access'
 import { ArtefactError } from './artefact-error'
 import { prepareAudience } from './artefact-grants'
 import { checkSlug, conflict, diagnostic, normaliseTags, tooLarge, type Visibility } from './artefact-head'
+import { requireIdentifiedPower, requirePower } from './contextual-opening'
 import {
   type ContextBinding,
   type ContextChoice,
@@ -151,8 +152,8 @@ function initialAudience(facts: ContextFacts, requested: Omit<InitialAudience, '
     internalAccess: internalAccess ?? byDefault,
     visibility: visibility ?? 'private',
   } as const
-  if (audience.internalAccess !== 'none' && !facts.target_internal) throw new ContextRefusal('power_missing')
-  if (audience.visibility === 'public' && !facts.open_anonymous) throw new ContextRefusal('power_missing')
+  if (audience.internalAccess !== 'none') requirePower(facts, 'internal')
+  if (audience.visibility === 'public') requirePower(facts, 'anonymous')
   return audience
 }
 
@@ -175,9 +176,7 @@ async function initialGrants(
     query,
     requested.map(({ reference }) => reference),
   )
-  for (const group of described.values())
-    if (group.discoverable && group.affiliation === 'external' && !facts.open_identified)
-      throw new ContextRefusal('power_missing')
+  requireIdentifiedPower(facts, described.values())
   return planInitialGrants(requested, described)
 }
 

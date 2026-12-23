@@ -157,14 +157,14 @@ version 2 only and treats an answer in version 1 as unavailable.
   the description made by the writing operation. An existing grant needs no eligibility.
 - The [audience plan](../src/core/delegated-audience-plan.ts) applies that rule to both versions.
   `planInitialGrants` prepares the explicit grants of a new artefact with it, from a description the
-  caller already made: the caller checks its powers on that description first. The plan checks no
-  power to open an external route.
+  caller already made: the caller checks its powers on that description first. A change of audience gives
+  the plan its power check, made between the confirmation and any eligibility.
 
 - The callback receives every context the actor is attached to. `contextFacts` returns the facts of one
   context, or nothing when the actor is not attached to it.
 - The contextual actor is a separate variant of `Actor`: version 1 facts never stand for it. The document
-  rules are described [below](#existing-documents). The ownership directory, the powers to open access to
-  an existing document and startup settings are still to come.
+  rules are described [below](#existing-documents). The ownership directory and startup settings are still to
+  come.
 - [`creation-context.ts`](../src/core/creation-context.ts) alone chooses the context of a new document:
   the explicit choice if it may be used, otherwise the sole unit where the person may create. Several
   units, or an aggregate, need an explicit choice.
@@ -231,13 +231,53 @@ to and those whose internal audience they receive.
   at its slug and in that context. A document of another instance takes inline files only. Storage and D1
   share no transaction: a document lost while files are stored publishes nothing but may leave a blob.
   As for a creation, the limit on inline files counts every distinct file.
-- **No directory exchange.** Reads, openings and catalogue pages make one lookup only. A Manager sees that
+- **No directory exchange on a read.** Details, rooms and catalogue pages make one lookup only. A Manager sees that
   groups have access (`audience.hasGroups`), not which; no catalogue filter by group selects anything, and
   the account page only counts the groups.
-- **Still closed.** No change makes an existing document reachable by anyone new: public visibility,
-  higher internal access, group grants, share links, and a restore from trash that would bring back any
-  access other than the owner's are refused, whatever the powers held. Lowering, revoking and editing work. Ownership transfer is
-  refused. Manage hides these controls and MCP has neither `list_groups` nor `create_share_link`.
+- **Still closed.** Ownership transfer is refused. Manage hides its sharing and group controls, and MCP has
+  no `list_groups`: a group search needs the context of a document, which neither passes yet.
+
+### Opening an existing document
+
+[`contextual-opening.ts`](../src/core/contextual-opening.ts) holds the power each new route needs in the
+context stored with the document, and `external-sharing.ts` applies it to every write, before the operation
+and again in its batch. Manage, MCP and the API add no rule.
+
+- **New routes.** A higher internal access needs `target_internal`, but not the right to receive that
+  audience. Public visibility, a share link and a short link created on, or moved to, a share link need
+  `open_anonymous`. Each external group not granted yet needs `open_identified`, then its own eligibility in
+  the context; replacing one group with another is new, even at the same count. A new internal group needs
+  eligibility only.
+- **Nothing stands in for a power**: not ownership, a Manager grant, administration, a version 1 capability
+  or the same power in another context. An agent has those of its person. A service opens no route, not even
+  to an internal group. A document without a context can be reduced, never opened.
+- **What opens nothing** needs no power: an edit, a restored revision, a kept or lowered audience, a
+  revocation, an existing link read again. Access already given survives the loss of the power.
+- **Order.** Rank; service; the powers known without asking the application, internal and anonymous; the one
+  description of the groups; the confirmation; `open_identified`; eligibility. The first refusal decides the
+  whole operation, and nothing is written.
+- **Trash.** A restore needs the power of every route it brings back: internal access, public visibility,
+  active links and external groups. It describes the external groups only, and counts one as active unless
+  the application says otherwise. The refusal names no group.
+- **Revisions.** `publish` with a revision accepts `internalAccess` alone. Any other audience field is
+  refused before anything is stored.
+
+A refusal names its `reason`: `power_missing`, `ceiling_route` for a service, `unbound_context` without a
+context. An ineligible, hidden, archived or unknown group gets the same refusal as in version 1, which does
+not say which one it was.
+
+**Changing groups.** No read names the groups, so the write itself gives the audience to confirm:
+
+1. `setDelegatedAudience` ([`delegated-audience.ts`](../src/core/delegated-audience.ts)) with `groups` or
+   `removeHidden`, and no presentation or an old one, writes nothing. It throws `StaleAudience`
+   ([`delegated-audience-plan.ts`](../src/core/delegated-audience-plan.ts)), whose `current` is the audience
+   that this Manager may see: visible grants, counts of hidden ones and a `presentation`.
+2. The caller shows it, and starts a new operation with the complete list and that `presentation` once the
+   person confirms. Forge never retries by itself.
+
+MCP returns `current` in the `audience` field of the refusal, with the `reason` `audience_changed`. Manage
+reports a conflict and does not show it yet. An outage returns no audience. A change that names no group
+needs no presentation and asks for no description.
 
 ## Document settings and favourites
 

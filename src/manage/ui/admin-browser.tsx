@@ -5,7 +5,7 @@ import { type MemberRequirement, requireMember } from '../../core/artefact-acces
 import { ArtefactError } from '../../core/artefact-error'
 import { GroupGrantWriteError } from '../../core/artefact-grants'
 import { AccessConfirmationError } from '../../core/artefacts'
-import type { DocumentName } from '../../core/creation-context'
+import { ContextRefusal, type DocumentName } from '../../core/creation-context'
 import { ExternalSharingError } from '../../core/external-sharing'
 import type { BrowserSession, Member } from '../../core/index'
 import { sessionRuntime } from '../../core/mcp-authority'
@@ -77,8 +77,10 @@ function refusal(c: UiContext, t: AdminTranslate, error: unknown, hideForbidden:
     const { refused, stillAllowed } = messages(config).sharing
     return manageError(config, 403, `${refused} ${stillAllowed}`, { home: '/artefacts' })
   }
+  // So is a power missing in the document's context (contract version 2).
+  const hidden = hideForbidden && error.code === 'forbidden' && !(error instanceof ContextRefusal)
   const status =
-    error.code === 'not_found' || (hideForbidden && error.code === 'forbidden')
+    error.code === 'not_found' || hidden
       ? 404
       : error.code === 'forbidden'
         ? 403

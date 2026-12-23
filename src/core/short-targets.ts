@@ -2,6 +2,7 @@ import type { Config } from '../config'
 import type { Actor } from './actor-projection'
 import { ArtefactError } from './artefact-error'
 import { guardedActor } from './artefact-head'
+import type { DocumentName } from './creation-context'
 import { hashSecret } from './index'
 
 const maxTargetLength = 4096
@@ -32,13 +33,8 @@ export function manageableNewTarget({ rank }: { rank: string }, slugParameter: s
   ].join(' ')
 }
 
-// A share URL of this instance becomes a share link reference; any other http(s) URL stays external.
-export async function resolveTarget(
-  db: D1Database,
-  config: Config,
-  actor: Actor,
-  input: string,
-): Promise<Target> {
+// A share URL of this instance names a slug and a key; any other http(s) URL stays external.
+function parseTarget(config: Config, input: string): { url: string } | { slug: string; key: string } {
   const url = input.length <= maxTargetLength ? URL.parse(input) : null
   if (
     !url ||
@@ -64,11 +60,34 @@ export async function resolveTarget(
       return /[A-Za-z0-9._~-]/.test(character) ? character : encoded
     })
     .replace(/\/{2,}/g, '/')
-  if (!readHost || !path.startsWith('/s/'))
-    return { url: url.href, shareLinkId: null, artefactId: null, slug: null }
+  if (!readHost || !path.startsWith('/s/')) return { url: url.href }
   const share = /^\/s\/([^/]+)\/([^/]+)\/?$/.exec(path)
   if (!share || url.search || url.hash)
     throw new ArtefactError('invalid_input', 'A share target is a share URL without path, query or fragment')
+  return { slug: share[1], key: share[2] }
+}
+
+// The document of a submitted share URL, for the audit entry of the operation only. An invalid target is
+// left for the operation to refuse.
+export async function targetDocument(config: Config, input: string): Promise<DocumentName | undefined> {
+  try {
+    const target = parseTarget(config, input)
+    return 'key' in target ? { shareKeyHash: await hashSecret(target.key) } : undefined
+  } catch (error) {
+    if (error instanceof ArtefactError) return undefined
+    throw error
+  }
+}
+
+export async function resolveTarget(
+  db: D1Database,
+  config: Config,
+  actor: Actor,
+  input: string,
+): Promise<Target> {
+  const target = parseTarget(config, input)
+  if ('url' in target) return { url: target.url, shareLinkId: null, artefactId: null, slug: null }
+  const { slug, key } = target
   const guarded = guardedActor(actor, 'a', 3)
   const link = await db
     .prepare(
@@ -80,9 +99,9 @@ export async function resolveTarget(
         servesShares('?2'),
       ].join(' '),
     )
-    .bind(await hashSecret(share[2]), share[1], ...guarded.values)
+    .bind(await hashSecret(key), slug, ...guarded.values)
     .first<{ id: string; artefactId: string; rank: number }>()
   if (!link) throw new ArtefactError('not_found', 'No active share link of a live artefact has this URL')
   if (link.rank < 3) throw new ArtefactError('forbidden', 'Manager access to the target artefact is required')
-  return { url: null, shareLinkId: link.id, artefactId: link.artefactId, slug: share[1] }
+  return { url: null, shareLinkId: link.id, artefactId: link.artefactId, slug }
 }

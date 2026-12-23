@@ -77,15 +77,11 @@ function operationTools(runtime: Runtime, caller: McpCaller, ctx: ExecutionConte
   ]
 }
 
-// The same under contract version 2. Its own tools replace those that create, or that describe groups;
-// new share links wait for the powers to open access (#348).
+// The same under contract version 2. Its own tools replace those that create, or that describe groups. A
+// group search needs the context of a document, which no tool passes yet (#349).
 function contextualTools(runtime: Runtime, caller: McpCaller, ctx: ExecutionContext) {
   const own = [...publicationTools(runtime, caller, ctx), contextualAudienceTool(runtime, caller)]
-  const replaced = new Set([
-    'list_groups',
-    'create_share_link',
-    ...own.map(({ definition }) => definition.name),
-  ])
+  const replaced = new Set(['list_groups', ...own.map(({ definition }) => definition.name)])
   return [
     ...own,
     ...operationTools(runtime, caller, ctx).filter(({ definition }) => !replaced.has(definition.name)),

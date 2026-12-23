@@ -192,9 +192,9 @@ export function registerOwnerAndDeletedPages(app: Hono<{ Bindings: Runtime }>) {
       return settleAction(c, session, path, () =>
         run(
           'manage.deleted_action',
-          async ({ actor }, runtime): Promise<ActionResult> => {
+          async ({ actor, groups }, runtime): Promise<ActionResult> => {
             if (input.action === 'restore') {
-              await restoreDeletedArtefact(runtime, actor, input.slug, input.artefactId)
+              await restoreDeletedArtefact(runtime, actor, input.slug, input.artefactId, groups)
               return { message: 'artefactRestored', path: detailPath(input.slug), actor }
             }
             const { done } = await purgeArtefact(runtime, actor, input.id, input.slug)
