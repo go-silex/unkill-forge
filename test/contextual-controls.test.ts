@@ -794,7 +794,7 @@ it('restores only the deletion that the page showed', async () => {
   await deleteArtefact(runtime, admin, 'gone', id)
   await db.prepare('UPDATE artefacts SET deleted_at = deleted_at - 1000').run()
   const shown = (await get('/admin/deleted')).html
-  await restoreDeletedArtefact(runtime, admin, 'gone', id, null, (await deletion(id)) ?? 0)
+  await restoreDeletedArtefact(runtime, admin, 'gone', id)
   await seedLink(id)
   await deleteArtefact(runtime, admin, 'gone', id)
   const before = await stored()
@@ -888,8 +888,8 @@ it('gives one same warning whatever hidden group appears while the page is read'
   expect(pages.external).toEqual(pages.internal)
 })
 
-it('predicts in the trash what the restore answers, and requires the deletion shown', async () => {
-  const { app, get, post, submit } = await browser()
+it('predicts in the trash what the restore answers', async () => {
+  const { app, get, submit } = await browser()
   const administration = { global: true, scopes: [] }
   const power = 'You lack a power'
   for (const [seed, held, warning] of [
@@ -905,14 +905,35 @@ it('predicts in the trash what the restore answers, and requires the deletion sh
     const { html } = await get('/admin/deleted')
     for (const reason of [power, 'has no context'])
       expect(text(html).includes(reason), reason).toBe(reason === warning)
-    const before = await stored()
-    await post('/admin/deleted', [
-      ['action', 'restore'],
-      ['slug', 'gone'],
-      ['artefactId', id],
-    ])
-    expect(await stored()).toEqual(before)
     expect((await submit(html, 'restore')).status).toBe(warning ? 403 : 303)
+  }
+})
+
+it('requires the current deletion date from a version 2 form, and compares any date in the core', async () => {
+  const { app, post } = await browser()
+  const administration = { global: true, scopes: [] }
+  const contexts = [attached(a, powers)]
+  const admin = await contextualActor('user-1', { administration, contexts })
+  app.facts = { administration, contexts }
+  const id = await contextualDocument({ slug: 'gone', context: a, owner: 'user-9' })
+  const current = Date.now()
+  const trash = () => db.prepare('UPDATE artefacts SET deleted_at = ?').bind(current).run()
+  const restore = (...date: [string, string][]) =>
+    post('/admin/deleted', [['action', 'restore'], ['slug', 'gone'], ['artefactId', id], ...date])
+  await trash()
+  const before = await stored()
+  expect((await restore()).status).toBe(400)
+  expect((await restore(['deletedAt', String(current - 1)])).status).toBe(303)
+  await expect(restoreDeletedArtefact(runtime, admin, 'gone', id, null, current - 1)).rejects.toMatchObject({
+    code: 'conflict',
+  })
+  expect(await stored()).toEqual(before)
+  expect((await restore(['deletedAt', String(current)])).status).toBe(303)
+  expect(await deletion(id)).toBeNull()
+  for (const date of [current, undefined]) {
+    await trash()
+    await restoreDeletedArtefact(runtime, admin, 'gone', id, null, date)
+    expect(await deletion(id)).toBeNull()
   }
 })
 

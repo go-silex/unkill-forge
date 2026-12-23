@@ -7,6 +7,7 @@ import {
   getArtefact,
   listDeletedArtefacts,
   publish,
+  restoreDeletedArtefact,
 } from '../src/core/artefacts'
 import { purgeArtefact, resumeArtefactPurge } from '../src/core/purge'
 import { createGroup } from './groups-helpers'
@@ -143,6 +144,31 @@ it('refuses cached deleted restore and purge forms on a deleted replacement', as
   })
   await expectConflict(owner, deleted, { action: 'purge', id, slug: formValue(purge, 'slug') })
   expect(await listDeletedArtefacts(core, member)).toEqual(replacement)
+})
+
+it('takes no deletion date in a standalone restore form, and compares any date in the core', async () => {
+  const { owner, member, core } = await fixture()
+  const { DB: db } = core.env
+  await publish(core, member, edition('Deleted twice'))
+  const id = (await db.prepare('SELECT id FROM artefacts').first<string>('id')) ?? ''
+  const current = Date.now()
+  const trash = () => db.prepare('UPDATE artefacts SET deleted_at = ?').bind(current).run()
+  const date = () => db.prepare('SELECT deleted_at FROM artefacts').first('deleted_at')
+  const restore = { action: 'restore', slug, artefactId: id }
+  await trash()
+  for (const deletedAt of [current - 1, current])
+    expect((await owner.post(deleted, { ...restore, deletedAt: String(deletedAt) })).status).toBe(400)
+  await expect(restoreDeletedArtefact(core, member, slug, id, null, current - 1)).rejects.toMatchObject({
+    code: 'conflict',
+  })
+  expect(await date()).toBe(current)
+  expect((await owner.post(deleted, restore)).status).toBe(303)
+  expect(await date()).toBeNull()
+  for (const shown of [current, undefined]) {
+    await trash()
+    await restoreDeletedArtefact(core, member, slug, id, null, shown)
+    expect(await date()).toBeNull()
+  }
 })
 
 it('purges only under the slug a caller names, whether the purge is absent, underway or finished', async () => {

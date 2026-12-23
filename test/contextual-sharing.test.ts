@@ -232,9 +232,7 @@ describe('the adopted examples of an opening, through the real writes', () => {
         case 'artefact.restore_revision':
           return restoreRevision(target, by, slug, 1, undefined, id)
         case 'artefact.restore_trash':
-          return deletion(id).then((shown) =>
-            restoreDeletedArtefact(target, by, slug, id, groups, shown ?? 0),
-          )
+          return restoreDeletedArtefact(target, by, slug, id, groups)
         default:
           return setDelegatedAudience(target, by, groups, slug, {
             groups: input.groups?.map(({ group, access }) => ({ reference: group, access })),

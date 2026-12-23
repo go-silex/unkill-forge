@@ -330,8 +330,8 @@ document, whatever became of it. An outage stays `unavailable`, except for the s
 - **Trash.** Each document that can be restored shows which routes would come back, short URLs to its links
   included, and whether the restore would be refused for those that are not groups. The listing reads all this in
   the same statement as the deletion. No group is described there, so the page never says what its groups are:
-  without `open_identified`, it only warns that an active external one would refuse the restore. The form carries
-  the deletion date shown, which contract version 2 requires: once the date is another one, nothing is restored.
+  without `open_identified`, it only warns that an active external one would refuse the restore. This form
+  must carry the deletion date shown: once the date is another one, nothing is restored.
 
 ## Document settings and favourites
 

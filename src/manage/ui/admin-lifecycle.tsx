@@ -2,7 +2,6 @@ import type { Hono } from 'hono'
 import type { Child } from 'hono/jsx'
 import { z } from 'zod'
 import type { Runtime } from '../../config'
-import { isContextual } from '../../core/actor-projection'
 import {
   deletedRetentionMs,
   listDeletedArtefacts,
@@ -42,15 +41,15 @@ const slug = z
   .refine((value) => artefactPath(`/a/${value}`)?.slug === value)
 const transferFields = { artefactId: id, expectedOwnerId: id, newOwnerId: id }
 const inactiveOwnerAction = z.strictObject({ action: z.literal('transfer'), slug, ...transferFields })
-const deletedAction = z.discriminatedUnion('action', [
-  z.strictObject({
-    action: z.literal('restore'),
-    slug,
-    artefactId: id,
-    deletedAt: z.coerce.number().int().positive().optional(),
-  }),
-  z.strictObject({ action: z.literal('purge'), slug, id }),
+const restoreAction = z.strictObject({ action: z.literal('restore'), slug, artefactId: id })
+const purgeAction = z.strictObject({ action: z.literal('purge'), slug, id })
+const deletedAction = z.discriminatedUnion('action', [restoreAction, purgeAction])
+// Contract version 2 shows what a restore brings back, so its form names the deletion this belongs to.
+const contextualDeletedAction = z.discriminatedUnion('action', [
+  restoreAction.extend({ deletedAt: z.coerce.number().int().positive() }),
+  purgeAction,
 ])
+type DeletedAction = z.infer<typeof deletedAction> | z.infer<typeof contextualDeletedAction>
 
 function table(columns: TableColumn[], rows: Child[], t: AdminTranslate) {
   if (rows.length === 0) return <p class="forge-empty">{t('noResults')}</p>
@@ -200,7 +199,9 @@ export function registerOwnerAndDeletedPages(app: Hono<{ Bindings: Runtime }>) {
     sessionOperation(async (c, session, t, run) => {
       const cursor = c.req.query('cursor')
       const path = cursor ? `${deletedPath}?${new URLSearchParams({ cursor })}` : deletedPath
-      const input = await readAction(c, t, deletedAction)
+      const schema: z.ZodType<DeletedAction> =
+        c.env.config.contractVersion === '2' ? contextualDeletedAction : deletedAction
+      const input = await readAction(c, t, schema)
       if (input instanceof Response) return input
       return settleAction(c, session, path, () =>
         run(
@@ -213,7 +214,7 @@ export function registerOwnerAndDeletedPages(app: Hono<{ Bindings: Runtime }>) {
                 input.slug,
                 input.artefactId,
                 groups,
-                input.deletedAt,
+                'deletedAt' in input ? input.deletedAt : undefined,
               )
               return { message: 'artefactRestored', path: detailPath(input.slug), actor }
             }
