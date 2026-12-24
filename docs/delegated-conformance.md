@@ -98,7 +98,7 @@ does not say which request wrote it. The entry is stored after the operation, no
 
 [`delegated-catalogue-continuation`](../test/delegated-catalogue-continuation.test.ts) pages 51 matching documents
 between others that miss one filter. A grant holds a reference of at most 256 UTF-16 units; the tests use that
-length, with ten tags of 32 characters.
+length, with ten tags of 32 characters for MCP and one for Manage.
 
 The MCP cursor carries the reference and the query, and is refused above 4,096 characters. Measured lengths:
 
@@ -111,9 +111,9 @@ The MCP cursor carries the reference and the query, and is refused above 4,096 c
 
 In the last cell, MCP issues a cursor that it cannot take back: the next call refuses it with `invalid_input`,
 and nothing is cut or shown. MCP has no later page for that exact selection. Without the query, which is a
-wider selection, its pages continue; Manage continues the exact selection. The Manage
-cursor does not carry the filters: it measures 231 characters for a reference of 1 or 256 units, with
-or without a query.
+wider selection, its pages continue. Manage continues the same reference and query, tested with one tag: its
+cursor does not carry the filters, and measures 231 characters for a reference of 1 or 256 units, with or
+without a query.
 
 Both cursors are refused when cut or used with another reference, tag selection or query. They confer nothing:
 under changed facts the listing restarts, and an MCP cursor rewritten with the digest of the current facts lists only what
