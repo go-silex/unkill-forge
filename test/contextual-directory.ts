@@ -45,7 +45,7 @@ export function contextualDirectory(directory: Directory) {
       status === 'active' && affiliation === 'internal' && refs(person).some(({ ref }) => ref === context)
     return { ...pair, discoverable: true, known: true, eligible_owner, label }
   }
-  return contextual(async (call: Sent) => {
+  const { target, sent } = contextual(async (call: Sent) => {
     const { path, body } = call
     const { actor } = body
     const viewer = directory.people[actor.kind === 'agent' ? actor.represents.subject : actor.subject]
@@ -94,6 +94,7 @@ export function contextualDirectory(directory: Directory) {
     }
     return directory.distort ? directory.distort({ body: answer }, call) : { body: answer }
   })
+  if (version === '2') return { target, sent }
   const installed: Runtime = { ...target, config: { ...target.config, contractVersion: version } }
   return { target: installed, sent }
 }

@@ -57,22 +57,12 @@ export function contextual(
   authority = contextualAuthority(instance),
 ) {
   const sent: Sent[] = []
-  const { authority } = from.config
-  if (authority.mode !== 'delegated') throw new Error('Expected a delegated runtime')
-  const target: Runtime = {
-    ...from,
-    config: {
-      ...from.config,
-      contractVersion: '2',
-      authority: { ...authority, instance },
-      authorityChannel: {
-        async fetch(input: RequestInfo | URL, init?: RequestInit) {
-          const call = { path: new URL(String(input)).pathname, body: JSON.parse(String(init?.body)) }
-          sent.push(call)
-          const { status = 200, body } = (await reply(call)) as { status?: number; body: unknown }
-          return new Response(JSON.stringify(body), { status })
-        },
-      },
+  const channel = {
+    async fetch(input: RequestInfo | URL, init?: RequestInit) {
+      const call = { path: new URL(String(input)).pathname, body: JSON.parse(String(init?.body)) }
+      sent.push(call)
+      const { status = 200, body } = (await reply(call)) as { status?: number; body: unknown }
+      return new Response(JSON.stringify(body), { status })
     },
   }
   const env = { ...from.env, AUTHORITY: authority, AUTHORITY_CHANNEL: channel }
@@ -100,6 +90,15 @@ export function callerFor(actor: DelegatedActor): OperationCaller {
   const grant = { provider: 'team', subject: actor.represents.subject, grantId: 'grant-1' }
   return { credential: { type: 'oauth', grant } as AuthenticatedCredential }
 }
+// What the core decided for the actor of an example, in the evidence of the run: never proof of a client.
+export const decision = (task: { meta: object }, { id, expected }: Scenario, observed: object) =>
+  Object.assign(task.meta, {
+    id,
+    channel: 'core decision',
+    operation: expected.audit[0].operation,
+    expected,
+    observed,
+  })
 export const outcome = (operation: Promise<unknown>) =>
   operation.then(
     () => 'confirmed',

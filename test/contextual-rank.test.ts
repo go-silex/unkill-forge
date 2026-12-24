@@ -35,6 +35,7 @@ import { attached, contextualActor, contextualDocument, type DocumentSeed } from
 import {
   callerFor,
   contextual,
+  decision,
   type Facts,
   instance,
   type Sent,
@@ -121,7 +122,7 @@ describe('the adopted rank examples', () => {
     expect((await decided(actor, seed.id)).access).toBe(expected.rank ?? null)
   })
 
-  it('CTX-R07, by the external person themselves', async () => {
+  it('CTX-R07, by the external person themselves', async ({ task }) => {
     const example = scenario('CTX-R07')
     const { engine } = example as unknown as Example
     const { actor } = engine.operation
@@ -144,7 +145,9 @@ describe('the adopted rank examples', () => {
     const attempt = runContextualOperation(target, 'artefact.publish', null, callerFor(actor), (by) =>
       publishInContext(target, by, publication),
     )
-    await expect(attempt).rejects.toMatchObject({ code: 'forbidden', message: 'editor access is required' })
+    const refusal = await attempt.catch(({ code, message }) => ({ code, message }))
+    decision(task, example, { result: refusal, audit: (await audits()).at(-1)?.detail })
+    expect(refusal).toEqual({ code: 'forbidden', message: 'editor access is required' })
     expect(sent.map(({ body }) => body)).toEqual([own(request, sent[0])])
     expect((await documents()).results).toEqual(before)
     expect((await audits()).map(({ detail }) => detail)).toEqual([

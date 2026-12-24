@@ -10,7 +10,7 @@ import {
   bindIdentity,
   verifyServiceToken,
 } from '../src/core/delegated-identity'
-import { type Grant, hashSecret } from '../src/core/index'
+import { hashSecret } from '../src/core/index'
 import { createOwnToken, revokeOwnToken } from '../src/core/own-tokens'
 import { lookupActor } from '../src/core/provider-client'
 import { configuredEnv, manage, mcpCall, provider, runtime, setupStorage } from './http'

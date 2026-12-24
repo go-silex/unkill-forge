@@ -1,10 +1,11 @@
 import { isDeepStrictEqual } from 'node:util'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Env } from '../src/config'
+import { publish } from '../src/core/artefacts'
 import { db } from './actor-projection-helpers'
 import { consent, state } from './conformance-fixture'
-import { contextualDocument } from './contextual-documents'
-import { instance, scenarios } from './contextual-operation-harness'
+import { attached, contextualActor, contextualDocument } from './contextual-documents'
+import { contextual, instance, scenarios } from './contextual-operation-harness'
 import {
   type Answer,
   asStored,
@@ -15,7 +16,7 @@ import {
   replaying,
 } from './contextual-replay'
 import { admit, audits, environment, mcp, toolResult } from './delegated-operation-harness'
-import { navigation, setupStorage, runtime as start } from './http'
+import { manage, navigation, setupStorage, runtime as start } from './http'
 import { mockProvider, setupOidc } from './oidc'
 
 // The adopted examples of contract version 2 (contextual-authority-v2 §11), each played as its real client
@@ -30,8 +31,9 @@ const named = (id: string) => {
   if (!found) throw new Error(`Unknown example ${id}`)
   return found
 }
-// No surface offers a filter by context, so this example is not played, and does not count as passed.
-const unoffered = ['CTX-A22']
+// No surface accepts a filter by context: contextual-catalogue-surfaces.test.ts observes that, and plays the
+// exchange of this example without the filter. It never counts here as a filter that passed.
+const unfiltered = ['CTX-A22']
 const standalone = ['CTX-A20']
 
 const noAccess = 'This identity has no access'
@@ -188,7 +190,7 @@ function expectAllowed({ id, expected, engine }: Example, answer: Answer) {
 
 describe('every adopted example', () => {
   const plays = examples
-    .filter(({ id }) => !unoffered.includes(id) && !standalone.includes(id))
+    .filter(({ id }) => !unfiltered.includes(id) && !standalone.includes(id))
     .flatMap((example) => {
       const { name, actor, input } = example.engine.operation
       // Only the form of Manage creates a share link in the write that changes groups.
@@ -203,10 +205,10 @@ describe('every adopted example', () => {
       return channels.map((channel) => [example.id, channel] as const)
     })
 
-  it('is played by at least one client, but the one that no surface offers', () => {
+  it('is played by at least one client, but the one whose filter no surface accepts', () => {
     const played = new Set([...plays.map(([id]) => id), ...standalone])
     expect(examples).toHaveLength(96)
-    expect(examples.map(({ id }) => id).filter((id) => !played.has(id))).toEqual(unoffered)
+    expect(examples.map(({ id }) => id).filter((id) => !played.has(id))).toEqual(unfiltered)
   })
 
   it.for(plays)('%s, %s', async ([id, channel], { task }) => {
@@ -348,5 +350,117 @@ describe('every adopted example', () => {
     expect(value.context).toBeUndefined()
     expect(asked).toBe(0)
     expect(await audits()).toEqual([])
+  })
+})
+
+// Examples that name Manage for an operation none of its forms performs. The core decides for the person in
+// contextual-creation, contextual-rank and contextual-sharing, and their agent's call is played above: neither
+// stands for the form, so the evidence of the run says `not_offered`.
+describe('an adopted example that names a form Manage does not have', () => {
+  const formless = examples
+    .filter(({ engine: { operation } }) => {
+      const { name, surface, actor } = operation
+      return surface === 'manage' && actor.kind === 'human' && !offered[name].includes('browser')
+    })
+    .map(({ id }) => id)
+  // Every form these pages may post, by address and action: none publishes or restores a revision.
+  const known = [
+    ...['/_forge/scheme', '/_forge/language', '/_forge/catalogue-view', '/logout', '/artefacts', '/create'],
+    ...['tags', 'rename', 'delete'].map((action) => `/artefacts/:slug ${action}`),
+    '/artefacts/:slug/access review-access',
+  ]
+
+  it('is one of these 17', () => {
+    const creations = Array.from({ length: 16 }, (_, at) => `CTX-C${`${at + 1}`.padStart(2, '0')}`)
+    expect(formless.sort()).toEqual([
+      ...creations.filter((id) => id !== 'CTX-C12'),
+      ...['CTX-R07', 'CTX-S16'],
+    ])
+  })
+
+  it.for(formless)('%s', async (id, { task }) => {
+    const { engine, wire, expected } = named(id)
+    const { name, actor, input } = engine.operation
+    const facts = wire[0].response.body?.facts
+    const { target, sent } = contextual(({ path, body }) => ({
+      body: path.endsWith('/actor')
+        ? { ...body, facts }
+        : {
+            ...body,
+            groups: (body.describe as string[]).map((ref) => ({ ref, discoverable: false, active: true })),
+          },
+    }))
+    const browser = await mockProvider().signedIn(start(target.env), actor.subject)
+    const ids = new Map<string, string>()
+    for (const { id: slug, context, owner, visibility, internal_access, grants } of engine.before.artefacts)
+      ids.set(
+        slug,
+        await contextualDocument({
+          slug,
+          context,
+          owner: owner.subject,
+          visibility,
+          internalAccess: internal_access,
+          grants: grants.map(({ group, ...grant }) => ({ reference: group, ...grant })),
+        }),
+      )
+    // An earlier revision for the history of each document to list: what a restoring form would act on.
+    for (const { id: slug, context, owner } of engine.before.artefacts) {
+      const author = await contextualActor(owner.subject, { contexts: [attached(`${context}`)] })
+      const files = [{ path: 'index.html', content: '<p>Synthetic</p>' }]
+      for (let head = 1; head <= (input.revision ?? 1); head++)
+        await publish(target, author, { slug, files, mode: 'merge', expectedRevision: head })
+    }
+    const visited: Record<string, number> = {}
+    const found = new Set<string>()
+    for (const path of ['/create', '/artefacts', ...[...ids.keys()].map((slug) => `/artefacts/${slug}`)]) {
+      const response = await browser.request(path, { headers: navigation })
+      visited[path] = response.status
+      const html = await response.text()
+      if (path.startsWith('/artefacts/')) expect(html).toContain('<li class="forge-version">')
+      for (const [form] of html.matchAll(/<form\b[\s\S]*?<\/form>/g)) {
+        const [open] = form.split('>')
+        if (!open.includes('method="post"')) continue
+        const address = /action="([^"?]*)/.exec(open)?.[1].replace(/^\/artefacts\/[^/]+/, '/artefacts/:slug')
+        const actions = Array.from(form.matchAll(/name="action" value="([^"]+)"/g), ([, value]) => value)
+        for (const action of actions.length ? actions : ['']) found.add(`${address} ${action}`.trim())
+        expect(form).not.toContain('type="file"')
+      }
+    }
+    Object.assign(task.meta, {
+      id,
+      channel: 'browser',
+      operation: name,
+      step: 'form of the named surface',
+      result: 'not_offered',
+      observed: { visited, forms: [...found] },
+    })
+    expect(known).toEqual(expect.arrayContaining([...found]))
+    // The closest a person gets stores nothing: the choice of a context, which only prepares a creation, or
+    // the form that restores a revision in standalone Manage, which this version refuses unread.
+    const { audit_log: _, ...stored } = await state()
+    const slug = `${input.artefact ?? input.slug}`
+    const preparing = !ids.has(slug)
+    const [context] = [input.context ?? []].flat()
+    const [path, fields] = preparing
+      ? ['/create', new URLSearchParams(context && { context })]
+      : [
+          `/artefacts/${slug}`,
+          new URLSearchParams({
+            action: 'restore-revision',
+            revision: `${input.revision ?? 1}`,
+            artefactId: `${ids.get(slug)}`,
+          }),
+        ]
+    const asked = sent.length
+    const response = await browser.request(path, {
+      method: 'POST',
+      headers: { ...navigation, origin: manage },
+      body: fields,
+    })
+    if (!preparing) expect(response.status).toBe(400)
+    else if (expected.outcome === 'allowed') expect(response.status).toBe(200)
+    expect(sent.length - asked).toBe(preparing ? 1 : 0)
+    expect(await state()).toMatchObject(stored)
   })
 })

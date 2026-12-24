@@ -33,6 +33,7 @@ import {
 import {
   callerFor,
   contextual,
+  decision,
   type Facts,
   instance,
   type Sent,
@@ -181,7 +182,7 @@ describe('the adopted examples of an opening, through the real writes', () => {
     audience_changed: 'conflict',
   }
 
-  it.each(played)('CTX-%s', async (name) => {
+  it.for(played)('CTX-%s', async (name, { task }) => {
     const { wire, ...rest } = scenario(`CTX-${name}`)
     const { engine, expected } = rest as unknown as Example
     const [before] = engine.before.artefacts
@@ -259,6 +260,7 @@ describe('the adopted examples of an opening, through the real writes', () => {
         write(run.actor, run.groups),
       ),
     )
+    decision(task, scenario(`CTX-${name}`), { result, audit: await lastAudit() })
 
     if (expected.outcome === 'unavailable') expect(result).toMatch(/unavailable/)
     else

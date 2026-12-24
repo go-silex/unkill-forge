@@ -110,7 +110,8 @@ export async function scenario() {
       sample === 'contextual-reduced' ||
       sample === 'inherited' ||
       sample === 'inherited-admin'
-    )
+    ) {
+      mode = 'contextual'
       return contextual.seed(sample)
     }
     if (sample === 'bindings') {

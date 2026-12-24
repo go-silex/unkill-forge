@@ -52,7 +52,12 @@ export type Example = Scenario & {
       artefacts: Stored[]
       prepared_upload?: { slug: string; context: string }
     }
-    operation: { name: string; actor: { kind: string; subject: string }; input: Input }
+    operation: {
+      name: string
+      surface: 'manage' | 'mcp'
+      actor: { kind: string; subject: string }
+      input: Input
+    }
   }
   expected: {
     rank?: string

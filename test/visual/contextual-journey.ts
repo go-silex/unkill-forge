@@ -1,5 +1,7 @@
 import { vi } from 'vitest'
 import { deleteArtefact } from '../../src/core/artefacts'
+import { manageHeaders } from '../../src/manage/origin'
+import { manageUi } from '../../src/manage/ui'
 import { db, seedFounder } from '../actor-projection-helpers'
 import { consent, createToken } from '../conformance-fixture'
 import { contextualDirectory } from '../contextual-directory'
@@ -76,10 +78,12 @@ const groups = [
 ].map((group) => ({ ...group, discoverable: true, active: true, kind: 'team' }))
 export type ContextualSample = keyof typeof answers | 'contextual-admin'
 
-// The real Manage form under a contextual version, over a synthetic application. The home and catalogue also
-// answer as that version does, so a link that leads there shows it; assets come from the ordinary Worker.
-export function contextualJourney(assets: Handle) {
-  let cookie = ''
+// An installation of contract version 2 over a synthetic application: every page, form and asset comes from
+// the ordinary Worker, which admits its configuration from the environment.
+export function contextualJourney() {
+  let browser: Browser | undefined
+  const signIn = () =>
+    mockProvider().signedIn(worker(target.env), 'user-1001', { userinfo: { name: 'Robin Vale' } })
   let contexts: (typeof answers)[keyof typeof answers] = []
   let version: '2' | '3' = '2'
   let administering = false
@@ -150,14 +154,17 @@ export function contextualJourney(assets: Handle) {
   const send: Handle = async (path, init) => {
     const url = new URL(path, manage)
     const headers = new Headers(init?.headers)
-    headers.set('cookie', cookie)
+    headers.set('cookie', browser?.cookieHeader() ?? '')
     const locale = headers.get('accept-language')?.startsWith('fr') ? 'fr' : 'en'
-    return manageHeaders(
-      await manageUi.request(new Request(url, { ...init, headers }), undefined, {
-        ...installed,
-        config: { ...installed.config, contractVersion: version, locale },
-      }),
-    )
+    // Version 3 keeps the transport of the release: its configuration is not the one this environment names.
+    if (version === '3' && /^\/(?:$|create|artefacts|account|admin|groups)/.test(url.pathname))
+      return manageHeaders(
+        await manageUi.request(new Request(url, { ...init, headers }), undefined, {
+          ...installed,
+          config: { ...installed.config, contractVersion: version, locale },
+        }),
+      )
+    return worker({ ...installed.env, LOCALE: locale })(url, { ...init, headers })
   }
   // An agent of the same person: its result, then what the audit holds of everyone.
   const bearers = new Map<Agent, string>()

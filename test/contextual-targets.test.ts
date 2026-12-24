@@ -630,9 +630,9 @@ describe('an answer that does not settle the groups', () => {
     const answered = (extra: object) => {
       const reply = ({ path, body }: Sent) => ({
         body: { ...body, ...(path.endsWith('/groups') ? { groups: [{ ...group, ...extra }] } : { facts }) },
-      }))
-      const v1 = { ...target, config: { ...target.config, contractVersion: '1' as const } }
-      return runOperation(v1, 'artefact.read', human('user-2001'), async ({ groups }) =>
+      })
+      const { target } = contextual(reply, runtime, String(environment.AUTHORITY))
+      return runOperation(target, 'artefact.read', human('user-2001'), async ({ groups }) =>
         groups?.describe(['grp-a']),
       )
     }
