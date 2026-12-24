@@ -31,13 +31,12 @@ import {
   deletion,
 } from './contextual-documents'
 import {
-  audited,
-  boundActor,
   callerFor,
   contextual,
   decision,
   type Facts,
   instance,
+  replayOf,
   type Sent,
   scenario,
 } from './contextual-operation-harness'
@@ -229,13 +228,8 @@ describe('the adopted examples of an opening, through the real writes', () => {
     for (const { group, access, affiliation } of late)
       await grantReference(id, group, access, affiliation, instance)
 
-    const swap = (value: unknown, { body }: Sent) =>
-      JSON.parse(JSON.stringify(value).replaceAll(wire[0].request.operation_id, body.operation_id))
-    const { target, sent } = contextual((call) => {
-      const exchange = wire.find(({ path }) => path === call.path)
-      if (!exchange) throw new Error(`Unexpected exchange ${call.path}`)
-      return { status: exchange.response.status, body: swap(exchange.response.body, call) }
-    })
+    const replay = await replayOf(wire)
+    const { target, sent } = contextual(replay.reply)
     const write = (by: ContextualProjection, groups: GroupQuery): Promise<unknown> => {
       switch (operation) {
         case 'artefact.create_share_link':
@@ -267,10 +261,9 @@ describe('the adopted examples of an opening, through the real writes', () => {
     if (expected.outcome === 'unavailable') expect(result).toMatch(/unavailable/)
     else
       expect(result).toBe(expected.reason ? (reasons[expected.reason] ?? expected.reason) : expected.outcome)
-    expect(sent).toEqual(wire.map(({ path, request }, at) => ({ path, body: swap(request, sent[at]) })))
+    await replay.conforms(sent)
     const { context, directory } = scenario(`CTX-${name}`).expected.audit[0]
     expect(await lastAudit()).toEqual({ outcome: expected.outcome, context, directory })
-    expect((await audits()).at(-1)?.detail).toMatchObject(audited(await boundActor(actor)))
     if (expected.after === 'unchanged') {
       // A restored revision moves the head and leaves the audience.
       if (operation === 'artefact.restore_revision') {

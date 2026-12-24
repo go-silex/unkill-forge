@@ -6,7 +6,7 @@ import { runOperation } from '../src/core/operation'
 import { db } from './actor-projection-helpers'
 import { contextualDirectory, type Directory } from './contextual-directory'
 import { attached, contextualDocument } from './contextual-documents'
-import { contextual, instance, type Sent, service } from './contextual-operation-harness'
+import { contextual, instance, replayOf, type Sent, service } from './contextual-operation-harness'
 import { audits, setupDelegatedOperations, signedIn, visit } from './delegated-operation-harness'
 import { manage, setupStorage } from './http'
 
@@ -109,7 +109,7 @@ describe('the adopted transfer and recovery examples', () => {
         input: { text?: string; expected_owner?: { subject: string }; recipient?: { subject: string } }
       }
     }
-    wire: { path: string; request: { operation_id: string }; response: { status: number; body: object } }[]
+    wire: Parameters<typeof replayOf>[0]
     expected: {
       outcome: string
       reason?: string
@@ -141,12 +141,8 @@ describe('the adopted transfer and recovery examples', () => {
           grants: seed.grants.map(({ group, ...grant }) => ({ reference: group, ...grant })),
         }),
       )
-    const own = <T>(value: T, { operation_id }: { operation_id: string }): T =>
-      JSON.parse(JSON.stringify(value).replaceAll(wire[0].request.operation_id, operation_id))
-    const { target, sent } = contextual(async (call: Sent) => {
-      const { status, body } = wire[sent.length - 1].response
-      return { status, body: own(body, call.body) }
-    })
+    const replay = await replayOf(wire)
+    const { target, sent } = contextual(replay.reply)
     const session = await signedIn('local', actor.subject)
     const before = await Promise.all(ids.map(stored))
     let init = {}
@@ -167,8 +163,7 @@ describe('the adopted transfer and recovery examples', () => {
     const response = await visit(session, path, init, target)
     const html = await response.text()
 
-    expect(sent.map(({ path }) => path)).toEqual(wire.map(({ path }) => path))
-    expect(sent.map(({ body }) => body)).toEqual(wire.map(({ request }, at) => own(request, sent[at].body)))
+    await replay.conforms(sent)
     const { outcome, context, directory } = expected.audit[0]
     expect((await lastAudit()).slice(1)).toEqual([outcome, context, directory])
     const status = { unavailable: 503, allowed: init === undefined || !('method' in init) ? 200 : 303 }

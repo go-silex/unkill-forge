@@ -33,13 +33,12 @@ import { createUploads } from '../src/core/uploads'
 import { db, rank } from './actor-projection-helpers'
 import { attached, contextualActor, contextualDocument, type DocumentSeed } from './contextual-documents'
 import {
-  audited,
   callerFor,
   contextual,
   decision,
   type Facts,
   instance,
-  type Sent,
+  replayOf,
   scenario,
 } from './contextual-operation-harness'
 import { audits, runtime, setupDelegatedOperations } from './delegated-operation-harness'
@@ -136,10 +135,8 @@ describe('the adopted rank examples', () => {
       internalAccess: seed.internal_access,
       grants: seed.grants.map(({ group, ...grant }) => ({ reference: group, ...grant })),
     })
-    const [{ request, response }] = example.wire
-    const own = (value: unknown, { body }: Sent) =>
-      JSON.parse(JSON.stringify(value).replaceAll(request.operation_id, body.operation_id))
-    const { target, sent } = contextual((call) => ({ body: own(response.body, call) }))
+    const replay = await replayOf(example.wire)
+    const { target, sent } = contextual(replay.reply)
     const documents = () => db.prepare('SELECT * FROM artefacts, revisions').all()
     const before = (await documents()).results
     const publication = { slug: seed.id, files: [page], mode: 'merge' as const, expectedRevision: 1 }
@@ -149,10 +146,10 @@ describe('the adopted rank examples', () => {
     const refusal = await attempt.catch(({ code, message }) => ({ code, message }))
     decision(task, example, { result: refusal, audit: (await audits()).at(-1)?.detail })
     expect(refusal).toEqual({ code: 'forbidden', message: 'editor access is required' })
-    expect(sent.map(({ body }) => body)).toEqual([own(request, sent[0])])
+    await replay.conforms(sent)
     expect((await documents()).results).toEqual(before)
     expect((await audits()).map(({ detail }) => detail)).toEqual([
-      expect.objectContaining({ ...example.expected.audit[0], ...audited(actor) }),
+      expect.objectContaining(example.expected.audit[0]),
     ])
   })
 })

@@ -21,6 +21,7 @@ import {
   human,
   instance,
   outcome,
+  replayOf,
   type Sent,
   scenario,
   wireFacts,
@@ -180,21 +181,18 @@ type Example = {
   }
 }
 // One adopted example: its exact answers, and the check that Forge sent exactly its requests.
-function example(id: string) {
+async function example(id: string) {
   const { wire, ...rest } = scenario(id)
   const { engine, expected } = rest as unknown as Example
-  const swap = (value: unknown, sent: Sent) =>
-    JSON.parse(JSON.stringify(value).replaceAll(wire[0].request.operation_id, sent.body.operation_id))
-  const reply: Reply = (sent) => {
-    const exchange = wire.find(({ path }) => path === sent.path)
-    if (!exchange) throw new Error(`${id} has no exchange at ${sent.path}`)
-    return { status: exchange.response.status, body: swap(exchange.response.body, sent) }
-  }
-  const conforms = (sent: Sent[]) =>
-    expect(sent, id).toEqual(wire.map(({ path, request }, at) => ({ path, body: swap(request, sent[at]) })))
   const { context, directory, outcome: result } = expected.audit[0]
   const { actor } = wire[0].request
-  return { engine, expected, reply, conforms, audit: { context, directory, outcome: result }, actor }
+  return {
+    engine,
+    expected,
+    ...(await replayOf(wire)),
+    audit: { context, directory, outcome: result },
+    actor,
+  }
 }
 
 describe('the adopted examples of an audience change, through the real write', () => {
@@ -206,7 +204,7 @@ describe('the adopted examples of an audience change, through the real write', (
     S31: 'refused: conflict',
   }
   it.each(played)('CTX-%s', async (name) => {
-    const { engine, expected, reply, conforms, audit, actor } = example(`CTX-${name}`)
+    const { engine, expected, reply, conforms, audit, actor } = await example(`CTX-${name}`)
     const [before] = engine.before.artefacts
     const { input } = engine.operation
     const id = await artefact({ slug: before.id, internal: before.internal_access })
@@ -237,7 +235,7 @@ describe('the adopted examples of an audience change, through the real write', (
     )
 
     expect(result).toBe(refusals[name] ?? 'confirmed')
-    conforms(sent)
+    await conforms(sent)
     expect(await lastAudit()).toEqual(audit)
     if (expected.after === 'unchanged') {
       expect(await grants(id)).toEqual(stored)
@@ -274,14 +272,14 @@ describe('the initial grants of a new artefact', () => {
   }
 
   it('CTX-C15: grants an eligible team in the context resolved after the facts', async () => {
-    const { engine, expected, reply, conforms, audit } = example('CTX-C15')
+    const { engine, expected, reply, conforms, audit } = await example('CTX-C15')
     const requested = (engine.operation.input.audience?.groups ?? []).map(({ group, access }) => ({
       reference: group,
       access,
     }))
     const { id, result, sent } = await create(reply, requested)
     expect(result).toBe('confirmed')
-    conforms(sent)
+    await conforms(sent)
     expect(await grants(id)).toEqual((expected.after as { grants: object[] }).grants)
     expect(await lastAudit()).toEqual(audit)
   })
@@ -356,10 +354,10 @@ describe('finding targets', () => {
   }
 
   it('CTX-S24 and CTX-S25: lists ineligible groups apart and refuses a page with a hidden one', async () => {
-    const listed = example('CTX-S24')
+    const listed = await example('CTX-S24')
     const { page, sent } = search(listed.reply)
     const { groups, nextCursor } = await page
-    listed.conforms(sent)
+    await listed.conforms(sent)
     const named = (eligible: boolean) =>
       groups.filter((group) => group.eligible === eligible).map(({ reference }) => reference)
     expect(named(true)).toEqual(listed.expected.choices)
@@ -367,10 +365,10 @@ describe('finding targets', () => {
     expect(nextCursor).toBe(listed.expected.next_cursor)
     expect(await lastAudit()).toEqual(listed.audit)
 
-    const hidden = example('CTX-S25')
+    const hidden = await example('CTX-S25')
     const refused = search(hidden.reply)
     expect(await outcome(refused.page)).toBe('unavailable')
-    hidden.conforms(refused.sent)
+    await hidden.conforms(refused.sent)
     expect(await lastAudit()).toEqual(hidden.audit)
   })
 
@@ -732,11 +730,11 @@ describe('a retained grant', () => {
     // One lookup of an example's actor: whether they receive the collection, and the stored grants that
     // name a group of their facts. The rank these sources give together is not decided here.
     const look = async (name: string) => {
-      const { reply, conforms, audit, actor } = example(name)
+      const { reply, conforms, audit, actor } = await example(name)
       const { target, sent } = contextual(reply)
       const read = (operation: { actor: ContextualProjection }) => Promise.resolve(operation.actor)
       const reader = await run(target, 'artefact.read', unitA, actor.subject, read, callerFor(actor))
-      conforms(sent)
+      await conforms(sent)
       expect(await lastAudit()).toEqual({ ...audit, outcome: 'allowed' })
       const held = (await grants(shared)).filter(
         ({ group, affiliation }) =>

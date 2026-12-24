@@ -1,3 +1,4 @@
+import { expect } from 'vitest'
 import access from '../docs/proposals/contextual-authority-v2/fixtures/access-and-ownership.json'
 import actors from '../docs/proposals/contextual-authority-v2/fixtures/actor-and-failures.json'
 import creation from '../docs/proposals/contextual-authority-v2/fixtures/creation.json'
@@ -7,7 +8,7 @@ import type { AuthenticatedCredential, DelegatedActor } from '../src/core/delega
 import type { Member } from '../src/core/index'
 import { McpCredentialRevoked } from '../src/core/mcp-authority'
 import { AuthorityUnavailable, type OperationCaller } from '../src/core/operation'
-import { admit, contextualAuthority, runtime } from './delegated-operation-harness'
+import { admit, audits, contextualAuthority, runtime } from './delegated-operation-harness'
 import { credentialReference } from './oauth-flow'
 
 // The adopted examples of contract version 2, and a runtime of their instance.
@@ -94,7 +95,7 @@ export function callerFor(actor: DelegatedActor): OperationCaller {
 const grantId = 'grant-1'
 // Who the contract binds to that caller: the person or service of the example, or the agent of the grant.
 // Every replay takes its expected actor from here or from a bearer, never from a request Forge sent.
-export const boundActor = async (actor: DelegatedActor): Promise<DelegatedActor> =>
+const boundActor = async (actor: DelegatedActor): Promise<DelegatedActor> =>
   actor.kind === 'agent'
     ? { ...actor, subject: await credentialReference(instance, 'oauth', grantId) }
     : actor
@@ -116,6 +117,33 @@ export const audited = (acting: DelegatedActor) => ({
     ...(acting.kind === 'agent' && { represents: acting.represents.subject }),
   },
 })
+type Recorded = {
+  path: string
+  request: { operation_id: string; actor: DelegatedActor }
+  response: { status?: number; body?: unknown }
+}[]
+// The application of one example, for the caller above. Forge chooses the operation ID in its first query:
+// every later query, every answer and the audit entry must keep it, with the actor of the example.
+export async function replayOf(wire: Recorded) {
+  const acting = await boundActor(wire[0].request.actor)
+  const recorded = recordedFor(wire[0].request, acting)
+  let operationId = ''
+  let answered = 0
+  return {
+    reply({ path, body }: Sent) {
+      operationId ||= body.operation_id
+      const exchange = wire[answered++]
+      if (exchange?.path !== path) throw new Error(`Unexpected exchange ${path}`)
+      return { status: exchange.response.status, body: recorded(exchange.response.body, operationId) }
+    },
+    // `sent` holds exactly the recorded queries, and the last audit entry is that of the same operation.
+    async conforms(sent: Sent[]) {
+      const { operation_id } = sent[0].body
+      expect(sent).toEqual(wire.map(({ path, request }) => ({ path, body: recorded(request, operation_id) })))
+      expect((await audits()).at(-1)?.detail).toMatchObject({ operation_id, ...audited(acting) })
+    },
+  }
+}
 // What the core decided for the actor of an example, in the evidence of the run: never proof of a client.
 export const decision = (task: { meta: object }, { id, expected }: Scenario, observed: object) =>
   Object.assign(task.meta, {
