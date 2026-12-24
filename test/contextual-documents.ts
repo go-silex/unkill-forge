@@ -1,4 +1,9 @@
-import { actorQuery, type ContextFacts, confirmContextualActor } from '../src/core/actor-confirmation'
+import {
+  actorQuery,
+  type ContextFacts,
+  type ContextualVersion,
+  confirmContextualActor,
+} from '../src/core/actor-confirmation'
 import { projectContextualActor } from '../src/core/actor-projection'
 import type { InternalAccess } from '../src/core/artefact-access'
 import type { Visibility } from '../src/core/artefact-head'
@@ -10,7 +15,7 @@ import { db } from './actor-projection-helpers'
 import { type Facts, instance } from './contextual-operation-harness'
 import { runtime } from './delegated-operation-harness'
 
-// Synthetic documents and confirmed actors of contract version 2, for the rules on existing documents.
+// Synthetic documents and confirmed actors of the contextual versions, for the rules on existing documents.
 export const attached = (ref: string, held: Partial<ContextFacts> = {}): ContextFacts => ({
   ref,
   kind: 'unit',
@@ -22,14 +27,30 @@ export const attached = (ref: string, held: Partial<ContextFacts> = {}): Context
   ...held,
 })
 
+// The same attachment under contract version 3, inheriting nothing and without powers unless named.
+export const inheriting = (
+  ref: string,
+  held: Partial<Extract<ContextFacts, { inherited_rank: unknown }>> = {},
+): ContextFacts => ({
+  ref,
+  kind: 'unit',
+  create: false,
+  inherited_rank: 'none',
+  target_internal: false,
+  open_identified: false,
+  open_anonymous: false,
+  ...held,
+})
+
 export async function contextualActor(
   who: string | DelegatedActor,
   facts: Partial<Facts> = {},
   at = instance,
+  version: ContextualVersion = '2',
 ) {
   const actor = typeof who === 'string' ? { kind: 'human' as const, subject: who } : who
   const bound = { instance: at, actor }
-  const query = actorQuery(bound, '2')
+  const query = actorQuery(bound, version)
   const body = {
     ...query,
     facts: {
@@ -45,6 +66,7 @@ export async function contextualActor(
     db,
     bound,
     confirmContextualActor(query, { status: 200, body }),
+    version,
   )
   if (!projected) throw new Error('Expected confirmed facts')
   return projected

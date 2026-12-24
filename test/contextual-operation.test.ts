@@ -354,9 +354,9 @@ describe('a live session under contract version 2', () => {
 
 it('keeps a version 1 operation unavailable when the application answers in version 2', async () => {
   const facts = { ...wireFacts('CTX-A01'), external_sharing: true }
-  const reply = (call: Sent) => ({ body: { ...call.body, contract_version: '2', facts } })
-  const { target, sent } = contextual(reply, runtime, String(environment.AUTHORITY))
-  expect(await outcome(runOperation(target, 'artefact.read', human('user-2001'), async () => {}))).toBe(
+  const { target, sent } = contextual((call) => ({ body: { ...call.body, contract_version: '2', facts } }))
+  const v1 = { ...target, config: { ...target.config, contractVersion: '1' as const } }
+  expect(await outcome(runOperation(v1, 'artefact.read', human('user-2001'), async () => {}))).toBe(
     'unavailable',
   )
   expect(sent.map(({ path }) => path)).toEqual(['/forge-authority/v1/actor'])

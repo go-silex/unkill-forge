@@ -25,24 +25,26 @@ installation. First establish the [prerequisites](#provider-prerequisites-and-re
   missing, ambiguous or contradictory input, such as a key written twice, a missing channel or a local source of rights makes every
   request answer 503, and the log lists the errors. Nothing falls back to standalone.
 - **Deploy check.** `bun run deploy` refuses the same settings before any remote change, and two things the
-  Worker cannot see: a channel that is not a mutual TLS binding, and a key written twice anywhere in a
+  Worker cannot see: a channel that is not a mutual TLS binding, or not the
+  [private binding](#private-channel-to-a-worker-of-the-same-account) that a version 3 configuration names,
+  and a key written twice anywhere in a
   Wrangler file that declares `AUTHORITY`. Wrangler itself would keep the last one: deploy with this command.
 - **Outage.** If the application cannot confirm an actor, operations answer a temporary refusal. The
   Worker keeps running, and public and share-link delivery continue.
 
 What this release supports:
 
-- **One contract version**, fixed by `mode`: `delegated` speaks version 1 and `contextual`
-  [version 2](#starting-contract-version-2). Forge sends that version only and treats an answer in
-  another one as unavailable.
+- **One contract version**, fixed by `mode`: `delegated` speaks version 1, `contextual`
+  [version 2](#starting-contract-version-2) and `contextual-inherited` [version 3](#contract-version-3).
+  Forge sends that version only and treats an answer in another one as unavailable.
 - **A new, empty installation.** Forge has no tool to map the owners, grants, members or robots of a
   standalone installation to the application, and does not detect them. Do not add `AUTHORITY` to an
   installation in use.
 - **One direction.** Forge does not record that an installation was delegated. Removing `AUTHORITY`, or
   setting it to standalone, starts standalone with its local rules: never do it to work around an outage.
 - **External sharing** under version 1 is not restricted unless `EXTERNAL_SHARING` says so. It then takes
-  `{"restricted":true}` without a group ([External sharing](#external-sharing)). Version 2 refuses the
-  setting.
+  `{"restricted":true}` without a group ([External sharing](#external-sharing)). Versions 2 and 3 refuse
+  the setting.
 - **Audience history.** Reading or changing a document's audience as a Manager counts that document's past
   audience changes, so its cost grows with them (go-silex/unkill-forge#329).
 
@@ -179,6 +181,108 @@ the reference that `list_artefacts` takes.
   tags, rename, deletion and, for a Manager, the access form and the share links below. It shows no
   local grants or revision restore. The owner or a global administrator also gets a link to the
   [ownership transfer](#ownership-transfer) page.
+
+## Contract version 3
+
+Version 3 is version 2 with one difference: internal people have the rank they currently hold in the
+context of a document, and no document stores a collective level. The
+[text](https://github.com/go-silex/unkill-forge/issues/384#issuecomment-7993922856) and its nine examples,
+`IR-01` to `IR-09`, were [adopted](https://github.com/go-silex/unkill-forge/issues/384#issuecomment-7997842714)
+as a change to version 2; everything they do not replace is [as below](#contract-version-2). It starts only
+on a new, empty installation:
+
+```json
+{
+  "mode": "contextual-inherited",
+  "contractVersion": "3",
+  "instance": "forge-example",
+  "application": "https://app.example",
+  "identitySource": "team"
+}
+```
+
+Never change the version of an installation in use: Forge neither converts its documents nor detects the
+change.
+
+- **Wire.** Forge calls `/forge-authority/v3/actor`, `/groups` and `/subjects` only, with
+  `contract_version` `"3"`. Each context carries `inherited_rank`, exactly `none`, `reader`, `editor` or
+  `manager`, in place of `receive_internal`. A missing, unknown or repeated rank, or both fields, makes the
+  whole answer unavailable. An external actor has `none` only; a service may inherit a rank.
+- **Rank.** The facts list the contexts of each rank, and `accessRankSql` reads the actor's own rank where
+  version 2 reads the document's internal access. It then takes the highest source, as always: `none`
+  removes nothing that a grant, ownership, administration or public visibility gives. A changed rank applies
+  from the next operation, and writes nothing to any document.
+- **No level.** `publish`, `set_audience` and `set_visibility` do not offer `internalAccess`, and no answer or
+  page shows one. A request that names it, even as `none`, is refused whole as `inherited_access_fixed`, once
+  the caller's rank is known. Private means not public: it does not take the inherited ranks away.
+- **Creation and restore from trash** always open the document to its context, so both need
+  `target_internal` there, at preparation and again at publication. Without it they are refused as
+  `power_missing`, even for someone who may create, and even for an administrator.
+
+[`inherited-interop.ts`](../test/inherited-interop.ts) runs the nine examples on the Worker against any
+application that answers through `fetch`; [`inherited-conformance.test.ts`](../test/inherited-conformance.test.ts)
+runs them against a synthetic one:
+
+```sh
+node node_modules/.bin/vitest run test/inherited-conformance.test.ts
+```
+
+### Private channel to a Worker of the same account
+
+A Workers mTLS binding cannot present its certificate to an origin proxied by Cloudflare. When the
+application has a Worker in the same Cloudflare account, a new version 3 installation can instead reach it
+through a [Service binding](https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/http/),
+with no public authority endpoint. The
+[text](https://github.com/go-silex/unkill-forge/issues/384#issuecomment-8000301109) and its five cases, `SB-01` to
+`SB-05`, were [adopted](https://github.com/go-silex/unkill-forge/issues/384#issuecomment-8000302407) as a
+supplement. Only the channel changes: requests, answers, ranks and refusals are those above.
+
+```json
+{
+  "vars": {
+    "AUTHORITY": "{\"mode\":\"contextual-inherited\",\"contractVersion\":\"3\",\"instance\":\"example-forge\",\"identitySource\":\"team\",\"service\":\"example-authority\",\"application\":\"https://example-authority.invalid\"}"
+  },
+  "services": [
+    {
+      "binding": "AUTHORITY_CHANNEL",
+      "service": "example-authority",
+      "entrypoint": "ForgeAuthority",
+      "props": { "instance": "example-forge" }
+    }
+  ]
+}
+```
+
+- **Selection.** `service` alone selects this channel. Without it, `AUTHORITY_CHANNEL` must be the mTLS
+  binding, whatever the origin looks like. Versions 1 and 2 and standalone refuse the key.
+- **Origin.** `application` must be exactly `https://<service>.invalid`. It names the application in each
+  request; it is not a DNS record or a public address, and does not replace the issuer of the identity source.
+- **Deploy check.** `bun run deploy` requires the binding above in the selected environment, which inherits
+  none from the root: that service and entrypoint, `instance` as the only prop, equal to the one in
+  `AUTHORITY`, and no `environment`, other account or active `remote`. A second binding of the same name,
+  of any type, is refused. The Worker only sees that a channel is bound, not its type or target: deploy
+  with this command.
+- **Failure.** One attempt within two seconds, body included. Forge never tries mTLS, a public request or
+  another version instead.
+
+**What the application trusts.** Cloudflare gives the binding's props to the entrypoint as `ctx.props`
+([reference](https://developers.cloudflare.com/workers/runtime-apis/context/#props)). They are a capability for one
+installation, vouched for by whoever may deploy the receiving Worker. They do not prove the name of the
+calling script. Do not use this channel between parties that do not trust the same account. The application:
+
+1. Exports a named entrypoint `ForgeAuthority`, and never routes or forwards a public request to it.
+2. Before any lookup, requires the origin above, props with `instance` alone, equal to an installation it
+   knows, and the same `instance` in the request body. Anything else gets no facts. A body, URL or header
+   never stands in for the props.
+3. Is deployed before Forge, since the binding needs an existing Worker and entrypoint.
+
+[`private-authority.test.ts`](../test/private-authority.test.ts) runs the nine examples and the refusals
+through real Service bindings to a second, synthetic Worker, all local. It qualifies no application:
+
+```sh
+node node_modules/.bin/vitest run test/private-authority.test.ts
+bun test ./scripts/deploy.test.ts
+```
 
 ## Contract version 2
 
@@ -705,7 +809,9 @@ Before an application can serve delegated mode, its operator establishes
 1. **A contract version** that both sides support, with the three queries answering within the deadline.
 2. **An assigned instance identifier** for each Forge installation, known to the application and never
    shared or reused.
-3. **Mutual authentication** on the application origin, with a rotation procedure for both certificates.
+3. **Mutual authentication** on the application origin, with a rotation procedure for both certificates;
+   or, under version 3 only, the
+   [private entrypoint](#private-channel-to-a-worker-of-the-same-account) and its checks.
 4. **Stable subjects** for people and services, equal to those the identity source signs in, and never
    reassigned to someone else.
 5. **Stable group references** that survive a rename and never change affiliation.

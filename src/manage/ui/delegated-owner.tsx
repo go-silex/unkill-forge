@@ -17,7 +17,7 @@ import { Action, page, pageLink, Table } from './page'
 const ownerPage = `${cataloguePath}/:slug/owner`
 // The owner a form was shown: a delegated reference, or a local owner from before.
 const shown = { artefactId: id, expectedOwnerId: z.string().min(1).max(256) }
-// Contract version 2 bounds neither its references nor its continuations: what a page offers, the next
+// Contextual versions bound neither their references nor their continuations: what a page offers, the next
 // request must accept.
 const forms = (issued: z.ZodType<string>) => ({
   search: z.strictObject({
@@ -30,7 +30,8 @@ const forms = (issued: z.ZodType<string>) => ({
     z.strictObject({ action: z.literal('recover'), ...shown }),
   ]),
 })
-const accepted = { '1': forms(reference), '2': forms(z.string().min(1)) }
+const contextualForms = forms(z.string().min(1))
+const accepted = { '1': forms(reference), '2': contextualForms, '3': contextualForms }
 
 type Handler = Parameters<typeof sessionOperation>[0]
 

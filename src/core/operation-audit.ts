@@ -31,11 +31,11 @@ export function record(
 }
 
 // The operation's outcome, distinct from the confirmation: confirmed facts can still be refused by
-// the document policy, which answers forbidden or, for an artefact without access, not found. Version 2
-// also counts invalid input and a stale audience as denied (contextual-authority-v2 §7).
+// the document policy, which answers forbidden or, for an artefact without access, not found. Contextual
+// versions also count invalid input and a stale audience as denied (contextual-authority-v2 §7).
 export function outcomeOf(error: unknown, version: ContractVersion): Outcome {
   if (error instanceof AuthorityUnavailable) return 'unavailable'
-  if (version === '2' && error instanceof ArtefactError) return 'denied'
+  if (version !== '1' && error instanceof ArtefactError) return 'denied'
   if (
     error instanceof HiddenArtefactError ||
     (error instanceof ArtefactError && (error.code === 'forbidden' || error.code === 'not_found'))

@@ -8,6 +8,7 @@ import {
   accessRankSql,
   type InternalAccess,
   requireMember,
+  shownInternalAccess,
 } from './artefact-access'
 import { ArtefactError } from './artefact-error'
 import {
@@ -114,14 +115,15 @@ export type ArtefactDetails = Pick<
   files: Pick<ArtefactFile, 'path' | 'size' | 'type'>[]
   url: string
   // `hasGroups`: under contract version 2, whether groups that this read cannot name hold access.
-  audience?: { internalAccess: InternalAccess; groups?: GroupGrant[]; hasGroups?: boolean }
+  audience?: { internalAccess?: InternalAccess; groups?: GroupGrant[]; hasGroups?: boolean }
   shareLinks?: (ShareLinkMetadata & { creator?: string })[]
   hasNotes?: boolean
   nextCursor?: string
   entryPath: string
   revisionMeta: { author: string; createdAt: number; fileCount: number; message: string | null } | null
   scope: AudiencePreset
-  internalAccess: InternalAccess
+  // Absent under contract version 3: a document has no collective level.
+  internalAccess?: InternalAccess
   groups: GroupGrant[]
   grantSnapshot: string | null
   activeShareLinks: number
@@ -157,7 +159,8 @@ export async function getArtefactDetails(
     .bind(slug, actor.id, Number(ui), ...(facts === undefined ? [] : [facts]))
     .first<
       ListedArtefact &
-        Pick<ArtefactDetails, 'createdBy' | 'createdAt' | 'internalAccess' | 'grantSnapshot'> & {
+        Pick<ArtefactDetails, 'createdBy' | 'createdAt' | 'grantSnapshot'> & {
+          internalAccess: InternalAccess
           canTransfer: number
           grantsJson: string | null
           activeShareLinks: number
@@ -166,7 +169,8 @@ export async function getArtefactDetails(
     >()
   const access = row && accessLevel(row.rank)
   if (!row || !access) throw new ArtefactError('not_found', 'Artefact not found')
-  const { id, revision, internalAccess, grantsJson } = row
+  const { id, revision, grantsJson } = row
+  const internalAccess = shownInternalAccess(actor, row.internalAccess)
   const after = cursor === undefined ? null : decodeCursor(cursor, fileCursor)
   if (after && after[0] !== id)
     throw new ArtefactError('invalid_input', 'Cursor belongs to a different artefact')

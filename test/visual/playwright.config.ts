@@ -16,6 +16,7 @@ const visualSpec =
           'contextual-conformance.spec.ts',
           'contextual-creation.spec.ts',
           'contextual-document.spec.ts',
+          'contextual-inherited.spec.ts',
           'contextual-sharing.spec.ts',
           'contextual-transfer.spec.ts',
           'delegated-access.spec.ts',

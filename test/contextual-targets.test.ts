@@ -630,9 +630,9 @@ describe('an answer that does not settle the groups', () => {
     const answered = (extra: object) => {
       const reply = ({ path, body }: Sent) => ({
         body: { ...body, ...(path.endsWith('/groups') ? { groups: [{ ...group, ...extra }] } : { facts }) },
-      })
-      const { target } = contextual(reply, runtime, String(environment.AUTHORITY))
-      return runOperation(target, 'artefact.read', human('user-2001'), async ({ groups }) =>
+      }))
+      const v1 = { ...target, config: { ...target.config, contractVersion: '1' as const } }
+      return runOperation(v1, 'artefact.read', human('user-2001'), async ({ groups }) =>
         groups?.describe(['grp-a']),
       )
     }
@@ -743,9 +743,10 @@ describe('a retained grant', () => {
           reader.delegated.groups.includes(group) && affiliation === reader.delegated.affiliation,
       )
       const { subject } = actor
+      const attachment = contextFacts(reader, unitA)
       return {
         subject,
-        collection: contextFacts(reader, unitA)?.receive_internal ?? false,
+        collection: attachment !== null && 'receive_internal' in attachment && attachment.receive_internal,
         held: held.map(({ group }) => group),
       }
     }

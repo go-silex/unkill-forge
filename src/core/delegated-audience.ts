@@ -1,10 +1,10 @@
 import type { Runtime } from '../config'
-import { contextFacts, type DelegatedProjection, isContextual } from './actor-projection'
+import { contextFacts, type DelegatedProjection, inheritsRank, isContextual } from './actor-projection'
 import { accessRankSql, type InternalAccess } from './artefact-access'
 import { ArtefactError } from './artefact-error'
 import { prepareAudience } from './artefact-grants'
 import { diagnostic, type Visibility } from './artefact-head'
-import { recipientRefusal, requireIdentifiedPower } from './contextual-opening'
+import { recipientRefusal, refuseInternalLevel, requireIdentifiedPower } from './contextual-opening'
 import { ContextRefusal } from './creation-context'
 import {
   auditDetail,
@@ -108,7 +108,7 @@ const undisclosed = (refs: string[]) =>
 type Decision = Awaited<ReturnType<typeof decide>>
 
 // Decides a change on the document as it is now, then finishes with it: the write, or the review of what
-// the write would do. Under contract version 2 the outcome of both is released as one
+// the write would do. Under a contextual contract the outcome of both is released as one
 // (`releaseToManager`); `written` says that finishing commits.
 export async function decideAudience<T>(
   runtime: Runtime,
@@ -121,9 +121,11 @@ export async function decideAudience<T>(
   written = false,
 ): Promise<T> {
   const db = runtime.env.DB
-  if (change.shareLink && !isContextual(actor)) throw new Error('A combined share link requires version 2')
+  if (change.shareLink && !isContextual(actor))
+    throw new Error('A combined share link requires a contextual version')
   const asked = prepareAudience({
-    internalAccess: change.internalAccess,
+    // Refused below whatever it holds, once the actor is known to manage the document.
+    internalAccess: inheritsRank(actor) ? undefined : change.internalAccess,
     visibility: change.visibility,
   })
   if (change.groups) checkRequestedGrants(change.groups)
@@ -141,6 +143,7 @@ async function decide(
   current: State,
   { internalAccess, visibility }: ReturnType<typeof prepareAudience>,
 ) {
+  refuseInternalLevel(actor, change)
   const { from } = change
   if (
     (from?.visibility ?? current.visibility) !== current.visibility ||

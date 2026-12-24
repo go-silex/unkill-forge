@@ -34,7 +34,9 @@ export async function cataloguePage(
   const { config } = c.env
   const { searchParams } = new URL(c.req.url)
   const visibility = searchParams.get('visibility')
-  const { data: selected, success } = access.safeParse(visibility)
+  // Under contract version 3 no document stores an internal level, so nothing is ever `internal`.
+  const choices = access.options.filter((choice) => config.contractVersion !== '3' || choice !== 'internal')
+  const { data: selected, success } = z.enum(choices).safeParse(visibility)
   if (visibility && !success) throw new ArtefactError('invalid_input', 'Invalid catalogue access')
   const cursor = searchParams.get('cursor') ?? undefined
   const rawView = searchParams.get('view')
@@ -99,7 +101,7 @@ export async function cataloguePage(
         t={t}
         q={q}
         access={selected}
-        choices={access.options}
+        choices={choices}
         counts={changed ? null : counts}
         tag={tag}
         favourites={favourites}

@@ -47,12 +47,12 @@ export type OperationContext = {
   groups: GroupQuery | null
   recipients?: RecipientQuery
   operationId?: string
-  // Contract version 2 only, for an ownership transfer: its query about people, and the stored context of
+  // Contextual versions only, for an ownership transfer: its query about people, and the stored context of
   // the document the operation named when it was opened.
   subjects?: SubjectQuery
   context?: string | null
 }
-// What an operation under contract version 2 sees. It concerns one context at most: the one it was opened
+// What an operation under a contextual version sees. It concerns one context at most: the one it was opened
 // with, or the one `bindContext` sets once the facts are known, such as the context of a creation.
 // `groups` always asks about that context, and the audit entry names it. Binding checks no power, and
 // another context than the bound one is a programming error. `subjects` asks about people instead, in the
@@ -105,8 +105,8 @@ export async function runDocumentOperation<T>(
 // The lifetime of one protected operation: a Manage request or catalogue page, or one MCP tool call.
 // Delegated, it binds the credential, makes one fresh lookup through the configured channel,
 // projects the confirmed facts and records the outcome; no answer is cached, replayed or replaced
-// by local rights. Standalone keeps the local member and records nothing. Version 2 records the stored
-// context of the document it is `about`, if any.
+// by local rights. Standalone keeps the local member and records nothing. A contextual version records the
+// stored context of the document it is `about`, if any.
 export async function runOperation<T>(
   runtime: Runtime,
   operation: string,
@@ -118,7 +118,7 @@ export async function runOperation<T>(
     if (!caller.member) throw new Error('A standalone operation runs as its local member')
     return run({ actor: caller.member, groups: null })
   }
-  if (runtime.config.contractVersion === '2') {
+  if (runtime.config.contractVersion !== '1') {
     // Only an audience change that names groups and a restore from trash ask about groups, in the context of
     // their document; a transfer asks about people (contextual-authority-v2 §9).
     const context = about ? await documentContext(runtime, about) : null
@@ -148,7 +148,8 @@ export async function runOperation<T>(
   })
 }
 
-// One protected operation under contract version 2 (docs/proposals/contextual-authority-v2). `context` is
+// One protected operation under the configured contextual version (docs/proposals/contextual-authority-v2),
+// which alone decides the paths, the facts and the audit entry: nothing falls back to another. `context` is
 // the context of the document the operation names, or `null` when none applies or the operation has yet to
 // resolve it; it neither selects nor grants a power.
 export async function runContextualOperation<T>(
@@ -158,11 +159,21 @@ export async function runContextualOperation<T>(
   caller: OperationCaller,
   run: (operation: ContextualOperation) => Promise<T>,
 ): Promise<T> {
+  const { contractVersion: version } = runtime.config
+  if (version === '1') throw new Error('A contextual operation requires a contextual contract version')
   // Read when the entry is recorded, so it names what the operation bound and sent.
-  const audit: LookupAudit & { context: string | null } = { contract_version: '2', context, directory: null }
+  const audit: LookupAudit & { context: string | null } = {
+    contract_version: version,
+    context,
+    directory: null,
+  }
   // `outage`: the group directory failed to answer. The operation, if it then fails, is recorded so, whatever
   // refusal its caller is given.
-  const contract = { audit, lookup: lookupContextualOperation, outage: false }
+  const contract = {
+    audit,
+    lookup: (provider: Provider, bound: BoundActor) => lookupContextualOperation(provider, bound, version),
+    outage: false,
+  }
   const bindContext = (ref: string) => {
     if (audit.context !== null && audit.context !== ref)
       throw new Error('An operation concerns one context only')
@@ -175,7 +186,7 @@ export async function runContextualOperation<T>(
     contract,
     async (confirmed) => {
       const { bound, lookup, operationId, stillValid } = confirmed
-      const actor = await projectContextualActor(runtime.env.DB, bound, lookup)
+      const actor = await projectContextualActor(runtime.env.DB, bound, lookup, version)
       if (!actor) throw new ArtefactError('forbidden', noAccess)
       const sent = (exchange: DirectoryExchange) => {
         audit.directory = exchange
@@ -218,7 +229,7 @@ type Confirmed<L> = {
   stillValid: <A>(answer: A) => Promise<A>
 }
 
-// The lifecycle both contract versions share: binding, one lookup, credential checks and audit.
+// The lifecycle every contract version shares: binding, one lookup, credential checks and audit.
 async function runDelegated<L extends { outcome: 'confirmed' }, T>(
   runtime: Runtime,
   operation: string,

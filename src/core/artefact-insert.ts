@@ -5,7 +5,7 @@ import { auditChange } from './audit'
 import { auditDetail } from './delegated-audience-plan'
 import { parseDelegatedGrants, upsertDelegatedGrants } from './delegated-grants'
 
-// The person a contract version 2 operation creates a document for, with the one context it settled
+// The person a contextual operation creates a document for, with the one context it settled
 // (`contextual-creation.ts`). Not an `Actor`: it has no rank on any existing document.
 export type ContextualCreator = {
   id: string

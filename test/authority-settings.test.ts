@@ -108,6 +108,55 @@ describe('authority mode', () => {
     expect(config.authorityChannel).toBe(channel)
   })
 
+  describe('with a private channel', () => {
+    const inherited = {
+      ...delegated,
+      mode: 'contextual-inherited',
+      contractVersion: '3',
+      service: 'example-authority',
+      application: 'https://example-authority.invalid',
+    }
+    const service = (name: string) => ({
+      ...inherited,
+      service: name,
+      application: `https://${name}.invalid`,
+    })
+
+    it.each(['example-authority', 'a', '7', 'a'.repeat(63)])('starts version 3 with service %s', (name) => {
+      const config = instanceConfiguration(
+        delegatedEnv({ AUTHORITY: JSON.stringify(service(name)) }),
+      )?.default
+      expect(config?.contractVersion).toBe('3')
+      expect(config?.authority).toMatchObject({ service: name, application: `https://${name}.invalid` })
+      expect(config?.authorityChannel).toBe(channel)
+    })
+
+    it.each([
+      ['version 2', { ...inherited, mode: 'contextual', contractVersion: '2' }],
+      ['version 1', { ...delegated, service: 'example-authority' }],
+      ['standalone', { mode: 'standalone', service: 'example-authority' }],
+      ['an empty service', service('')],
+      ['a null service', { ...inherited, service: null }],
+      ['an uppercase service', service('Example')],
+      ['a service of two labels', service('example.authority')],
+      ['a service that starts with a hyphen', service('-example')],
+      ['a service that ends with a hyphen', service('example-')],
+      ['a service of 64 characters', service('a'.repeat(64))],
+      ['a service that ends with a line break', { ...inherited, service: 'example-authority\n' }],
+      ['a public origin', { ...inherited, application: 'https://app.example' }],
+      ['the origin of another service', { ...inherited, application: 'https://other.invalid' }],
+      ['a trailing slash', { ...inherited, application: 'https://example-authority.invalid/' }],
+      ['a port', { ...inherited, application: 'https://example-authority.invalid:8443' }],
+    ])('refuses %s', (_, authority) => {
+      expect(errorsOf({ AUTHORITY: JSON.stringify(authority) })).not.toEqual([])
+    })
+
+    it.each([undefined, {}, 'example-authority'])('does not start with the channel %j', (value) => {
+      const errors = errorsOf({ AUTHORITY: JSON.stringify(inherited), AUTHORITY_CHANNEL: value })
+      expect(errors).toEqual([expect.stringMatching(/^AUTHORITY_CHANNEL: /)])
+    })
+  })
+
   describe('under contract version 2', () => {
     const contextual = { ...delegated, mode: 'contextual', contractVersion: '2' }
     const errorsOfContextual = (authority: object | string, overrides = {}) =>

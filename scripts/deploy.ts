@@ -34,7 +34,8 @@ let proof: string | undefined
   // Wrangler keeps the last of two equal keys without a word, so a file that declares an authority could
   // name two, or a second `vars` could drop it. Only the text still shows both.
   const text = readFileSync(external, 'utf8')
-  if (text.includes('"AUTHORITY"')) {
+  const unescaped = text.replace(/\\u([0-9a-f]{4})/gi, (_, code) => String.fromCharCode(parseInt(code, 16)))
+  if (unescaped.includes('"AUTHORITY"')) {
     const comments = /"(?:[^"\\]|\\.)*"|\/\/.*|\/\*[\s\S]*?\*\//g
     try {
       assertUnambiguousJson(
@@ -54,7 +55,8 @@ let proof: string | undefined
     }
   }
   if (!problems.length) {
-    const { vars, assets, mtls_certificates } = unstable_readConfig(
+    // Wrangler refuses here a second binding of one name, except those checked below.
+    const { vars, assets, mtls_certificates, services, ratelimits, send_email } = unstable_readConfig(
       { config: external, env: target },
       { hideWarnings: true, useRedirectIfAvailable: false },
     )
@@ -68,11 +70,28 @@ let proof: string | undefined
     problems.push(...blockedSettings(rawConfig))
     if (!parsed.success) problems.push(...settingsIssues(parsed.error).map((issue) => `vars.${issue}`))
     if (parsed.success) {
-      // Only here can a mutual TLS binding be told from any other: the Worker sees just its `fetch`.
-      if (
-        parsed.data.AUTHORITY.mode === 'delegated' &&
-        !mtls_certificates.some(({ binding }) => binding === 'AUTHORITY_CHANNEL')
-      )
+      // Only here can the type and target of the channel be told: the Worker sees just its `fetch`.
+      const authority = parsed.data.AUTHORITY
+      const isChannel = ({ binding }: { binding: string }) => binding === 'AUTHORITY_CHANNEL'
+      // The names that its count (`getBindingNames`) misses: lists keyed by `name`, and every variable once
+      // one of them is called `binding` or `bindings`, which it then takes for the binding itself.
+      const uncounted = [...Object.keys(vars), ...[...ratelimits, ...send_email].map(({ name }) => name)]
+      if (authority.mode === 'delegated' && uncounted.includes('AUTHORITY_CHANNEL'))
+        problems.push('AUTHORITY_CHANNEL: Must not also name a variable, a rate limiter or an email binding')
+      if ('service' in authority && authority.service !== undefined) {
+        // Strict, so that no other environment, account or remote target can be named beside the service.
+        const channel = z.strictObject({
+          binding: z.string(),
+          service: z.literal(authority.service),
+          entrypoint: z.literal('ForgeAuthority'),
+          props: z.strictObject({ instance: z.literal(authority.instance) }),
+          remote: z.literal(false).optional(),
+        })
+        if (!channel.safeParse(services?.find(isChannel)).success)
+          problems.push(
+            'services: AUTHORITY_CHANNEL must bind exactly the service of AUTHORITY, entrypoint ForgeAuthority and props.instance equal to its instance',
+          )
+      } else if (authority.mode === 'delegated' && !mtls_certificates.some(isChannel))
         problems.push('mtls_certificates: Delegated authority requires the AUTHORITY_CHANNEL binding')
       const { READ_ORIGIN, MANAGE_ORIGIN } = parsed.data
       const hosts = distinctDnsHosts(READ_ORIGIN, MANAGE_ORIGIN)

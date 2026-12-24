@@ -79,5 +79,5 @@ const recoveryPage = operationBrowser(
 
 export function registerOwnershipRecoveryPage(app: Hono<{ Bindings: Runtime }>) {
   // Any other installation keeps the page of its local members at this address.
-  app.get(ownersPath, (c, next) => (c.env.config.contractVersion === '2' ? recoveryPage(c) : next()))
+  app.get(ownersPath, (c, next) => (c.env.config.contractVersion !== '1' ? recoveryPage(c) : next()))
 }

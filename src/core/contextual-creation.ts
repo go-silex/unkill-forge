@@ -1,11 +1,11 @@
 import type { Runtime } from '../config'
 import type { ContextFacts } from './actor-confirmation'
-import type { ContextualProjection } from './actor-projection'
-import type { ArtefactAccess, InternalAccess } from './artefact-access'
+import { type ContextualProjection, inheritsRank } from './actor-projection'
+import { type ArtefactAccess, type InternalAccess, shownInternalAccess } from './artefact-access'
 import { ArtefactError } from './artefact-error'
 import { prepareAudience } from './artefact-grants'
 import { checkSlug, conflict, diagnostic, normaliseTags, tooLarge, type Visibility } from './artefact-head'
-import { requireIdentifiedPower, requirePower } from './contextual-opening'
+import { refuseInternalLevel, requireIdentifiedPower, requirePower } from './contextual-opening'
 import {
   type ContextBinding,
   type ContextChoice,
@@ -37,13 +37,14 @@ import {
   uploadRows,
 } from './uploads'
 
-// Creation under contract version 2 (docs/proposals/contextual-authority-v2 §6.1): preparing the uploads
+// Creation under a contextual version (docs/proposals/contextual-authority-v2 §6.1): preparing the uploads
 // of a new document, and publishing its first revision. Both only create: a document that holds the slug
 // stays as it is. Its effective owner, who knows it, learns that its context cannot change; anyone else
 // gets the same answer whether or not they may see it.
 
 type RequestedGrant = { reference: string; access: ArtefactAccess }
 export type InitialAudience = {
+  // Contract version 2 only; version 3 refuses it.
   internalAccess?: InternalAccess
   visibility?: Visibility
   groups?: RequestedGrant[]
@@ -86,8 +87,10 @@ export async function prepareCreation(
   const { actor, bindContext } = operation
   checkSlug(slug)
   const held = (await slugHeld(db, operation, slug, context)) || arrivedHeld
-  const { ref } = creationContext(actor, context)
+  const facts = creationContext(actor, context)
+  const { ref } = facts
   bindContext(ref)
+  requireInherited(actor, facts)
   if (files.length === 0) throw new ArtefactError('invalid_input', 'Name at least one file to upload')
   checkUploadFiles(config, files)
   if (held) throw slugTaken()
@@ -142,12 +145,25 @@ async function preparedContext(
   return [...refs][0] ?? undefined
 }
 
+// With inherited ranks a new document is always open to its context, even when its author inherits none.
+function requireInherited(actor: ContextualProjection, facts: ContextFacts) {
+  if (inheritsRank(actor)) requirePower(facts, 'internal')
+}
+
 // §6.3 against an empty document. A field that is not named keeps the default: private, and internal
-// Editor only for someone who both receives this context's internal audience and may open it. Groups are
-// decided afterwards, on their description.
-function initialAudience(facts: ContextFacts, requested: Omit<InitialAudience, 'groups'>) {
+// Editor only for someone who both receives this context's internal audience and may open it. Under contract
+// version 3 the document stores no level: it always keeps `none`. Groups are decided afterwards, on their
+// description.
+function initialAudience(
+  actor: ContextualProjection,
+  facts: ContextFacts,
+  requested: Omit<InitialAudience, 'groups'>,
+) {
+  refuseInternalLevel(actor, requested)
+  requireInherited(actor, facts)
   const { internalAccess, visibility } = prepareAudience(requested)
-  const byDefault = facts.receive_internal && facts.target_internal ? 'editor' : 'none'
+  const receives = 'receive_internal' in facts && facts.receive_internal
+  const byDefault = receives && facts.target_internal ? 'editor' : 'none'
   const audience = {
     internalAccess: internalAccess ?? byDefault,
     visibility: visibility ?? 'private',
@@ -162,7 +178,9 @@ function initialAudience(facts: ContextFacts, requested: Omit<InitialAudience, '
 export function previewCreation({ actor, bindContext }: ContextBinding, context?: ContextChoice) {
   const facts = creationContext(actor, context)
   bindContext(facts.ref)
-  return { ref: facts.ref, kind: facts.kind, audience: initialAudience(facts, {}) }
+  const { internalAccess, visibility } = initialAudience(actor, facts, {})
+  const shown = { internalAccess: shownInternalAccess(actor, internalAccess), visibility }
+  return { ref: facts.ref, kind: facts.kind, audience: shown }
 }
 
 // The explicit groups, on their one description in the bound context. Every visible external group needs the
@@ -212,7 +230,7 @@ export async function createArtefact(
   const { ref } = facts
   bindContext(ref)
   const { groups: requested = [], ...opening } = input.audience ?? {}
-  const { internalAccess, visibility } = initialAudience(facts, opening)
+  const { internalAccess, visibility } = initialAudience(actor, facts, opening)
   checkRequestedGrants(requested)
   const tags = input.tags === undefined ? undefined : normaliseTags(input.tags)
   const notes = input.notes === undefined ? undefined : normaliseNotes(input.notes)
@@ -250,7 +268,13 @@ export async function createArtefact(
       },
       ctx,
     )
-    return { url, revision, context: ref, audience: { internalAccess, visibility, groups: requested } }
+    const shown = shownInternalAccess(actor, internalAccess)
+    return {
+      url,
+      revision,
+      context: ref,
+      audience: { ...(shown && { internalAccess: shown }), visibility, groups: requested },
+    }
   } catch (error) {
     checkDelegatedGrantWrite(error)
     if (/NOT NULL constraint failed: files\.sha256\b/.test(diagnostic(error))) throw uploadNotFound()

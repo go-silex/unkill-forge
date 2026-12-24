@@ -3,13 +3,13 @@ import {
   createExecutionContext,
   type D1Migration,
   env,
-  reset,
   waitOnExecutionContext,
 } from 'cloudflare:test'
 import { base64url } from 'jose'
 import { beforeEach, expect } from 'vitest'
 import type { Env } from '../src/config'
 import worker from '../src/index'
+import { reset } from './storage'
 
 export const manage = 'https://manage.forge.example'
 export const read = 'https://read.forge.example'

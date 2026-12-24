@@ -57,12 +57,22 @@ export function contextual(
   authority = contextualAuthority(instance),
 ) {
   const sent: Sent[] = []
-  const channel = {
-    async fetch(input: RequestInfo | URL, init?: RequestInit) {
-      const call = { path: new URL(String(input)).pathname, body: JSON.parse(String(init?.body)) }
-      sent.push(call)
-      const { status = 200, body } = (await reply(call)) as { status?: number; body: unknown }
-      return new Response(JSON.stringify(body), { status })
+  const { authority } = from.config
+  if (authority.mode !== 'delegated') throw new Error('Expected a delegated runtime')
+  const target: Runtime = {
+    ...from,
+    config: {
+      ...from.config,
+      contractVersion: '2',
+      authority: { ...authority, instance },
+      authorityChannel: {
+        async fetch(input: RequestInfo | URL, init?: RequestInit) {
+          const call = { path: new URL(String(input)).pathname, body: JSON.parse(String(init?.body)) }
+          sent.push(call)
+          const { status = 200, body } = (await reply(call)) as { status?: number; body: unknown }
+          return new Response(JSON.stringify(body), { status })
+        },
+      },
     },
   }
   const env = { ...from.env, AUTHORITY: authority, AUTHORITY_CHANNEL: channel }

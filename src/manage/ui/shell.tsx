@@ -75,10 +75,10 @@ export function ManageShell({
               (label !== 'short' || config.shortOrigin) &&
               (config.authority.mode !== 'delegated' ||
                 !localOnly.has(label) ||
-                // Version 2 can ask the application about the owners of one page.
-                (label === 'owners' && config.contractVersion === '2')) &&
-              // A version 2 group search needs the context of a document or a creation.
-              (config.contractVersion !== '2' || label !== 'groups'),
+                // A contextual version can ask the application about the owners of one page.
+                (label === 'owners' && config.contractVersion !== '1')) &&
+              // A contextual group search needs the context of a document or a creation.
+              (config.contractVersion === '1' || label !== 'groups'),
           )
           return (
             visible.length > 0 && (
@@ -98,7 +98,7 @@ export function ManageShell({
                       ? t.short.manage.title
                       : label === 'groups'
                         ? t.groups.title
-                        : label === 'owners' && config.contractVersion === '2'
+                        : label === 'owners' && config.contractVersion !== '1'
                           ? delegatedOwnerLabels(config).recovery.title
                           : t[label]}
                     {label === 'members' && pendingMembers && (

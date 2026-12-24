@@ -1,8 +1,9 @@
-import type { ContextFacts } from '../src/core/actor-confirmation'
-import { attached } from './contextual-documents'
+import type { Runtime } from '../src/config'
+import type { ContextFacts, ContextualVersion } from '../src/core/actor-confirmation'
+import { attached, inheriting } from './contextual-documents'
 import { contextual, type Facts, type Sent } from './contextual-operation-harness'
 
-// A synthetic application of contract version 2 that answers about its people as §5.3 of the contract asks:
+// A synthetic application of one contextual version that answers about its people as §5.3 of the contract asks:
 // the actor's facts and every description of another person come from the same table.
 export type Person = {
   label: string
@@ -15,6 +16,8 @@ export type Person = {
 type Pair = { kind: 'human'; subject: string; context: string }
 type Reply = { status?: number; body: Record<string, unknown> }
 export type Directory = {
+  // Contract version 2 unless named.
+  version?: ContextualVersion
   people: Record<string, Person>
   // Runs while Forge waits for the facts of the actor.
   confirming?: () => Promise<unknown>
@@ -25,10 +28,12 @@ export type Directory = {
   // Replaces the answer about people.
   distort?: (reply: Reply, sent: Sent) => Reply
 }
-const refs = ({ contexts = [] }: Person) =>
-  contexts.map((held) => (typeof held === 'string' ? attached(held) : held))
 
 export function contextualDirectory(directory: Directory) {
+  const { version = '2' } = directory
+  const bare = version === '3' ? inheriting : attached
+  const refs = ({ contexts = [] }: Person) =>
+    contexts.map((held) => (typeof held === 'string' ? bare(held) : held))
   const described = ({ subject, context }: Pair, viewer: Person) => {
     const pair = { kind: 'human', subject, context }
     const person = directory.people[subject]
@@ -89,4 +94,6 @@ export function contextualDirectory(directory: Directory) {
     }
     return directory.distort ? directory.distort({ body: answer }, call) : { body: answer }
   })
+  const installed: Runtime = { ...target, config: { ...target.config, contractVersion: version } }
+  return { target: installed, sent }
 }

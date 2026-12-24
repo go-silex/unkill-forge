@@ -12,6 +12,8 @@ const refusals = {
   context_required: ['invalid_input', 'Choose the context of the new document'],
   context_not_single: ['invalid_input', 'A document has exactly one context'],
   context_change_refused: ['invalid_input', 'The context of a document never changes'],
+  // Contract version 3 only: collective access is each person's current rank in the context.
+  inherited_access_fixed: ['invalid_input', 'Internal access follows each person’s rank in the context'],
   // Does not say whether the reference is unknown, foreign, detached or without the power to create.
   context_not_allowed: ['forbidden', 'This context cannot be used to create a document'],
   no_creation_context: ['forbidden', 'No context allows this identity to create a document'],

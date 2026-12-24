@@ -128,15 +128,17 @@ export function AudienceBadges({
   scope,
   shared,
   t,
+  groupsKnown,
 }: {
   config: Config
   scope: CatalogueEntry['visibility']
   shared: boolean
   t: AdminTranslate
+  groupsKnown?: boolean
 }) {
   return (
     <>
-      <Badge variant={scope}>{audienceLabel(config, t, scope)}</Badge>
+      <Badge variant={scope}>{audienceLabel(config, t, scope, groupsKnown)}</Badge>
       {shared && (
         <>
           {' '}

@@ -51,7 +51,7 @@ const groupChoices = [
 ].join(' ')
 
 // The group a delegated actor filters by. Only a discoverable, active group selects anything or is
-// named, so a filter never tells which documents carry a hidden group's grant. Under contract version 2 a
+// named, so a filter never tells which documents carry a hidden group's grant. Under a contextual contract a
 // catalogue page asks the directory nothing (contextual-authority-v2 §9), so no group is known to be
 // discoverable and none selects.
 async function selectedGroup({ actor, groups: query }: OperationContext, ref: string) {

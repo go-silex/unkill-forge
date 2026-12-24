@@ -13,6 +13,7 @@ import { nextPage, operationBrowser, readAction, sessionOperation } from './admi
 import { GroupName } from './delegated-access'
 import { delegatedAccountLabels } from './delegated-account-labels'
 import { flash } from './flash'
+import { inheritedLabels } from './inherited-labels'
 import { Action, Badge, Fold, page, pageLink, Table, type UiContext } from './page'
 
 const accessPath = '/account'
@@ -131,7 +132,11 @@ const accessPage = operationBrowser('manage.account', 'member', async (c, sessio
       </dl>
       <section class="forge-panel-card" aria-labelledby="access-change">
         <h2 id="access-change">{labels.changeTitle}</h2>
-        <p>{labels.change(application)}</p>
+        <p>
+          {config.contractVersion === '3'
+            ? inheritedLabels(config).accountChange(application)
+            : labels.change(application)}
+        </p>
       </section>
     </>,
     { actor, lead: labels.accessLead(application) },

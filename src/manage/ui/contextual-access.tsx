@@ -7,63 +7,19 @@ import { type AdminTranslate, messages } from '../../i18n'
 import { artefactLabels } from './artefact-labels'
 import { AudienceFields } from './audience-fields'
 import { contextualAccessLabels } from './contextual-access-labels'
-import { creationLabels } from './creation-labels'
 import { GroupChoices, GroupName } from './delegated-access'
 import { type ContextualChange, grantField, grantValue } from './delegated-access-form'
 import { delegatedAccessLabels } from './delegated-access-labels'
+import { inheritedLabels } from './inherited-labels'
 import { Action, Table } from './page'
 
-// Sharing under contract version 2, as the core described it for this operation. These views hide or disable
-// what a write would refuse, and say why; every write decides again.
+// Sharing under a contextual version, as the core described it for this operation. These views hide or
+// disable what a write would refuse, and say why; every write decides again.
 
 type Common = { config: Config; t: AdminTranslate; path: string }
 // The ID keeps the search on this document if its slug names another one by then.
 const findPath = (slug: string, id: string) =>
   `/groups?${new URLSearchParams({ artefact: slug, artefactId: id })}`
-
-// The document's context, apart from its owner and audience, and each fact about the actor in it.
-export function DocumentContext({
-  config,
-  sharing,
-  manager,
-}: {
-  config: Config
-  sharing: DocumentSharing
-  manager: boolean
-}) {
-  const labels = contextualAccessLabels(config)
-  const { attachment, context, receivesInternal, openings } = sharing
-  const facts: [string, boolean][] = [
-    [labels.receives, receivesInternal],
-    [labels.internal, openings.internal],
-    [labels.identified, openings.identified],
-    [labels.anonymous, openings.anonymous],
-  ]
-  return (
-    <section class="forge-panel-card" aria-labelledby="document-context">
-      <h2 id="document-context">{labels.context}</h2>
-      {context ? (
-        <>
-          <p>
-            <strong>{creationLabels(config).kinds[context.kind]}</strong> <code dir="ltr">{context.ref}</code>
-          </p>
-          <dl class="forge-detail__audience">
-            {facts.map(([label, held]) => (
-              <>
-                <dt>{label}</dt>
-                <dd>{held ? labels.yes : labels.no}</dd>
-              </>
-            ))}
-          </dl>
-          <p>{labels.independent}</p>
-        </>
-      ) : (
-        <p>{attachment === 'none' ? labels.none : labels.detached}</p>
-      )}
-      {!manager && <p>{labels.managersOnly}</p>}
-    </section>
-  )
-}
 
 // Visibility, internal access and a new link; with an `audience`, the groups it shows too.
 function AccessForm({
@@ -120,7 +76,9 @@ export function ContextualAccess({
   const labels = contextualAccessLabels(config)
   return (
     <>
-      {sharing.attachment === 'attached' && <p>{labels.internalReach}</p>}
+      {sharing.attachment === 'attached' && sharing.inheritedRank === undefined && (
+        <p>{labels.internalReach}</p>
+      )}
       <p>{artefact.audience?.hasGroups ? labels.hasGroups : labels.noGroups}</p>
       <details class="forge-detail__disclosure forge-detail__access" id="access">
         <summary>{messages(config).detail.manageAudience}</summary>
@@ -165,6 +123,7 @@ export function AccessEditor({
       {choiceLost && <p role="alert">{powerMissing ? labels.powerMissing : shared.choiceLost}</p>}
       <section class="forge-panel-card forge-detail__access">
         <h2>{messages(config).detail.manageAudience}</h2>
+        {internalAccess === undefined && <p>{inheritedLabels(config).rule}</p>}
         {!groups.length && !hiddenCount && !offered && <p>{labels.noGroups}</p>}
         {hiddenCount > 0 && <p>{shared.hidden(hiddenCount, hidden.active, hidden.inactive)}</p>}
         <AccessForm {...form} artefact={{ id: artefactId, visibility, internalAccess }} audience={audience} />
@@ -208,10 +167,12 @@ export function AccessReview({
           <th scope="row">{labels.visibility}</th>
           <td>{effect(t(audience.visibility), t(preview.visibility))}</td>
         </tr>
-        <tr>
-          <th scope="row">{labels.internalAccess}</th>
-          <td>{effect(levels[audience.internalAccess], levels[preview.internalAccess])}</td>
-        </tr>
+        {audience.internalAccess !== undefined && preview.internalAccess !== undefined && (
+          <tr>
+            <th scope="row">{labels.internalAccess}</th>
+            <td>{effect(levels[audience.internalAccess], levels[preview.internalAccess])}</td>
+          </tr>
+        )}
         {audience.groups.map((group) => (
           <tr>
             <th scope="row">
@@ -263,6 +224,7 @@ export function AccessReview({
           </td>
         </tr>
       </Table>
+      {audience.internalAccess === undefined && <p>{inheritedLabels(config).rule}</p>}
       {nothing && <p role="status">{labels.nothing}</p>}
       {(internalChanged || visibilityChanged || groupsChanged) && <p>{labels.ownAccess}</p>}
       <div class="forge-choice__actions">
@@ -275,9 +237,11 @@ export function AccessReview({
             fields={{
               artefactId,
               visibility: change.visibility ?? '',
-              internalAccess: change.internalAccess ?? '',
               fromVisibility: audience.visibility,
-              fromInternalAccess: audience.internalAccess,
+              ...(audience.internalAccess !== undefined && {
+                internalAccess: change.internalAccess ?? '',
+                fromInternalAccess: audience.internalAccess,
+              }),
               fromLinks: preview.linksMark,
             }}
           >

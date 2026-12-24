@@ -70,7 +70,7 @@ const listed = ({ ref, label, kind, affiliation, active }: Found): ListedGroup =
   active,
 })
 
-// The same page under contract version 2, in the context of the operation. A group this actor may see
+// The same page under a contextual contract, in the context of the operation. A group this actor may see
 // but not add there is listed with `eligible: false`; one hidden from this actor is not listed at all.
 export async function discoverTargets(
   { actor, groups: query }: { actor: ContextualProjection; groups: Pick<GroupQuery, 'search'> },
@@ -96,7 +96,7 @@ export async function discoverRecipients(
   text?: string,
   cursor?: string,
 ) {
-  if (!isContextual(actor) || !query) throw new Error('A search by document requires contract version 2')
+  if (!isContextual(actor) || !query) throw new Error('A search by document requires a contextual contract')
   const { id, context } = await readState(db, actor, slug, expectedId)
   return releaseToManager(db, actor, { slug, id }, async () => {
     if (context === null) throw new ContextRefusal('unbound_context')
