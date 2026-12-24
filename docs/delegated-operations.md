@@ -545,24 +545,24 @@ D1 of the tests, with synthetic entries (go-silex/unkill-forge#329):
 
 | Audit entries before the operation                                        | Read: rows | Edit: rows | Read: SQL time | Edit: SQL time |
 | ------------------------------------------------------------------------- | ---------- | ---------- | -------------- | -------------- |
-| 2 grant changes                                                           | 7          | 35         | 0–0.1 ms       | 0.05–0.25 ms   |
-| 2 grant changes, 1,000 of another document                                | 7          | 35         | 0–0.1 ms       | 0.1 ms         |
-| 2 grant changes, 1,000 publications of the document                       | 1,007      | 3,035      | 0.05–0.2 ms    | 0.6 ms         |
-| 2 grant changes, 1,000 audience changes of the document by a local member | 2,007      | 6,035      | 0.6–0.7 ms     | 1.25–1.4 ms    |
-| 200 grant changes                                                         | 403        | 1,223      | 0.1 ms         | 0.35–0.4 ms    |
-| 1,000 grant changes                                                       | 2,003      | 6,023      | 0.45–0.6 ms    | 1.1–1.15 ms    |
+| 2 grant changes                                                           | 7          | 35         | 0.05–0.15 ms   | 0.1–0.15 ms    |
+| 2 grant changes, 1,000 of another document                                | 7–8        | 35–38      | 0.05–0.15 ms   | 0.25–0.45 ms   |
+| 2 grant changes, 1,000 publications of the document                       | 1,007      | 3,035      | 0.3–0.4 ms     | 0.75–0.8 ms    |
+| 2 grant changes, 1,000 audience changes of the document by a local member | 2,007      | 6,035      | 0.7–0.85 ms    | 1.9 ms         |
+| 200 grant changes                                                         | 403        | 1,223      | 0.2–0.25 ms    | 0.4–0.55 ms    |
+| 1,000 grant changes                                                       | 2,003      | 6,023      | 0.55–0.7 ms    | 2–2.15 ms      |
 
 - **Growth.** Each count goes through every audit entry of the document, found by the `audit_artefact_at`
   index: one row for an entry of another kind, such as a publication, and two for an audience change, with its
-  author, found by ID. An audience change that the version does not count costs as much as one it does. Entries
-  of another document add nothing, or one row per count when their index entries follow.
+  author, found by ID. An audience change that the version does not count costs as much as one it does. With
+  1,000 entries of another document, each count read at most one more row here; that is no promise of zero cost.
 - **Queries.** A read is one statement. An edit is that statement, then one batch of five, two of which count
   again. Their number does not depend on the history.
 - **Application lookup.** Each operation asks for one group description, which is not in these times. Here it is
   a double in the same process, too fast to measure. The actor lookup comes before and is not run.
 - **Times.** Each is the range of two runs, themselves means of 20 operations; every edit adds an entry. D1
-  reports whole milliseconds locally, so small values say little. An edit takes 14 to 20 ms in all, mostly
-  outside the reported SQL time, whatever the history. None of this predicts the latency of a deployed D1.
+  reports whole milliseconds locally, so small values say little. In these runs an edit took 7 to 11 ms in all,
+  mostly outside the reported SQL time. None of this predicts the latency of a deployed D1.
 
 To measure again, run this command; it prints rows, times and query plans:
 
