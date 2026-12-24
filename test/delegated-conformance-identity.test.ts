@@ -24,6 +24,7 @@ import {
 import {
   application,
   audits,
+  contract,
   groupQueries,
   instance,
   lookups,
@@ -275,7 +276,9 @@ describe('one catalogue page', () => {
     for (const client of await connect(ada)) {
       const asked = application.calls.length
       expect((await client.list()).sort()).toEqual(['one', 'three', 'two'])
-      expect(application.calls.slice(asked).map(({ path }) => path)).toEqual(['/forge-authority/v1/actor'])
+      expect(application.calls.slice(asked).map(({ path }) => path)).toEqual([
+        `/forge-authority/v${contract}/actor`,
+      ])
     }
   })
 })

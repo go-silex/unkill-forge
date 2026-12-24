@@ -1,6 +1,6 @@
 import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test'
 import { beforeEach, expect } from 'vitest'
-import { configuration, type Env, type Runtime } from '../src/config'
+import { type Config, configuration, type Env, type Runtime } from '../src/config'
 import { hashSecret } from '../src/core/index'
 import { lookupAuditAction } from '../src/core/operation-audit'
 import { createOwnToken } from '../src/core/own-tokens'
@@ -32,12 +32,31 @@ export type Call = {
   }
 }
 export type Answer = { status: number; body: unknown } | 'fail'
-const facts = (overrides: object = {}) => ({
+// The contract version of the suite. Every suite of ADR-0002 runs under version 1;
+// `contextual-conformance-*.test.ts` run those of its conformance again under version 2.
+export let contract: '1' | '2' = '1'
+export const unit = 'ctx-unit-a'
+const facts = (overrides: { affiliation?: string } = {}) => ({
   status: 'active',
   affiliation: 'internal',
   administration: { global: false, scopes: [] },
   groups: [],
-  external_sharing: false,
+  // Under version 2 everybody is attached to the one context of the documents, and only insiders receive it.
+  ...(contract === '2'
+    ? {
+        contexts: [
+          {
+            ref: unit,
+            kind: 'unit',
+            create: false,
+            receive_internal: overrides.affiliation !== 'external',
+            target_internal: false,
+            open_identified: false,
+            open_anonymous: false,
+          },
+        ],
+      }
+    : { external_sharing: false }),
   ...overrides,
 })
 
@@ -107,12 +126,13 @@ const channel = {
     return new Response(JSON.stringify(reply.body), { status: reply.status })
   },
 }
-export const groupQueries = () =>
-  application.calls.filter(({ path }) => path === '/forge-authority/v1/groups')
-export const lookups = () => application.calls.filter(({ path }) => path === '/forge-authority/v1/actor')
+const asked = (query: string) =>
+  application.calls.filter(({ path }) => path === `/forge-authority/v${contract}/${query}`)
+export const groupQueries = () => asked('groups')
+export const lookups = () => asked('actor')
 
 export const shortOrigin = 'https://short.forge.example'
-export const environment: Env = configuredEnv({
+export let environment: Env = configuredEnv({
   ADMIN_EMAILS: '',
   ALLOW_DCR: 'true',
   SHORT_ORIGIN: shortOrigin,
@@ -125,19 +145,41 @@ export const environment: Env = configuredEnv({
   }),
   AUTHORITY_CHANNEL: channel,
 })
-const admitted = configuration(environment)
-if (!admitted) throw new Error('Expected the Worker to admit the delegated configuration')
-export const runtime: Runtime = { config: admitted, env: environment }
+const admitted = new WeakSet<Config>()
+// An environment that the Worker admits, with the configuration it reads from it.
+export function admit(env: Env): Runtime {
+  const config = configuration(env)
+  if (!config) throw new Error('Expected the Worker to admit this configuration')
+  admitted.add(config)
+  return { config, env }
+}
+export let runtime = admit(environment)
+
+// `AUTHORITY` of an installation under contract version 2.
+export const contextualAuthority = (instance: string) =>
+  JSON.stringify({
+    mode: 'contextual',
+    contractVersion: '2',
+    instance,
+    application: 'https://app.example',
+    identitySource: 'team',
+  })
+// Call before a suite is imported.
+export function underVersion2() {
+  contract = '2'
+  environment = { ...environment, AUTHORITY: contextualAuthority(instance) }
+  runtime = admit(environment)
+}
 
 // A request enters through the Worker, which admits the target's environment itself. Only a target that
-// replaces the configuration, such as its locale or contract version, goes to the handler directly.
+// replaces the configuration, such as its locale, goes to the handler directly.
 async function enter(
   request: Request,
   target: Runtime,
   handler: (ctx: ExecutionContext) => Response | Promise<Response>,
 ) {
   const ctx = createExecutionContext()
-  const response = await (target.config === admitted ? worker.fetch(request, target.env, ctx) : handler(ctx))
+  const response = await (admitted.has(target.config) ? worker.fetch(request, target.env, ctx) : handler(ctx))
   await waitOnExecutionContext(ctx)
   return response
 }
@@ -193,7 +235,13 @@ export async function signedIn(id: string, subject: string) {
 export function visit(session: { cookie: string }, path: string, init: RequestInit = {}, target = runtime) {
   const request = new Request(new URL(path, manage), {
     ...init,
-    headers: { ...navigation, ...session, ...init.headers },
+    // A browser names the origin of every form it posts.
+    headers: {
+      ...navigation,
+      ...session,
+      ...(init.method === 'POST' && { origin: manage }),
+      ...init.headers,
+    },
   })
   return enter(request, target, () => manageUi.request(request, undefined, target))
 }
@@ -223,13 +271,13 @@ export async function sha256(text: string) {
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
 }
 
-export async function putUpload(url: string, body: string) {
+export async function putUpload(url: string, body: string, target = runtime) {
   const request = new Request(url, {
     method: 'PUT',
     body,
     headers: { 'content-length': String(body.length) },
   })
-  return (await enter(request, runtime, () => manageUpload(request, new URL(url).pathname, runtime))).status
+  return (await enter(request, target, () => manageUpload(request, new URL(url).pathname, target))).status
 }
 
 export async function toolResult(response: Response) {

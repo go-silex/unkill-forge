@@ -6,7 +6,7 @@ import { runOperation } from '../src/core/operation'
 import { db } from './actor-projection-helpers'
 import { contextualDirectory, type Directory } from './contextual-directory'
 import { attached, contextualDocument } from './contextual-documents'
-import { contextual, instance, type Sent, service } from './contextual-operation-harness'
+import { contextual, instance, replayOf, type Sent, service } from './contextual-operation-harness'
 import { audits, setupDelegatedOperations, signedIn, visit } from './delegated-operation-harness'
 import { manage, setupStorage } from './http'
 
@@ -109,7 +109,7 @@ describe('the adopted transfer and recovery examples', () => {
         input: { text?: string; expected_owner?: { subject: string }; recipient?: { subject: string } }
       }
     }
-    wire: { path: string; request: { operation_id: string }; response: { status: number; body: object } }[]
+    wire: Parameters<typeof replayOf>[0]
     expected: {
       outcome: string
       reason?: string
@@ -141,13 +141,8 @@ describe('the adopted transfer and recovery examples', () => {
           grants: seed.grants.map(({ group, ...grant }) => ({ reference: group, ...grant })),
         }),
       )
-    const own = <T>(value: T, { operation_id }: { operation_id: string }): T =>
-      JSON.parse(JSON.stringify(value).replaceAll(wire[0].request.operation_id, operation_id))
-    const { target, sent } = contextual(async (call: Sent) => {
-      const { status, body } = wire[sent.length - 1].response
-      return { status, body: own(body, call.body) }
-    })
-    const v2 = { ...target, config: { ...target.config, contractVersion: '2' as const } }
+    const replay = await replayOf(wire)
+    const { target, sent } = contextual(replay.reply)
     const session = await signedIn('local', actor.subject)
     const before = await Promise.all(ids.map(stored))
     let init = {}
@@ -165,11 +160,10 @@ describe('the adopted transfer and recovery examples', () => {
       })
       init = { method: 'POST', headers: { origin: manage }, body }
     }
-    const response = await visit(session, path, init, v2)
+    const response = await visit(session, path, init, target)
     const html = await response.text()
 
-    expect(sent.map(({ path }) => path)).toEqual(wire.map(({ path }) => path))
-    expect(sent.map(({ body }) => body)).toEqual(wire.map(({ request }, at) => own(request, sent[at].body)))
+    await replay.conforms(sent)
     const { outcome, context, directory } = expected.audit[0]
     expect((await lastAudit()).slice(1)).toEqual([outcome, context, directory])
     const status = { unavailable: 503, allowed: init === undefined || !('method' in init) ? 200 : 303 }
@@ -290,11 +284,10 @@ describe('contextual ownership transfer', () => {
     const administration = { global: true, scopes: [] }
     const facts = { status: 'active', affiliation: 'internal', administration, groups: [], contexts: [] }
     const { target, sent } = contextual(({ body }: Sent) => ({ body: { ...body, facts } }))
-    const v2 = { ...target, config: { ...target.config, contractVersion: '2' as const } }
     const expectedOwnerId = await reference('owner')
     const change = { newOwner: { subject: 'next' }, expectedOwnerId, artefactId: id }
-    const attempt = runOperation(v2, 'transfer', service, (context) =>
-      transferToRecipient(v2, context, 'doc', change),
+    const attempt = runOperation(target, 'transfer', service, (context) =>
+      transferToRecipient(target, context, 'doc', change),
     )
     await expect(attempt).rejects.toMatchObject({ code: 'forbidden' })
     expect(sent).toHaveLength(1)
@@ -449,7 +442,9 @@ describe('contextual ownership transfer', () => {
     const contact = 'Ten <ten@people.example>'
     app.directory.people.next.label = contact
     const owner = await app.session('owner')
-    expect((await app.get(owner, '/artefacts/doc/owner?query=ten')).html).toContain('ten@people.example')
+    expect((await app.get(owner, '/artefacts/doc/owner?query=people.example')).html).toContain(
+      'ten@people.example',
+    )
     // Another name in the final answer changes neither the person nor their eligibility.
     app.directory.people.next.label = 'Owner Nine'
     expect((await app.post(owner, 'doc', await app.form(id, 'next'))).status).toBe(303)
@@ -580,18 +575,11 @@ describe('contextual ownership transfer', () => {
     const id = await owned()
     const app = await installed()
     const admin = await app.session('admin')
-    const { fetch } = app.target.config.authorityChannel as { fetch: typeof globalThis.fetch }
-    let swapped = false
-    app.target.config.authorityChannel = {
-      async fetch(input: RequestInfo | URL, init?: RequestInit) {
-        if (!swapped) {
-          swapped = true
-          await db.prepare("UPDATE artefacts SET slug = 'moved' WHERE id = ?").bind(id).run()
-          await contextualDocument({ slug: 'doc', context: b, owner: 'owner' })
-        }
-        return fetch(input as string, init)
-      },
-    } as typeof app.target.config.authorityChannel
+    app.directory.confirming = async () => {
+      app.directory.confirming = undefined
+      await db.prepare("UPDATE artefacts SET slug = 'moved' WHERE id = ?").bind(id).run()
+      await contextualDocument({ slug: 'doc', context: b, owner: 'owner' })
+    }
     expect((await app.get(admin, '/artefacts/doc/owner')).status).toBe(409)
     expect(app.asked()).toEqual([])
     expect(await lastAudit()).toEqual(['manage.transfer_recipients', 'denied', a, null])

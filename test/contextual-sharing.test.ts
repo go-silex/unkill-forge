@@ -33,8 +33,10 @@ import {
 import {
   callerFor,
   contextual,
+  decision,
   type Facts,
   instance,
+  replayOf,
   type Sent,
   scenario,
 } from './contextual-operation-harness'
@@ -153,6 +155,7 @@ type Example = {
         internal_access?: DelegatedAudienceChange['internalAccess']
         share_link?: string
         presented?: { groups: { group: string }[] }
+        revision?: number
       }
     }
   }
@@ -180,7 +183,7 @@ describe('the adopted examples of an opening, through the real writes', () => {
     audience_changed: 'conflict',
   }
 
-  it.each(played)('CTX-%s', async (name) => {
+  it.for(played)('CTX-%s', async (name, { task }) => {
     const { wire, ...rest } = scenario(`CTX-${name}`)
     const { engine, expected } = rest as unknown as Example
     const [before] = engine.before.artefacts
@@ -203,6 +206,15 @@ describe('the adopted examples of an opening, through the real writes', () => {
     if (before.share_links.length) await seedLink(id, key)
     if (before.deleted)
       await db.prepare('UPDATE artefacts SET deleted_at = ? WHERE id = ?').bind(Date.now(), id).run()
+    // The example restores a retained revision: a later one is current.
+    const { revision = 0 } = input
+    if (revision) {
+      const author = await contextualActor(actor, wire[0].response.body?.facts)
+      for (let head = 1; head <= revision; head++) {
+        const files = [{ path: 'index.html', content: `<p>Revision ${head + 1}</p>` }]
+        await publish(runtime, author, { slug, files, mode: 'merge', expectedRevision: head })
+      }
+    }
     let presentation: string | undefined
     if (input.groups) {
       const by = await contextualActor(actor, wire[0].response.body?.facts)
@@ -216,13 +228,8 @@ describe('the adopted examples of an opening, through the real writes', () => {
     for (const { group, access, affiliation } of late)
       await grantReference(id, group, access, affiliation, instance)
 
-    const swap = (value: unknown, { body }: Sent) =>
-      JSON.parse(JSON.stringify(value).replaceAll(wire[0].request.operation_id, body.operation_id))
-    const { target, sent } = contextual((call) => {
-      const exchange = wire.find(({ path }) => path === call.path)
-      if (!exchange) throw new Error(`Unexpected exchange ${call.path}`)
-      return { status: exchange.response.status, body: swap(exchange.response.body, call) }
-    })
+    const replay = await replayOf(wire)
+    const { target, sent } = contextual(replay.reply)
     const write = (by: ContextualProjection, groups: GroupQuery): Promise<unknown> => {
       switch (operation) {
         case 'artefact.create_share_link':
@@ -230,7 +237,7 @@ describe('the adopted examples of an opening, through the real writes', () => {
         case 'short_link.create':
           return createShortLink(target, by, { target: `${target.config.readOrigin}/s/${slug}/${key}/` })
         case 'artefact.restore_revision':
-          return restoreRevision(target, by, slug, 1, undefined, id)
+          return restoreRevision(target, by, slug, revision, undefined, id)
         case 'artefact.restore_trash':
           return restoreDeletedArtefact(target, by, slug, id, groups)
         default:
@@ -249,18 +256,33 @@ describe('the adopted examples of an opening, through the real writes', () => {
         write(run.actor, run.groups),
       ),
     )
+    decision(task, scenario(`CTX-${name}`), { result, audit: await lastAudit() })
 
     if (expected.outcome === 'unavailable') expect(result).toMatch(/unavailable/)
     else
       expect(result).toBe(expected.reason ? (reasons[expected.reason] ?? expected.reason) : expected.outcome)
-    expect(sent).toEqual(wire.map(({ path, request }, at) => ({ path, body: swap(request, sent[at]) })))
+    await replay.conforms(sent)
     const { context, directory } = scenario(`CTX-${name}`).expected.audit[0]
     expect(await lastAudit()).toEqual({ outcome: expected.outcome, context, directory })
     if (expected.after === 'unchanged') {
       // A restored revision moves the head and leaves the audience.
-      if (operation === 'artefact.restore_revision')
-        expect(await head(slug)).toMatchObject({ visibility: before.visibility, current_revision: 2 })
-      else expect(await state()).toEqual(untouched)
+      if (operation === 'artefact.restore_revision') {
+        const now = await state()
+        const contents = (number: number) =>
+          now[2].flatMap((file) => {
+            const { revision: at, path, sha256 } = file as Record<string, unknown>
+            return at === number ? [{ path, sha256 }] : []
+          })
+        expect(contents(revision + 2)).toEqual(contents(revision))
+        expect(contents(revision + 2)).not.toEqual(contents(revision + 1))
+        // The grants, share links and short links are the very same rows.
+        expect(now.slice(3, 6)).toEqual(untouched.slice(3, 6))
+        expect(await head(slug)).toMatchObject({
+          visibility: before.visibility,
+          internal_access: before.internal_access,
+          current_revision: revision + 2,
+        })
+      } else expect(await state()).toEqual(untouched)
       return
     }
     expect(await head(slug)).toMatchObject({
@@ -301,9 +323,8 @@ function installed() {
     const groups = described(app.groups, body.describe as string[], body.context as string)
     return { body: { ...body, groups } }
   })
-  const v2: Runtime = { ...target, config: { ...target.config, contractVersion: '2' } }
   const exchanges = () => sent.map(({ path }) => path.split('/').at(-1))
-  return { app, sent, exchanges, target: v2 }
+  return { app, sent, exchanges, target }
 }
 async function client() {
   const bearer = await token('user-1')

@@ -1,5 +1,4 @@
 import { env } from 'cloudflare:test'
-import { getOAuthApi } from '@cloudflare/workers-oauth-provider'
 import { createLocalJWKSet, errors, exportJWK, generateKeyPair, type JWTPayload, SignJWT } from 'jose'
 import { describe, expect, it } from 'vitest'
 import { validateConfiguration } from '../src/config'
@@ -11,11 +10,11 @@ import {
   bindIdentity,
   verifyServiceToken,
 } from '../src/core/delegated-identity'
-import { type Grant, hashSecret } from '../src/core/index'
+import { hashSecret } from '../src/core/index'
 import { createOwnToken, revokeOwnToken } from '../src/core/own-tokens'
 import { lookupActor } from '../src/core/provider-client'
 import { configuredEnv, manage, mcpCall, provider, runtime, setupStorage } from './http'
-import { authorize, tokens } from './oauth-flow'
+import { authorize, grantOf, tokens } from './oauth-flow'
 import { mockProvider, setupOidc } from './oidc'
 
 setupStorage()
@@ -48,22 +47,8 @@ function bound(binding: Binding) {
   return binding.bound
 }
 
-// The props a real access token carries into the MCP handler, read back through the OAuth library.
-const oauthApi = getOAuthApi(
-  {
-    apiRoute: '/mcp',
-    apiHandler: { fetch: () => new Response(null) },
-    defaultHandler: { fetch: () => new Response(null) },
-    authorizeEndpoint: '/authorize',
-    tokenEndpoint: '/token',
-    resourceMetadata: { resource: `${manage}/mcp`, authorization_servers: [manage] },
-  },
-  env,
-)
 async function oauthBinding(accessToken: string) {
-  const summary = await oauthApi.unwrapToken<Grant & { grantId: string }>(accessToken)
-  if (!summary) throw new Error('Expected a live access token')
-  return bound(await bind({ type: 'oauth', grant: summary.grant.props }))
+  return bound(await bind({ type: 'oauth', grant: await grantOf(accessToken) }))
 }
 async function memberId(subject: string) {
   const id = await db

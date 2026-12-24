@@ -1,15 +1,17 @@
 import { exportJWK, generateKeyPair, type JWK, SignJWT } from 'jose'
 import { expect, vi } from 'vitest'
 import type { Runtime } from '../src/config'
-import type { ArtefactAccess } from '../src/core/artefact-access'
+import type { ArtefactAccess, InternalAccess } from '../src/core/artefact-access'
 import { publish } from '../src/core/artefacts'
 import { lookupAuditAction } from '../src/core/operation-audit'
 import { db, delegated, grantReference } from './actor-projection-helpers'
+import { contextualDocument } from './contextual-documents'
 import {
   type Answer,
   application,
   audits,
   type Call,
+  contract,
   type DirectoryEntry,
   directory,
   environment,
@@ -18,6 +20,7 @@ import {
   mcp,
   runtime,
   toolResult,
+  unit,
   visit,
 } from './delegated-operation-harness'
 import { type Browser, manage, provider, runtime as worker } from './http'
@@ -120,8 +123,24 @@ export type Document = { id: string; slug: string }
 export async function document(
   slug: string,
   grants: Record<string, ArtefactAccess> = {},
-  { owner = 'user-author', internal = 'none' } = {},
+  { owner = 'user-author', internal = 'none' }: { owner?: string; internal?: InternalAccess } = {},
 ): Promise<Document> {
+  if (contract === '2') {
+    const held = Object.entries(grants).map(([reference, access]) => ({
+      reference,
+      access,
+      affiliation: 'internal' as const,
+    }))
+    const id = await contextualDocument({
+      slug,
+      context: unit,
+      owner,
+      internalAccess: internal,
+      grants: held,
+      at: instance,
+    })
+    return { id, slug }
+  }
   const files = [{ path: 'index.html', content: 'first' }]
   await publish(runtime, await delegated(owner), { slug, mode: 'replace', files })
   const id = await db.prepare('SELECT id FROM artefacts WHERE slug = ?').bind(slug).first<string>('id')
@@ -239,8 +258,8 @@ const send = worker(environment)
 export const signIn = (subject: string) => mockProvider().signedIn(send, subject)
 export const sessionOf = (browser: Browser): Session => ({ cookie: browser.cookieHeader() })
 
-export async function consent(browser: Browser, clientId?: string) {
-  const connection = await authorize(send, browser, false, clientId)
+export async function consent(browser: Browser, clientId?: string, through = send) {
+  const connection = await authorize(through, browser, false, clientId)
   return { ...connection, ...(await tokens(await connection.exchange())) }
 }
 
@@ -340,7 +359,9 @@ export async function expectAgreedAudit() {
       operation: expect.stringMatching(/^(?:manage|mcp)\./),
       confirmation: expect.stringMatching(/^(?:confirmed|refused|unavailable)$/),
       outcome: expect.stringMatching(/^(?:allowed|denied|unavailable|failed)$/),
-      contract_version: '1',
+      // Version 2 also names the document's context and the exchange about groups or people, here none.
+      ...(contract === '2' && { context: expect.toBeOneOf([unit, null]), directory: null }),
+      contract_version: contract,
     })
   }
 }

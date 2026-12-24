@@ -1,5 +1,8 @@
+import { env } from 'cloudflare:test'
+import { getOAuthApi } from '@cloudflare/workers-oauth-provider'
 import { base64url } from 'jose'
 import { expect } from 'vitest'
+import type { Grant } from '../src/core/index'
 import { type Browser, formValue, type Handle, jsonHeaders, location, manage, read } from './http'
 
 // One OAuth client run through consent, code exchange, refresh and revocation on the real Worker.
@@ -129,4 +132,38 @@ export async function authorize(
     revoke: (refreshToken: string, origin?: string) =>
       token(send, { token: refreshToken, token_type_hint: 'refresh_token', client_id: clientId }, origin),
   }
+}
+
+// The props a real access token carries into the MCP handler, read back through the OAuth library.
+const oauthApi = getOAuthApi(
+  {
+    apiRoute: '/mcp',
+    apiHandler: { fetch: () => new Response(null) },
+    defaultHandler: { fetch: () => new Response(null) },
+    authorizeEndpoint: '/authorize',
+    tokenEndpoint: '/token',
+    resourceMetadata: { resource: `${manage}/mcp`, authorization_servers: [manage] },
+  },
+  env,
+)
+export async function grantOf(accessToken: string) {
+  const summary = await oauthApi.unwrapToken<Grant & { grantId: string }>(accessToken)
+  if (!summary) throw new Error('Expected a live access token')
+  return summary.grant.props
+}
+
+const digest = async (text: string) =>
+  base64url.encode(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))))
+// The reference the contract gives an agent, worked out from its credential alone and never from what
+// Forge sends: one per API token or consent, without the token or grant ID in clear.
+export const credentialReference = (instance: string, source: 'oauth' | 'api-token', id: string) =>
+  digest(JSON.stringify(['forge-agent', instance, source, id]))
+export async function agentReference(instance: string, bearer: string) {
+  const { DB } = env as typeof env & { DB: D1Database }
+  const token = await DB.prepare('SELECT id FROM api_tokens WHERE token_hash = ?')
+    .bind(await digest(bearer))
+    .first<string>('id')
+  return token
+    ? credentialReference(instance, 'api-token', token)
+    : credentialReference(instance, 'oauth', (await grantOf(bearer)).grantId)
 }

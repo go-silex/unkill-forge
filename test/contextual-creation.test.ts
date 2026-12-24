@@ -11,6 +11,7 @@ import {
   restoreRevision,
 } from '../src/core/artefacts'
 import { createArtefact, type InitialAudience, prepareCreation } from '../src/core/contextual-creation'
+import { publishInContext } from '../src/core/contextual-publication'
 import { type ContextBinding, type ContextRefusal, checkOwnedContext } from '../src/core/creation-context'
 import type { BoundActor, DelegatedActor } from '../src/core/delegated-identity'
 import { type ContextualOperation, runContextualOperation } from '../src/core/operation'
@@ -18,7 +19,15 @@ import { lookupAuditAction } from '../src/core/operation-audit'
 import { receiveUpload } from '../src/core/upload-receive'
 import { createUploads } from '../src/core/uploads'
 import { db, delegated, localMember } from './actor-projection-helpers'
-import { callerFor, contextual, type Sent, instance as v2Instance } from './contextual-operation-harness'
+import { contextualDocument, type DocumentSeed } from './contextual-documents'
+import {
+  callerFor,
+  contextual,
+  decision,
+  replayOf,
+  type Sent,
+  instance as v2Instance,
+} from './contextual-operation-harness'
 import { audits, racing, runtime, setupDelegatedOperations } from './delegated-operation-harness'
 import { configuredEnv, setupStorage } from './http'
 
@@ -36,6 +45,15 @@ type Facts = {
 type Scenario = {
   id: string
   engine: {
+    before: {
+      artefacts: {
+        id: string
+        context: string
+        owner: { subject: string }
+        visibility: 'private'
+        internal_access: DocumentSeed['internalAccess']
+      }[]
+    }
     operation: {
       actor: DelegatedActor
       input: {
@@ -194,38 +212,19 @@ async function operate(reply: (sent: Sent) => object, name: string, actor: Deleg
 }
 
 describe('the adopted creation examples, through the real operation', () => {
-  // Plays the exchanges of an example. Forge mints the operation ID and the agent reference.
-  async function play({ wire, expected, engine }: Scenario, run: Run) {
-    const { request } = wire[0]
-    const actual = (value: unknown, { body }: Sent) =>
-      JSON.parse(
-        JSON.stringify(value)
-          .replaceAll(request.operation_id, body.operation_id)
-          .replaceAll(request.actor.subject, body.actor.subject),
-      )
-    const exchange = ({ path }: Sent) => {
-      const found = wire.find((entry) => entry.path === path)
-      if (!found) throw new Error(`Unexpected exchange ${path}`)
-      return found
-    }
+  async function play(task: { meta: object }, example: Scenario, run: Run) {
+    const { wire, expected, engine } = example
+    const replay = await replayOf(wire)
     const [entry] = expected.audit
-    const { result, sent, audit } = await operate(
-      (call) => {
-        const { status, body } = exchange(call).response
-        return { status, body: actual(body, call) }
-      },
-      entry.operation,
-      engine.operation.actor,
-      run,
-    )
-    expect(sent.map(({ path }) => path)).toEqual(wire.map(({ path }) => path))
-    for (const call of sent) expect(call.body).toEqual(actual(exchange(call).request, call))
+    const { result, sent, audit } = await operate(replay.reply, entry.operation, engine.operation.actor, run)
+    decision(task, example as unknown as Parameters<typeof decision>[1], { result, audit })
+    await replay.conforms(sent)
     expect(audit).toMatchObject({ contract_version: '2', confirmation: 'confirmed', ...entry })
     expect(result).toBe(expected.reason ?? 'allowed')
   }
 
   const ids = scenarios.map(({ id }) => id).filter((id) => !['CTX-C08', 'CTX-C14'].includes(id))
-  it.each(ids)('%s', async (id) => {
+  it.for(ids)('%s', async (id, { task }) => {
     const entry = scenario(id)
     const { input } = entry.engine.operation
     const { internal_access, groups, ...others } = input.audience ?? {}
@@ -235,7 +234,9 @@ describe('the adopted creation examples, through the real operation', () => {
       ...(groups && { groups: groups.map(({ group, access }) => ({ reference: group, access })) }),
     }
     const before = await state()
-    await play(entry, (by, target) => create(by, input.slug, { context: input.context, audience }, target))
+    await play(task, entry, (by, target) =>
+      create(by, input.slug, { context: input.context, audience }, target),
+    )
     const { outcome, context: chosen, after } = entry.expected
     if (outcome !== 'allowed') return expect(await state()).toEqual(before)
     expect(await document(input.slug)).toMatchObject({
@@ -256,7 +257,7 @@ describe('the adopted creation examples, through the real operation', () => {
     return ({ body }: Sent) => ({ body: { ...body, facts } })
   }
 
-  it('CTX-C08', async () => {
+  it('CTX-C08', async ({ task }) => {
     const entry = scenario('CTX-C08')
     const { actor, input } = entry.engine.operation
     let ready: Awaited<ReturnType<typeof prepared>> | undefined
@@ -266,24 +267,32 @@ describe('the adopted creation examples, through the real operation', () => {
     if (!ready) throw new Error('Expected a prepared upload')
     const files = [ready.file]
     const before = await state()
-    await play(entry, (by, target) => create(by, input.slug, { files }, target))
+    await play(task, entry, (by, target) => create(by, input.slug, { files }, target))
     expect(await state()).toEqual(before)
     expect(await uploads()).toEqual([{ state: 'stored', context_ref: A.ref }])
   })
 
-  it('CTX-C14, on the existing document by ID and by slug', async () => {
+  it('CTX-C14, on the existing document by ID and by slug', async ({ task }) => {
     const entry = scenario('CTX-C14')
-    const { actor, input } = entry.engine.operation
-    const created = await operate(holding(A), 'artefact.create', actor, (by, target) =>
-      create(by, 'doc', {}, target),
-    )
-    expect(created).toMatchObject({ result: 'allowed', audit: { outcome: 'allowed', context: A.ref } })
-    const { id } = (await document('doc')) as { id: string }
+    const { input } = entry.engine.operation
+    const [stored] = entry.engine.before.artefacts
+    const id = await contextualDocument({
+      slug: stored.id,
+      context: stored.context,
+      owner: stored.owner.subject,
+      visibility: stored.visibility,
+      internalAccess: stored.internal_access,
+    })
     const before = await state()
-    await play(entry, ({ actor: by, bindContext }) =>
+    await play(task, entry, ({ actor: by, bindContext }) =>
       checkOwnedContext(db, { actor: by, bindContext }, id, input.context),
     )
-    await play(entry, (by, target) => create(by, 'doc', { context: input.context }, target))
+    // The operation it names revises the stored document; naming its slug to a creation changes nothing either.
+    const revision = { slug: stored.id, files: [page], mode: 'merge' as const, context: input.context }
+    await play(task, entry, (by, target) =>
+      publishInContext(target, by, { ...revision, expectedRevision: 1 }),
+    )
+    await play(task, entry, (by, target) => create(by, stored.id, { context: input.context }, target))
     expect(await state()).toEqual(before)
   })
 })
