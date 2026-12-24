@@ -78,26 +78,28 @@ stored rows and objects, which must not change.
 [`delegated-catalogue-interruption`](../test/delegated-catalogue-interruption.test.ts) overtakes a
 filtered catalogue page and a tag change, on all three channels. An operation has three separate results:
 
-| Event                                                 | Document             | Credential                                    | Lookup entry                                  | Client                                          |
-| ----------------------------------------------------- | -------------------- | --------------------------------------------- | --------------------------------------------- | ----------------------------------------------- |
-| Credential revoked during the actor or group lookup   | Unchanged, not shown | Refused; the person's other credentials work  | `confirmed`, `denied`                         | Refused                                         |
-| Credential revoked after the commit, before the entry | Changed              | Accepted for this operation, refused after it | `confirmed`, `allowed`                        | Success                                         |
-| Request ends before its commit                        | Unchanged            | Accepted                                      | None                                          | No answer                                       |
-| Request ends after its commit, before the entry       | Changed              | Accepted                                      | None                                          | No answer                                       |
-| Entry of a completed operation cannot be stored       | Changed              | Accepted                                      | None; the loss is logged by operation ID      | Success                                         |
-| Entry of a refused operation cannot be stored         | Unchanged            | Accepted; the person's rights were withdrawn  | None; a generic error is logged without an ID | Internal error (503 in Manage), not the refusal |
+| Event                                                         | Document             | Credential                                                      | Lookup entry                                  | Client                                          |
+| ------------------------------------------------------------- | -------------------- | --------------------------------------------------------------- | --------------------------------------------- | ----------------------------------------------- |
+| Credential revoked during the actor or group lookup           | Unchanged, not shown | Refused; the person's other credentials work                    | `confirmed`, `denied`                         | Refused                                         |
+| Credential revoked after that lookup, right before the commit | Unchanged            | Refused by the check inside the write                           | `confirmed`, `denied`                         | Refused                                         |
+| Credential revoked after the commit, before the entry         | Changed              | Accepted for this operation, refused after it                   | `confirmed`, `allowed`                        | Success                                         |
+| Request ends right before its commit                          | Unchanged            | Accepted after the lookup; the check inside the write never ran | None                                          | No answer                                       |
+| Request ends after its commit, before the entry               | Changed              | Accepted                                                        | None                                          | No answer                                       |
+| Entry of a completed operation cannot be stored               | Changed              | Accepted                                                        | None; the loss is logged by operation ID      | Success                                         |
+| Entry of a refused operation cannot be stored                 | Unchanged            | Accepted; the person's rights were withdrawn                    | None; a generic error is logged without an ID | Internal error (503 in Manage), not the refusal |
 
 In each case there is one lookup and no replay or local fallback. A retry is a new operation with its own ID,
 lookup and entry.
 
-So an entry proves how its operation ended, but a missing entry proves nothing: the two interruptions leave
-the same trace, whether the write was made or not. Read the document to know its state. That state
-does not say which request wrote it. The entry is stored after the operation, not in its transaction.
+So a lookup entry proves how its operation ended, but a missing one proves nothing: neither interruption leaves
+one, whether the write was made or not. The lookup entry is stored after the operation, not in its transaction.
+A committed tag change also stores its own audit entry, `artefact.tags`, with the write. That entry and the document show that
+a change was made; neither carries the operation ID, so they do not say which request made it.
 
 ## Long group references in a continuation
 
-[`delegated-catalogue-continuation`](../test/delegated-catalogue-continuation.test.ts) pages 51 matching documents
-between others that miss one filter. A grant holds a reference of at most 256 UTF-16 units; the tests use that
+[`delegated-catalogue-continuation`](../test/delegated-catalogue-continuation.test.ts) pages 52 matching documents
+between others that each miss one filter: the group, the query or a single tag. A grant holds a reference of at most 256 UTF-16 units; the tests use that
 length, with ten tags of 32 characters for MCP and one for Manage.
 
 The MCP cursor carries the reference and the query, and is refused above 4,096 characters. Measured lengths:

@@ -21,7 +21,6 @@ import {
   audits,
   lookups,
   mcp,
-  racing,
   runtime,
   setupDelegatedOperations,
   visit,
@@ -84,6 +83,8 @@ const tags = async () => {
   const { results } = await db.prepare('SELECT tag FROM artefact_tags').all<{ tag: string }>()
   return results.map(({ tag }) => tag)
 }
+const written = `SELECT COUNT(*) AS n FROM audit_log WHERE action = 'artefact.tags'
+  AND json_extract(detail_json, '$.tags') = ?`
 const entries = async () =>
   (await audits()).map(({ detail: { operation_id, confirmation, outcome } }) => ({
     operation_id,
@@ -101,25 +102,33 @@ async function outcome(caller: Caller, response: Response) {
   throw new Error(`Unexpected page status ${response.status}`)
 }
 
-// Runs `change` when the operation is about to store its lookup entry, right before the insert.
-function beforeEntry(change: () => Promise<unknown>): Target {
+// Runs `change` right before the statement that starts with `sql` and binds `value` reaches the database,
+// alone or in a batch. Guarded reads are batches too, so a batch alone does not tell a write.
+function before(sql: string, value: string, change: () => Promise<unknown>): Target {
+  const awaited = new WeakSet<D1PreparedStatement>()
   const DB = new Proxy(db, {
     get(inner, property) {
-      const value = Reflect.get(inner, property)
-      if (property !== 'prepare') return typeof value === 'function' ? value.bind(inner) : value
-      return (sql: string) => {
-        const statement = inner.prepare(sql)
-        if (!sql.startsWith('INSERT INTO audit_log')) return statement
+      if (property === 'batch')
+        return async (statements: D1PreparedStatement[]) => {
+          if (statements.some((statement) => awaited.has(statement))) await change()
+          return inner.batch(statements)
+        }
+      const found = Reflect.get(inner, property)
+      if (property !== 'prepare') return typeof found === 'function' ? found.bind(inner) : found
+      return (text: string) => {
+        const statement = inner.prepare(text)
+        if (!text.startsWith(sql)) return statement
         const bind = statement.bind.bind(statement)
         statement.bind = (...values: unknown[]) => {
-          const insert = bind(...values)
-          if (!values.includes(lookupAuditAction)) return insert
-          const run = insert.run.bind(insert)
-          insert.run = async <T>() => {
+          const bound = bind(...values)
+          if (!values.includes(value)) return bound
+          awaited.add(bound)
+          const run = bound.run.bind(bound)
+          bound.run = async <T>() => {
             await change()
             return run<T>()
           }
-          return insert
+          return bound
         }
         return statement
       }
@@ -127,6 +136,11 @@ function beforeEntry(change: () => Promise<unknown>): Target {
   })
   return { ...runtime, env: { ...runtime.env, DB } }
 }
+const beforeEntry = (change: () => Promise<unknown>) =>
+  before('INSERT INTO audit_log', lookupAuditAction, change)
+// The first change of the batch that commits the tags: the lookup and every earlier check are done.
+const beforeWrite = (change: () => Promise<unknown>) =>
+  before('UPDATE artefacts SET updated_at', shared.id, change)
 
 // A request that ends at a point of its operation: from there on, nothing of it ever runs.
 function interruption() {
@@ -149,36 +163,41 @@ function interruption() {
 }
 
 describe('a credential revoked while the catalogue waits for the application', () => {
-  it.each(['actor', 'groups'])('is refused after the %s answer, and only that credential', async (moment) => {
-    for (const [index, caller] of callers.entries()) {
-      application.calls = []
-      expect([caller.name, await outcome(caller, await caller.list())]).toEqual([caller.name, 'done'])
-      expect(asked()).toEqual(['actor', 'groups'])
-      const before = await entries()
+  it.each([
+    ['browser', 'actor'],
+    ['browser', 'groups'],
+    ['connection', 'actor'],
+    ['connection', 'groups'],
+    ['token', 'actor'],
+    ['token', 'groups'],
+  ])('ends the %s alone, after the %s answer', async (name, moment) => {
+    for (const caller of callers) expect(await outcome(caller, await caller.list())).toBe('done')
+    expect(asked()).toEqual(['actor', 'groups', 'actor', 'groups', 'actor', 'groups'])
+    const known = (await entries()).length
+    const [caller] = callers.filter((candidate) => candidate.name === name)
 
-      application.calls = []
-      application.during = async ({ path }) => {
-        if (path.endsWith(`/${moment}`)) await caller.revoke()
-      }
-      const refused = await caller.list()
-      application.during = undefined
-      const text = await refused.clone().text()
-      expect([caller.name, await outcome(caller, refused)]).toEqual([caller.name, 'refused'])
-      expect(text).not.toMatch(/shared|Label/)
-      // One attempt. The facts were confirmed; the credential decided.
-      expect(asked()).toEqual(moment === 'actor' ? ['actor'] : ['actor', 'groups'])
-      expect((await entries()).slice(before.length)).toEqual([
-        { operation_id: operationIds()[0], confirmation: 'confirmed', outcome: 'denied' },
-      ])
-
-      // The ended credential no longer reaches the application; the person's other ones still do.
-      application.calls = []
-      const next = await caller.list()
-      expect(next.status).toBe(caller.name === 'browser' ? 302 : 401)
-      expect(application.calls).toEqual([])
-      for (const other of callers.slice(index + 1))
-        expect([other.name, await outcome(other, await other.list())]).toEqual([other.name, 'done'])
+    application.calls = []
+    application.during = async ({ path }) => {
+      if (path.endsWith(`/${moment}`)) await caller.revoke()
     }
+    const refused = await caller.list()
+    application.during = undefined
+    const text = await refused.clone().text()
+    expect(await outcome(caller, refused)).toBe('refused')
+    expect(text).not.toMatch(/shared|Label/)
+    // One attempt. The facts were confirmed; the credential decided.
+    expect(asked()).toEqual(moment === 'actor' ? ['actor'] : ['actor', 'groups'])
+    expect((await entries()).slice(known)).toEqual([
+      { operation_id: operationIds()[0], confirmation: 'confirmed', outcome: 'denied' },
+    ])
+
+    // The ended credential no longer reaches the application; the person's other ones still do.
+    application.calls = []
+    expect((await caller.list()).status).toBe(name === 'browser' ? 302 : 401)
+    expect(application.calls).toEqual([])
+    for (const other of callers)
+      if (other !== caller)
+        expect([other.name, await outcome(other, await other.list())]).toEqual([other.name, 'done'])
   })
 
   it('writes nothing', async () => {
@@ -196,6 +215,21 @@ describe('a credential revoked while the catalogue waits for the application', (
   })
 })
 
+it('a credential revoked right before the commit writes nothing', async () => {
+  for (const caller of callers) {
+    application.calls = []
+    const known = (await entries()).length
+    expect([
+      caller.name,
+      await outcome(caller, await caller.tag('late', beforeWrite(caller.revoke))),
+    ]).toEqual([caller.name, 'refused'])
+    expect(await tags()).toEqual([])
+    expect((await entries()).slice(known)).toEqual([
+      { operation_id: operationIds()[0], confirmation: 'confirmed', outcome: 'denied' },
+    ])
+  }
+})
+
 describe('an operation interrupted before its lookup entry', () => {
   it('keeps its committed write without an entry, and nothing replays it', async () => {
     for (const caller of callers) {
@@ -205,6 +239,13 @@ describe('an operation interrupted before its lookup entry', () => {
       const { stop, stopped } = interruption()
       await stopped(caller.tag(`by-${caller.name}`, beforeEntry(stop)))
       expect([caller.name, await tags()]).toEqual([caller.name, [`by-${caller.name}`]])
+      // The write keeps its own entry, stored with it.
+      expect(
+        await db
+          .prepare(written)
+          .bind(JSON.stringify([`by-${caller.name}`]))
+          .first('n'),
+      ).toBe(1)
       expect(lookups()).toHaveLength(1)
       expect(await entries()).toEqual(known)
 
@@ -228,18 +269,13 @@ describe('an operation interrupted before its lookup entry', () => {
     }
   })
 
-  it('leaves the same trace before its write, which is then not made', async () => {
+  it('leaves no lookup entry either before its write, which is then not made', async () => {
     for (const caller of callers) {
       application.calls = []
       const before = await state()
       const known = await entries()
       const { stop, stopped } = interruption()
-      await stopped(
-        caller.tag(
-          'never',
-          racing(stop, () => lookups().length === 1),
-        ),
-      )
+      await stopped(caller.tag('never', beforeWrite(stop)))
       expect([caller.name, await state()]).toEqual([caller.name, before])
       expect(lookups()).toHaveLength(1)
       expect(await entries()).toEqual(known)

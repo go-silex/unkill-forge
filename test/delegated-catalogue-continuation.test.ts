@@ -53,19 +53,34 @@ async function seed(rows: Seed[]) {
 const matches = (prefix: string, row: Omit<Seed, 'slug' | 'at'>, from = since) =>
   Array.from({ length: count }, (_, index) => ({ ...row, slug: `${prefix}-${index}`, at: from + index }))
 
-// One document more than a page under `group` and every tag, between documents that miss one filter.
-// Returns the slugs both pages must list, newest first.
-async function catalogue(group: string, title?: string) {
-  const expected = matches('match', { group, tags, title })
-  // Older and newer than the matches, so that both pages would show them.
-  const decoys = [since - 10, since + 100].flatMap((at) => [
-    { slug: `untagged-${at}`, at, group, title },
-    { slug: `ungrouped-${at}`, at: at + 1, tags, title, internal: true },
+// Fifty-two documents under `group` and every tag of `selected`, with `query` in their title. The last one is
+// also readable without the group. Older and newer ones, which both pages would show, each miss one filter only.
+// Returns the slugs to list with and without the query, newest first.
+async function catalogue(
+  group: string,
+  { query, selected = tags }: { query?: string; selected?: string[] } = {},
+) {
+  const title = query
+  const found = [
+    { slug: 'open', at: since - 5, group, tags: selected, title, internal: true },
+    ...matches('match', { group, tags: selected, title }),
+  ]
+  const around = (at: number, edge: string) => [
+    { slug: `ungrouped-${edge}`, at, tags: selected, title, internal: true },
     // A reference that a cut of the selected one would match.
-    { slug: `shorter-${at}`, at: at + 2, group: group.slice(0, -1), tags, title, internal: true },
-  ])
-  await seed([...expected, ...decoys])
-  return expected.map(({ slug }) => slug).reverse()
+    { slug: `shorter-${edge}`, at: at + 1, group: group.slice(0, -1), tags: selected, title, internal: true },
+    ...selected.map((missing, index) => ({
+      slug: `untagged-${edge}-${index}`,
+      at: at + 2 + index,
+      group,
+      tags: selected.filter((tag) => tag !== missing),
+      title,
+    })),
+    ...(query ? [{ slug: `untitled-${edge}`, at: at + 20, group, tags: selected }] : []),
+  ]
+  await seed([...around(since - 100, 'old'), ...found, ...around(since + 100, 'new')])
+  const searched = found.map(({ slug }) => slug).reverse()
+  return { searched, all: query ? ['untitled-new', ...searched, 'untitled-old'] : searched }
 }
 
 type Page = { artefacts: { slug: string }[]; nextCursor?: string }
@@ -90,17 +105,17 @@ describe('an MCP continuation under the longest group reference', () => {
   ])('keeps every filter on both pages in %s characters', async (_kind, unit, plain, searched) => {
     const reference = unit.repeat(referenceLength)
     const query = unit.repeat(200)
-    const expected = await catalogue(reference, query)
+    const expected = await catalogue(reference, { query })
     application.answer = confirm({ groups: [reference] })
     const list = await lister('user-1')
-    for (const [length, filters] of [
-      [plain, { group: reference, tags }],
-      [searched, { group: reference, tags, query }],
+    for (const [length, listed, filters] of [
+      [plain, expected.all, { group: reference, tags }],
+      [searched, expected.searched, { group: reference, tags, query }],
     ] as const) {
       const first = await list(filters)
       const cursor = `${first.value.nextCursor}`
       const second = await list({ ...filters, cursor })
-      expect([...slugs(first.value), ...slugs(second.value)]).toEqual(expected)
+      expect([...slugs(first.value), ...slugs(second.value)]).toEqual(listed)
       expect(second.value.nextCursor).toBeUndefined()
       expect(cursor).toHaveLength(length)
     }
@@ -113,11 +128,11 @@ describe('an MCP continuation under the longest group reference', () => {
     const reference = '\u0001'.repeat(referenceLength)
     const query = '\u0001'.repeat(200)
     const filters = { group: reference, tags, query }
-    const expected = await catalogue(reference, query)
+    const expected = await catalogue(reference, { query })
     application.answer = confirm({ groups: [reference] })
     const list = await lister('user-1')
     const first = await list(filters)
-    expect(slugs(first.value)).toEqual(expected.slice(0, 50))
+    expect(slugs(first.value)).toEqual(expected.searched.slice(0, 50))
     expect(first.value.nextCursor).toHaveLength(4258)
     const second = await list({ ...filters, cursor: first.value.nextCursor })
     expect(second).toMatchObject({ isError: true, value: { error: 'invalid_input' } })
@@ -126,7 +141,9 @@ describe('an MCP continuation under the longest group reference', () => {
 
     // Without the query, the last page is within reach.
     const plain = `${(await list({ group: reference, tags })).value.nextCursor}`
-    expect(slugs((await list({ group: reference, tags, cursor: plain })).value)).toEqual(expected.slice(50))
+    expect(slugs((await list({ group: reference, tags, cursor: plain })).value)).toEqual(
+      expected.all.slice(50),
+    )
     expect(plain).toHaveLength(2658)
   })
 
@@ -146,7 +163,7 @@ describe('an MCP continuation under the longest group reference', () => {
     }
     const longest = sized(3072)
     expect(longest).toHaveLength(cursorLimit)
-    expect(slugs((await list({ ...filters, cursor: longest })).value)).toEqual(['match-0'])
+    expect(slugs((await list({ ...filters, cursor: longest })).value)).toEqual(['match-0', 'open'])
     const changed = [
       { ...filters, cursor: sized(3073) },
       { ...filters, cursor: cursor.slice(0, -1) },
@@ -165,8 +182,6 @@ describe('an MCP continuation under the longest group reference', () => {
     const reference = '群'.repeat(referenceLength)
     const filters = { group: reference, tags }
     await catalogue(reference)
-    // Readable without the group, and after the position of the first page.
-    await seed([{ slug: 'open', at: since - 5, group: reference, tags, internal: true }])
     application.answer = confirm({ groups: [reference] })
     const list = await lister('user-1')
     const cursor = `${(await list(filters)).value.nextCursor}`
@@ -219,7 +234,7 @@ describe('a Manage continuation under a long group reference', () => {
     // The selection whose MCP cursor is refused.
     const reference = '\u0001'.repeat(referenceLength)
     const query = '\u0001'.repeat(200)
-    const expected = await catalogue(reference, query)
+    const expected = await catalogue(reference, { query, selected: [tags[0]] })
     await seed(matches('short', { group: 'g', tags: [tags[0]] }))
     application.answer = confirm({ groups: [reference, 'g'] })
     const open = async (path: string) => {
@@ -231,12 +246,12 @@ describe('a Manage continuation under a long group reference', () => {
     const first = await open(address(reference))
     const following = next(first.html)
     const second = await open(following)
-    expect([...documents(first.html), ...documents(second.html)]).toEqual(expected)
+    expect([...documents(first.html), ...documents(second.html)]).toEqual(expected.all)
     expect(next(second.html)).toBe('')
     const cursor = cursorOf(following)
     const searched = await open(`${address(reference)}&${new URLSearchParams({ q: query })}`)
     const rest = next(searched.html)
-    expect([...documents(searched.html), ...documents((await open(rest)).html)]).toEqual(expected)
+    expect([...documents(searched.html), ...documents((await open(rest)).html)]).toEqual(expected.searched)
     expect(cursorOf(rest)).toHaveLength(cursor.length)
     const short = cursorOf(next((await open(address('g'))).html))
     expect([cursor.length, short.length]).toEqual([231, 231])
@@ -255,12 +270,21 @@ describe('a Manage continuation under a long group reference', () => {
       expect(documents(page.html)).toEqual([])
     }
 
+    // Withdrawn, one document of the last page stays readable: the continuation offers to restart, not that page.
     application.answer = confirm()
     const changed = await open(following)
     expect(changed.status).toBe(200)
     expect(documents(changed.html)).toEqual([])
-    expect(changed.html).toContain('data-catalogue-panel')
-    expect(await outcomes()).toEqual([...Array(5).fill('allowed'), ...refused.map(() => 'failed'), 'allowed'])
+    expect(changed.html).toContain('Return to the first page')
+    const restarted = await open(address(reference))
+    expect(documents(restarted.html)).toEqual(['open'])
+    expect(restarted.html).not.toContain('Return to the first page')
+    expect(await outcomes()).toEqual([
+      ...Array(5).fill('allowed'),
+      ...refused.map(() => 'failed'),
+      'allowed',
+      'allowed',
+    ])
   })
 
   it("passes the application's own cursor whole, whatever its length", async () => {
