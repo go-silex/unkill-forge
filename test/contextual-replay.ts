@@ -1,10 +1,18 @@
 import { vi } from 'vitest'
 import { attributionReference } from '../src/core/attribution'
+import type { DelegatedActor } from '../src/core/delegated-identity'
 import { grantField, grantValue } from '../src/manage/ui/delegated-access-form'
 import { db } from './actor-projection-helpers'
 import { consent, createToken, identitySource, state } from './conformance-fixture'
 import { attached, contextualDocument } from './contextual-documents'
-import { contextual, type Facts, instance, type Scenario, type Sent } from './contextual-operation-harness'
+import {
+  contextual,
+  type Facts,
+  instance,
+  recordedFor,
+  type Scenario,
+  type Sent,
+} from './contextual-operation-harness'
 import { audits, mcp, putUpload, sha256, toolResult } from './delegated-operation-harness'
 import { type Browser, formValue, jsonHeaders, manage, navigation, runtime as worker } from './http'
 import { agentReference } from './oauth-flow'
@@ -157,14 +165,6 @@ export async function replaying({ wire, engine }: Example) {
     )
     return { body: { ...body, groups } }
   }
-  // The recorded exchange, about one operation of one actor. Both are known before Forge asks anything but
-  // the operation ID, which its first query chooses and every later one must repeat.
-  const recordedFor = (acting: unknown, operationId: string) => (value: unknown) =>
-    JSON.parse(
-      JSON.stringify(value)
-        .replaceAll(wire[0].request.operation_id, operationId)
-        .replaceAll(JSON.stringify(wire[0].request.actor), JSON.stringify(acting)),
-    )
   let reply: (sent: Sent) => object | Promise<object> = prepare
   const { target, sent } = contextual((call) => reply(call))
   const send = worker(target.env)
@@ -376,7 +376,7 @@ export async function replaying({ wire, engine }: Example) {
 
   // The credential of a client, and the actor the contract binds to it: the person of a browser, the
   // service of its own token, or the agent of a token or connection, for the person who granted it.
-  async function credential(channel: Channel) {
+  async function credential(channel: Channel): Promise<{ bearer: string; acting: DelegatedActor }> {
     if (channel === 'service') {
       const issue = await (await identitySource())('k1')
       return { bearer: await issue(actor.subject), acting: { kind: 'service', subject: actor.subject } }
@@ -384,7 +384,7 @@ export async function replaying({ wire, engine }: Example) {
     const { represents } = wire[0].request.actor as { represents?: { subject: string } }
     const subject = represents?.subject ?? actor.subject
     const { browser, bearer: token } = await person(subject)
-    const human = { kind: 'human', subject }
+    const human = { kind: 'human' as const, subject }
     if (channel === 'browser') return { bearer: token, acting: human }
     const bearer = channel === 'connection' ? (await consent(browser, undefined, send)).access_token : token
     const reference = await agentReference(instance, bearer)
@@ -419,6 +419,7 @@ export async function replaying({ wire, engine }: Example) {
   // Performs the operation once and says what the client, the application and the audit saw of it.
   return async (channel: Channel) => {
     const { bearer, acting } = await credential(channel)
+    const recorded = recordedFor(wire[0].request, acting)
     if (input.groups && channel !== 'service') await present(channel, bearer)
     const form = channel === 'browser' ? await forms[operation.name]() : undefined
     const held = await documents()
@@ -435,7 +436,7 @@ export async function replaying({ wire, engine }: Example) {
       if (response.transport) return new Promise<never>(() => {})
       return {
         status: response.status,
-        body: recordedFor(acting, sent[from].body.operation_id)(response.body),
+        body: recorded(response.body, sent[from].body.operation_id),
       }
     }
     let answer: Answer
@@ -472,7 +473,7 @@ export async function replaying({ wire, engine }: Example) {
       if (slow) vi.useRealTimers()
     }
     const exchanges = sent.slice(from)
-    const recorded = (await audits()).slice(audited).map(({ detail }) => detail)
+    const audit = (await audits()).slice(audited).map(({ detail }) => detail)
     return {
       answer,
       held,
@@ -480,10 +481,10 @@ export async function replaying({ wire, engine }: Example) {
       asked: exchanges.map(({ path, body }) => ({ path, body })),
       conforming: wire.slice(0, exchanges.length).map(({ path, request }) => ({
         path,
-        body: recordedFor(acting, exchanges[0].body.operation_id)(request),
+        body: recorded(request, exchanges[0].body.operation_id),
       })),
       acting,
-      audit: recorded,
+      audit,
       // A refusal told by a redirection: the page it leads to, prepared like the rest.
       async told() {
         if (answer.channel !== 'browser' || !answer.page.startsWith('→ ')) return ''

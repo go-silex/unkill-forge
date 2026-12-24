@@ -7,6 +7,8 @@ import { type OperationCaller, runContextualOperation, runOperation } from '../s
 import { db } from './actor-projection-helpers'
 import {
   answering,
+  audited,
+  boundActor,
   callerFor,
   contextual,
   type Facts,
@@ -15,6 +17,7 @@ import {
   instance,
   member,
   outcome,
+  recordedFor,
   type Scenario,
   type Sent,
   scenario,
@@ -52,20 +55,12 @@ describe('the adopted examples, played at the operation boundary', () => {
     const audit = entry.expected.audit[0]
     await db.prepare('DELETE FROM audit_log').run()
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
-    // Forge mints the operation ID and the agent reference, so the example's stand for the real ones.
-    // Human and service subjects are the application's own and must arrive unchanged.
-    const minted = (sent: Sent) =>
-      request.actor.kind === 'agent' ? sent.body.actor.subject : request.actor.subject
-    const actual = (value: unknown, sent: Sent) =>
-      JSON.parse(
-        JSON.stringify(value)
-          .replaceAll(request.operation_id, sent.body.operation_id)
-          .replaceAll(request.actor.subject, minted(sent)),
-      )
-    const { target, sent } = contextual(async (call) => {
+    const acting = await boundActor(request.actor)
+    const actual = recordedFor(request, acting)
+    const { target, sent } = contextual(async ({ body }) => {
       await vi.advanceTimersByTimeAsync(response.arrives_after_ms ?? 0)
       if (response.transport) return new Promise<never>(() => {})
-      return { status: response.status, body: actual(response.body, call) }
+      return { status: response.status, body: actual(response.body, body.operation_id) }
     })
     let seen: ContextualProjection | undefined
     const result = await outcome(
@@ -82,7 +77,7 @@ describe('the adopted examples, played at the operation boundary', () => {
 
     expect(sent, entry.id).toHaveLength(1)
     expect(sent[0].path).toBe(exchange.path)
-    expect(sent[0].body).toEqual(actual(request, sent[0]))
+    expect(sent[0].body).toEqual(actual(request, sent[0].body.operation_id))
     // A failure of a later directory exchange belongs to that exchange, not to the actor facts.
     const settledByFacts = ['identity_mismatch', 'ceiling_violation', 'inactive']
     const expected =
@@ -99,6 +94,7 @@ describe('the adopted examples, played at the operation boundary', () => {
       contract_version: '2',
       operation: audit.operation,
       context: audit.context,
+      ...audited(acting),
     })
     expect(detail_json).not.toMatch(/receive_internal|affiliation|"groups"|"contexts"/)
     if (expected !== 'confirmed') {

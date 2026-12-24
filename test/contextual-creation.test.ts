@@ -21,9 +21,12 @@ import { createUploads } from '../src/core/uploads'
 import { db, delegated, localMember } from './actor-projection-helpers'
 import { contextualDocument, type DocumentSeed } from './contextual-documents'
 import {
+  audited,
+  boundActor,
   callerFor,
   contextual,
   decision,
+  recordedFor,
   type Sent,
   instance as v2Instance,
 } from './contextual-operation-harness'
@@ -211,16 +214,12 @@ async function operate(reply: (sent: Sent) => object, name: string, actor: Deleg
 }
 
 describe('the adopted creation examples, through the real operation', () => {
-  // Plays the exchanges of an example. Forge mints the operation ID and the agent reference.
+  // Plays the exchanges of an example, for its own actor and under the one operation ID that Forge chooses.
   async function play(task: { meta: object }, example: Scenario, run: Run) {
     const { wire, expected, engine } = example
     const { request } = wire[0]
-    const actual = (value: unknown, { body }: Sent) =>
-      JSON.parse(
-        JSON.stringify(value)
-          .replaceAll(request.operation_id, body.operation_id)
-          .replaceAll(request.actor.subject, body.actor.subject),
-      )
+    const acting = await boundActor(engine.operation.actor)
+    const actual = recordedFor(request, acting)
     const exchange = ({ path }: Sent) => {
       const found = wire.find((entry) => entry.path === path)
       if (!found) throw new Error(`Unexpected exchange ${path}`)
@@ -230,7 +229,7 @@ describe('the adopted creation examples, through the real operation', () => {
     const { result, sent, audit } = await operate(
       (call) => {
         const { status, body } = exchange(call).response
-        return { status, body: actual(body, call) }
+        return { status, body: actual(body, call.body.operation_id) }
       },
       entry.operation,
       engine.operation.actor,
@@ -238,8 +237,15 @@ describe('the adopted creation examples, through the real operation', () => {
     )
     decision(task, example as unknown as Parameters<typeof decision>[1], { result, audit })
     expect(sent.map(({ path }) => path)).toEqual(wire.map(({ path }) => path))
-    for (const call of sent) expect(call.body).toEqual(actual(exchange(call).request, call))
-    expect(audit).toMatchObject({ contract_version: '2', confirmation: 'confirmed', ...entry })
+    const { operation_id } = sent[0].body
+    for (const call of sent) expect(call.body).toEqual(actual(exchange(call).request, operation_id))
+    expect(audit).toMatchObject({
+      contract_version: '2',
+      confirmation: 'confirmed',
+      operation_id,
+      ...audited(acting),
+      ...entry,
+    })
     expect(result).toBe(expected.reason ?? 'allowed')
   }
 

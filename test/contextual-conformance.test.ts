@@ -5,7 +5,7 @@ import { publish } from '../src/core/artefacts'
 import { db } from './actor-projection-helpers'
 import { consent, state } from './conformance-fixture'
 import { attached, contextualActor, contextualDocument } from './contextual-documents'
-import { contextual, instance, scenarios } from './contextual-operation-harness'
+import { audited, contextual, scenarios } from './contextual-operation-harness'
 import {
   type Answer,
   asStored,
@@ -256,15 +256,9 @@ describe('every adopted example', () => {
     const { outcome, context, directory } = expected.audit[0]
     expect(audit).toHaveLength(1)
     expect(audit[0]).toMatchObject({ outcome, context, directory, contract_version: '2' })
-    const { kind, subject, represents } = acting as {
-      kind: string
-      subject: string
-      represents?: { subject: string }
-    }
     expect(audit[0]).toMatchObject({
       operation_id: asked[0].body.operation_id,
-      kind,
-      subject: { instance, subject, ...(represents && { represents: represents.subject }) },
+      ...audited(acting),
       confirmation:
         expected.reason === 'identity_mismatch'
           ? 'refused'
@@ -436,6 +430,7 @@ describe('an adopted example that names a form Manage does not have', () => {
       observed: { visited, forms: [...found] },
     })
     expect(known).toEqual(expect.arrayContaining([...found]))
+    if (visited['/create'] === 200) expect([...found]).toContain('/create')
     // The closest a person gets stores nothing: the choice of a context, which only prepares a creation, or
     // the form that restores a revision in standalone Manage, which this version refuses unread.
     const { audit_log: _, ...stored } = await state()

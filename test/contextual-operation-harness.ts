@@ -8,6 +8,7 @@ import type { Member } from '../src/core/index'
 import { McpCredentialRevoked } from '../src/core/mcp-authority'
 import { AuthorityUnavailable, type OperationCaller } from '../src/core/operation'
 import { admit, contextualAuthority, runtime } from './delegated-operation-harness'
+import { credentialReference } from './oauth-flow'
 
 // The adopted examples of contract version 2, and a runtime of their instance.
 export const files = { actors, creation, access, sharing }
@@ -87,9 +88,34 @@ export const service: OperationCaller = { credential: { type: 'service', subject
 export function callerFor(actor: DelegatedActor): OperationCaller {
   if (actor.kind === 'human') return human(actor.subject)
   if (actor.kind === 'service') return { credential: { type: 'service', subject: actor.subject } }
-  const grant = { provider: 'team', subject: actor.represents.subject, grantId: 'grant-1' }
+  const grant = { provider: 'team', subject: actor.represents.subject, grantId }
   return { credential: { type: 'oauth', grant } as AuthenticatedCredential }
 }
+const grantId = 'grant-1'
+// Who the contract binds to that caller: the person or service of the example, or the agent of the grant.
+// Every replay takes its expected actor from here or from a bearer, never from a request Forge sent.
+export const boundActor = async (actor: DelegatedActor): Promise<DelegatedActor> =>
+  actor.kind === 'agent'
+    ? { ...actor, subject: await credentialReference(instance, 'oauth', grantId) }
+    : actor
+// A recorded message as it reads for that actor, under the operation ID that Forge's first query chose.
+export const recordedFor =
+  ({ operation_id, actor }: { operation_id: string; actor: DelegatedActor }, acting: DelegatedActor) =>
+  (value: unknown, operationId: string) =>
+    JSON.parse(
+      JSON.stringify(value)
+        .replaceAll(operation_id, operationId)
+        .replaceAll(JSON.stringify(actor), JSON.stringify(acting)),
+    )
+// How an audit entry names that actor.
+export const audited = (acting: DelegatedActor) => ({
+  kind: acting.kind,
+  subject: {
+    instance,
+    subject: acting.subject,
+    ...(acting.kind === 'agent' && { represents: acting.represents.subject }),
+  },
+})
 // What the core decided for the actor of an example, in the evidence of the run: never proof of a client.
 export const decision = (task: { meta: object }, { id, expected }: Scenario, observed: object) =>
   Object.assign(task.meta, {

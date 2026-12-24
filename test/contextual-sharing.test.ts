@@ -31,6 +31,8 @@ import {
   deletion,
 } from './contextual-documents'
 import {
+  audited,
+  boundActor,
   callerFor,
   contextual,
   decision,
@@ -268,6 +270,7 @@ describe('the adopted examples of an opening, through the real writes', () => {
     expect(sent).toEqual(wire.map(({ path, request }, at) => ({ path, body: swap(request, sent[at]) })))
     const { context, directory } = scenario(`CTX-${name}`).expected.audit[0]
     expect(await lastAudit()).toEqual({ outcome: expected.outcome, context, directory })
+    expect((await audits()).at(-1)?.detail).toMatchObject(audited(await boundActor(actor)))
     if (expected.after === 'unchanged') {
       // A restored revision moves the head and leaves the audience.
       if (operation === 'artefact.restore_revision') {

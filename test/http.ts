@@ -71,11 +71,12 @@ export function runtime(overrides: Partial<Env> = {}): Handle {
   }
 }
 
+export async function emptyStorage() {
+  await reset()
+  await applyD1Migrations(bindings.DB, bindings.TEST_MIGRATIONS)
+}
 export function setupStorage() {
-  beforeEach(async () => {
-    await reset()
-    await applyD1Migrations(bindings.DB, bindings.TEST_MIGRATIONS)
-  })
+  beforeEach(emptyStorage)
 }
 
 export class Browser {

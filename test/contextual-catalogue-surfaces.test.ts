@@ -6,7 +6,7 @@ import { manageUi } from '../src/manage/ui'
 import { db } from './actor-projection-helpers'
 import { consent, createToken, state } from './conformance-fixture'
 import { contextualDocument, type DocumentSeed } from './contextual-documents'
-import { contextual, scenarios } from './contextual-operation-harness'
+import { audited, contextual, scenarios } from './contextual-operation-harness'
 import { type Example, replaying } from './contextual-replay'
 import { admit, audits, mcp, toolResult } from './delegated-operation-harness'
 import { type Browser, type Handle, manage, navigation, read, setupStorage, runtime as start } from './http'
@@ -56,7 +56,7 @@ describe('CTX-A22, the exchange of its actor without a filter', () => {
 
   it.for(['browser', 'token'] as const)('%s', async (channel, { task }) => {
     const operate = await replaying(example)
-    const { answer, asked, conforming, audit, untouched } = await operate(channel)
+    const { answer, asked, conforming, acting, audit, untouched } = await operate(channel)
     const now = await state()
     const same = isDeepStrictEqual(now, untouched)
     const rows = answer.channel === 'browser' ? rowsOf(answer.page) : lines(answer.value.artefacts)
@@ -90,7 +90,13 @@ describe('CTX-A22, the exchange of its actor without a filter', () => {
     expect(JSON.stringify(asked)).not.toMatch(/filter|ctx-unit/)
     expect(rows).toEqual(channel === 'browser' ? authorized.map(([slug]) => slug) : authorized)
     expect(audit).toHaveLength(1)
-    expect(audit[0]).toMatchObject({ outcome: 'allowed', context: null, directory: null })
+    expect(audit[0]).toMatchObject({
+      operation_id: asked[0].body.operation_id,
+      ...audited(acting),
+      outcome: 'allowed',
+      context: null,
+      directory: null,
+    })
     expect(same).toBe(true)
   })
 })
@@ -467,7 +473,7 @@ describe('CTX-A22, whether any surface accepts a filter by context', () => {
         const open = await toolResult(await mcp(bearer, name, args, 'tools/call', forge.target))
         const refused: string[] = []
         for (const extra of names)
-          for (const value of [wanted, wanted.join(','), wanted[0]]) {
+          for (const value of [wanted, [wanted[0]], wanted.join(','), wanted[0]]) {
             const audited = (await audits()).length
             const { isError, value: told } = await toolResult(
               await mcp(bearer, name, { ...args, [extra]: value }, 'tools/call', forge.target),

@@ -24,7 +24,7 @@ The joint decisions, with the SHA-256 of each comment without its final line bre
 | [Amendment 2](https://github.com/go-silex/unkill-forge/issues/340#issuecomment-7983185101) | `78c8231a9adc6a1cb9212bef694398c1ff375ccea3a90470aa697ca9197a677d` |
 | [Amendment 3](https://github.com/go-silex/unkill-forge/issues/340#issuecomment-8002301662) | `c2bb21af00417bf2f5305e5f4729010e96070e94ab70bfaf9a70fc919595daab` |
 
-A change to any of these, or to the tests, needs a new run. The tag holds none of these tests, so check out the
+A change to any of these, or to the tests, needs a new run. The tag does not hold all of these tests, so check out the
 commit of this page that you want to verify, with the tag fetched. The two `git diff` commands print nothing when
 the engine, its configuration, its dependencies, the contract and the examples are those of the tag:
 
@@ -78,7 +78,7 @@ checks:
 
 In Manage, a client that keeps cookies sends the requests and forms of the page: it runs no script and draws
 nothing. Chromium runs [one journey][v] on the same Worker, where a person, their consented connection and
-their API token act on one document.
+their API token act on one document. That installation also starts from empty storage.
 
 Two kinds of proof are kept apart:
 

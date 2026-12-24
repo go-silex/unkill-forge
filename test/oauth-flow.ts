@@ -152,15 +152,18 @@ export async function grantOf(accessToken: string) {
   return summary.grant.props
 }
 
+const digest = async (text: string) =>
+  base64url.encode(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))))
 // The reference the contract gives an agent, worked out from its credential alone and never from what
 // Forge sends: one per API token or consent, without the token or grant ID in clear.
+export const credentialReference = (instance: string, source: 'oauth' | 'api-token', id: string) =>
+  digest(JSON.stringify(['forge-agent', instance, source, id]))
 export async function agentReference(instance: string, bearer: string) {
-  const digest = async (text: string) =>
-    base64url.encode(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))))
   const { DB } = env as typeof env & { DB: D1Database }
   const token = await DB.prepare('SELECT id FROM api_tokens WHERE token_hash = ?')
     .bind(await digest(bearer))
     .first<string>('id')
-  const credential = token ? ['api-token', token] : ['oauth', (await grantOf(bearer)).grantId]
-  return digest(JSON.stringify(['forge-agent', instance, ...credential]))
+  return token
+    ? credentialReference(instance, 'api-token', token)
+    : credentialReference(instance, 'oauth', (await grantOf(bearer)).grantId)
 }

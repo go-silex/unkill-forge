@@ -33,6 +33,7 @@ import { createUploads } from '../src/core/uploads'
 import { db, rank } from './actor-projection-helpers'
 import { attached, contextualActor, contextualDocument, type DocumentSeed } from './contextual-documents'
 import {
+  audited,
   callerFor,
   contextual,
   decision,
@@ -151,7 +152,7 @@ describe('the adopted rank examples', () => {
     expect(sent.map(({ body }) => body)).toEqual([own(request, sent[0])])
     expect((await documents()).results).toEqual(before)
     expect((await audits()).map(({ detail }) => detail)).toEqual([
-      expect.objectContaining(example.expected.audit[0]),
+      expect.objectContaining({ ...example.expected.audit[0], ...audited(actor) }),
     ])
   })
 })

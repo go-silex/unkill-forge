@@ -1,14 +1,14 @@
-import { vi } from 'vitest'
+import { expect, vi } from 'vitest'
 import { deleteArtefact } from '../../src/core/artefacts'
 import { manageHeaders } from '../../src/manage/origin'
 import { manageUi } from '../../src/manage/ui'
-import { db, seedFounder } from '../actor-projection-helpers'
+import { db } from '../actor-projection-helpers'
 import { consent, createToken } from '../conformance-fixture'
 import { contextualDirectory } from '../contextual-directory'
 import { contextualActor, contextualDocument, type DocumentSeed, inheriting } from '../contextual-documents'
 import { contextual } from '../contextual-operation-harness'
 import { audits, mcp, toolResult } from '../delegated-operation-harness'
-import { type Browser, type Handle, manage, runtime as worker } from '../http'
+import { type Browser, emptyStorage, type Handle, manage, runtime as worker } from '../http'
 import { mockProvider } from '../oidc'
 import type { Agent } from './protocol'
 
@@ -113,7 +113,13 @@ export function contextualJourney() {
     installed = sample === 'contextual-admin' ? administrator : target
     if (sample !== 'contextual-admin') contexts = answers[sample]
     if (browser) return
-    await seedFounder()
+    // The scenario begins with a standalone administrator: this installation starts empty, without them.
+    await emptyStorage()
+    const held = await db
+      .prepare(`SELECT (SELECT count(*) FROM members) AS members, (SELECT count(*) FROM sessions) AS sessions,
+        (SELECT count(*) FROM artefacts) AS artefacts`)
+      .first()
+    expect(held).toEqual({ members: 0, sessions: 0, artefacts: 0 })
     browser = await signIn()
     await db.prepare('UPDATE sessions SET expires_at = 9e15').run()
     const team = { reference: 'grp-team', affiliation: 'internal', access: 'reader' } as const
