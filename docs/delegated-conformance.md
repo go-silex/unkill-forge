@@ -109,8 +109,9 @@ The MCP cursor carries the reference and the query, and is refused above 4,096 c
 | Three bytes in UTF-8, such as `群`        | 1,634    | 2,434              |
 | Control characters (six bytes each)       | 2,658    | 4,258: refused     |
 
-In the last cell, the first page gives a cursor that the next call refuses with `invalid_input`: later pages
-are out of reach for that selection, and nothing is cut or shown. The same selection without its query, or in Manage, reaches them. The Manage
+In the last cell, MCP issues a cursor that it cannot take back: the next call refuses it with `invalid_input`,
+and nothing is cut or shown. MCP has no later page for that exact selection. Without the query, which is a
+wider selection, its pages continue; Manage continues the exact selection. The Manage
 cursor does not carry the filters: it measures 231 characters for a reference of 1 or 256 units, with
 or without a query.
 
