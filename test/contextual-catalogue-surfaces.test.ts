@@ -36,12 +36,32 @@ const rowsOf = (html: string) =>
     .slice(1)
     .map((row) => /forge-catalogue-title" href="\/view\/([^"/?#]+)/.exec(row)?.[1])
     .sort()
-const plain = (html: string) =>
-  Array.from(html.replace(/<(script|style)\b[\s\S]*?<\/\1>/g, '').matchAll(/>([^<]+)/g), ([, text]) =>
-    text.trim(),
-  )
-    .filter(Boolean)
-    .join(' ')
+// The text a reader gets, as the parser finds it: every node but those of scripts and styles.
+async function plain(html: string) {
+  const pieces: string[] = []
+  let piece = ''
+  let unread = false
+  await new HTMLRewriter()
+    .on('script, style', {
+      element(element) {
+        unread = true
+        element.onEndTag(() => {
+          unread = false
+        })
+      },
+    })
+    .onDocument({
+      text({ text, lastInTextNode }) {
+        if (!unread) piece += text
+        if (!lastInTextNode) return
+        if (piece.trim()) pieces.push(piece.trim())
+        piece = ''
+      },
+    })
+    .transform(new Response(html))
+    .text()
+  return pieces.join(' ')
+}
 
 describe('CTX-A22, the exchange of its actor without a filter', () => {
   it('starts from the documents, facts and person of CTX-A21', () => {
@@ -234,7 +254,7 @@ async function page(ask: Ask, path: string): Promise<Seen> {
   const html = await response.text()
   return {
     status: response.status,
-    text: plain(html),
+    text: await plain(html),
     rows: rowsOf(html),
     slugs: [...new Set(Array.from(html.matchAll(/(?:art|pub|gone)-[ab]-[a-z]+/g), ([slug]) => slug))].sort(),
     controls: [
@@ -385,6 +405,9 @@ describe('CTX-A22, whether any surface accepts a filter by context', () => {
     const all = await page(ask, '/artefacts')
     expect(all.status).toBe(200)
     expect(all.rows).toEqual(Object.keys(ranks(unfiltered)).sort())
+    // The text compared holds what the page says, and none of its scripts or styles.
+    expect(all.text).toContain('art-b-avery')
+    expect(all.text).not.toMatch(/\bfunction\b|addEventListener|:root/)
     expect(all.controls.filter((name) => suspicious.test(name))).toEqual([])
     const narrowed = await forge.observe(() => page(ask, '/artefacts?q=art-b'))
     expect(narrowed.result.rows).toEqual(['art-b-avery', 'art-b-internal'])
