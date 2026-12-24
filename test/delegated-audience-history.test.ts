@@ -202,24 +202,21 @@ it.for(workloads)('reads and edits an audience with %s', async ([, workload], { 
   const { grants, ignored, published } = workload
   // One statement reads; an edit adds one batch. Each asks the application for one description.
   expect(measured.read.rowsPerStatement).toEqual([[expect.any(Number)]])
-  expect(measured.edit.rowsPerStatement).toHaveLength(2)
+  expect(measured.edit.rowsPerStatement).toEqual([[expect.any(Number)], Array(5).fill(expect.any(Number))])
   expect([measured.read.lookups, measured.edit.lookups]).toEqual([1, 1])
-  // The version is evaluated by the read, the guard and the result, each through the document's own
-  // entries: another document's history is never read.
+  // The version is evaluated by the read, the guard and the result, each through the index entries of the
+  // document alone.
   const evaluations = measured.statements.filter(versioned)
   expect(evaluations).toHaveLength(3)
-  const steps = await Promise.all(
-    evaluations.map(async (statement) =>
-      (await plan(statement)).filter((detail) => /^\w+ (change|author)\b/.test(detail)),
-    ),
-  )
-  for (const step of steps)
-    expect(step).toEqual([
+  const [readPlan, guardPlan, resultPlan] = await Promise.all(evaluations.map(plan))
+  const plans = { read: readPlan, guard: guardPlan, result: resultPlan }
+  for (const steps of Object.values(plans))
+    expect(steps.filter((step) => /^\w+ (change|author)\b/.test(step))).toEqual([
       'SEARCH change USING INDEX audit_artefact_at (artefact_id=?)',
       expect.stringMatching(/^SEARCH author USING /),
     ])
   const ceiling = 100 + 2 * (grants + ignored + published)
   expect(measured.read.rows).toBeLessThan(ceiling)
   expect(measured.edit.rows).toBeLessThan(3 * ceiling)
-  await annotate(JSON.stringify({ workload, read: measured.read, edit: measured.edit, steps }))
+  await annotate(JSON.stringify({ workload, read: measured.read, edit: measured.edit, plans }))
 })

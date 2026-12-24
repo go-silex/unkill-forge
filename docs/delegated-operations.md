@@ -558,6 +558,9 @@ D1 of the tests, with synthetic entries (go-silex/unkill-forge#329):
   1,000 entries of another document, each count read at most one more row here; that is no promise of zero cost.
 - **Queries.** A read is one statement. An edit is that statement, then one batch of five, two of which count
   again. Their number does not depend on the history.
+- **Query plans.** They are the same for every history above. The read finds the document by slug, the guard and
+  the result by ID; all three then search its owner, its grants, its audit entries and their authors by index.
+  None scans a stored table. The attribution statement of an edit is counted in rows and time, without a plan.
 - **Application lookup.** Each operation asks for one group description, which is not in these times. Here it is
   a double in the same process, too fast to measure. The actor lookup comes before and is not run.
 - **Times.** Each is the range of two runs, themselves means of 20 operations; every edit adds an entry. D1

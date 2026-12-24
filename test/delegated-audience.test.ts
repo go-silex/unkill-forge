@@ -609,10 +609,10 @@ const elsewhere: [string, () => Promise<unknown>][] = [
 
 describe('a confirmation and the audience history', () => {
   // The event is a recorded audience change, so an ignored one cannot pass by never having happened.
-  const recorded = async (event: () => Promise<unknown>) => {
+  const recorded = async (event: () => Promise<unknown>, entries = 1) => {
     const before = (await audits()).length
     await event()
-    expect((await audits()).length).toBe(before + 1)
+    expect((await audits()).length).toBe(before + entries)
   }
   const removed = ['grp-design', 'grp-team']
 
@@ -642,10 +642,11 @@ describe('a confirmation and the audience history', () => {
   it.each([
     ['internal access', { internalAccess: 'editor' }],
     ['visibility', { visibility: 'public' }],
+    ['internal access and visibility', { internalAccess: 'editor', visibility: 'public' }],
   ] as const)('stays valid when only %s changes', async (_, edit) => {
     const { manager, id } = await setup()
     const { presentation } = await present(manager)
-    await recorded(() => change(manager, edit))
+    await recorded(() => change(manager, edit), Object.keys(edit).length)
     const view = await change(manager, { removeHidden: true, presentation })
     expect(view).toMatchObject({ hidden: { active: 0, inactive: 0 }, ...edit })
     expect(await references(id)).toEqual(removed)
