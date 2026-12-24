@@ -1,6 +1,5 @@
 import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test'
 import { describe, expect, it } from 'vitest'
-import type { Runtime } from '../src/config'
 import { manageHandoff } from '../src/manage/handoff'
 import { manageUi } from '../src/manage/ui'
 import { read as readHost } from '../src/read'
@@ -50,8 +49,7 @@ function installed() {
   const { target, sent } = contextual(({ body }: Sent) =>
     state.down ? { status: 503, body: {} } : { body: { ...body, facts: { ...empty, ...state.facts } } },
   )
-  const v2: Runtime = { ...target, config: { ...target.config, contractVersion: '2' } }
-  return { target: v2, sent, state }
+  return { target, sent, state }
 }
 async function connection() {
   const send = standalone({ ALLOW_DCR: 'true' })

@@ -52,13 +52,8 @@ const examples = creation as unknown as Example[]
 // The two others need a second step, exercised below.
 const single = examples.filter(({ id }) => id !== 'CTX-C08' && id !== 'CTX-C14')
 
-function installed(reply: (sent: Sent) => object) {
-  const { target, sent } = contextual(reply)
-  const v2: Runtime = { ...target, config: { ...target.config, contractVersion: '2' } }
-  return { target: v2, sent }
-}
 const replay = ({ wire }: Example) =>
-  installed(({ path, body }) => {
+  contextual(({ path, body }) => {
     const answer = wire.find((entry) => entry.path === path)
     if (!answer) throw new Error(`Unexpected exchange ${path}`)
     const { status, body: recorded } = answer.response
@@ -164,7 +159,7 @@ describe.each(Object.entries(bearers))('MCP creation with %s', (_, connect) => {
 
   it('answers a missing choice with the only choices, then creates in the one passed back', async () => {
     const bearer = await connect()
-    const { target, sent } = installed(holding(A, B, north, hidden))
+    const { target, sent } = contextual(holding(A, B, north, hidden))
     const before = await written()
     const asked = await call(bearer, target, 'publish', { slug: 'field-notes', files })
     expect(asked).toMatchObject({ isError: true, value: { reason: 'context_required' } })
@@ -179,7 +174,7 @@ describe.each(Object.entries(bearers))('MCP creation with %s', (_, connect) => {
 
   it('creates in the aggregate the person chose, even beside a sole unit', async () => {
     const bearer = await connect()
-    const { target } = installed(holding(A, north))
+    const { target } = contextual(holding(A, north))
     const publish = async (slug: string, more: object) =>
       (await call(bearer, target, 'publish', { slug, files, ...more })).value.context
     expect(await publish('chosen', { context: 'ctx-agg-north' })).toBe('ctx-agg-north')
@@ -192,7 +187,7 @@ describe.each(Object.entries(bearers))('MCP creation with %s', (_, connect) => {
     const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
     const sha256 = Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('')
     const file = { path: 'index.html', size: bytes.length, sha256 }
-    const both = installed(holding(A, B)).target
+    const both = contextual(holding(A, B)).target
     const batch = { slug: 'moved', files: [file] }
     expect((await call(bearer, both, 'create_uploads', batch)).value.contexts).toEqual([A, B].map(option))
     const ready = await call(bearer, both, 'create_uploads', { ...batch, context: 'ctx-unit-a' })
@@ -204,7 +199,7 @@ describe.each(Object.entries(bearers))('MCP creation with %s', (_, connect) => {
 
     const upload = { slug: 'moved', files: [{ path: 'index.html', uploadId }] }
     const before = await written()
-    const onlyB = installed(holding({ ...A, create: false }, B)).target
+    const onlyB = contextual(holding({ ...A, create: false }, B)).target
     const refused = await call(bearer, onlyB, 'publish', upload)
     expect(refused).toMatchObject({
       isError: true,
@@ -224,7 +219,7 @@ describe.each(Object.entries(bearers))('MCP creation with %s', (_, connect) => {
     const bearer = await connect()
     const before = await written()
     const attempt = async (reply: (sent: Sent) => object, more: object = {}) =>
-      (await call(bearer, installed(reply).target, 'publish', { slug: 'none', files, ...more })).value
+      (await call(bearer, contextual(reply).target, 'publish', { slug: 'none', files, ...more })).value
     // The sole unit never replaces an explicit choice, and an empty one is a choice.
     for (const ref of ['ctx-unknown', 'ctx-unit-hidden', 'CTX-UNIT-A', ' ctx-unit-a', ''])
       expect(await attempt(holding(A, hidden), { context: ref })).toEqual({
@@ -245,7 +240,7 @@ describe.each(Object.entries(bearers))('MCP creation with %s', (_, connect) => {
 
   it('never asks for a context for a document that exists, nor changes its own', async () => {
     const bearer = await connect()
-    const { target, sent } = installed(holding(A, B))
+    const { target, sent } = contextual(holding(A, B))
     await call(bearer, target, 'publish', { slug: 'kept', files, context: 'ctx-unit-a' })
     const before = await written()
     const publish = async (more: object) =>
@@ -266,7 +261,7 @@ describe('the Manage preparation form', () => {
     choice?: Record<string, string>,
     locale: 'en' | 'fr' = 'en',
   ) {
-    const { target } = installed(reply)
+    const { target } = contextual(reply)
     visitors += 1
     const session = await signedIn(`visitor-${visitors}`, `person-${visitors}`)
     const response = await visit(
@@ -319,7 +314,7 @@ describe('the Manage preparation form', () => {
   })
 
   it('cancels from both screens onto a working page, without asking the application', async () => {
-    const { target, sent } = installed(holding(A, B))
+    const { target, sent } = contextual(holding(A, B))
     const session = await signedIn('reader-three', 'user-three')
     const body = new URLSearchParams({ context: 'ctx-unit-a' })
     for (const init of [{}, { method: 'POST', body }]) {
@@ -356,7 +351,7 @@ describe('the Manage preparation form', () => {
     expect(outage.html).not.toContain('any context')
 
     const session = await signedIn('reader-two', 'user-two')
-    const { target } = installed(holding(A, B))
+    const { target } = contextual(holding(A, B))
     const body = new URLSearchParams({ context: 'ctx-unit-a' })
     const chosen = await visit(session, '/create', { method: 'POST', body }, target)
     expect(await chosen.text()).toContain('context (Unit):\nctx-unit-a\n')
@@ -397,7 +392,7 @@ describe('installations of version 1 and standalone', () => {
   })
 
   it('never fall back to a version 1 query under version 2', async () => {
-    const { target, sent } = installed(() => ({ status: 409, body: { contract_version: '1' } }))
+    const { target, sent } = contextual(() => ({ status: 409, body: { contract_version: '1' } }))
     const session = await signedIn('reader-one', 'user-1001')
     expect((await visit(session, '/artefacts', {}, target)).status).toBe(503)
     expect(sent.map(({ body }) => body.contract_version)).toEqual(['2'])

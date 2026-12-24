@@ -13,6 +13,7 @@ const visualSpec =
           'favourites.spec.ts',
           'layouts.spec.ts',
           'bindings.spec.ts',
+          'contextual-conformance.spec.ts',
           'contextual-creation.spec.ts',
           'contextual-document.spec.ts',
           'contextual-inherited.spec.ts',

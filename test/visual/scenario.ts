@@ -12,7 +12,7 @@ import { delegatedJourney } from './delegated-journey'
 import { internal, publications } from './demo-content'
 import horizonsHtml from './horizons.html?raw'
 import horizonsImage from './horizons.jpg?inline'
-import { type Command, longTitle, type Mode } from './protocol'
+import { type Agent, type Command, longTitle, type Mode } from './protocol'
 import terrainImage from './terrain.jpg?inline'
 
 const referenceTheme = (css: string) => ({
@@ -32,7 +32,7 @@ export async function scenario() {
   const common = { FORGE_NAME: 'Forge', MAX_INLINE_BYTES: '500000' }
   const directoryToken = 'a'.repeat(32)
   const delegated = delegatedJourney((path, init) => transports.default(path, init))
-  const contextual = contextualJourney((path, init) => transports.default(path, init))
+  const contextual = contextualJourney()
   const transports: Record<Mode, Handle> = {
     delegated: delegated.send,
     contextual: contextual.send,
@@ -110,8 +110,10 @@ export async function scenario() {
       sample === 'contextual-reduced' ||
       sample === 'inherited' ||
       sample === 'inherited-admin'
-    )
+    ) {
+      mode = 'contextual'
       return contextual.seed(sample)
+    }
     if (sample === 'bindings') {
       mode = 'bindings'
       await createGroup(owner, 'manual-team', 'Manual team', 'internal')
@@ -324,8 +326,9 @@ export async function scenario() {
       }),
     ).toMatchObject({ revision: expectedRevision + 1, url: `${read}/a/${slug}/` })
   }
-  async function tool(name: string, args: object): Promise<unknown> {
+  async function tool(name: string, args: object, agent: Agent = 'token'): Promise<unknown> {
     if (mode === 'delegated') return delegated.lookups()
+    if (mode === 'contextual') return contextual.tool(name, args, agent)
     ownerToken ??= await apiAccess(owner)
     return forgeTools(send, ownerToken)(name, args)
   }

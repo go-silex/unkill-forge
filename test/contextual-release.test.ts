@@ -70,8 +70,7 @@ function installed() {
     const found = Object.keys(directory).filter((ref) => search && !directory[ref].hidden)
     return { body: { ...echo, groups: found.map(shown), next_cursor: null } }
   })
-  const v2: Runtime = { ...target, config: { ...target.config, contractVersion: '2' } }
-  return { app, target: v2 }
+  return { app, target }
 }
 
 async function connection() {

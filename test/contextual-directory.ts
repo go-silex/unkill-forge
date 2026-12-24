@@ -19,6 +19,10 @@ export type Directory = {
   // Contract version 2 unless named.
   version?: ContextualVersion
   people: Record<string, Person>
+  // Runs while Forge waits for the facts of the actor.
+  confirming?: () => Promise<unknown>
+  // The groups everyone may discover and any context may target, by reference.
+  groups?: Record<string, 'internal' | 'external'>
   // Runs once a query about people has left Forge, before its answer.
   during?: () => Promise<unknown>
   // Replaces the answer about people.
@@ -46,6 +50,7 @@ export function contextualDirectory(directory: Directory) {
     const { actor } = body
     const viewer = directory.people[actor.kind === 'agent' ? actor.represents.subject : actor.subject]
     if (path.endsWith('/actor')) {
+      await directory.confirming?.()
       const { status = 'active', affiliation = 'internal', groups = [], admin = false } = viewer
       const administration = { global: admin, scopes: [] }
       const facts: Facts & { status: string } = {
@@ -58,6 +63,18 @@ export function contextualDirectory(directory: Directory) {
       return { body: { ...body, facts } }
     }
     await directory.during?.()
+    if (path.endsWith('/groups'))
+      return {
+        body: {
+          ...body,
+          groups: (body.describe as string[]).map((ref) => {
+            const affiliation = directory.groups?.[ref]
+            if (!affiliation) return { ref, discoverable: false, active: true }
+            const found = { ref, discoverable: true, active: true, eligible: true, affiliation }
+            return { ...found, label: `Label ${ref}`, kind: 'team' }
+          }),
+        },
+      }
     const { describe, search, ...echo } = body as Sent['body'] & {
       describe?: Pair[]
       search?: { text: string; limit: number; cursor?: string }
@@ -77,6 +94,7 @@ export function contextualDirectory(directory: Directory) {
     }
     return directory.distort ? directory.distort({ body: answer }, call) : { body: answer }
   })
+  if (version === '2') return { target, sent }
   const installed: Runtime = { ...target, config: { ...target.config, contractVersion: version } }
   return { target: installed, sent }
 }

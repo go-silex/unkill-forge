@@ -35,7 +35,7 @@ it('serves the browser journey', async () => {
     }
     if (command.op === 'tool') {
       // The owner's MCP result, as JSON text rather than an HTTP body.
-      const value: unknown = await forge.tool(command.name, command.args)
+      const value: unknown = await forge.tool(command.name, command.args, command.agent)
       reply = { status: 200, headers: {}, body: JSON.stringify(value) }
       continue
     }

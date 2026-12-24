@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest'
-import type { Runtime } from '../src/config'
 import { deleteArtefact, restoreDeletedArtefact } from '../src/core/artefacts'
 import { grantField, grantValue } from '../src/manage/ui/delegated-access-form'
 import { db } from './actor-projection-helpers'
@@ -91,9 +90,8 @@ function installed() {
     const found = Object.keys(directory).filter((ref) => !directory[ref].hidden && ref.includes(text))
     return { body: { ...echo, groups: found.map(shown), next_cursor: null } }
   })
-  const v2: Runtime = { ...target, config: { ...target.config, contractVersion: '2' } }
   const exchanges = () => sent.splice(0).map(({ path }) => path.split('/').at(-1))
-  return { app, exchanges, target: v2 }
+  return { app, exchanges, target }
 }
 
 const stored = async () =>

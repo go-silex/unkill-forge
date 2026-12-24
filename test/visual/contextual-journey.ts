@@ -1,12 +1,16 @@
+import { expect, vi } from 'vitest'
 import { deleteArtefact } from '../../src/core/artefacts'
 import { manageHeaders } from '../../src/manage/origin'
 import { manageUi } from '../../src/manage/ui'
-import { db, seedFounder } from '../actor-projection-helpers'
+import { db } from '../actor-projection-helpers'
+import { consent, createToken } from '../conformance-fixture'
 import { contextualDirectory } from '../contextual-directory'
 import { contextualActor, contextualDocument, type DocumentSeed, inheriting } from '../contextual-documents'
 import { contextual } from '../contextual-operation-harness'
-import { signedIn } from '../delegated-operation-harness'
-import { type Handle, manage } from '../http'
+import { audits, mcp, toolResult } from '../delegated-operation-harness'
+import { type Browser, emptyStorage, type Handle, manage, runtime as worker } from '../http'
+import { mockProvider } from '../oidc'
+import type { Agent } from './protocol'
 
 const context = (ref: string, kind: 'unit' | 'aggregate', opens = true) => ({
   ref,
@@ -74,10 +78,12 @@ const groups = [
 ].map((group) => ({ ...group, discoverable: true, active: true, kind: 'team' }))
 export type ContextualSample = keyof typeof answers | 'contextual-admin'
 
-// The real Manage form under a contextual version, over a synthetic application. The home and catalogue also
-// answer as that version does, so a link that leads there shows it; assets come from the ordinary Worker.
-export function contextualJourney(assets: Handle) {
-  let cookie = ''
+// An installation of contract version 2 over a synthetic application: every page, form and asset comes from
+// the ordinary Worker, which admits its configuration from the environment.
+export function contextualJourney() {
+  let browser: Browser | undefined
+  const signIn = () =>
+    mockProvider().signedIn(worker(target.env), 'user-1001', { userinfo: { name: 'Robin Vale' } })
   let contexts: (typeof answers)[keyof typeof answers] = []
   let version: '2' | '3' = '2'
   let administering = false
@@ -106,9 +112,15 @@ export function contextualJourney(assets: Handle) {
     administering = sample === 'inherited-admin'
     installed = sample === 'contextual-admin' ? administrator : target
     if (sample !== 'contextual-admin') contexts = answers[sample]
-    if (cookie) return
-    await seedFounder()
-    cookie = (await signedIn('reader-one', 'user-1001')).cookie
+    if (browser) return
+    // The scenario begins with a standalone administrator: this installation starts empty, without them.
+    await emptyStorage()
+    const held = await db
+      .prepare(`SELECT (SELECT count(*) FROM members) AS members, (SELECT count(*) FROM sessions) AS sessions,
+        (SELECT count(*) FROM artefacts) AS artefacts`)
+      .first()
+    expect(held).toEqual({ members: 0, sessions: 0, artefacts: 0 })
+    browser = await signIn()
     await db.prepare('UPDATE sessions SET expires_at = 9e15').run()
     const team = { reference: 'grp-team', affiliation: 'internal', access: 'reader' } as const
     if (version === '3') return seedInherited([team])
@@ -147,16 +159,44 @@ export function contextualJourney(assets: Handle) {
   }
   const send: Handle = async (path, init) => {
     const url = new URL(path, manage)
-    if (!/^\/(?:$|create|artefacts|account|admin|groups)/.test(url.pathname)) return assets(url, init)
     const headers = new Headers(init?.headers)
-    headers.set('cookie', cookie)
+    headers.set('cookie', browser?.cookieHeader() ?? '')
     const locale = headers.get('accept-language')?.startsWith('fr') ? 'fr' : 'en'
-    return manageHeaders(
-      await manageUi.request(new Request(url, { ...init, headers }), undefined, {
-        ...installed,
-        config: { ...installed.config, contractVersion: version, locale },
-      }),
-    )
+    // Version 3 keeps the transport of the release: its configuration is not the one this environment names.
+    if (version === '3' && /^\/(?:$|create|artefacts|account|admin|groups)/.test(url.pathname))
+      return manageHeaders(
+        await manageUi.request(new Request(url, { ...init, headers }), undefined, {
+          ...installed,
+          config: { ...installed.config, contractVersion: version, locale },
+        }),
+      )
+    return worker({ ...installed.env, LOCALE: locale })(url, { ...init, headers })
   }
-  return { seed, send }
+  // An agent of the same person: its result, then what the audit holds of everyone.
+  const bearers = new Map<Agent, string>()
+  async function tool(name: string, args: object, agent: Agent) {
+    if (!browser) throw new Error('Expected a signed-in person')
+    let bearer = bearers.get(agent)
+    if (!bearer) {
+      if (agent === 'token') bearer = await createToken(browser, target)
+      else {
+        // The storage of grants expires by the real clock, which the pages of these journeys do not follow. The
+        // person consents from another session, opened on that clock.
+        const shown = Date.now()
+        vi.useRealTimers()
+        bearer = (await consent(await signIn(), undefined, worker(target.env))).access_token
+        vi.setSystemTime(shown)
+      }
+      bearers.set(agent, bearer)
+    }
+    const { value } = await toolResult(await mcp(bearer, name, args, 'tools/call', installed))
+    const decisions = (await audits()).map(({ detail }) => [
+      detail.operation,
+      detail.outcome,
+      detail.context,
+      detail.kind,
+    ])
+    return { value, decisions }
+  }
+  return { seed, send, tool }
 }

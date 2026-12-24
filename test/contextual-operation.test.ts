@@ -15,6 +15,7 @@ import {
   instance,
   member,
   outcome,
+  replayOf,
   type Scenario,
   type Sent,
   scenario,
@@ -22,7 +23,13 @@ import {
   service,
   wireFacts,
 } from './contextual-operation-harness'
-import { audits, runtime, setupDelegatedOperations, signedIn } from './delegated-operation-harness'
+import {
+  audits,
+  environment,
+  runtime,
+  setupDelegatedOperations,
+  signedIn,
+} from './delegated-operation-harness'
 import { setupStorage } from './http'
 
 setupStorage()
@@ -46,20 +53,10 @@ describe('the adopted examples, played at the operation boundary', () => {
     const audit = entry.expected.audit[0]
     await db.prepare('DELETE FROM audit_log').run()
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
-    // Forge mints the operation ID and the agent reference, so the example's stand for the real ones.
-    // Human and service subjects are the application's own and must arrive unchanged.
-    const minted = (sent: Sent) =>
-      request.actor.kind === 'agent' ? sent.body.actor.subject : request.actor.subject
-    const actual = (value: unknown, sent: Sent) =>
-      JSON.parse(
-        JSON.stringify(value)
-          .replaceAll(request.operation_id, sent.body.operation_id)
-          .replaceAll(request.actor.subject, minted(sent)),
-      )
+    const replay = await replayOf([exchange])
     const { target, sent } = contextual(async (call) => {
       await vi.advanceTimersByTimeAsync(response.arrives_after_ms ?? 0)
-      if (response.transport) return new Promise<never>(() => {})
-      return { status: response.status, body: actual(response.body, call) }
+      return response.transport ? new Promise<never>(() => {}) : replay.reply(call)
     })
     let seen: ContextualProjection | undefined
     const result = await outcome(
@@ -74,9 +71,7 @@ describe('the adopted examples, played at the operation boundary', () => {
       ),
     )
 
-    expect(sent, entry.id).toHaveLength(1)
-    expect(sent[0].path).toBe(exchange.path)
-    expect(sent[0].body).toEqual(actual(request, sent[0]))
+    await replay.conforms(sent)
     // A failure of a later directory exchange belongs to that exchange, not to the actor facts.
     const settledByFacts = ['identity_mismatch', 'ceiling_violation', 'inactive']
     const expected =
@@ -348,9 +343,9 @@ describe('a live session under contract version 2', () => {
 
 it('keeps a version 1 operation unavailable when the application answers in version 2', async () => {
   const facts = { ...wireFacts('CTX-A01'), external_sharing: true }
-  const { target, sent } = contextual((call) => ({ body: { ...call.body, contract_version: '2', facts } }))
-  const v1 = { ...target, config: { ...target.config, contractVersion: '1' as const } }
-  expect(await outcome(runOperation(v1, 'artefact.read', human('user-2001'), async () => {}))).toBe(
+  const reply = (call: Sent) => ({ body: { ...call.body, contract_version: '2', facts } })
+  const { target, sent } = contextual(reply, runtime, String(environment.AUTHORITY))
+  expect(await outcome(runOperation(target, 'artefact.read', human('user-2001'), async () => {}))).toBe(
     'unavailable',
   )
   expect(sent.map(({ path }) => path)).toEqual(['/forge-authority/v1/actor'])
