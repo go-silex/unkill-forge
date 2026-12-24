@@ -9,7 +9,8 @@ Run them with:
 
 ```sh
 bunx vitest run test/delegated-startup.test.ts test/authority-settings.test.ts \
-  test/delegated-conformance.test.ts test/delegated-conformance-identity.test.ts test/delegated-openings.test.ts
+  test/delegated-conformance.test.ts test/delegated-conformance-identity.test.ts test/delegated-openings.test.ts \
+  test/delegated-catalogue-interruption.test.ts test/delegated-catalogue-continuation.test.ts
 bun test ./scripts/deploy.test.ts
 bun run test:visual
 ```
@@ -72,6 +73,55 @@ stored rows and objects, which must not change.
 [s]: ../test/delegated-startup.test.ts
 [t]: ../test/delegated-transfer.test.ts
 
+## Interrupted catalogue operations
+
+[`delegated-catalogue-interruption`](../test/delegated-catalogue-interruption.test.ts) overtakes a
+filtered catalogue page and a tag change, on all three channels. An operation has three separate results:
+
+| Event                                                         | Document             | Credential                                                      | Lookup entry                                  | Client                                          |
+| ------------------------------------------------------------- | -------------------- | --------------------------------------------------------------- | --------------------------------------------- | ----------------------------------------------- |
+| Credential revoked during the actor or group lookup           | Unchanged, not shown | Refused; the person's other credentials work                    | `confirmed`, `denied`                         | Refused                                         |
+| Credential revoked after that lookup, right before the commit | Unchanged            | Refused by the check inside the write                           | `confirmed`, `denied`                         | Refused                                         |
+| Credential revoked after the commit, before the entry         | Changed              | Accepted for this operation, refused after it                   | `confirmed`, `allowed`                        | Success                                         |
+| Request ends right before its commit                          | Unchanged            | Accepted after the lookup; the check inside the write never ran | None                                          | No answer                                       |
+| Request ends after its commit, before the entry               | Changed              | Accepted                                                        | None                                          | No answer                                       |
+| Entry of a completed operation cannot be stored               | Changed              | Accepted                                                        | None; the loss is logged by operation ID      | Success                                         |
+| Entry of a refused operation cannot be stored                 | Unchanged            | Accepted; the person's rights were withdrawn                    | None; a generic error is logged without an ID | Internal error (503 in Manage), not the refusal |
+
+In each case there is one lookup and no replay or local fallback. A retry is a new operation with its own ID,
+lookup and entry.
+
+So a lookup entry proves how its operation ended, but a missing one proves nothing: neither interruption leaves
+one, whether the write was made or not. The lookup entry is stored after the operation, not in its transaction.
+A committed tag change also stores its own audit entry, `artefact.tags`, with the write. That entry and the document show that
+a change was made; neither carries the operation ID, so they do not say which request made it.
+
+## Long group references in a continuation
+
+[`delegated-catalogue-continuation`](../test/delegated-catalogue-continuation.test.ts) pages 52 matching documents
+between others that each miss one filter: the group, the query or a single tag. A grant holds a reference of at most 256 UTF-16 units; the tests use that
+length, with ten tags of 32 characters for MCP and one for Manage.
+
+The MCP cursor carries the reference and the query, and is refused above 4,096 characters. Measured lengths:
+
+| Characters of the reference and the query | No query | Query of 200 units |
+| ----------------------------------------- | -------- | ------------------ |
+| ASCII letters                             | 951      | 1,218              |
+| Escaped in JSON, such as `"`              | 1,292    | 1,826              |
+| Three bytes in UTF-8, such as `群`        | 1,634    | 2,434              |
+| Control characters (six bytes each)       | 2,658    | 4,258: refused     |
+
+In the last cell, MCP issues a cursor that it cannot take back: the next call refuses it with `invalid_input`,
+and nothing is cut or shown. MCP has no later page for that exact selection. Without the query, which is a
+wider selection, its pages continue. Manage continues the same reference and query, tested with one tag: its
+cursor does not carry the filters, and measures 231 characters for a reference of 1 or 256 units, with or
+without a query.
+
+Both cursors are refused when cut or used with another reference, tag selection or query. They confer nothing:
+under changed facts the listing restarts, and an MCP cursor rewritten with the digest of the current facts lists only what
+those facts allow. A stale cursor is recorded as `failed` for MCP and `allowed` for Manage, whose page offers to
+restart. In a group search, the cursor belongs to the application, and Forge passes it whole.
+
 ## What the provider must prove
 
 The fixture obeys the contract by construction, so it cannot show that a real application does. Each
@@ -92,8 +142,10 @@ provider shows with its own tests, before activation:
   not exercised here.
 - After a lost acknowledgement, a retry does not show which request committed. That a read does not either
   follows from §6 and is not a scenario here.
-- An audit entry that cannot be stored is logged, not recovered; interrupted requests are tracked in
-  go-silex/unkill-forge#335. The outcome of a write does not depend on that entry: a committed write is still
-  reported as done.
+- A lookup entry that is lost, by an [interruption](#interrupted-catalogue-operations) or a storage failure,
+  is not recovered. The outcome of a write does not depend on it.
+- Interruptions are simulated: the request stops for good at a chosen database call. No Worker is actually
+  terminated, and what the platform does to a request whose client disconnects is not measured.
+- Address limits of browsers and of the network in front of Forge are not measured for long references.
 - The startup tests begin with an empty installation. No test converts a standalone one.
 - Contract version 2 and its contexts have [their own evidence](contextual-conformance.md).
