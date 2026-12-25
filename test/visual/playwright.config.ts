@@ -20,6 +20,7 @@ const visualSpec =
           'contextual-sharing.spec.ts',
           'contextual-transfer.spec.ts',
           'delegated-access.spec.ts',
+          'delegated-access-reset.spec.ts',
           'delegated-openings.spec.ts',
           'delegated-account.spec.ts',
           'delegated-transfer.spec.ts',

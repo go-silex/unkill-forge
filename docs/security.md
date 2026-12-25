@@ -78,6 +78,8 @@ Removing a member ends their sessions, credentials, group memberships and group 
 1. **Robots.** Robot tokens do not depend on the member who created the robot, and the Robots page does not show a creator. Revoke and replace the tokens of each robot the member used, or deactivate it.
 2. **Share links and short links.** Artefact pages and the Short links list show who created each link. If their audience should change, revoke the share links the member handed out, and delete or retarget their short links.
 
+In delegated mode the application removes people and Forge has no such page. Deactivate the person there, then end the credentials Forge issued to them with an [access reset](delegated-operations.md#access-reset); otherwise those still within their lifetime work again if the application reactivates the person.
+
 ## Storage and purge
 
 - **Read consistency.** A browser that loads assets while publishing may get files from two revisions. Only single byte ranges are supported; malformed, multipart or unsupported ranges fall back to whole responses.
