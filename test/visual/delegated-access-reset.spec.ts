@@ -55,7 +55,7 @@ test('a global administrator selects one person, cancels, then ends their access
   await page.keyboard.press('Enter')
   await dialog.locator('button[value="reset"]').focus()
   await page.keyboard.press('Enter')
-  await expect(page.locator('main .forge-notice[role="status"]')).toHaveText(
+  await expect(page.locator('main .forge-notice[role="status"]')).toContainText(
     french
       ? 'Tous les accès existants de user-2001 ont pris fin.'
       : 'All existing access has ended for user-2001.',

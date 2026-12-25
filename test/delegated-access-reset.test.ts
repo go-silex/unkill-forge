@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { resetAccess } from '../src/core/access-reset'
+import { createOwnToken } from '../src/core/own-tokens'
 import { db, delegated, localMember } from './actor-projection-helpers'
 import {
   admit,
@@ -10,10 +11,14 @@ import {
   environment,
   instance,
   mcp,
+  putUpload,
   racing,
   runtime,
   setupDelegatedOperations,
+  sha256,
   signedIn,
+  token,
+  toolResult,
   visit,
 } from './delegated-operation-harness'
 import { type Browser, manage, setupStorage, runtime as standalone } from './http'
@@ -112,9 +117,8 @@ describe('delegated access reset', () => {
       expect(html).toContain(shown)
     const before = Date.now()
     const done = await post(chief, reset(target.memberId, 'user-target'))
-    expect(done.status).toBe(303)
-    const notice = await visit(chief, done.headers.get('location') ?? '')
-    expect(await notice.text()).toContain('All existing access has ended for user-target.')
+    expect(done.status).toBe(200)
+    expect(await done.text()).toContain('All existing access has ended for user-target.')
 
     // The application admits the person again: what they held stays unusable.
     answers({ 'user-chief': admin })
@@ -160,10 +164,75 @@ describe('delegated access reset', () => {
     const callback = await issue(pending, 'user-target')
     answers({ 'user-chief': admin })
     const chief = await signedIn('chief', 'user-chief')
-    expect((await post(chief, reset(await holder('user-target'), 'user-target'))).status).toBe(303)
+    expect((await post(chief, reset(await holder('user-target'), 'user-target'))).status).toBe(200)
     await first.request(callback)
     expect(await opens(first)).not.toBe(200)
     expect(await opens(await idp.signedIn(send, 'user-target'))).toBe(200)
+  })
+
+  it('ends the uploads the person prepared, and nobody else’s', async () => {
+    const body = 'hello'
+    const file = { size: body.length, sha256: await sha256(body) }
+    const prepare = async (subject: string) => {
+      const bearer = await token(subject)
+      const files = ['sent.html', 'late.html'].map((name) => ({ path: name, ...file }))
+      const prepared = await toolResult(await mcp(bearer, 'create_uploads', { slug: subject, files }))
+      const [sent, late] = prepared.value.files as { url: string; uploadId: string }[]
+      expect(await putUpload(sent.url, body)).toBe(204)
+      return { sent, late }
+    }
+    const publish = async (subject: string, uploadId: string) => {
+      const files = [{ path: 'sent.html', uploadId }]
+      const change = { slug: subject, title: 'Draft', mode: 'replace', expectedRevision: 0, files }
+      return (await toolResult(await mcp(await fresh(subject), 'publish', change))).isError
+    }
+    // A credential issued after the reset, so that only the upload itself can be refused.
+    const fresh = async (subject: string) => {
+      const id = await holder(subject)
+      const generation = await db
+        .prepare('SELECT generation FROM members WHERE id = ?')
+        .bind(id)
+        .first<number>('generation')
+      const bearer = await createOwnToken(db, { id, generation: generation ?? -1 }, 'New', Date.now(), true)
+      if (!bearer) throw new Error('Expected a token')
+      return bearer
+    }
+    const target = await prepare('user-target')
+    const other = await prepare('user-other')
+    const chief = await signedIn('chief', 'user-chief')
+    answers({ 'user-chief': admin })
+    expect((await post(chief, reset(await holder('user-target'), 'user-target'))).status).toBe(200)
+    expect(await putUpload(target.late.url, body)).toBe(404)
+    expect(await publish('user-target', target.sent.uploadId)).toBe(true)
+    expect(await putUpload(other.late.url, body)).toBe(204)
+    expect(await publish('user-other', other.sent.uploadId)).toBe(false)
+  })
+
+  it('reports a committed reset without asking the application again', async () => {
+    const chief = await signedIn('chief', 'user-chief')
+    await signedIn('target', 'user-target')
+    let asked = 0
+    application.answer = (call) => (++asked === 1 ? confirm(admin)(call) : 'fail')
+    const response = await post(chief, reset('target', 'user-target'))
+    expect(response.status).toBe(200)
+    expect(await response.text()).toContain('All existing access has ended for user-target.')
+    expect(await revocations()).toHaveLength(1)
+  })
+
+  it('shows two subjects that differ by invisible characters differently', async () => {
+    const chief = await signedIn('chief', 'user-chief')
+    const subjects = ['team 17', 'team  17', 'team 17 ', 'team\u200b17', 'team\u00a017', 'team17']
+    for (const [index, subject] of subjects.entries()) await signedIn(`person-${index}`, subject)
+    answers({ 'user-chief': admin })
+    const shown = new Set<string>()
+    for (const subject of subjects) {
+      const html = await (await visit(chief, show(subject))).text()
+      shown.add((html.match(/<code>([^<]*)<\/code>/)?.[1] ?? '').replaceAll(/\s+/g, ' ').trim())
+      expect(html.match(/Identifier: ([^<]*)\. All their/)?.[1]).toBe(
+        html.match(/<code>([^<]*)<\/code>/)?.[1],
+      )
+    }
+    expect(shown.size).toBe(subjects.length)
   })
 
   it('changes nothing without current global administration', async () => {
@@ -188,7 +257,7 @@ describe('delegated access reset', () => {
     answers({ 'user-chief': admin })
     application.during = () =>
       db.prepare("UPDATE sessions SET revoked_at = 1 WHERE member_id = 'chief'").run()
-    expect((await post(chief, reset('target', 'user-target'))).status).not.toBe(303)
+    expect((await post(chief, reset('target', 'user-target'))).status).not.toBe(200)
     application.during = undefined
     await db.prepare("UPDATE sessions SET revoked_at = NULL WHERE member_id = 'chief'").run()
     expect(await state()).toBe(before)
@@ -243,8 +312,8 @@ describe('delegated access reset', () => {
       ['nobody', 'nobody'],
     ]) {
       const refused = await post(chief, reset(memberId, subject))
-      const html = await (await visit(chief, refused.headers.get('location') ?? '')).text()
-      expect(html, subject).toContain('The requested item was not found.')
+      expect(refused.status, subject).toBe(404)
+      expect(await refused.text(), subject).toContain('The requested item was not found.')
     }
     expect((await post(chief, { action: 'reset', subject: 'user-target' })).status).toBe(400)
     expect(await state()).toBe(before)
@@ -282,7 +351,7 @@ describe('delegated access reset', () => {
     expect(outcome).toBeGreaterThanOrEqual(500)
     expect(await state()).toBe(before)
     expect((await audits()).at(-1)?.detail.outcome).toBe('failed')
-    expect((await post(chief, reset('target', 'user-target'))).status).toBe(303)
+    expect((await post(chief, reset('target', 'user-target'))).status).toBe(200)
     expect(await revocations()).toHaveLength(1)
   })
 
@@ -309,7 +378,7 @@ describe('delegated access reset', () => {
       },
     })
     expect(await (await visit(chief, show('user-target'), {}, contextual)).text()).toContain('value="reset"')
-    expect((await post(chief, reset('target', 'user-target'), contextual)).status).toBe(303)
+    expect((await post(chief, reset('target', 'user-target'), contextual)).status).toBe(200)
     expect((await revocations())[0].actor).toBe('user-chief')
 
     const owner = await mockProvider().signedIn(send, 'someone')

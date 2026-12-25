@@ -5,7 +5,7 @@ import { findResetTarget, type ResetTarget, resetAccess } from '../../core/acces
 import { time } from '../../dates'
 import { messages } from '../../i18n'
 import { accessResetLabels } from './access-reset-labels'
-import { operationBrowser, readAction, sessionOperation, settleAction } from './admin-browser'
+import { operationBrowser, readAction, sessionOperation } from './admin-browser'
 import { Action, Notice, page, pageLink } from './page'
 
 const accessResetPath = '/admin/access-reset'
@@ -16,6 +16,13 @@ const resetForm = z.strictObject({
   subject: z.string().min(1),
   memberId: z.string().min(1),
 })
+
+// Two different subjects never look the same: a space, control or invisible character shows as its code.
+const visible = (subject: string) =>
+  subject.replace(
+    /[\p{C}\p{Z}]/gu,
+    (character) => `[U+${character.codePointAt(0)?.toString(16).toUpperCase().padStart(4, '0')}]`,
+  )
 
 function delegation({ authority, providers }: Config) {
   if (authority.mode !== 'delegated') throw new Error('An access reset requires delegated mode')
@@ -30,7 +37,7 @@ function Target({ config, target, self }: { config: Config; target: ResetTarget;
   const { memberId, subject, name, email, lastSignIn } = target
   const facts = [
     [labels.name, <strong dir="auto">{name}</strong>],
-    [labels.identifier, <code>{subject}</code>],
+    [labels.identifier, <code>{visible(subject)}</code>],
     [labels.email, email ?? labels.noEmail],
     [labels.source, source],
     [labels.installation, <code>{instance}</code>],
@@ -64,7 +71,7 @@ function Target({ config, target, self }: { config: Config; target: ResetTarget;
         fields={{ subject, memberId }}
         confirm={{
           title: labels.confirmTitle(name),
-          body: labels.confirmBody(subject),
+          body: labels.confirmBody(visible(subject)),
           label: labels.end,
           cancel: messages(config).confirmation.cancel,
         }}
@@ -121,30 +128,30 @@ const selectionPage = operationBrowser(
   },
 )
 
+// The response itself reports a committed reset. A redirect would need another lookup to show it, and an
+// outage there would say that nothing changed; it would also need the session that a self-reset ends.
 const resetAction = sessionOperation(async (c, session, t, run) => {
   const input = await readAction(c, t, resetForm)
   if (input instanceof Response) return input
   const labels = accessResetLabels(c.env.config)
-  const reset = () =>
-    run(
-      'manage.access_reset_action',
-      async (context, runtime) => {
-        await resetAccess(runtime, context, input)
-        return { notice: labels.done(input.subject), actor: context.actor }
-      },
-      'admin',
-    )
-  if (input.memberId !== session.member.id) return settleAction(c, session, accessResetPath, reset)
-  // The session that would carry the notice has just ended: this response is the only report.
-  await reset()
+  const actor = await run(
+    'manage.access_reset_action',
+    async (context, runtime) => {
+      await resetAccess(runtime, context, input)
+      return context.actor
+    },
+    'admin',
+  )
+  const self = input.memberId === session.member.id
   return page(
     c,
     session,
     labels.title,
     <Notice config={c.env.config} tone="success">
-      <p>{labels.selfDone}</p>
-      {pageLink('/', labels.signIn)}
+      <p>{self ? labels.selfDone : labels.done(visible(input.subject))}</p>
+      {self ? pageLink('/', labels.signIn) : pageLink(accessResetPath, labels.another)}
     </Notice>,
+    { actor: self ? undefined : actor },
   )
 })
 

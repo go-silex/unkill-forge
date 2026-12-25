@@ -19,7 +19,7 @@ const en = {
   lastSignIn: 'Last confirmed sign-in',
   self: 'This is you. Your current session ends as well, and you will have to sign in again.',
   consequencesTitle: 'What this does',
-  ends: 'All of this person’s sessions, MCP connections (including their refresh) and personal API tokens stop working together. They stay unusable even if the application reactivates the person.',
+  ends: 'All of this person’s sessions, MCP connections (including their refresh), personal API tokens and prepared uploads stop working together. They stay unusable even if the application reactivates the person.',
   keeps:
     'Their account, roles, groups, documents, audiences and shared links do not change, nor does anyone else’s access.',
   notBan: (application: string) =>
@@ -29,6 +29,7 @@ const en = {
   confirmBody: (subject: string) =>
     `Identifier: ${subject}. All their sessions, MCP connections and personal API tokens end now. This cannot be undone. They can sign in again if the application admits them.`,
   done: (subject: string) => `All existing access has ended for ${subject}.`,
+  another: 'Reset another person’s access',
   selfDone: 'All your existing access has ended, including this session. Sign in again to continue.',
   signIn: 'Sign in',
 }
@@ -52,7 +53,7 @@ const fr: typeof en = {
   lastSignIn: 'Dernière connexion confirmée',
   self: 'Il s’agit de vous. Votre session actuelle prend fin aussi, et vous devrez vous reconnecter.',
   consequencesTitle: 'Conséquences',
-  ends: 'Toutes les sessions, les connexions MCP (y compris leur renouvellement) et les jetons API personnels de cette personne cessent de fonctionner ensemble. Ils restent inutilisables même si l’application réactive la personne.',
+  ends: 'Toutes les sessions, les connexions MCP (y compris leur renouvellement), les jetons API personnels et les envois préparés de cette personne cessent de fonctionner ensemble. Ils restent inutilisables même si l’application réactive la personne.',
   keeps:
     'Son compte, ses rôles, ses groupes, ses documents, leurs audiences et leurs liens de partage ne changent pas, ni les accès des autres.',
   notBan: (application) =>
@@ -62,6 +63,7 @@ const fr: typeof en = {
   confirmBody: (subject) =>
     `Identifiant : ${subject}. Toutes ses sessions, ses connexions MCP et ses jetons API personnels prennent fin maintenant. Cette action est irréversible. La personne peut se reconnecter si l’application l’admet.`,
   done: (subject) => `Tous les accès existants de ${subject} ont pris fin.`,
+  another: 'Réinitialiser les accès d’une autre personne',
   selfDone:
     'Tous vos accès existants ont pris fin, y compris cette session. Reconnectez-vous pour continuer.',
   signIn: 'Se connecter',

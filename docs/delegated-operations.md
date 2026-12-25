@@ -846,9 +846,13 @@ a leaked token or a departure, and needs neither the person nor their credential
   showed: if the subject no longer names that same record, nothing changes.
 - **Effect.** One D1 batch records the audit entry and applies the
   [credential reset](../src/core/member-credentials.ts) that member changes already use: a new generation,
-  higher than any other, refuses earlier sessions, grants, unfinished sign-ins and prepared uploads, and
-  open sessions and tokens are marked revoked. Either all of it is committed or none of it. Reactivating
-  the person in the application restores none of these credentials.
+  higher than any other, refuses earlier sessions, grants and unfinished sign-ins, and open sessions and
+  tokens are marked revoked. The same batch ends the uploads the person or their agents prepared, whether
+  or not their bytes arrived. Either all of it is committed or none of it. Reactivating the person in the
+  application restores none of it.
+- **Result.** The response to the form reports the committed reset itself, without another lookup. A 503
+  reports no success: read the audit entry below, or repeat the reset, which is safe but also ends what
+  the person obtained since.
 - **Limits.** This is not a ban. While the application admits the person, they can sign in, authorize
   clients and create tokens again: deactivate them in the application first to keep them out. It changes
   no role, membership, document, audience or share link, and it does not end the person's session at the

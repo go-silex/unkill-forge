@@ -2,13 +2,14 @@ import type { Runtime } from '../config'
 import { isDelegated } from './actor-projection'
 import { requireMember } from './artefact-access'
 import { ArtefactError } from './artefact-error'
+import { attributionReference } from './attribution'
 import { refusedChange } from './audit'
 import { resetMemberCredentials } from './member-credentials'
 import type { OperationContext } from './operation'
 
 // Ends every credential Forge issued to one person (ADR-0002 §8): the application owns the person and
-// their rights, Forge the lifetime of its sessions, connections and tokens. It is not a ban, and reads
-// or changes no local status, role or affiliation.
+// their rights, Forge the lifetime of its sessions, connections, tokens and prepared uploads. It is not a
+// ban, and reads or changes no local status, role or affiliation.
 
 export type ResetTarget = {
   memberId: string
@@ -48,6 +49,11 @@ const proofSql = `INSERT INTO audit_log (id, at, member_id, action, detail_json)
     FROM identities i JOIN members m ON m.id = i.member_id
     WHERE i.provider = ?4 AND i.subject = ?5 AND m.id = ?6 AND m.kind = 'human'))`
 
+// Delegated uploads belong to the person's attribution reference, whose generation never changes: the
+// credential reset does not reach them. One being received is refused when it completes.
+const endUploadsSql = `UPDATE uploads SET state = 'failed'
+  WHERE member_id = ? AND state IN ('pending', 'receiving', 'stored')`
+
 export async function resetAccess(
   runtime: Runtime,
   context: OperationContext,
@@ -55,6 +61,10 @@ export async function resetAccess(
 ) {
   const { actor, source } = administration(runtime, context)
   const db = runtime.env.DB
+  const { memberId: reference } = await attributionReference(db, actor.delegated.instance, {
+    kind: 'human',
+    subject,
+  })
   const proof = crypto.randomUUID()
   const now = Date.now()
   try {
@@ -62,6 +72,7 @@ export async function resetAccess(
       actor.delegated.ensure,
       db.prepare(proofSql).bind(proof, now, actor.id, source, subject, memberId, context.operationId ?? null),
       ...resetMemberCredentials(db, proof, now),
+      db.prepare(endUploadsSql).bind(reference),
     ])
   } catch (error) {
     if (!refusedChange(error)) throw error
