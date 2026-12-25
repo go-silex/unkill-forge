@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- When you publish uploads and inline files together, Forge checks every upload before storing anything, so an expired or mismatched one leaves no inline file in storage. An upload still valid at that check no longer fails if its hour ends while the inline files are being stored.
+
 ## v2.28.0 — 2026-12-23
 
 - Instance operators can restrict who opens new external access with `EXTERNAL_SHARING` ([ADR-0003](docs/adr/0003-restricted-external-sharing.md)). When on, making an artefact public, granting an external group, creating a share link, pointing a short link at one or restoring an exposed artefact from trash also needs membership of one designated internal group; the whole operation is refused otherwise. Off by default: existing instances are unchanged.

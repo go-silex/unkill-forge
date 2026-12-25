@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { artefact, db } from './actor-projection-helpers'
+import { artefact, db, grantReference } from './actor-projection-helpers'
 import {
   application,
+  audits,
   confirm,
   mcp,
   runtime,
@@ -25,7 +26,7 @@ afterEach(() => {
 // Publication stores inline bytes in R2 before its database batch (docs/architecture.md). Records each
 // store, and runs `change` between the access check and the first one.
 function staging(change?: () => Promise<unknown>) {
-  const epoch = 'SELECT epoch FROM blob_purge_epoch WHERE singleton = 1'
+  const epoch = /^SELECT epoch\b.* FROM blob_purge_epoch\b/
   const snapshots = new WeakSet<object>()
   let pending = change
   runtime.env.DB = new Proxy(DB, {
@@ -33,7 +34,7 @@ function staging(change?: () => Promise<unknown>) {
       if (property === 'prepare')
         return (sql: string) => {
           const statement = inner.prepare(sql)
-          if (sql === epoch) snapshots.add(statement)
+          if (epoch.test(sql)) snapshots.add(statement)
           return statement
         }
       if (property === 'batch')
@@ -70,7 +71,10 @@ const replace = [...free, rename('other', slug)]
 // Everything a publication may leave in the database, besides the lookup entry.
 async function state() {
   const rows = await db.batch([
-    db.prepare('SELECT id, current_revision, title FROM artefacts ORDER BY id'),
+    db.prepare(
+      'SELECT id, current_revision, title, visibility, internal_access, owner_id FROM artefacts ORDER BY id',
+    ),
+    db.prepare('SELECT * FROM artefact_grants ORDER BY rowid'),
     db.prepare('SELECT * FROM revisions ORDER BY artefact_id, number'),
     db.prepare('SELECT * FROM files ORDER BY artefact_id, revision, path'),
     db.prepare('SELECT id FROM members ORDER BY id'),
@@ -97,6 +101,47 @@ async function published() {
   }
   return bearer
 }
+
+it('publishes and opens nothing with staged bytes when the audience changes after the access check', async () => {
+  const bearer = await token('user-manager')
+  application.answer = confirm({ groups: ['team'] })
+  const id = await artefact({ slug, internal: 'none' })
+  await grantReference(id, 'team', 'manager')
+  const send = async (content: string) =>
+    toolResult(
+      await mcp(bearer, 'publish', {
+        slug,
+        mode: 'replace',
+        files: [{ path: 'index.html', content }],
+        audience: { internalAccess: 'reader' },
+      }),
+    )
+  const references = async (key: string) =>
+    (await db.prepare('SELECT revision FROM files WHERE sha256 = ?').bind(key.slice('blobs/'.length)).all())
+      .results
+  const lookups = (await audits()).length
+  staging()
+  expect(await send('authorized')).toMatchObject({ isError: false, value: { revision: 2 } })
+  expect(puts).toHaveLength(1)
+  expect(await references(puts[0])).toEqual([{ revision: 2 }])
+  // One lookup entry for each operation, whatever its outcome, apart from the entries of its changes.
+  expect(await audits()).toHaveLength(lookups + 1)
+
+  Object.assign(runtime.env, { DB, BLOBS })
+  await db.prepare("UPDATE artefacts SET internal_access = 'none' WHERE id = ?").bind(id).run()
+  let known: unknown
+  const raced = staging(async () => {
+    await db.prepare('DELETE FROM artefact_grants WHERE artefact_id = ?').bind(id).run()
+    known = await state()
+  })
+  const { isError, value } = await send('refused late')
+  // Without the grant, the slug answers like any one a hidden document holds.
+  expect([isError, value.error, raced(), puts.length]).toEqual([true, 'conflict', true, 2])
+  expect(await state()).toEqual(known)
+  expect(await BLOBS.head(puts[1])).not.toBeNull()
+  expect(await references(puts[1])).toEqual([])
+  expect(await audits()).toHaveLength(lookups + 2)
+})
 
 describe.each(writes)('%s', (_name, call) => {
   it.each([

@@ -13,7 +13,9 @@ import {
 } from '../src/core/artefacts'
 import { hexChecksum } from '../src/core/blobs'
 import type { Member } from '../src/core/index'
+import { purgeArtefact } from '../src/core/purge'
 import { createShortLink, updateShortLink } from '../src/core/short-links'
+import { createUploads } from '../src/core/uploads'
 import { db, localGroup, localMember, seedFounder } from './actor-projection-helpers'
 import { configuredEnv, setupStorage } from './http'
 
@@ -193,6 +195,113 @@ describe('opening a new external route', () => {
     expect(await stored(fresh)).toBe(false)
     await publish(restricted, sharer, { slug: 'new', mode: 'replace', files: page(fresh), audience })
     expect(await stored(fresh)).toBe(true)
+  })
+
+  // Three separate facts about the bytes of one publication: the object in storage, the committed files that
+  // refer to it, and what the document opens. Only the first can outlive a refusal.
+  describe('the inline bytes of a combined publication', () => {
+    const team = { group: 'team', access: 'manager' as const }
+    const content = '<p>Combined</p>'
+    const combined = (runtime: Runtime, groups: Grant[], more: object = {}) =>
+      publish(runtime, owner, {
+        slug: 'doc',
+        mode: 'replace',
+        files: page(content),
+        audience: { groups: [team, ...groups] },
+        ...more,
+      })
+    const keys = async () => (await restricted.env.BLOBS.list()).objects.map(({ key }) => key)
+    const references = async (bytes: string) => {
+      const hash = hexChecksum(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(bytes)))
+      const { results } = await db
+        .prepare(`SELECT slug, revision FROM files JOIN artefacts ON id = artefact_id
+          WHERE sha256 = ? ORDER BY slug, revision`)
+        .bind(hash)
+        .all()
+      return results
+    }
+    const withdraw = (id: string) =>
+      db.prepare("DELETE FROM artefact_grants WHERE artefact_id = ? AND group_id = 'client-a'").bind(id).run()
+
+    it('are not stored when the initial check refuses, and are stored and referenced once authorized', async () => {
+      const id = await document()
+      await refused(id, () => combined(restricted, [reader('client-b')]))
+      expect([await stored(content), await references(content)]).toEqual([false, []])
+      expect(await combined(restricted, [reader('client-a')])).toMatchObject({ revision: 2 })
+      expect([await stored(content), await references(content)]).toEqual([
+        true,
+        [{ slug: 'doc', revision: 2 }],
+      ])
+    })
+
+    it.each([
+      ['its audience', {}, withdraw, 'forbidden'],
+      [
+        'its revision',
+        { expectedRevision: 1 },
+        () => publish(unrestricted, sharer, { slug: 'doc', mode: 'merge', files: page('<p>Competing</p>') }),
+        'conflict',
+      ],
+      [
+        'its slug',
+        { slug: 'new', audience: { groups: [team] } },
+        () => publish(unrestricted, sharer, { slug: 'new', mode: 'merge', files: page('<p>Competing</p>') }),
+        'conflict',
+      ],
+    ] as [string, object, (id: string) => Promise<unknown>, string][])(
+      'stay stored, unreferenced and closed when %s changes after that check',
+      async (_, more, change, code) => {
+        const id = await document()
+        let known: unknown
+        const everything = async () => [
+          await snapshot(id),
+          (await db.prepare('SELECT * FROM audit_log ORDER BY rowid').all()).results,
+          (await db.prepare('SELECT * FROM artefact_grants ORDER BY rowid').all()).results,
+          (await db.prepare('SELECT * FROM files ORDER BY rowid').all()).results,
+          (await db.prepare('SELECT * FROM revisions ORDER BY rowid').all()).results,
+        ]
+        const raced = racing(async () => {
+          expect(await stored(content)).toBe(false)
+          await change(id)
+          known = await everything()
+        })
+        await expect(combined(raced, [reader('client-a')], more)).rejects.toMatchObject({ code })
+        expect(await everything()).toEqual(known)
+        expect([await stored(content), await references(content)]).toEqual([true, []])
+        // Nor does knowing the hash: Forge asks for the bytes again.
+        const bytes = new TextEncoder().encode(content)
+        const sha256 = hexChecksum(await crypto.subtle.digest('SHA-256', bytes))
+        const { files } = await createUploads(
+          restricted,
+          { ...owner, generation: 1 },
+          { slug: 'fresh', files: [{ path: 'index.html', size: bytes.length, sha256 }] },
+        )
+        expect(files).toEqual([{ path: 'index.html', uploadId: expect.any(String), url: expect.any(String) }])
+      },
+    )
+
+    it('add no object when another revision already refers to them', async () => {
+      const id = await document()
+      await document('other', [])
+      const [before, held] = [await keys(), await references('<p>Synthetic</p>')]
+      expect(held).toHaveLength(2)
+      const raced = racing(() => withdraw(id))
+      await expect(combined(raced, [reader('client-a')], { files: page() })).rejects.toMatchObject({
+        code: 'forbidden',
+      })
+      expect([await keys(), await references('<p>Synthetic</p>')]).toEqual([before, held])
+    })
+
+    it('are out of reach of the purge of the document once refused, unlike those it published', async () => {
+      const id = await document()
+      const raced = racing(() => withdraw(id))
+      await expect(combined(raced, [reader('client-a')])).rejects.toMatchObject({ code: 'forbidden' })
+      await deleteArtefact(restricted, owner, 'doc', id)
+      let done = false
+      for (let step = 0; step < 5 && !done; step++) ({ done } = await purgeArtefact(restricted, admin, id))
+      expect(done).toBe(true)
+      expect([await stored('<p>Synthetic</p>'), await stored(content)]).toEqual([false, true])
+    })
   })
 
   it('decides with the live audience when a kept external grant is removed meanwhile', async () => {
