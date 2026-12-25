@@ -167,6 +167,32 @@ test('a slide key tells slides apart, not copies on one slide', async ({ page, f
   }
 })
 
+// Only the deck script knows its slides: the markup may suggest another element or another order.
+test('a slide the markup misnames proves nothing', async ({ page, forge }) => {
+  const [first, second] = [`<p data-key="intro">${text}</p>`, `<p>${text}</p>`]
+  const other = '<section class="slide"><p>Tide table.</p></section>'
+  const deck = (order: string, key: string, ...slides: string[]) =>
+    `<!doctype html><html lang="en"><title>Deck</title><body>${slides.join('')}<script>
+const slides = [...document.querySelectorAll('.slide')]${order}
+window.ForgeDeck = { version: 1, slides: () => slides.map((el, index) => ({ el${key} })), current: () => 1, go() {}, onChange: () => () => {} }
+</script></body></html>`
+  const section = (...copies: string[]) => `<section class="slide">${copies.join('')}</section>`
+  const cases = [
+    ['child-key', { key: 'intro' }, '', ", key: index ? 'other' : 'intro'", [other]],
+    ['declared-order', { index: 1 }, '.reverse()', '', []],
+  ] as const
+  for (const [slug, slide, order, key, rest] of cases) {
+    // In reverse order, the first slide in the markup is the second one the deck declares.
+    const lead = order ? [section(second)] : []
+    await forge.publish(slug, deck(order, key, ...lead, section(first, second), ...rest), 0)
+    const target = { type: 'quote', exact, slide }
+    await forge.tool('add_comment', { slug, body: 'Agent', target })
+    await forge.publish(slug, deck(order, key, ...lead, section(second), ...rest), 1)
+    await open(page, slug)
+    expect(await settled(page, slug)).toEqual({ orphans: ['Agent'], painted: [] })
+  }
+})
+
 // The two limits of the proof: the thread and its quote stay listed, and nothing is highlighted.
 test('a quote whose original text is out of reach is orphaned, not guessed', async ({ page, forge }) => {
   const ferry = 'ferry left at nine'

@@ -1,4 +1,4 @@
-import { collapse, type QuoteOrigin, stableId } from '../quote-text'
+import { carriesKey, collapse, type QuoteOrigin, stableId } from '../quote-text'
 import { walk } from './guest-detect'
 import { boundaryIndex, findExact, flatten } from './guest-quote'
 import { isRecord, type LoadedRoom, type Model, type QuoteTarget, type Resolution } from './guest-types'
@@ -130,6 +130,7 @@ function findQuoted(
   room: LoadedRoom,
   origin: unknown,
   slide: Element | null,
+  key: unknown,
   selector: string,
   find: (root: Element) => Range | null,
 ) {
@@ -137,7 +138,17 @@ function findQuoted(
   const proof = unique ? { slide: true, id: true } : isRecord(origin) ? origin : null
   if (!proof) return null
   const { body } = room.doc
-  const range = (unique && find(body)) || (proof.slide === true && slide && find(slide))
+  const confirmed =
+    proof.slide === true &&
+    slide &&
+    (unique ||
+      (typeof key === 'string' && key
+        ? carriesKey(
+            Array.from(slide.attributes, ({ name, value }) => [name, value] as const),
+            key,
+          )
+        : !room.model.deck))
+  const range = (unique && find(body)) || (confirmed && find(slide))
   if (range) return range
   const id = /^#([^ ]+)/.exec(selector)?.[1]
   const named = proof.id === true && id ? walk(body, (el) => el.id === id) : []
@@ -183,7 +194,7 @@ export function resolveTarget(
     const range =
       origin === undefined || origin === 'same'
         ? find(scope) || (scope === doc.body ? null : find(doc.body))
-        : findQuoted(room, origin, slide && slide.el, selector, find)
+        : findQuoted(room, origin, slide && slide.el, layer && layer.key, selector, find)
     if (!range) return { state: 'orphaned' }
     const host =
       range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement

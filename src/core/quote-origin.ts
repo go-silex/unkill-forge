@@ -1,4 +1,4 @@
-import { collapse, contextAgrees, type QuoteOrigin } from '../reading-room/quote-text'
+import { carriesKey, collapse, contextAgrees, type QuoteOrigin } from '../reading-room/quote-text'
 import { decodeText } from './character-references'
 import type { StoredCommentTarget } from './comment-input'
 
@@ -192,7 +192,7 @@ function holderOf({ starts, nodes }: QuotedText, start: number, end: number) {
   return holder
 }
 
-// The slide the target names. A deck script chooses its own keys, commonly from an attribute.
+// The slide the target names, as far as the markup tells. The guest confirms it on the shown slide.
 function onSlide({ slides, marked }: QuotedText, slide: NonNullable<StoredCommentTarget['slide']>) {
   const { key, index } = slide
   if (!key) {
@@ -200,10 +200,7 @@ function onSlide({ slides, marked }: QuotedText, slide: NonNullable<StoredCommen
     return (node: Node) => node === named
   }
   if (marked) return (node: Node) => attributesOf(node).get('data-forge-slide')?.trim() === key
-  return (node: Node) =>
-    [...attributesOf(node)].some(
-      ([name, value]) => (name === 'id' || name.startsWith('data-')) && value.trim() === key,
-    )
+  return (node: Node) => carriesKey(attributesOf(node), key)
 }
 
 // Whether the quote named one passage of the document it was posted on, and if not, whether the

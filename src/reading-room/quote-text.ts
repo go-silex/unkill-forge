@@ -16,6 +16,14 @@ export function stableId(id: string) {
   return /^[A-Za-z_][A-Za-z0-9_-]*$/.test(id)
 }
 
+// Whether an element carries this slide key. Only the guest knows which element a deck script declared
+// as the slide, so the key proves nothing unless that element carries it too.
+export function carriesKey(attributes: Iterable<readonly [string, string]>, key: string) {
+  for (const [name, value] of attributes)
+    if ((name === 'id' || name.startsWith('data-')) && value.trim() === key) return true
+  return false
+}
+
 // `text` is already collapsed, so a window two characters longer than the context holds all of it.
 function agrees(text: string, at: number, expected: string, before: boolean) {
   const width = expected.length

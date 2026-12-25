@@ -68,6 +68,8 @@ Revision 2 inserts an Agenda slide in front, with the same footer, and swaps Met
 
 A quote never moves to another identical copy that Forge can tell apart. When a page or deck changes, Forge checks the revision the quote was posted on. If the text and its context appeared once, the quote follows them. If they appeared several times, the quote stays only on its slide, or in its element with a stable `id`, and only if that held a single copy. Otherwise the comment is orphaned: its thread and quoted text stay in the panel, and nothing is highlighted.
 
+In a ForgeDeck deck, put each key on the slide element itself, in its `id` or a `data-*` attribute, as [`forgedeck.html`](forgedeck.html) does. Without that, Forge cannot confirm the slide, so quotes on repeated text are orphaned after a change.
+
 Two limits also orphan a quote on text that appeared once:
 
 - **The original revision is gone.** Forge keeps the last 20 revisions by default (`REVISION_RETENTION`). Past that, a quote is orphaned even if later revisions changed only images.
