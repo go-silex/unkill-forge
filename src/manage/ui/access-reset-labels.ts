@@ -27,7 +27,7 @@ const en = {
   end: 'End all existing access',
   confirmTitle: (name: string) => `End all existing access for “${name}”?`,
   confirmBody: (subject: string) =>
-    `Identifier: ${subject}. All their sessions, MCP connections and personal API tokens end now. This cannot be undone. They can sign in again if the application admits them.`,
+    `Identifier: ${subject}. All their sessions, MCP connections, personal API tokens and prepared uploads end now. This cannot be undone. They can sign in again if the application admits them.`,
   done: (subject: string) => `All existing access has ended for ${subject}.`,
   another: 'Reset another person’s access',
   selfDone: 'All your existing access has ended, including this session. Sign in again to continue.',
@@ -61,7 +61,7 @@ const fr: typeof en = {
   end: 'Mettre fin à tous les accès existants',
   confirmTitle: (name) => `Mettre fin à tous les accès existants de « ${name} » ?`,
   confirmBody: (subject) =>
-    `Identifiant : ${subject}. Toutes ses sessions, ses connexions MCP et ses jetons API personnels prennent fin maintenant. Cette action est irréversible. La personne peut se reconnecter si l’application l’admet.`,
+    `Identifiant : ${subject}. Toutes ses sessions, ses connexions MCP, ses jetons API personnels et ses envois préparés prennent fin maintenant. Cette action est irréversible. La personne peut se reconnecter si l’application l’admet.`,
   done: (subject) => `Tous les accès existants de ${subject} ont pris fin.`,
   another: 'Réinitialiser les accès d’une autre personne',
   selfDone:

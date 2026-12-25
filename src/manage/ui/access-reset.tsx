@@ -17,12 +17,10 @@ const resetForm = z.strictObject({
   memberId: z.string().min(1),
 })
 
-// Two different subjects never look the same: a space, control or invisible character shows as its code.
+// Two different subjects never look the same: only visible ASCII shows as is. Anything else shows as
+// %{code}, and so does the percent sign itself, which makes the notation reversible.
 const visible = (subject: string) =>
-  subject.replace(
-    /[\p{C}\p{Z}]/gu,
-    (character) => `[U+${character.codePointAt(0)?.toString(16).toUpperCase().padStart(4, '0')}]`,
-  )
+  subject.replace(/[^!-$&-~]/gu, (character) => `%{${character.codePointAt(0)?.toString(16).toUpperCase()}}`)
 
 function delegation({ authority, providers }: Config) {
   if (authority.mode !== 'delegated') throw new Error('An access reset requires delegated mode')

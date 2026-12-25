@@ -843,7 +843,9 @@ a leaked token or a departure, and needs neither the person nor their credential
 - **Whom.** One person, by the exact subject of the configured identity source, who has signed in to this
   installation. The application is not asked about them, so they may already be inactive. A name or an
   email address selects nobody, and the page lists and suggests nobody. The form carries the person it
-  showed: if the subject no longer names that same record, nothing changes.
+  showed: if the subject no longer names that same record, nothing changes. The page shows any character
+  of a subject other than visible ASCII, and `%` itself, as `%{code}`, for example `%{20}` for a space, so
+  two subjects never look the same. This is for display only: the lookup takes the original subject.
 - **Effect.** One D1 batch records the audit entry and applies the
   [credential reset](../src/core/member-credentials.ts) that member changes already use: a new generation,
   higher than any other, refuses earlier sessions, grants and unfinished sign-ins, and open sessions and

@@ -219,20 +219,37 @@ describe('delegated access reset', () => {
     expect(await revocations()).toHaveLength(1)
   })
 
-  it('shows two subjects that differ by invisible characters differently', async () => {
+  it('never shows two subjects the same way on the page, in the confirmation or in the result', async () => {
     const chief = await signedIn('chief', 'user-chief')
-    const subjects = ['team 17', 'team  17', 'team 17 ', 'team\u200b17', 'team\u00a017', 'team17']
+    const subjects = [
+      'team 17',
+      'team[U+0020]17',
+      'team%{20}17',
+      'team%{25}{20}17',
+      'team  17',
+      'team 17 ',
+      'team\u200b17',
+      'team\u00a017',
+      'te\u0430m17',
+      'team17',
+    ]
     for (const [index, subject] of subjects.entries()) await signedIn(`person-${index}`, subject)
     answers({ 'user-chief': admin })
-    const shown = new Set<string>()
-    for (const subject of subjects) {
+    const shown: string[] = []
+    for (const [index, subject] of subjects.entries()) {
       const html = await (await visit(chief, show(subject))).text()
-      shown.add((html.match(/<code>([^<]*)<\/code>/)?.[1] ?? '').replaceAll(/\s+/g, ' ').trim())
-      expect(html.match(/Identifier: ([^<]*)\. All their/)?.[1]).toBe(
-        html.match(/<code>([^<]*)<\/code>/)?.[1],
-      )
+      const notation = html.match(/<code>([^<]*)<\/code>/)?.[1] ?? ''
+      shown.push(notation)
+      expect(html.match(/Identifier: ([^<]*)\. All their/)?.[1]).toBe(notation)
+      const done = await post(chief, reset(`person-${index}`, subject))
+      expect((await done.text()).match(/access has ended for ([^<]*)\.</)?.[1]).toBe(notation)
+      const targets = (await revocations()).map(({ detail }) => JSON.parse(detail).subject)
+      expect(targets.toSorted()).toEqual(subjects.slice(0, index + 1).toSorted())
     }
-    expect(shown.size).toBe(subjects.length)
+    expect(shown.slice(0, 3)).toEqual(['team%{20}17', 'team[U+0020]17', 'team%{25}{20}17'])
+    // A reader cannot tell these apart by spacing, invisible characters or a lookalike letter.
+    expect(shown.every((notation) => /^[!-~]+$/.test(notation))).toBe(true)
+    expect(new Set(shown).size).toBe(subjects.length)
   })
 
   it('changes nothing without current global administration', async () => {
