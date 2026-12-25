@@ -1,5 +1,12 @@
 import { type Comment, may, type Place, replyId, type Thread, type Viewer } from './panel-model'
 
+export type PanelForm = HTMLFormElement & {
+  elements: HTMLFormControlsCollection & {
+    body: HTMLTextAreaElement
+    'forge-comment-target': HTMLSelectElement
+    'forge-comment-scope': HTMLSelectElement
+  }
+}
 export type Labels = Record<string, string> & { errors: Record<string, string> }
 export const fill = (template: string, values: Record<string, string | number>): string =>
   String(template).replace(/\{(\w+)\}/g, (match, name: string) =>

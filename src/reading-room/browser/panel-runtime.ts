@@ -4,6 +4,10 @@ import {
   arrange,
   type Comment,
   type Current,
+  type KnownOrigin,
+  keepOrigins,
+  originOn,
+  type Page,
   placementOf,
   type SlideTarget,
   slideTarget,
@@ -11,17 +15,9 @@ import {
   type Viewer,
   wholeArtefact,
 } from './panel-model'
-import { createPanelView, fill, type Labels } from './panel-view'
+import { createPanelView, fill, type Labels, type PanelForm } from './panel-view'
 import type { AnchorResult, SelectionInput } from './panel-wire'
 
-type PanelForm = HTMLFormElement & {
-  elements: HTMLFormControlsCollection & {
-    body: HTMLTextAreaElement
-    'forge-comment-target': HTMLSelectElement
-    'forge-comment-scope': HTMLSelectElement
-  }
-}
-type Page = { threads: Thread[]; missingPaths: string[]; nextCursor?: string; viewer: Viewer | null }
 type PanelError = Error & { code: string }
 
 export function startPanel(document: Document, window: Window, fetch: typeof globalThis.fetch): void {
@@ -48,11 +44,12 @@ export function startPanel(document: Document, window: Window, fetch: typeof glo
     comments: Map<string, Comment>
     nodes: Map<string, { signature: string; node: HTMLElement }>
     missing: Set<string>
+    origins: Map<string, KnownOrigin>
     results: Map<string, AnchorResult>
     handles: Map<string, string>
     byHandle: Map<string, string>
     next: number
-    doc: { path: string; slides: { index: number; title: string; key?: string }[] } | null
+    doc: { path: string; revision: number; slides: { index: number; title: string; key?: string }[] } | null
     current: Current | null
     selection: SelectionInput | null
     busy: boolean
@@ -62,6 +59,7 @@ export function startPanel(document: Document, window: Window, fetch: typeof glo
     comments: new Map(),
     nodes: new Map(),
     missing: new Set(),
+    origins: new Map(),
     results: new Map(),
     handles: new Map(),
     byHandle: new Map(),
@@ -95,11 +93,17 @@ export function startPanel(document: Document, window: Window, fetch: typeof glo
     }
     return handle
   }
+  const anchorOf = (thread: Thread, shown: number) => ({
+    handle: handleOf(thread.id),
+    target: thread.target,
+    origin: originOn(shown, thread, state.origins.get(thread.id)),
+  })
   function highlight() {
     if (!state.doc) return
+    const { revision } = state.doc
     const anchors = state.threads
       .filter((thread) => !wholeArtefact(thread.target))
-      .map((thread) => ({ handle: handleOf(thread.id), target: thread.target }))
+      .map((thread) => anchorOf(thread, revision))
     for (let at = 0; at < anchors.length; at += 2000)
       post({ type: 'highlight', anchors: anchors.slice(at, at + 2000) })
   }
@@ -173,11 +177,13 @@ export function startPanel(document: Document, window: Window, fetch: typeof glo
   async function refresh() {
     const threads: Thread[] = []
     const missing = new Set<string>()
+    const origins = new Map<string, KnownOrigin>()
     let page: Page
     let query = ''
     do {
       page = (await call('GET', null, query)) as unknown as Page
       threads.push(...page.threads)
+      keepOrigins(origins, page, state.origins, state.doc?.revision)
       for (const path of page.missingPaths) missing.add(path)
       query = typeof page.nextCursor === 'string' ? '?cursor=' + encodeURIComponent(page.nextCursor) : ''
     } while (query)
@@ -194,6 +200,7 @@ export function startPanel(document: Document, window: Window, fetch: typeof glo
       scopeControl.value = page.viewer.affiliation === 'internal' ? 'internal' : 'shared'
     state.viewer = page.viewer
     state.missing = missing
+    state.origins = origins
     state.threads = threads
     adopt()
     highlight()
@@ -231,8 +238,8 @@ export function startPanel(document: Document, window: Window, fetch: typeof glo
     const result = state.results.get(id)
     if (!thread || !state.doc || !result || result.state !== 'anchored') return
     if (result.index) post({ type: 'goto', index: result.index })
-    const handle = handleOf(id)
-    post({ type: 'highlight', anchors: [{ handle, target: thread.target }], focus: handle })
+    const anchor = anchorOf(thread, state.doc.revision)
+    post({ type: 'highlight', anchors: [anchor], focus: anchor.handle })
   }
   listenToGuest(window, frame, readOrigin, state, targetControl, highlight, render, syncComposer)
   root.addEventListener('change', (event) => {

@@ -1,4 +1,5 @@
-import { collapse, walk } from './guest-detect'
+import { collapse, type QuoteOrigin } from '../quote-text'
+import { walk } from './guest-detect'
 import { boundaryIndex, findExact, flatten } from './guest-quote'
 import { isRecord, type LoadedRoom, type Model, type QuoteTarget, type Resolution } from './guest-types'
 
@@ -124,7 +125,14 @@ function elementRange(doc: Document, el: Element) {
   range.selectNodeContents(el)
   return range
 }
-export function resolveTarget(room: LoadedRoom, target: unknown): Resolution {
+// `origin` comes with a quote posted on an earlier revision; `undefined` or 'same' resolves the target
+// on the document it was posted on. On a changed document, only text and context that named one
+// passage then and name one now identify it: a slide, a position or an ID may have moved to a copy.
+export function resolveTarget(
+  room: LoadedRoom,
+  target: unknown,
+  origin?: QuoteOrigin | 'unknown',
+): Resolution {
   if (!isRecord(target)) return { state: 'orphaned' }
   if (typeof target.path === 'string' && target.path !== room.shown) return { state: 'elsewhere' }
   if (target.path === undefined && room.shown !== room.entryPath) return { state: 'elsewhere' }
@@ -153,9 +161,14 @@ export function resolveTarget(room: LoadedRoom, target: unknown): Resolution {
     const prefix = typeof quote.prefix === 'string' ? quote.prefix : ''
     const suffix = typeof quote.suffix === 'string' ? quote.suffix : ''
     const designRoot = slide ? slide.el : doc.body
-    let range = findExact(doc, scope, exact, prefix, suffix, 'scope', designRoot)
-    if (!range && scope !== doc.body)
-      range = findExact(doc, doc.body, exact, prefix, suffix, 'document', doc.body)
+    const find = (root: Element) =>
+      findExact(doc, root, exact, prefix, suffix, root === doc.body ? root : designRoot)
+    const range =
+      origin === undefined || origin === 'same'
+        ? find(scope) || (scope === doc.body ? null : find(doc.body))
+        : origin === 'unique'
+          ? find(doc.body)
+          : null
     if (!range) return { state: 'orphaned' }
     const host =
       range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement

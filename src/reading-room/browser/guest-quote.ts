@@ -1,4 +1,4 @@
-import { collapse } from './guest-detect'
+import { collapse, contextAgrees } from '../quote-text'
 
 type Point = { node: Node; offset: number }
 type TextMap = { root: Element; collapsed: string; points: Point[] }
@@ -68,24 +68,12 @@ function rangeFrom(doc: Document, map: TextMap, start: number, end: number) {
   if (collapse(range.toString()) !== map.collapsed.slice(start, end)) return null
   return range
 }
-function agrees(context: string, expected: string, fromEnd: boolean) {
-  if (!expected) return false
-  const direct = fromEnd ? context.slice(-expected.length) : context.slice(0, expected.length)
-  if (direct === expected) return true
-  const want = collapse(expected)
-  if (!want) return true
-  const normalized = collapse(context)
-  const probe = fromEnd ? normalized.slice(-want.length) : normalized.slice(0, want.length)
-  return probe === want
-}
 function rangeDesignated(map: TextMap, range: Range, prefix: string, suffix: string) {
   if (!prefix && !suffix) return true
   const startAt = boundaryIndex(map, range.startContainer, range.startOffset)
   const endAt = boundaryIndex(map, range.endContainer, range.endOffset)
   if (startAt < 0 || endAt < 0) return false
-  const before = map.collapsed.slice(0, startAt)
-  const after = map.collapsed.slice(endAt)
-  return (!prefix || agrees(before, prefix, true)) && (!suffix || agrees(after, suffix, false))
+  return contextAgrees(map.collapsed, startAt, endAt, prefix, suffix)
 }
 export function findExact(
   doc: Document,
@@ -93,14 +81,12 @@ export function findExact(
   exact: string,
   prefix: string,
   suffix: string,
-  mode: 'scope' | 'document',
   designRoot: Element,
 ) {
   const map = flatten(root)
   const design = flatten(designRoot || root)
   const hits: Array<{ range: Range; designated: boolean }> = []
   let from = 0
-  const hasContext = Boolean(prefix || suffix)
   while (from <= map.collapsed.length) {
     const at = map.collapsed.indexOf(exact, from)
     if (at < 0) break
@@ -109,16 +95,7 @@ export function findExact(
     if (!range) continue
     hits.push({ range, designated: rangeDesignated(design, range, prefix, suffix) })
   }
-  if (!hits.length) return null
-  if (mode === 'document') {
-    if (hasContext) {
-      const chosen = hits.filter((hit) => hit.designated)
-      return chosen.length === 1 ? chosen[0].range : null
-    }
-    return hits.length === 1 ? hits[0].range : null
-  }
-  if (hits.length === 1) return !hasContext || hits[0].designated ? hits[0].range : null
-  if (!hasContext) return null
+  // Without a context every hit is designated.
   const chosen = hits.filter((hit) => hit.designated)
   return chosen.length === 1 ? chosen[0].range : null
 }

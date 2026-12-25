@@ -11,6 +11,7 @@ import {
   replyCommentInput,
   setCommentStatusInput,
 } from '../../core/comment-input'
+import { commentOrigins } from '../../core/comment-origins'
 import {
   addComment,
   deleteComment,
@@ -66,11 +67,12 @@ function listInput(url: URL, slug: string) {
 }
 
 async function list(
-  db: D1Database,
+  runtime: Runtime,
   actor: Actor,
   input: z.output<typeof listCommentsInput>,
   expectedId: string,
 ) {
+  const db = runtime.env.DB
   const page = await listComments(db, actor, input, expectedId)
   const artefact = await liveHead(db, actor, input.slug, 'reader', expectedId)
   const affiliation = isDelegated(actor) ? actor.delegated.affiliation : actor.affiliation
@@ -78,6 +80,8 @@ async function list(
     ...page,
     viewer: { id: actor.id, affiliation, access: levels[artefact.rank - 1] },
     missingPaths: await missingCommentPaths(db, artefact, page.threads),
+    revision: artefact.revision,
+    origins: await commentOrigins(runtime, artefact, page.threads),
   })
 }
 
@@ -133,7 +137,7 @@ roomComments.on(['GET', 'POST'], '/view/:slug/comments', async (c) => {
   const caller = { credential: { type: 'session' as const, session }, member }
   try {
     const start = await openDocumentOperation(runtime, 'room.comments', caller, slug)
-    if (!(input instanceof Request)) return await start(({ actor }, id) => list(db, actor, input, id))
+    if (!(input instanceof Request)) return await start(({ actor }, id) => list(runtime, actor, input, id))
     const action = await readAction(input)
     if (action instanceof Response) return action
     return Response.json(await start(({ actor }, id) => write(db, actor, slug, action, id)))

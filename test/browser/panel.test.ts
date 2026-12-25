@@ -12,6 +12,7 @@ const comment = (id: string, extra: object = {}) => ({
   target: null,
   author: { id: 'alice', name: 'Alice', kind: 'human' },
   body: `Body ${id}`,
+  revision: 1,
   createdAt: 1700000000000,
   editedAt: null,
   replies: [],
@@ -296,11 +297,15 @@ test('loads paginated threads and follows trusted guest placements, selections a
             viewer,
             threads: [comment('lost', { target: { path: 'missing.html' } })],
             missingPaths: ['missing.html'],
+            revision: 1,
+            origins: {},
           }
         : {
             viewer,
             threads: [comment('first', { target: { quote: { exact: 'Passage' }, slide: { index: 1 } } })],
             missingPaths: [],
+            revision: 1,
+            origins: {},
             nextCursor: 'next token',
           },
     )
@@ -354,7 +359,7 @@ test('edits, replies, resolves and confirms deletion while preserving busy and f
       if (data.action === 'delete') threads = []
       return ok({})
     }
-    return ok({ viewer, threads, missingPaths: [] })
+    return ok({ viewer, threads, missingPaths: [], revision: 1, origins: {} })
   })
   await settled(() => page.status.textContent === '')
   page.click(page.action('edit', 'one'))
@@ -402,7 +407,7 @@ test('surfaces session and write errors without discarding composer input', asyn
       fail = false
       return { ok: false, status: 401, type: 'basic' } as Response
     }
-    return ok({ viewer, threads: [], missingPaths: [] })
+    return ok({ viewer, threads: [], missingPaths: [], revision: 1, origins: {} })
   })
   await settled(() => page.status.textContent === '')
   expect(page.error.textContent).toBe('Sign in')
@@ -410,7 +415,7 @@ test('surfaces session and write errors without discarding composer input', asyn
   const second = fixture(async (_url, init) =>
     init.method === 'POST'
       ? ({ ok: false, status: 403, type: 'basic', json: async () => ({ error: 'forbidden' }) } as Response)
-      : ok({ viewer, threads: [], missingPaths: [] }),
+      : ok({ viewer, threads: [], missingPaths: [], revision: 1, origins: {} }),
   )
   await settled(() => second.status.textContent === '')
   second.body.value = 'Do not lose this'
@@ -428,7 +433,7 @@ test('composer posts slide and selection targets, and ignores invalid and stale 
       writes.push(JSON.parse(init.body as string))
       return ok({})
     }
-    return ok({ viewer, threads: [], missingPaths: [] })
+    return ok({ viewer, threads: [], missingPaths: [], revision: 1, origins: {} })
   })
   await settled(() => page.status.textContent === '')
   page.message(ready, undefined, 'https://other.example')
@@ -475,7 +480,7 @@ test('a page without slides offers its selection, never a slide, and drops stale
       writes.push(JSON.parse(init.body as string))
       return ok({})
     }
-    return ok({ viewer, threads: [], missingPaths: [] })
+    return ok({ viewer, threads: [], missingPaths: [], revision: 1, origins: {} })
   })
   await settled(() => page.status.textContent === '')
   const selectionOption = page.target.querySelector('option[value="selection"]')!
@@ -535,6 +540,8 @@ test('cancel restores edit and reply forms and filters threads by slide and stat
     ok({
       viewer,
       missingPaths: [],
+      revision: 1,
+      origins: {},
       threads: [
         comment('open', { target: { slide: { index: 1 } } }),
         comment('resolved', {
@@ -592,7 +599,7 @@ test('removing a thread clears its guest handle and failed networks show the una
       threads = []
       return ok({})
     }
-    return ok({ viewer, threads, missingPaths: [] })
+    return ok({ viewer, threads, missingPaths: [], revision: 1, origins: {} })
   })
   await settled(() => page.status.textContent === '')
   page.message(ready)

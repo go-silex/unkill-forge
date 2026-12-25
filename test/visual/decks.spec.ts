@@ -106,28 +106,28 @@ const slide = (n: number): Place => ({ place: 'slide', label: `Slide ${n}` })
 const orphaned: Place = { place: 'orphaned', label: 'Orphaned' }
 
 const decks = [
-  // Stable unique keys: each comment follows its slide.
+  // Stable unique keys: the slide comment follows its slide. The quote on the repeated footer is orphaned
+  // on every deck, because nothing proves which copy it named. The unique passage follows its text.
   {
     name: 'forgedeck',
-    reordered: { passage: slide(2), footer: slide(4), slide: slide(4) },
-    painted: ['Method: Method', 'Method: Questions welcome'],
+    reordered: { passage: slide(2), footer: orphaned, slide: slide(4) },
+    painted: ['Method: Method'],
   },
   {
     name: 'attribute',
-    reordered: { passage: slide(2), footer: slide(4), slide: slide(4) },
-    painted: ['Method: Method', 'Method: Questions welcome'],
+    reordered: { passage: slide(2), footer: orphaned, slide: slide(4) },
+    painted: ['Method: Method'],
   },
-  // Positional fallback: the slide comment and the quote on the repeated footer
-  // stay at position 2, now the opening slide. The unique passage still follows its text.
+  // Positional fallback: the slide comment stays at position 2, now the opening slide.
   {
     name: 'positions',
-    reordered: { passage: slide(2), footer: slide(2), slide: slide(2) },
-    painted: ['Morning survey: Morning survey', 'Morning survey: Questions welcome'],
+    reordered: { passage: slide(2), footer: orphaned, slide: slide(2) },
+    painted: ['Morning survey: Morning survey'],
   },
   {
     name: 'duplicate-keys',
-    reordered: { passage: slide(2), footer: slide(2), slide: slide(2) },
-    painted: ['Morning survey: Morning survey', 'Morning survey: Questions welcome'],
+    reordered: { passage: slide(2), footer: orphaned, slide: slide(2) },
+    painted: ['Morning survey: Morning survey'],
   },
 ] as const
 
