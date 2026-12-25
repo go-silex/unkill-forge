@@ -8,7 +8,7 @@ import { accessResetLabels } from './access-reset-labels'
 import { operationBrowser, readAction, sessionOperation, settleAction } from './admin-browser'
 import { Action, Notice, page, pageLink } from './page'
 
-export const accessResetPath = '/admin/access-reset'
+const accessResetPath = '/admin/access-reset'
 // The confirmation names the person it showed twice: by the identity source's subject and by the local
 // record it was found under.
 const resetForm = z.strictObject({
