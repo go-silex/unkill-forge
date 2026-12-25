@@ -24,6 +24,7 @@ const visualSpec =
           'delegated-account.spec.ts',
           'delegated-transfer.spec.ts',
           'page-anchors.spec.ts',
+          'quote-identity.spec.ts',
           'sharing.spec.ts',
         ]
 

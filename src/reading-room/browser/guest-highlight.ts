@@ -60,7 +60,7 @@ export function highlight(room: Room, message: Record<string, unknown>) {
       results.push({ handle: item.handle, state: 'orphaned' })
       continue
     }
-    const resolved = resolveTarget(loaded, item.target)
+    const resolved = resolveTarget(loaded, item.target, item.origin)
     const result: { handle: string; state: string; index?: number } = {
       handle: item.handle,
       state: resolved.state,

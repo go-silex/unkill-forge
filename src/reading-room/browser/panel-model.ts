@@ -1,3 +1,4 @@
+import type { QuoteOrigin } from '../quote-text'
 import type { AnchorResult } from './panel-wire'
 
 export type Viewer = { id: string; affiliation: string; access: string }
@@ -13,9 +14,20 @@ export type Comment = {
 export type Thread = Comment & {
   status: 'open' | 'resolved'
   target: Target
+  revision: number
   scope: string
   resolvedBy?: { name: string } | null
   replies: Comment[]
+}
+// What the server said about a quote when the artefact's head was revision `head`.
+export type KnownOrigin = { head: number; origin: QuoteOrigin | undefined }
+export type Page = {
+  threads: Thread[]
+  missingPaths: string[]
+  revision: number
+  origins: Record<string, QuoteOrigin>
+  nextCursor?: string
+  viewer: Viewer | null
 }
 export type Place =
   | { kind: 'artefact' | 'orphaned' | 'pending' | 'passage' }
@@ -23,6 +35,26 @@ export type Place =
   | { kind: 'slide'; index: number }
 export type Current = { index: number; key?: string }
 export type SlideTarget = { type: 'slide'; index: number; path: string; key?: string }
+
+// How the guest must treat the target on the shown revision; undefined on the one it was posted on.
+export const originOn = (shown: number, thread: { revision: number }, known: KnownOrigin | undefined) => {
+  if (thread.revision >= shown) return undefined
+  // 'same' compares with the head, which another member may have moved past the shown revision.
+  if (!known?.origin || (known.origin === 'same' && known.head !== shown)) return 'unknown'
+  return known.origin
+}
+// An answer for the shown revision outlives a newer head.
+export const keepOrigins = (
+  into: Map<string, KnownOrigin>,
+  page: Page,
+  last: Map<string, KnownOrigin>,
+  shown: number | undefined,
+) => {
+  for (const { id } of page.threads) {
+    const known = last.get(id)
+    into.set(id, known && known.head === shown ? known : { head: page.revision, origin: page.origins[id] })
+  }
+}
 
 const accessRank: Record<string, number> = { reader: 1, editor: 2, manager: 3 }
 export const may = (

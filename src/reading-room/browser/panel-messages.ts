@@ -10,7 +10,7 @@ import {
 import { ready } from './wire'
 
 type PanelMessageState = {
-  doc: { path: string; slides: { index: number; title: string; key?: string }[] } | null
+  doc: { path: string; revision: number; slides: { index: number; title: string; key?: string }[] } | null
   current: Current | null
   selection: SelectionInput | null
   results: Map<string, AnchorResult>
@@ -32,7 +32,7 @@ export function listenToGuest(
     if (!fromGuest(event, origin, frame.contentWindow)) return
     const m = event.data
     if (m.type === 'ready' && ready(event, origin, frame.contentWindow)) {
-      state.doc = { path: event.data.path, slides: event.data.slides }
+      state.doc = { path: event.data.path, revision: event.data.revision, slides: event.data.slides }
       state.current = null
       state.selection = null
       state.results.clear()

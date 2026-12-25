@@ -58,11 +58,20 @@ Revision 2 inserts an Agenda slide in front, with the same footer, and swaps Met
 | Quote on text repeated on several slides | Slide 4, on Method's footer                                       | Slide 2, on the Morning survey footer: a different copy |
 | Slide comment                            | Slide 4, Method                                                   | Slide 2, now Morning survey: a different slide          |
 
-**What positional fallback preserves.** A quote is found again wherever its slide moves while its exact words and saved context still single out one passage in the document. The context is up to 32 characters on each side, within the slide. Keys do not change what a quote needs. Editing the quoted words or the text right next to them orphans the comment. So does removing one copy of repeated text when the remaining copies can no longer be told apart. An orphaned comment is never drawn at a stale position.
+**What positional fallback preserves.** A quote is found again wherever its slide moves while its exact words and saved context still single out one passage in the document. The context is up to 32 characters on each side, within the slide. Keys do not change what a quote needs. Editing the quoted words or the text right next to them orphans the comment. An orphaned comment is never drawn at a stale position.
 
-**What only keys preserve.** Slide comments, speaker notes and quotes on text repeated with the same context. Without keys Forge looks for them at their old position. After an insert or reorder they silently attach to whichever slide, or matching copy, now sits there. A slide comment is orphaned only when its position no longer exists. With keys, a slide comment follows its slide and is orphaned when you remove that slide.
+**What only keys preserve.** Slide comments, speaker notes and quotes on text repeated with the same context. Without keys Forge looks for them at their old position. After an insert or reorder they silently attach to whichever slide, or the copy on it, now sits there. A slide comment is orphaned only when its position no longer exists. With keys, a slide comment follows its slide and is orphaned when you remove that slide.
 
 [Speaker notes](../../docs/mcp.md#speaker-notes-and-comments) follow the same rule: in a deck without stable keys, send the reordered notes in the same `publish`.
+
+### Repeated text
+
+A quote never moves to another identical copy that Forge can tell apart. When a page or deck changes, Forge checks the revision the quote was posted on. If the text and its context appeared once, the quote follows them. If they appeared several times, the quote stays only on its slide, or in its element with a stable `id`, and only if that held a single copy. Otherwise the comment is orphaned: its thread and quoted text stay in the panel, and nothing is highlighted.
+
+Two limits also orphan a quote on text that appeared once:
+
+- **The original revision is gone.** Forge keeps the last 20 revisions by default (`REVISION_RETENTION`). Past that, a quote is orphaned even if later revisions changed only images.
+- **A script writes the text.** Forge compares the published HTML without running it, so after the document changes it cannot find the quoted text in the original.
 
 ## Selecting text in a deck that advances on click
 

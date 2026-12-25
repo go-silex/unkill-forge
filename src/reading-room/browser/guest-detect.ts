@@ -1,9 +1,7 @@
+import { collapse } from '../quote-text'
 import { declaredDeck } from './guest-deck'
 import type { HashMode, Model, RevealApi, Room, Slide } from './guest-types'
 
-export function collapse(value: string) {
-  return value.replace(/\s+/g, ' ').trim()
-}
 export function walk(root: Element | null, visit: (element: Element) => unknown) {
   const found: Element[] = []
   const step = (el: Element) => {

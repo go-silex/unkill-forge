@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- After a revision, a comment on repeated text no longer moves to another identical copy. It stays on its passage when Forge can identify it from the revision it was posted on; otherwise it is listed as orphaned with its quote, and nothing is highlighted. This applies to existing comments and to quotes added through MCP. A quote is also orphaned once its original revision is no longer retained, even if the document has not changed since, or when a script writes the quoted text and the document changes ([limits](examples/decks/README.md#repeated-text)).
+
 ## v2.28.0 — 2026-12-23
 
 - Instance operators can restrict who opens new external access with `EXTERNAL_SHARING` ([ADR-0003](docs/adr/0003-restricted-external-sharing.md)). When on, making an artefact public, granting an external group, creating a share link, pointing a short link at one or restoring an exposed artefact from trash also needs membership of one designated internal group; the whole operation is refused otherwise. Off by default: existing instances are unchanged.

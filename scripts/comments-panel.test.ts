@@ -94,6 +94,27 @@ test('guest messages count only from the guest frame at the read origin and with
   expect(panel.anchoredResults({ type: 'anchored', results: many })).toBeNull()
 })
 
+test('a quote keeps the answer for the shown revision when the head moves on', () => {
+  const page = (revision: number, origins: model.Page['origins']) =>
+    ({ revision, origins, threads: [{ id: 'a' }, { id: 'b' }, { id: 'c' }] }) as unknown as model.Page
+  const first = new Map<string, model.KnownOrigin>()
+  model.keepOrigins(first, page(2, { a: 'same', b: 'unique' }), new Map(), 2)
+  const posted = { revision: 1 }
+  const on = (known: Map<string, model.KnownOrigin>, id: string, shown: number) =>
+    model.originOn(shown, posted, known.get(id))
+  expect(['a', 'b', 'c'].map((id) => on(first, id, 2))).toEqual(['same', 'unique', 'unknown'])
+  expect(model.originOn(1, posted, first.get('c'))).toBeUndefined()
+
+  // Revision 3 is published while revision 2 is still shown.
+  const later = new Map<string, model.KnownOrigin>()
+  model.keepOrigins(later, page(3, {}), first, 2)
+  expect(['a', 'b'].map((id) => on(later, id, 2))).toEqual(['same', 'unique'])
+  // Without an earlier answer, 'same' as another revision proves nothing about the shown one.
+  const late = new Map<string, model.KnownOrigin>()
+  model.keepOrigins(late, page(3, { a: 'same', b: 'unique' }), new Map(), 2)
+  expect(['a', 'b'].map((id) => on(late, id, 2))).toEqual(['unknown', 'unique'])
+})
+
 test('a thread shows where the guest re-anchored it, never at its stored position, and lost targets are orphaned', () => {
   const missing = new Set(['appendix.html'])
   const keyed: Thread = { id: 'a', status: 'open', target: { slide: { key: 'kept', index: 2 } } }
