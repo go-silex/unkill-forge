@@ -306,6 +306,7 @@ const administrator = [
   '/admin/deleted',
   '/admin/owners',
   '/admin/redirects',
+  '/admin/access-reset',
   '/links',
 ]
 // These list nothing: a person who is not signed in yet has no catalogue to filter.

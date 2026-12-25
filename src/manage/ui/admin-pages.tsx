@@ -1,5 +1,6 @@
 import { Hono } from 'hono'
 import type { Runtime } from '../../config'
+import { registerAccessResetPage } from './access-reset'
 import { registerArtefactPages } from './admin-artefacts'
 import { operationBrowser, sessionOperation } from './admin-browser'
 import { registerConnectPage } from './admin-connect'
@@ -28,5 +29,6 @@ registerOwnershipRecoveryPage(adminPages)
 registerOwnerAndDeletedPages(adminPages)
 registerTokenPages(adminPages)
 registerDelegatedAccountPages(adminPages)
+registerAccessResetPage(adminPages)
 registerRedirectPages(adminPages)
 registerConnectPage(adminPages)

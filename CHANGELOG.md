@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- In delegated mode, a global administrator can end every session, MCP connection and personal API token of one person at once under **Reset access** in Manage, even if the application has already deactivated that person. It is not a ban: [Access reset](docs/delegated-operations.md#access-reset) describes its limits and how to verify it.
+
 ## v2.28.0 — 2026-12-23
 
 - Instance operators can restrict who opens new external access with `EXTERNAL_SHARING` ([ADR-0003](docs/adr/0003-restricted-external-sharing.md)). When on, making an artefact public, granting an external group, creating a share link, pointing a short link at one or restoring an exposed artefact from trash also needs membership of one designated internal group; the whole operation is refused otherwise. Off by default: existing instances are unchanged.
