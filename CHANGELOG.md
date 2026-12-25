@@ -4,7 +4,6 @@
 
 - In delegated mode, a global administrator can end every session, MCP connection and personal API token of one person at once under **Reset access** in Manage, even if the application has already deactivated that person. It is not a ban: [Access reset](docs/delegated-operations.md#access-reset) describes its limits and how to verify it.
 - When you publish uploads and inline files together, Forge checks every upload before storing anything, so an expired or mismatched one leaves no inline file in storage. An upload still valid at that check no longer fails if its hour ends while the inline files are being stored.
-- After a revision, a comment on repeated text no longer moves to another identical copy. It stays on its passage when Forge can identify it from the revision it was posted on; otherwise it is listed as orphaned with its quote, and nothing is highlighted. This applies to existing comments and to quotes added through MCP. A quote is also orphaned once its original revision is no longer retained, even if the document has not changed since, or when a script writes the quoted text and the document changes ([limits](examples/decks/README.md#repeated-text)).
 
 ## v2.28.0 — 2026-12-23
 
