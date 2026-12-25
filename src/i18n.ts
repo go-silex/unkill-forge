@@ -738,12 +738,7 @@ export function messages({ locale }: { locale: Locale }) {
 }
 
 export type AdminMessage =
-  | keyof typeof en.admin
-  | 'artefacts'
-  | 'connect'
-  | 'deleted'
-  | 'redirects'
-  | 'tokens'
+  keyof typeof en.admin | 'artefacts' | 'connect' | 'deleted' | 'redirects' | 'tokens'
 export type AdminTranslate = (key: AdminMessage) => string
 
 export function adminMessages(locale: Locale): AdminTranslate {

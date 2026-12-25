@@ -38,9 +38,7 @@ const foundPage = z.object({ subjects: z.array(visibleSubject), next_cursor: ref
 
 type SubjectDescriptor = z.output<typeof hiddenSubject> | z.output<typeof visibleSubject>
 export type SubjectDescription =
-  | { outcome: 'described'; subjects: SubjectDescriptor[] }
-  | Mismatch
-  | Unavailable
+  { outcome: 'described'; subjects: SubjectDescriptor[] } | Mismatch | Unavailable
 
 export const pairKey = ({ subject, context }: SubjectPair) => JSON.stringify([subject, context])
 

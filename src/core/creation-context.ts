@@ -127,10 +127,7 @@ export async function checkStoredContext(
 }
 
 export type DocumentName =
-  | { id: string }
-  | { slug: string }
-  | { shareLink: string }
-  | { shareKeyHash: string }
+  { id: string } | { slug: string } | { shareLink: string } | { shareKeyHash: string }
 
 // The stored context of the document an operation names, or `null` without one in this instance. Read
 // before the lookup and for the audit entry only: it says nothing to the caller.
