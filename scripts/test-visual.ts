@@ -4,9 +4,9 @@ import { resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 
 // Keep the Linux browser, system fonts and rendering libraries identical to CI.
-// This is the amd64 manifest for playwright:v1.65.2-noble, matching @playwright/test.
+// This is the amd64 manifest for playwright:v1.66.1-noble, matching @playwright/test.
 const image =
-  'mcr.microsoft.com/playwright@sha256:3f936b2fe433744e8e63bb238a2659b9eb1fdd201d7aa65e4c43f2a84726f97c'
+  'mcr.microsoft.com/playwright@sha256:6e4815b5ff11cda4a541946976a4d75be8ad3aa034198628327e1e251067d79e'
 const { values } = parseArgs({
   options: { update: { type: 'boolean' }, themes: { type: 'boolean' }, examples: { type: 'boolean' } },
 })

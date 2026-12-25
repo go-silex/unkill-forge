@@ -3,11 +3,7 @@ import { validDirectorySubject } from './directory-keys'
 import { type LocalRuntime, localAdministration } from './local-authority'
 
 type DirectoryMembershipError =
-  | 'invalid_input'
-  | 'not_found'
-  | 'unprocessable'
-  | 'group_archived'
-  | 'affiliation_mismatch'
+  'invalid_input' | 'not_found' | 'unprocessable' | 'group_archived' | 'affiliation_mismatch'
 export type DirectoryMembershipResult =
   | { ok: false; error: DirectoryMembershipError; invalid?: string[] }
   | { ok: true; groupId: string; slug: string; added: number; removed: number; total: number }

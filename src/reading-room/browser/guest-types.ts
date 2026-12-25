@@ -49,8 +49,7 @@ export type QuoteTarget = {
   element?: { type: 'CssSelector'; value: string }
 }
 export type Resolution =
-  | { state: 'orphaned' | 'elsewhere' }
-  | { state: 'anchored'; range?: Range; index?: number }
+  { state: 'orphaned' | 'elsewhere' } | { state: 'anchored'; range?: Range; index?: number }
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object'
 }

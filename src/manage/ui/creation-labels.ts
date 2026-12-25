@@ -3,10 +3,7 @@ import type { Locale } from '../../i18n'
 
 // The refusals the preparation form explains; any other is an error page.
 export type ExplainedRefusal =
-  | 'context_required'
-  | 'context_not_allowed'
-  | 'no_creation_context'
-  | 'power_missing'
+  'context_required' | 'context_not_allowed' | 'no_creation_context' | 'power_missing'
 
 const en = {
   title: 'Prepare a new document',

@@ -210,9 +210,7 @@ const groupSchemas = { '1': groupAnswers(visibleGroup), '2': contextualGroups, '
 
 export type Description = { outcome: 'described'; groups: GroupDescriptor[] } | Mismatch | Unavailable
 export type SearchPage =
-  | { outcome: 'found'; groups: VisibleGroup[]; next: string | null }
-  | Mismatch
-  | Unavailable
+  { outcome: 'found'; groups: VisibleGroup[]; next: string | null } | Mismatch | Unavailable
 
 // One descriptor for each requested reference, in request order. A missing, duplicate or extra
 // descriptor makes the whole answer unavailable, so no grant can drop out of a partial answer.
