@@ -5,9 +5,7 @@ import { type BrowserSession, type Grant, hashSecret } from './index'
 type DelegatedAuthority = Extract<Authority, { mode: 'delegated' }>
 type Human = { kind: 'human'; subject: string }
 export type DelegatedActor =
-  | Human
-  | { kind: 'agent'; subject: string; represents: Human }
-  | { kind: 'service'; subject: string }
+  Human | { kind: 'agent'; subject: string; represents: Human } | { kind: 'service'; subject: string }
 // An identity is unique by instance, kind and subject. It carries no rights.
 export type BoundActor = { instance: string; actor: DelegatedActor }
 

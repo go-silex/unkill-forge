@@ -33,7 +33,7 @@
     "zod": "4.6.7"
   },
   "overrides": {
-    "tldts-core": "7.6.4"
+    "tldts-core": "7.6.10"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",
