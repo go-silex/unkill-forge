@@ -100,7 +100,10 @@ export const uploadNotFound = () => new ArtefactError('not_found', 'Stored uploa
 
 type Admission = { memberId: string; slug: string; target: UploadTarget; uploaded: Receipt[] }
 
-type Attempt = { epoch: number; admittedAt?: number }
+type Attempt = { epoch: number; admittedAt: number }
+// What the publication's batch takes from `stageFiles`. Without inline files there is no attempt to keep:
+// the batch judges the receipts at the commit.
+export type StagedFiles = Partial<Attempt> & { newFiles: ArtefactFile[] }
 
 // Reads the epoch, D1's clock, then every receipt in one transaction.
 async function admit(db: D1Database, { memberId, slug, target, uploaded }: Admission) {
@@ -127,23 +130,20 @@ async function admit(db: D1Database, { memberId, slug, target, uploaded }: Admis
 
 // Stores the inline files ahead of the publication's batch, which rechecks `epoch`. `limit` bounds the new
 // blobs, or every distinct file with `counted`, when the author must not learn which ones Forge already
-// holds in a document they may not see. Under contract version 2 the publication passes its receipts: all
-// are admitted first, on D1's clock, or nothing is stored. A creation's batch keeps that instant, so the
-// hour ending while the files are stored refuses nothing, and `epoch` still refuses once a purge may have
-// taken a receipt's bytes. A revision's batch judges the hour and the document again: storage and D1 share no
-// transaction, so a document lost in between publishes nothing but may leave an unreferenced blob.
+// holds in a document they may not see. Every receipt is admitted first, on D1's clock, or nothing is stored.
+// The batch keeps that instant, retries included, so the hour ending while the files are stored refuses
+// nothing, and `epoch` still refuses once a purge may have taken a receipt's bytes. The batch judges the rest
+// again: storage and D1 share no transaction, so a publication it refuses may leave unreferenced blobs.
 export async function stageFiles(
   db: D1Database,
   blobs: R2Bucket,
   pending: PendingFile[],
   limit: number,
   counted: 'new' | 'every',
-  admission?: Admission,
-) {
+  admission: Admission,
+): Promise<StagedFiles> {
   // Snapshot before storage: a claim that came and went since dedup still invalidates this write.
-  const attempt: Attempt | null = admission
-    ? await admit(db, admission)
-    : await db.prepare('SELECT epoch FROM blob_purge_epoch WHERE singleton = 1').first<Attempt>()
+  const attempt = await admit(db, admission)
   if (!attempt) throw new Error('Missing blob purge epoch')
   const hashes = await storeBlobs(db, blobs, pending, limit, counted)
   if (!hashes) {

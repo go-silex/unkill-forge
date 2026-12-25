@@ -11,7 +11,7 @@ import {
   restoreRevision,
 } from '../src/core/artefacts'
 import { createArtefact, type InitialAudience, prepareCreation } from '../src/core/contextual-creation'
-import { publishInContext } from '../src/core/contextual-publication'
+import { prepareInContext, publishInContext } from '../src/core/contextual-publication'
 import { type ContextBinding, type ContextRefusal, checkOwnedContext } from '../src/core/creation-context'
 import type { BoundActor, DelegatedActor } from '../src/core/delegated-identity'
 import { type ContextualOperation, runContextualOperation } from '../src/core/operation'
@@ -731,26 +731,108 @@ describe('a prepared choice', () => {
     expect((await state())[0]).toEqual(before[0])
   })
 
-  it.each(['version 1', 'standalone'])('keeps the commit clock of a %s publication', async (mode) => {
-    const standalone = mode === 'standalone'
-    const configuration = validateConfiguration(configuredEnv())
-    if (!('config' in configuration)) throw new Error(configuration.errors.join('; '))
-    const core = standalone ? { ...runtime, config: configuration.config } : runtime
-    const actor = standalone ? { ...(await localMember('local')), generation: 1 } : await delegated('user-1')
-    const issue = async (path: string) => {
-      const { files } = await createUploads(core, actor, { slug: 'doc', files: [await file(path)] })
-      if (!('url' in files[0])) throw new Error('Expected a pending upload')
-      const token = new URL(files[0].url).pathname.split('/').at(-1) as string
+  describe.each(['version 1', 'standalone', 'version 2'])('a %s revision', (mode) => {
+    // A document at revision 1, one stored upload for it, and `publish` as its owner.
+    async function publishing() {
+      const by = mode === 'version 2' ? await human(A) : null
+      const standalone = mode === 'standalone'
+      const configuration = validateConfiguration(configuredEnv())
+      if (!('config' in configuration)) throw new Error(configuration.errors.join('; '))
+      const core = standalone ? { ...runtime, config: configuration.config } : runtime
+      const actor =
+        by?.actor ??
+        (standalone ? { ...(await localMember('local')), generation: 1 } : await delegated('user-1'))
+      const send = (files: Parameters<typeof publish>[2]['files'], env = core.env, more: object = {}) =>
+        publish({ ...core, env }, actor, { slug: 'doc', files, mode: 'merge', ...more })
+      if (by) await create(by, 'doc')
+      else await send([page])
+      const input = { slug: 'doc', files: [await file('uploaded.html')] }
+      const issued = by
+        ? await prepareInContext(core, by as unknown as ContextualOperation, input)
+        : await createUploads(core, actor, input)
+      const [receipt] = issued.files
+      if (!('url' in receipt)) throw new Error('Expected a pending upload')
+      const token = new URL(receipt.url).pathname.split('/').at(-1) as string
       expect(await receiveUpload(core, token, String(bytes.length), new Response(bytes).body)).toBe(204)
-      return { path, uploadId: files[0].uploadId }
+      return { send, upload: { path: 'uploaded.html', uploadId: receipt.uploadId } }
     }
-    const files = [await issue('index.html'), { path: 'inline.html', content: `<p>${mode}</p>` }]
-    const target = { ...core, env: whileStoring(expire).env }
-    expect(await reason(publish(target, actor, { slug: 'doc', files, mode: 'merge' }))).toMatch(/^not_found/)
-    expect(await document('doc')).toBeNull()
-    const fresh = [await issue('late.html'), files[1]]
-    expect(await publish(core, actor, { slug: 'doc', files: fresh, mode: 'merge' })).toMatchObject({
-      revision: 1,
+    const inline = (content: string) => ({ path: 'inline.html', content: `<p>${mode}: ${content}</p>` })
+    const paths = async () =>
+      (
+        await db
+          .prepare(`SELECT path FROM files JOIN artefacts ON id = artefact_id AND current_revision = revision
+            WHERE slug = 'doc' ORDER BY path`)
+          .all<{ path: string }>()
+      ).results.map(({ path }) => path)
+
+    it.each([
+      ['expired', 'UPDATE uploads SET expires_at = 1'],
+      ['from an earlier generation', 'UPDATE uploads SET member_generation = member_generation - 1'],
+      ['prepared for another path', "UPDATE uploads SET path = 'other.html'"],
+      ['consumed', "UPDATE uploads SET state = 'consumed'"],
+    ])('stores no inline file beside an upload %s', async (_, change) => {
+      const { send, upload } = await publishing()
+      await db.prepare(change).run()
+      const [before, blobs] = [await state(), await stored()]
+      expect(await reason(send([inline(change), upload]))).toMatch(/^not_found: /)
+      expect(await state()).toEqual(before)
+      expect(await stored()).toEqual(blobs)
+    })
+
+    it('completes an attempt admitted before the upload expired, without extending it', async () => {
+      const { send, upload } = await publishing()
+      let left: Record<string, unknown>[] = []
+      const { env } = whileStoring(async () => {
+        await expire()
+        left = await receipts()
+      })
+      expect(await send([upload, inline('in time')], env)).toMatchObject({ revision: 2 })
+      expect(await paths()).toEqual(['index.html', 'inline.html', 'uploaded.html'])
+      expect(await receipts()).toEqual(left.map((receipt) => ({ ...receipt, state: 'consumed' })))
+    })
+
+    it('keeps that attempt when it retries over a competing revision, unless one was expected', async () => {
+      const { send, upload } = await publishing()
+      const compete = (content: string) =>
+        whileStoring(async () => {
+          await expire()
+          await send([{ path: 'competing.html', content }])
+        }).env
+      const conflict = send([upload, inline('expected')], compete('first'), { expectedRevision: 1 })
+      expect(await reason(conflict)).toMatch(/^conflict: /)
+      expect(await paths()).toEqual(['competing.html', 'index.html'])
+      expect(await receipts()).toMatchObject([{ state: 'stored' }])
+
+      await db.prepare("UPDATE uploads SET expires_at = unixepoch('subsec') * 1000 + 60000").run()
+      expect(await send([upload, inline('retried')], compete('second'))).toMatchObject({ revision: 4 })
+      expect(await paths()).toEqual(['competing.html', 'index.html', 'inline.html', 'uploaded.html'])
+    })
+
+    it.each([
+      ['a purge', 'UPDATE blob_purge_epoch SET epoch = epoch + 1', /^conflict: /],
+      ['the cleanup of its row', 'DELETE FROM uploads', /^not_found: /],
+      ['its consumption', "UPDATE uploads SET state = 'consumed'", /^not_found: /],
+      ['an earlier generation', 'UPDATE uploads SET member_generation = -1', /^not_found: /],
+    ])('refuses an admitted attempt after %s, and the next one', async (_, change, refused) => {
+      const { send, upload } = await publishing()
+      let known: unknown
+      const { env } = whileStoring(async () => {
+        await expire()
+        await db.prepare(change).run()
+        known = await state()
+      })
+      expect(await reason(send([upload, inline(change)], env))).toMatch(refused)
+      expect(await state()).toEqual(known)
+      const blobs = await stored()
+      expect(await reason(send([upload, inline(`again ${change}`)]))).toMatch(/^not_found: /)
+      expect(await stored()).toEqual(blobs)
+      expect(await state()).toEqual(known)
+    })
+
+    it('judges the hour at the commit when nothing is stored first', async () => {
+      const { send, upload } = await publishing()
+      expect(await reason(send([upload], racing(expire).env))).toMatch(/^not_found: /)
+      expect(await paths()).toEqual(['index.html'])
     })
   })
 

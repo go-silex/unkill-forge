@@ -33,7 +33,13 @@ import {
 } from './external-sharing'
 import { trimLookahead } from './pagination'
 import type { GroupQuery } from './provider-client'
-import { type PublicationFile, readFiles, stageFiles, uploadTarget } from './publication-files'
+import {
+  type PublicationFile,
+  readFiles,
+  type StagedFiles,
+  stageFiles,
+  uploadTarget,
+} from './publication-files'
 import { redirectPrefix } from './read-path'
 import { commitRevision, revisionCommitConflict } from './revision-commit'
 import { normaliseNotes, type RevisionNotesInput } from './revision-notes'
@@ -166,8 +172,7 @@ export async function publish(
   const notes = input.notes === undefined ? undefined : normaliseNotes(input.notes)
 
   const { deletes, changedPaths, pending, uploaded } = readFiles(input.files, input.delete, maxBytes)
-  const newFiles: File[] = []
-  let epoch: number | undefined
+  let staged: StagedFiles = { newFiles: [] }
   for (let attempt = 0; ; attempt++) {
     const current = artefact?.revision ?? 0
     checkRevision(input.expectedRevision, current)
@@ -197,18 +202,14 @@ export async function publish(
         localGroups: audience?.groupsJson,
         internalAccess: audience?.internalAccess,
       })
-      const staged = await stageFiles(
+      staged = await stageFiles(
         db,
         blobs,
         pending,
         config.maxBlobWritesPerCall,
         isContextual(actor) ? 'every' : 'new',
-        isContextual(actor)
-          ? { memberId: actor.id, slug: input.slug, target: uploadTarget(actor, id), uploaded }
-          : undefined,
+        { memberId: actor.id, slug: input.slug, target: uploadTarget(actor, id), uploaded },
       )
-      epoch = staged.epoch
-      newFiles.push(...staged.newFiles)
       pending.length = 0
     }
     try {
@@ -226,9 +227,8 @@ export async function publish(
           action: 'artefact.publish',
           mode: input.mode,
           carry,
-          newFiles,
+          ...staged,
           uploaded,
-          epoch,
           notes,
         },
         ctx,
