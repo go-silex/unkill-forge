@@ -4,7 +4,7 @@ import type { Description } from './actor-confirmation'
 import type { ArtefactAccess, InternalAccess } from './artefact-access'
 import { ArtefactError } from './artefact-error'
 import { GroupGrantWriteError, maxGroupGrants } from './artefact-grants'
-import type { DelegatedGrant } from './delegated-grants'
+import { type DelegatedGrant, prepareDelegatedGrants } from './delegated-grants'
 import type { Affiliation } from './index'
 
 // The decision of a delegated audience change (#319), given the stored grants and this operation's
@@ -25,8 +25,22 @@ export type RequestedChange = {
   // never named here and stay unless `removeHidden` asks to remove all of them.
   groups?: { reference: string; access: ArtefactAccess }[]
   removeHidden?: true
+  // The visible grants a form asks to remove. When present, a visible grant that is neither kept nor
+  // named here refuses the change, so a form that lost a row never removes that grant.
+  removed?: string[]
   // The `presentation` of the audience this change was decided on; required to change grants.
   presentation?: string
+}
+// A grant change confirmed on another audience than the current one. Under a contextual contract no read
+// presents an audience to change (§9), so the refusal carries the current one.
+export class StaleAudience<T = unknown> extends ArtefactError {
+  constructor(
+    readonly current?: T,
+    // The document's context, read with that audience.
+    readonly context: string | null = null,
+  ) {
+    super('conflict', 'The audience changed. Review it again.')
+  }
 }
 export type Plan = {
   removed: string[]
@@ -49,6 +63,15 @@ export function classify(grants: StoredGrant[], described: Map<string, Descripto
     }
   }
   return { visible, hidden, summary }
+}
+
+// Whether a group may become a new recipient: visible to this actor, active and, under contract version
+// 2, eligible in the context of the description. A group the actor may see is not always one they may
+// add. An existing grant never needs it (contextual-authority-v2 §4, S8).
+export function mayReceive(
+  descriptor: Descriptor,
+): descriptor is Extract<Descriptor, { discoverable: true }> {
+  return descriptor.discoverable && descriptor.active && descriptor.eligible !== false
 }
 
 // A presentation is a MAC over the grants shown for one artefact to one acting identity, each with what
@@ -107,34 +130,61 @@ export async function plan(
   binding: Binding,
   grants: StoredGrant[],
   described: Map<string, Descriptor>,
-  { groups: requested, removeHidden, presentation: token }: RequestedChange,
+  { groups: requested, removeHidden, removed: named, presentation: token }: RequestedChange,
+  // The caller's own check of the groups not granted yet: after the presentation, before any eligibility.
+  checkAdded: (added: Descriptor[]) => void = () => {},
 ): Promise<Plan> {
   const classified = classify(grants, described)
   const { visible, hidden } = classified
   if ((requested !== undefined || removeHidden) && !(await presented(config, binding, classified, token)))
-    throw new ArtefactError('conflict', 'The audience changed. Review it again.')
+    throw new StaleAudience()
   const removed = removeHidden ? hidden.map(({ reference }) => reference) : []
   const writes: DelegatedGrant[] = []
   if (requested !== undefined) {
     const kept = new Set(requested.map(({ reference }) => reference))
-    for (const [{ reference }] of visible) if (!kept.has(reference)) removed.push(reference)
+    for (const [{ reference }] of visible) {
+      if (kept.has(reference)) continue
+      if (named && !named.includes(reference))
+        throw new ArtefactError(
+          'invalid_input',
+          'The change does not say what happens to every visible grant',
+        )
+      removed.push(reference)
+    }
     const existing = new Map(grants.map((grant) => [grant.reference, grant]))
-    let added = 0
+    const targets = requested.filter(({ reference }) => !existing.has(reference))
+    checkAdded(targets.map(({ reference }) => described.get(reference) as Descriptor))
     for (const { reference, access } of requested) {
       const descriptor = described.get(reference) as Descriptor
       const previous = existing.get(reference)
       // A hidden group gets no new grant and no role change, not even the one it holds.
       if (!descriptor.discoverable) throw new GroupGrantWriteError()
       if (previous?.access === access) continue
-      if (!descriptor.active) throw new GroupGrantWriteError()
-      if (!previous) added += 1
+      if (previous ? !descriptor.active : !mayReceive(descriptor)) throw new GroupGrantWriteError()
       // A recipient keeps the affiliation recorded when it was first granted.
       writes.push({ reference, access, affiliation: previous?.affiliation ?? descriptor.affiliation })
     }
-    if (grants.length - removed.length + added > maxGroupGrants)
+    if (grants.length - removed.length + targets.length > maxGroupGrants)
       throw new ArtefactError('invalid_input', `An artefact can have at most ${maxGroupGrants} group grants`)
   }
   return { removed, writes, before: visible.map(([grant]) => grant), hidden }
+}
+
+// The explicit grants of an artefact being created, prepared for `upsertDelegatedGrants` in the batch
+// that creates it. It has no grant to present, keep or remove, so every group is a new recipient. The
+// caller checks the shape of the request (`checkRequestedGrants`), describes it once
+// (`describeByReference`), then checks its own powers on that whole description before this call: a
+// missing power is refused before any eligibility (contextual-authority-v2 §6.3).
+export function planInitialGrants(
+  requested: { reference: string; access: ArtefactAccess }[],
+  described: Map<string, Descriptor>,
+): string {
+  const grants = requested.map(({ reference, access }) => {
+    const descriptor = described.get(reference) as Descriptor
+    if (!mayReceive(descriptor)) throw new GroupGrantWriteError()
+    return { reference, access, affiliation: descriptor.affiliation }
+  })
+  return prepareDelegatedGrants(grants)
 }
 
 // The audit entry names only visible references and roles; hidden grants appear as counts. A change

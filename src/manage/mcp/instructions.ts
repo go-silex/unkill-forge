@@ -1,3 +1,6 @@
+import type { ContextualVersion } from '../../core/actor-confirmation'
+import { inheritedAudienceRule } from './inherited'
+
 /**
  * Returned on `initialize`, so every MCP client gets the publishing guardrails without a plugin skill.
  * Clients truncate long instructions (OMP at 4,000 characters, Claude Code at 4,096, older Claude Code at 2,048):
@@ -20,10 +23,34 @@ Workflow:
 5. Right before an update, recheck head, visibility, internal access, group grants and active link IDs. Stop if anything differs from the approved baseline or group membership has changed who can read. expectedRevision guards only the head.
 6. With get_artefact, verify head, entry URL, visibility, internal access and group grants against the approved result. A new slug must have no links; an existing slug must retain the approved link IDs. Report a mismatch as a verification failure, not a publication. Otherwise report the entry URL and revision. If uncertain, check get_artefact or list_revisions before retrying.`
 
-const shortLinkRule = `- Short links are public: anyone with the code follows it, and a short link to a share URL exposes that share link. create_short_link, update_short_link and delete_short_link need the user's explicit approval.`
+const contextualAudienceRule =
+  '- The audience is a separate decision. By default the artefact is private with no groups or links, and internal access is Editor for that context only, if the person both receives its internal documents and may open documents to it internally; otherwise none. Any other audience needs explicit approval. power_missing means the context does not allow that access.'
 
-export function mcpInstructions(shortLinks: boolean) {
-  return shortLinks
-    ? MCP_INSTRUCTIONS.replace('\n\nWorkflow:', `\n${shortLinkRule}\n\nWorkflow:`)
-    : MCP_INSTRUCTIONS
+// Contextual versions: publication and sharing by context. Complete on its own, within the same limit.
+export const contextualInstructions = (manageOrigin: string, version: ContextualVersion) =>
+  `Forge hosts static artefacts: each slug holds files served under a canonical URL.
+
+Rules:
+- An update reaches everyone who already has access, share links included: call get_artefact first, and get approval for that audience, for every revision, rename, deletion or audience change. To revise, pass mode and the expectedRevision you read. On conflict, stop and ask.
+- An existing artefact keeps its context. Opening it to anyone new needs explicit approval, and the power for that route in its context; an eligible internal group needs no power. To change groups, call set_audience: audience_changed writes nothing and shows the current ones to confirm. list_groups finds groups to add to that artefact. sharing in get_artefact says what the person may open; it is no right on the artefact.
+- Every new artefact belongs to one context, for good. If the person chose one, always pass its ref as context, even when they could create in only one unit. If they chose none, omit context: Forge takes the only unit they may create in and returns it, and you report it. Without such a unit the call is refused with context_required, nothing is written, and contexts lists every choice as {ref, kind}. Show each kind and exact ref, let the person choose, then repeat the call with context set to that ref, unchanged.
+- A ref is an identifier, not a name. If the person gives only a name, stop and ask which ref it is. Never infer it from resemblance, order, a filter or an earlier artefact. An aggregate is never chosen for them, even when it is the only choice.
+- context_not_allowed: that ref cannot be used. preparedContext means the choice made at preparation was withdrawn since. Ask again; never switch to another context yourself, even if one remains. no_creation_context: the person can create nowhere. unavailable: temporary; retry later with the same choice.
+${version === '3' ? inheritedAudienceRule : contextualAudienceRule}
+- Never log or share upload URLs. Never fall back to another Forge instance.
+
+Workflow for a new artefact:
+1. Settle the context and the audience with the person. They may also prepare the choice at ${manageOrigin}/create, which is optional, publishes nothing and gives them the ref to pass on.
+2. Use only user-approved files from an unchanged export. Forge paths are relative, without empty or dot-prefixed segments, backslashes or a leading slash. Keep index.html for an HTML site.
+3. Inline small UTF-8 files as {path, content} in publish. For large or binary files, call create_uploads with the exact byte size and lowercase SHA-256, and PUT the same bytes with that Content-Length to each single-use URL without MCP credentials. Then publish {path, uploadId} on the same slug: the uploads keep the context they were prepared in.
+4. Report the URL, the revision, the context and the audience that publish returns. After a refusal, a conflict or a lost answer, never report success or prepare the uploads again without asking.`
+
+const shortLinkRule = `- Short links are public, even to a share URL: create, update or delete one only with explicit approval.`
+
+const applicationGroupRule = `- set_audience replaces visible group grants: pass every group to keep, by reference, with audience.presentation from get_artefact. hiddenGroups counts grants you cannot see: they stay unless removeHiddenGroups removes them all, which needs explicit approval of that count.`
+
+// Both rules together stay within the limit above.
+export function mcpInstructions(shortLinks: boolean, delegated: boolean) {
+  const rules = [...(delegated ? [applicationGroupRule] : []), ...(shortLinks ? [shortLinkRule] : [])]
+  return MCP_INSTRUCTIONS.replace('\n\nWorkflow:', ['', ...rules].join('\n').concat('\n\nWorkflow:'))
 }

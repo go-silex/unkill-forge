@@ -1888,6 +1888,19 @@ test('rejects unloaded and cross-artefact frames, then reports valid navigations
   expect(messages(room.parent, 'ready').at(-1)?.path).toBe('index.html')
 })
 
+test('follows a document across the addresses of its protected openings', async () => {
+  const room = await mount(deckDocument([element('section', { id: 'intro' }, 'Intro')]))
+  const shown = async (href: string) => {
+    room.deck.location.href = `${readOrigin}${href}`
+    await Promise.all(room.frame.dispatch('load'))
+    return messages(room.parent, 'ready').at(-1)
+  }
+  expect(await shown('/a~1.first/deck/folder/page.html')).toMatchObject({ path: 'folder/page.html' })
+  const count = messages(room.parent, 'ready').length
+  await shown('/a~1.second/other/page.html')
+  expect(messages(room.parent, 'ready')).toHaveLength(count)
+})
+
 test('reports an ordinary page and ignores malformed or unauthorised commands', async () => {
   const room = await mount(deckDocument([element('p', { 'aria-label': 'Introduction' }, 'Hello')]))
   expect(messages(room.parent, 'ready')[0]).toMatchObject({

@@ -21,8 +21,8 @@ const [command, , operation] = args
 assert.ok(args.includes('--env'), 'deploy.ts must pin the Wrangler environment')
 console.log('remote command', command, 'env', JSON.stringify(args[args.indexOf('--env') + 1]))
 const config = readFileSync(args[args.indexOf('--config') + 1], 'utf8')
-assert.deepEqual(JSON.parse(config), JSON.parse(process.env.FIXTURE_EXPECTED))
-if (!process.env.FIXTURE_ASSETS) assert.equal(config, process.env.FIXTURE_CONFIG)
+if (process.env.FIXTURE_ASSETS) assert.deepEqual(JSON.parse(config), JSON.parse(process.env.FIXTURE_EXPECTED))
+else assert.equal(config, process.env.FIXTURE_CONFIG)
 if (command === 'd1' && operation === 'apply') console.log('apply called', process.env.WRANGLER_LOG)
 if (command === 'd1' && operation === 'list' && process.env.WRANGLER_LOG === 'log') {
   console.log(process.env.FIXTURE_LISTING)
@@ -65,6 +65,23 @@ const privateConfig = {
   },
 }
 
+const delegatedConfig = {
+  ...privateConfig,
+  vars: {
+    ...privateConfig.vars,
+    ADMIN_EMAILS: '',
+    AUTH_PROVIDERS: JSON.stringify([
+      { id: 'app', type: 'oidc', label: 'App', issuer: 'https://id.fixture.example', clientId: 'forge' },
+    ]),
+    AUTHORITY: JSON.stringify({
+      mode: 'delegated',
+      instance: 'forge-fixture',
+      application: 'https://app.fixture.example',
+      identitySource: 'app',
+    }),
+  },
+}
+
 function deploy(
   config: string,
   { listing = applied, assetSection = '', environment = '', dotenv = '' } = {},
@@ -79,7 +96,8 @@ function deploy(
     mkdirSync(join(operator, 'theme'), { recursive: true })
     mkdirSync(wrangler, { recursive: true })
     copyFileSync(join(import.meta.dir, 'deploy.ts'), script)
-    copyFileSync(join(import.meta.dir, 'wrangler-policy.ts'), join(root, 'scripts/wrangler-policy.ts'))
+    for (const helper of ['wrangler-policy.ts', 'strict-json.ts'])
+      copyFileSync(join(import.meta.dir, helper), join(root, 'scripts', helper))
     // deploy.ts validates settings with the Worker's own rules, imported from the checkout.
     for (const shared of [
       'src',
@@ -282,24 +300,25 @@ const refused: [name: string, config: object, problem: string][] = [
     'vars.AUTH_PROVIDERS.1.id: Duplicate provider ID or secret name AUTH_GITHUB_CLIENT_SECRET',
   ],
   [
-    'a complete delegated authority, which cannot start yet',
+    'a delegated authority without its mutual TLS binding',
+    delegatedConfig,
+    'mtls_certificates: Delegated authority requires the AUTHORITY_CHANNEL binding',
+  ],
+  [
+    'a delegated authority whose channel is an ordinary service binding',
+    { ...delegatedConfig, services: [{ binding: 'AUTHORITY_CHANNEL', service: 'application' }] },
+    'mtls_certificates: Delegated authority requires the AUTHORITY_CHANNEL binding',
+  ],
+  [
+    'an authority that names both modes',
     {
-      ...privateConfig,
+      ...delegatedConfig,
       vars: {
-        ...privateConfig.vars,
-        ADMIN_EMAILS: '',
-        AUTH_PROVIDERS: JSON.stringify([
-          { id: 'app', type: 'oidc', label: 'App', issuer: 'https://id.fixture.example', clientId: 'forge' },
-        ]),
-        AUTHORITY: JSON.stringify({
-          mode: 'delegated',
-          instance: 'forge-fixture',
-          application: 'https://app.fixture.example',
-          identitySource: 'app',
-        }),
+        ...delegatedConfig.vars,
+        AUTHORITY: `{"mode":"standalone",${delegatedConfig.vars.AUTHORITY.slice(1)}`,
       },
     },
-    'vars.AUTHORITY: delegated mode is not available in this release',
+    'vars.AUTHORITY: A key appears twice',
   ],
   [
     'a delegated authority with a local administrator',
@@ -328,6 +347,328 @@ const refused: [name: string, config: object, problem: string][] = [
     'Wrangler config staging declares unsupported bundling settings: alias',
   ],
 ]
+
+const contextual = {
+  ...JSON.parse(delegatedConfig.vars.AUTHORITY),
+  mode: 'contextual',
+  contractVersion: '2',
+}
+const inherited = { ...contextual, mode: 'contextual-inherited', contractVersion: '3' }
+const deployContextual = (authority: object, vars = {}) =>
+  deploy(
+    JSON.stringify({
+      ...delegatedConfig,
+      mtls_certificates: [
+        { binding: 'AUTHORITY_CHANNEL', certificate_id: '00000000-0000-4000-8000-000000000000' },
+      ],
+      vars: { ...delegatedConfig.vars, AUTHORITY: JSON.stringify(authority), ...vars },
+    }),
+  )
+
+test.each([
+  ['2', contextual],
+  ['3', inherited],
+])('deploy accepts a complete contextual authority under contract version %s', (_, authority) => {
+  const accepted = deployContextual(authority)
+  expect(accepted.status, accepted.stderr).toBe(0)
+})
+
+const privateAuthority = {
+  ...inherited,
+  service: 'example-authority',
+  application: 'https://example-authority.invalid',
+}
+const privateChannel = {
+  binding: 'AUTHORITY_CHANNEL',
+  service: 'example-authority',
+  entrypoint: 'ForgeAuthority',
+  props: { instance: 'forge-fixture' },
+}
+const certificate = {
+  binding: 'AUTHORITY_CHANNEL',
+  certificate_id: '00000000-0000-4000-8000-000000000000',
+}
+const rateLimiter = {
+  name: 'AUTHORITY_CHANNEL',
+  namespace_id: '1',
+  simple: { limit: 1, period: 60 },
+}
+const privateSection = (authority: object, bindings: object) => ({
+  vars: { ...delegatedConfig.vars, AUTHORITY: JSON.stringify(authority) },
+  ...bindings,
+})
+const deployPrivate = (authority: object, bindings: object) =>
+  deploy(JSON.stringify({ ...delegatedConfig, ...privateSection(authority, bindings) }))
+
+test.each([
+  ['alone', { services: [privateChannel] }],
+  ['beside unrelated bindings', { services: [{ binding: 'OTHER', service: 'other' }, privateChannel] }],
+  ['with remote switched off', { services: [{ ...privateChannel, remote: false }] }],
+  [
+    'beside another rate limiter and a preview of its own',
+    {
+      services: [privateChannel],
+      ratelimits: [{ ...rateLimiter, name: 'LIMITER' }],
+      previews: { services: [privateChannel] },
+    },
+  ],
+  [
+    'beside a resource of that name bound under another',
+    {
+      services: [privateChannel],
+      workflows: [
+        {
+          binding: 'AUTHORITY_WORKFLOW',
+          name: 'AUTHORITY_CHANNEL',
+          class_name: 'Example',
+          script_name: 'example-workflows',
+        },
+      ],
+    },
+  ],
+])('deploy accepts the private channel of contract version 3 %s', (_, bindings) => {
+  const accepted = deployPrivate(privateAuthority, bindings)
+  expect(accepted.status, accepted.stderr).toBe(0)
+  expect(accepted.stdout).toContain('deploy called')
+})
+
+const misbound = 'Deployment aborted: services: AUTHORITY_CHANNEL must bind exactly'
+const unsupported = 'Deployment aborted: vars.AUTHORITY: '
+const services = [privateChannel]
+const bound = (change: object) => ({ services: [{ ...privateChannel, ...change }] })
+test.each<[string, object, object, string]>([
+  ['no binding', privateAuthority, {}, misbound],
+  ['another binding name', privateAuthority, bound({ binding: 'OTHER' }), misbound],
+  ['a certificate binding', privateAuthority, { mtls_certificates: [certificate] }, misbound],
+  ['another service', privateAuthority, bound({ service: 'other' }), misbound],
+  ['no entrypoint', privateAuthority, bound({ entrypoint: undefined }), misbound],
+  ['another entrypoint', privateAuthority, bound({ entrypoint: 'default' }), misbound],
+  ['an environment', privateAuthority, bound({ environment: 'production' }), misbound],
+  ['another account', privateAuthority, bound({ cross_account_grant: 'grant' }), misbound],
+  ['an active remote binding', privateAuthority, bound({ remote: true }), misbound],
+  ['no props', privateAuthority, bound({ props: undefined }), misbound],
+  ['empty props', privateAuthority, bound({ props: {} }), misbound],
+  ['another instance', privateAuthority, bound({ props: { instance: 'other' } }), misbound],
+  ['an extra prop', privateAuthority, bound({ props: { instance: 'forge-fixture', role: 'x' } }), misbound],
+  ['two service bindings', privateAuthority, { services: [privateChannel, privateChannel] }, 'multiple'],
+  [
+    'two services of one name',
+    privateAuthority,
+    { services: [privateChannel, { ...privateChannel, service: 'other' }] },
+    'multiple',
+  ],
+  [
+    'a competing certificate binding',
+    privateAuthority,
+    { services, mtls_certificates: [certificate] },
+    'AUTHORITY_CHANNEL assigned to',
+  ],
+  [
+    'a competing rate limiter',
+    privateAuthority,
+    { services, ratelimits: [rateLimiter] },
+    'Deployment aborted: AUTHORITY_CHANNEL: Must not also name',
+  ],
+  [
+    'a competing email binding',
+    privateAuthority,
+    { services, send_email: [{ name: 'AUTHORITY_CHANNEL' }] },
+    'Deployment aborted: AUTHORITY_CHANNEL: Must not also name',
+  ],
+  [
+    'a rate limiter that competes with the certificate',
+    inherited,
+    { mtls_certificates: [certificate], ratelimits: [rateLimiter] },
+    'Deployment aborted: AUTHORITY_CHANNEL: Must not also name',
+  ],
+  [
+    'a competing certificate binding without the option',
+    inherited,
+    { services, mtls_certificates: [certificate] },
+    'AUTHORITY_CHANNEL assigned to',
+  ],
+  [
+    'a private binding without the option',
+    inherited,
+    { services },
+    'Deployment aborted: mtls_certificates: Delegated authority requires',
+  ],
+  [
+    'a private origin without the option',
+    { ...inherited, application: 'https://example-authority.invalid' },
+    { services },
+    'Deployment aborted: mtls_certificates: Delegated authority requires',
+  ],
+  [
+    'the option under version 2',
+    { ...privateAuthority, mode: 'contextual', contractVersion: '2' },
+    { services },
+    unsupported,
+  ],
+  [
+    'the option under version 1',
+    { ...privateAuthority, mode: 'delegated', contractVersion: undefined },
+    { services },
+    unsupported,
+  ],
+  ['the option in standalone', { mode: 'standalone', service: 'example-authority' }, {}, unsupported],
+  [
+    'an invalid service',
+    { ...privateAuthority, service: 'Example' },
+    { services },
+    'vars.AUTHORITY.service: ',
+  ],
+  [
+    'another logical origin',
+    { ...privateAuthority, application: 'https://app.fixture.example' },
+    { services },
+    'vars.AUTHORITY.application: Must be https://<service>.invalid',
+  ],
+])(
+  'deploy refuses a private channel with %s before any remote command',
+  (_, authority, bindings, problem) => {
+    const refused = deployPrivate(authority, bindings)
+    expect(refused.status).toBe(1)
+    expect(refused.stdout).not.toContain('remote command')
+    expect(refused.stderr).toContain(problem)
+  },
+)
+
+// The root is complete each time: a named environment inherits neither its variables nor its bindings.
+test.each<[string, object, string | undefined]>([
+  ['accepts a complete', { services }, undefined],
+  ['refuses an unbound', {}, misbound],
+  ['refuses a misdirected', bound({ service: 'other' }), misbound],
+])('deploy %s private channel in the selected environment', (_, bindings, problem) => {
+  const config = {
+    ...delegatedConfig,
+    ...privateSection(privateAuthority, { services }),
+    env: { staging: privateSection(privateAuthority, bindings) },
+  }
+  const result = deploy(JSON.stringify(config), { environment: 'staging' })
+  expect(result.status, result.stderr).toBe(problem === undefined ? 0 : 1)
+  if (problem === undefined) return
+  expect(result.stdout).not.toContain('remote command')
+  expect(result.stderr).toContain(problem)
+})
+
+test.each([
+  ['service', '"service":"example-authority",', '"other"'],
+  ['instance', '"instance":"forge-fixture"', '"other"'],
+  ['services', '"services":[', '[]'],
+])('deploy refuses a private channel that writes the key %s twice', (key, once, other) => {
+  const text = JSON.stringify({ ...delegatedConfig, ...privateSection(privateAuthority, { services }) })
+  const twice = text.replace(once, `"${key}":${other},${once}`)
+  expect(twice).not.toBe(text)
+  const refused = deploy(twice)
+  expect(refused.status).toBe(1)
+  expect(refused.stdout).not.toContain('remote command')
+  expect(refused.stderr).toContain(`Wrangler config repeats the key "${key}"`)
+})
+
+test('deploy accepts a private channel beside a JSON variable that mentions its name', () => {
+  const section = privateSection(privateAuthority, { services })
+  const vars = { ...section.vars, EXTRA: { name: 'AUTHORITY_CHANNEL' } }
+  const accepted = deploy(JSON.stringify({ ...delegatedConfig, ...section, vars }))
+  expect(accepted.status, accepted.stderr).toBe(0)
+})
+
+const hiding: [string, object][] = [
+  ['binding', { binding: 'other' }],
+  ['bindings', { bindings: [{ name: 'other' }] }],
+]
+const channels: [string, object, object][] = [
+  ['private channel', privateAuthority, { services }],
+  ['certificate', inherited, { mtls_certificates: [certificate] }],
+]
+test.each(
+  channels.flatMap(([channel, authority, bindings]) =>
+    hiding.map(([name, extra]) => [channel, name, authority, bindings, extra] as const),
+  ),
+)('deploy refuses a variable that competes with the %s beside one called %s', (...row) => {
+  const [, , authority, bindings, extra] = row
+  const section = privateSection(authority, bindings)
+  const vars = { ...section.vars, ...extra, AUTHORITY_CHANNEL: 'text' }
+  const refused = deploy(JSON.stringify({ ...delegatedConfig, ...section, vars }))
+  expect(refused.status).toBe(1)
+  expect(refused.stdout).not.toContain('remote command')
+  expect(refused.stderr).toContain('Deployment aborted: AUTHORITY_CHANNEL: Must not also name')
+})
+
+test('deploy reads an escaped AUTHORITY key when it looks for repeated keys', () => {
+  const config = { ...delegatedConfig, ...privateSection(privateAuthority, { services }) }
+  const text = JSON.stringify(config)
+    .replace('"AUTHORITY"', '"\\u0041UTHORITY"')
+    .replace('"service":"example-authority",', '"service":"other","service":"example-authority",')
+  expect(text).not.toContain('"AUTHORITY"')
+  const refused = deploy(text)
+  expect(refused.status).toBe(1)
+  expect(refused.stdout).not.toContain('remote command')
+  expect(refused.stderr).toContain('Wrangler config repeats the key "service"')
+})
+
+const restricted = { EXTERNAL_SHARING: '{"restricted":false}' }
+test.each<[string, object, object, string]>([
+  [
+    'version 2 without its version',
+    { ...contextual, contractVersion: undefined },
+    {},
+    'vars.AUTHORITY.contractVersion: ',
+  ],
+  ['version 2 in delegated mode', { ...contextual, mode: 'delegated' }, {}, 'vars.AUTHORITY: '],
+  ['version 2 with external sharing', contextual, restricted, 'vars.EXTERNAL_SHARING: Must be omitted'],
+  [
+    'the mode of version 2 with version 3',
+    { ...contextual, contractVersion: '3' },
+    {},
+    'vars.AUTHORITY.contractVersion: ',
+  ],
+  [
+    'the mode of version 3 with version 2',
+    { ...inherited, contractVersion: '2' },
+    {},
+    'vars.AUTHORITY.contractVersion: ',
+  ],
+  ['version 3 with external sharing', inherited, restricted, 'vars.EXTERNAL_SHARING: Must be omitted'],
+])('deploy refuses a contextual authority that could enforce less: %s', (_, authority, vars, problem) => {
+  const refused = deployContextual(authority, vars)
+  expect(refused.status).toBe(1)
+  expect(refused.stdout).not.toContain('remote command')
+  expect(refused.stderr).toContain(`Deployment aborted: ${problem}`)
+})
+
+test('deploy refuses a file that declares its authority, or what holds it, twice', () => {
+  const channel = { binding: 'AUTHORITY_CHANNEL', certificate_id: '00000000-0000-4000-8000-000000000000' }
+  const { AUTHORITY: legacy, ...vars } = delegatedConfig.vars
+  const contextual = JSON.stringify({ ...JSON.parse(legacy), mode: 'contextual', contractVersion: '2' })
+  const declared = (value: string) => `"AUTHORITY": ${JSON.stringify(value)}`
+  const others = JSON.stringify(vars).slice(1, -1)
+  const file = (sections: string) =>
+    JSON.stringify({ ...privateConfig, vars: undefined, mtls_certificates: [channel] })
+      .slice(0, -1)
+      .concat(', /* "vars": {} */ ', sections, ' // "vars"\n}')
+  const alone = `"vars": { ${others}, ${declared(contextual)} }`
+
+  const accepted = deploy(file(alone))
+  expect(accepted.status, accepted.stderr).toBe(0)
+  for (const [sections, key] of [
+    [`"vars": { ${others}, ${declared(contextual)}, ${declared(legacy)} }`, 'AUTHORITY'],
+    [`"vars": { ${others}, ${declared(legacy)}, ${declared(contextual)} }`, 'AUTHORITY'],
+    [`${alone}, "vars": ${JSON.stringify(bootstrapVars)}`, 'vars'],
+  ]) {
+    const refused = deploy(file(sections))
+    expect(refused.status).toBe(1)
+    expect(refused.stdout).not.toContain('remote command')
+    expect(refused.stderr.trim()).toBe(`Deployment aborted: Wrangler config repeats the key "${key}"`)
+  }
+})
+
+test('deploy accepts a complete delegated authority with its mutual TLS binding', () => {
+  const channel = { binding: 'AUTHORITY_CHANNEL', certificate_id: '00000000-0000-4000-8000-000000000000' }
+  const result = deploy(JSON.stringify({ ...delegatedConfig, mtls_certificates: [channel] }))
+  expect(result.status, result.stderr).toBe(0)
+  expect(result.stdout).toContain('deploy called')
+})
 
 for (const [name, config, problem] of refused) {
   test(`deploy stops before any remote command for ${name}`, () => {

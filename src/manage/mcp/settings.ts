@@ -1,32 +1,39 @@
 import { z } from 'zod'
 import type { Runtime } from '../../config'
-import { arrivalId } from '../../core/artefact-head'
 import { deleteArtefact, renameArtefact, setArtefactTags, setVisibility } from '../../core/artefacts'
-import { type OperationContext, runOperation } from '../../core/operation'
+import { type OperationCaller, type OperationContext, runDocumentOperation } from '../../core/operation'
 import type { McpCaller } from './index'
 import { slug, tags } from './schemas'
-import { tool } from './tool'
+import { tool, unlisted } from './tool'
 
-// Document settings outside combined audience changes (#353). Each call is one operation: a fresh
-// lookup in delegated mode, whose actor decides the call and its guarded write. The call targets the
-// document its slug named on arrival, never one that took the slug during the lookup.
-export function settingsTools(runtime: Runtime, caller: McpCaller) {
-  const run = async <T>(
+// One call on the document its slug named on arrival, never one that took the slug during the lookup.
+export function documentOperation(runtime: Runtime, caller: OperationCaller) {
+  return <T>(
     operation: string,
     target: string,
     decide: (context: OperationContext, expectedId: string) => Promise<T>,
-  ) => {
-    const expectedId = await arrivalId(runtime.env.DB, target)
-    return runOperation(runtime, `mcp.${operation}`, caller, (context) => decide(context, expectedId))
-  }
+  ) => runDocumentOperation(runtime, `mcp.${operation}`, caller, target, decide)
+}
+
+// Document settings outside combined audience changes (#353). Each call is one operation: a fresh
+// lookup in delegated mode, whose actor decides the call and its guarded write.
+export function settingsTools(runtime: Runtime, caller: McpCaller) {
+  const run = documentOperation(runtime, caller)
   return [
     tool(
       'set_visibility',
       'Change canonical visibility without publishing a revision. Private uses the artefact audience; public lets everyone read. This does not change the audience or share links. Report the resulting visibility.',
-      z.strictObject({ slug, visibility: z.enum(['private', 'public']) }),
+      z.strictObject({
+        slug,
+        visibility: z.enum(['private', 'public']),
+        // Contract version 3 refuses a collective level in the core, once the caller's rank is known.
+        ...(runtime.config.contractVersion === '3' && {
+          internalAccess: z.unknown().optional().meta(unlisted),
+        }),
+      }),
       (input) =>
         run('set_visibility', input.slug, ({ actor }, id) =>
-          setVisibility(runtime, actor, input.slug, input.visibility, id),
+          setVisibility(runtime, actor, input.slug, input.visibility, id, input.internalAccess),
         ),
     ),
     tool(

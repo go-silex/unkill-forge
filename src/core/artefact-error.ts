@@ -4,7 +4,7 @@ export class ArtefactError extends Error {
   constructor(
     readonly code: ErrorCode,
     message: string,
-    readonly extra?: { currentRevision: number } | { matches: number },
+    readonly extra?: { currentRevision: number } | { matches: number } | { reason: string },
   ) {
     super(message)
   }
@@ -15,6 +15,14 @@ export class ArtefactError extends Error {
 export class HiddenArtefactError extends ArtefactError {
   constructor() {
     super('conflict', 'The slug is unavailable')
+  }
+}
+
+// The identity behind the operation ended or was refused while it ran, whatever its rights on a document.
+// Nothing more is read or said for it.
+export class IdentityRefusal extends ArtefactError {
+  constructor(message: string) {
+    super('forbidden', message)
   }
 }
 

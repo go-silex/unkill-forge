@@ -67,7 +67,7 @@ export async function directoryFetch(
       if (subject === null || !validDirectorySubject(subject))
         return directoryError(400, 'invalid_input', 'Invalid member subject')
       const target = segments.length === 3 ? { member: subject } : { memberGroups: subject }
-      return await directoryWrite(request, db, provider.id, target)
+      return await directoryWrite(request, { config, env }, provider.id, target)
     }
 
     const membership = segments.length === 5 && relation === 'members'
@@ -80,7 +80,7 @@ export async function directoryFetch(
       if (method === 'GET') return await directoryRead(db, provider.id, url.searchParams, key)
       return await directoryWrite(
         request,
-        db,
+        { config, env },
         provider.id,
         membership ? { groupMembers: key } : { group: key },
       )

@@ -1,11 +1,13 @@
 import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test'
 import { beforeEach, expect } from 'vitest'
-import { type Runtime, validateConfiguration } from '../src/config'
-import { createOwnToken } from '../src/core/admin'
+import { type Config, configuration, type Env, type Runtime } from '../src/config'
 import { hashSecret } from '../src/core/index'
-import { lookupAuditAction } from '../src/core/operation'
+import { lookupAuditAction } from '../src/core/operation-audit'
+import { createOwnToken } from '../src/core/own-tokens'
+import worker from '../src/index'
 import { oauthFetch } from '../src/manage/oauth'
-import { adminPages } from '../src/manage/ui/admin-pages'
+import { manageUi } from '../src/manage/ui'
+import { manageUpload } from '../src/manage/upload'
 import { db, localMember, seedFounder } from './actor-projection-helpers'
 import { clientId, configuredEnv, manage, navigation, provider } from './http'
 
@@ -22,15 +24,39 @@ const source = {
 }
 export type Call = {
   path: string
-  body: Record<string, unknown> & { operation_id: string; actor: { subject: string }; describe?: string[] }
+  body: Record<string, unknown> & {
+    operation_id: string
+    actor: { subject: string }
+    describe?: string[]
+    search?: { text: string; limit: number; cursor?: string }
+  }
 }
 export type Answer = { status: number; body: unknown } | 'fail'
-const facts = (overrides: object = {}) => ({
+// The contract version of the suite. Every suite of ADR-0002 runs under version 1;
+// `contextual-conformance-*.test.ts` run those of its conformance again under version 2.
+export let contract: '1' | '2' = '1'
+export const unit = 'ctx-unit-a'
+const facts = (overrides: { affiliation?: string } = {}) => ({
   status: 'active',
   affiliation: 'internal',
   administration: { global: false, scopes: [] },
   groups: [],
-  external_sharing: false,
+  // Under version 2 everybody is attached to the one context of the documents, and only insiders receive it.
+  ...(contract === '2'
+    ? {
+        contexts: [
+          {
+            ref: unit,
+            kind: 'unit',
+            create: false,
+            receive_internal: overrides.affiliation !== 'external',
+            target_internal: false,
+            open_identified: false,
+            open_anonymous: false,
+          },
+        ],
+      }
+    : { external_sharing: false }),
   ...overrides,
 })
 
@@ -55,6 +81,32 @@ export const confirm =
     }
     return { status: 200, body: { ...body, facts: facts(overrides) } }
   }
+// A synthetic application directory: an entry with a label is discoverable, one without is hidden, and
+// an unknown reference is hidden and inactive. A search page holds two groups, in directory order.
+export type DirectoryEntry = { label?: string; active?: boolean; affiliation?: 'internal' | 'external' }
+export const directory =
+  (overrides: object, entries: Record<string, DirectoryEntry>) =>
+  (call: Call): Answer => {
+    const { path, body } = call
+    if (!path.endsWith('/groups')) return confirm(overrides)(call)
+    const descriptor = (ref: string) => {
+      const { label, active = !!entries[ref], affiliation = 'internal' } = entries[ref] ?? {}
+      return label
+        ? { ref, discoverable: true, active, label, kind: 'team', affiliation }
+        : { ref, discoverable: false, active }
+    }
+    if (!body.search) return { status: 200, body: { ...body, groups: (body.describe ?? []).map(descriptor) } }
+    const { text, cursor = '0' } = body.search
+    const start = Number(cursor)
+    const found = Object.keys(entries).filter((ref) =>
+      entries[ref].label?.toLowerCase().includes(text.toLowerCase()),
+    )
+    const next_cursor = start + 2 < found.length ? String(start + 2) : null
+    return {
+      status: 200,
+      body: { ...body, groups: found.slice(start, start + 2).map(descriptor), next_cursor },
+    }
+  }
 // `during` runs while a call is in flight, before the application answers it.
 export const application: {
   calls: Call[]
@@ -74,10 +126,16 @@ const channel = {
     return new Response(JSON.stringify(reply.body), { status: reply.status })
   },
 }
-export const lookups = () => application.calls.filter(({ path }) => path === '/forge-authority/v1/actor')
+const asked = (query: string) =>
+  application.calls.filter(({ path }) => path === `/forge-authority/v${contract}/${query}`)
+export const groupQueries = () => asked('groups')
+export const lookups = () => asked('actor')
 
-const environment = configuredEnv({
+export const shortOrigin = 'https://short.forge.example'
+export let environment: Env = configuredEnv({
   ADMIN_EMAILS: '',
+  ALLOW_DCR: 'true',
+  SHORT_ORIGIN: shortOrigin,
   AUTH_PROVIDERS: JSON.stringify([source]),
   AUTHORITY: JSON.stringify({
     mode: 'delegated',
@@ -87,9 +145,66 @@ const environment = configuredEnv({
   }),
   AUTHORITY_CHANNEL: channel,
 })
-const validated = validateConfiguration(environment)
-if (!('config' in validated)) throw new Error(`Expected a delegated configuration: ${validated.errors}`)
-export const runtime: Runtime = { config: validated.config, env: { ...environment, DB: db } }
+const admitted = new WeakSet<Config>()
+// An environment that the Worker admits, with the configuration it reads from it.
+export function admit(env: Env): Runtime {
+  const config = configuration(env)
+  if (!config) throw new Error('Expected the Worker to admit this configuration')
+  admitted.add(config)
+  return { config, env }
+}
+export let runtime = admit(environment)
+
+// `AUTHORITY` of an installation under contract version 2.
+export const contextualAuthority = (instance: string) =>
+  JSON.stringify({
+    mode: 'contextual',
+    contractVersion: '2',
+    instance,
+    application: 'https://app.example',
+    identitySource: 'team',
+  })
+// Call before a suite is imported.
+export function underVersion2() {
+  contract = '2'
+  environment = { ...environment, AUTHORITY: contextualAuthority(instance) }
+  runtime = admit(environment)
+}
+
+// A request enters through the Worker, which admits the target's environment itself. Only a target that
+// replaces the configuration, such as its locale, goes to the handler directly.
+async function enter(
+  request: Request,
+  target: Runtime,
+  handler: (ctx: ExecutionContext) => Response | Promise<Response>,
+) {
+  const ctx = createExecutionContext()
+  const response = await (admitted.has(target.config) ? worker.fetch(request, target.env, ctx) : handler(ctx))
+  await waitOnExecutionContext(ctx)
+  return response
+}
+
+// Runs `change` right before the operation's write batch reaches the database: its first batch, or its
+// first one once `ready`, for a caller whose own authentication already writes in a batch.
+export function racing(change: () => Promise<unknown>, ready = () => true): Runtime {
+  let raced = false
+  const DB = new Proxy(db, {
+    get(inner, property) {
+      if (property !== 'batch') {
+        const value = Reflect.get(inner, property)
+        return typeof value === 'function' ? value.bind(inner) : value
+      }
+      return async (statements: D1PreparedStatement[]) => {
+        if (!raced && ready()) {
+          raced = true
+          await change()
+        }
+        return inner.batch(statements)
+      }
+    },
+  })
+  return { ...runtime, env: { ...runtime.env, DB } }
+}
 
 export async function audits() {
   const { results } = await db
@@ -117,32 +232,52 @@ export async function signedIn(id: string, subject: string) {
   return { cookie: `__Host-forge-session=${cookie}` }
 }
 
-export function visit(session: { cookie: string }, path: string, init: RequestInit = {}) {
-  return adminPages.request(
-    new Request(new URL(path, manage), { ...init, headers: { ...navigation, ...session, ...init.headers } }),
-    undefined,
-    runtime,
-  )
+export function visit(session: { cookie: string }, path: string, init: RequestInit = {}, target = runtime) {
+  const request = new Request(new URL(path, manage), {
+    ...init,
+    // A browser names the origin of every form it posts.
+    headers: {
+      ...navigation,
+      ...session,
+      ...(init.method === 'POST' && { origin: manage }),
+      ...init.headers,
+    },
+  })
+  return enter(request, target, () => manageUi.request(request, undefined, target))
 }
 
-export async function mcp(bearer: string, name: string, args: object = {}, method = 'tools/call') {
-  const ctx = createExecutionContext()
-  const response = await oauthFetch(
-    new Request(`${manage}/mcp`, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        accept: 'application/json, text/event-stream',
-        'mcp-protocol-version': '2025-03-26',
-        authorization: `Bearer ${bearer}`,
-      },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params: { name, arguments: args } }),
-    }),
-    runtime,
-    ctx,
-  )
-  await waitOnExecutionContext(ctx)
-  return response
+export async function mcp(
+  bearer: string,
+  name: string,
+  args: object = {},
+  method = 'tools/call',
+  target = runtime,
+) {
+  const request = new Request(`${manage}/mcp`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      accept: 'application/json, text/event-stream',
+      'mcp-protocol-version': '2025-03-26',
+      authorization: `Bearer ${bearer}`,
+    },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params: { name, arguments: args } }),
+  })
+  return enter(request, target, (ctx) => oauthFetch(request, target, ctx))
+}
+
+export async function sha256(text: string) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
+}
+
+export async function putUpload(url: string, body: string, target = runtime) {
+  const request = new Request(url, {
+    method: 'PUT',
+    body,
+    headers: { 'content-length': String(body.length) },
+  })
+  return (await enter(request, target, () => manageUpload(request, new URL(url).pathname, target))).status
 }
 
 export async function toolResult(response: Response) {

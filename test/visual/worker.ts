@@ -35,7 +35,7 @@ it('serves the browser journey', async () => {
     }
     if (command.op === 'tool') {
       // The owner's MCP result, as JSON text rather than an HTTP body.
-      const value: unknown = await forge.tool(command.name, command.args)
+      const value: unknown = await forge.tool(command.name, command.args, command.agent)
       reply = { status: 200, headers: {}, body: JSON.stringify(value) }
       continue
     }
@@ -56,9 +56,11 @@ it('serves the browser journey', async () => {
     }
     const { mode, url, method, headers, body } = command
     const result = await forge.request(mode, new URL(url), { method, headers, body })
-    const outgoing = Object.fromEntries(result.headers)
-    // The test Browser jars, not Chromium, carry the two origins' synthetic cookies.
+    const outgoing: Reply['headers'] = Object.fromEntries(result.headers)
     delete outgoing['set-cookie']
+    // Otherwise the test Browser jars, not Chromium, carry the two origins' synthetic cookies.
+    const cookies = result.headers.getSetCookie()
+    if (mode === 'delegated' && cookies.length > 0) outgoing['set-cookie'] = cookies
     reply = {
       status: result.status,
       headers: outgoing,

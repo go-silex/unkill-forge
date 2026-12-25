@@ -1,27 +1,28 @@
 import type { Hono } from 'hono'
 import { z } from 'zod'
 import type { Runtime } from '../../config'
-import { listRedirects, setRedirects } from '../../core/artefacts'
+import { arrivalRedirects, listRedirects, setRedirects } from '../../core/artefacts'
 import { maxRedirectPrefix } from '../../core/read-path'
 import { time } from '../../dates'
 import { messages } from '../../i18n'
-import { browser, nextPage, runAction } from './admin-browser'
+import { nextPage, operationBrowser, readAction, sessionOperation, settleAction } from './admin-browser'
 import { Action, Fold, page, Table } from './page'
 
 const redirectsPath = '/admin/redirects'
 const prefix = z.string().max(maxRedirectPrefix)
 const redirectAction = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('add'), fromPrefix: prefix, toPrefix: prefix }),
-  z.strictObject({ action: z.literal('remove'), fromPrefix: prefix }),
+  // A removal names the destination its page showed: a redirect replaced since is not removed.
+  z.strictObject({ action: z.literal('remove'), fromPrefix: prefix, targetId: z.uuid(), targetPath: prefix }),
 ])
 
 export function registerRedirectPages(app: Hono<{ Bindings: Runtime }>) {
   app.get(
     redirectsPath,
-    browser('admin', async (c, session, actor, t) => {
+    operationBrowser('manage.redirects', 'admin', async (c, session, { actor }, t, runtime) => {
       const cursor = c.req.query('cursor')
       const actionPath = cursor ? `${redirectsPath}?${new URLSearchParams({ cursor })}` : redirectsPath
-      const { redirects, nextCursor } = await listRedirects(c.env, actor, cursor)
+      const { redirects, nextCursor } = await listRedirects(runtime, actor, cursor)
       const { adminSheets, confirmation } = messages(c.env.config)
       return page(
         c,
@@ -92,7 +93,11 @@ export function registerRedirectPages(app: Hono<{ Bindings: Runtime }>) {
                             path={actionPath}
                             variant="danger"
                             label={t('removeRedirect')}
-                            fields={{ fromPrefix: entry.fromPrefix }}
+                            fields={{
+                              fromPrefix: entry.fromPrefix,
+                              targetId: entry.targetId,
+                              targetPath: entry.targetPath,
+                            }}
                             confirm={{
                               title: adminSheets.removeRedirectTitle(entry.fromPrefix),
                               body: adminSheets.removeRedirectBody,
@@ -112,25 +117,34 @@ export function registerRedirectPages(app: Hono<{ Bindings: Runtime }>) {
             {nextPage(redirectsPath, nextCursor, t('next'))}
           </section>
         </div>,
-        { lead: t('redirectHelp') },
+        { actor, lead: t('redirectHelp') },
       )
     }),
   )
 
   app.post(
     redirectsPath,
-    browser('admin', (c, session, actor, t) =>
-      runAction(c, session, t, redirectsPath, redirectAction, async (input) => {
-        if (input.action === 'add') {
-          await setRedirects(c.env, actor, {
-            add: [{ fromPrefix: input.fromPrefix, toPrefix: input.toPrefix }],
-            remove: [],
-          })
-          return { message: 'redirectSaved' }
-        }
-        await setRedirects(c.env, actor, { add: [], remove: [input.fromPrefix] })
-        return { message: 'redirectRemoved' }
-      }),
-    ),
+    sessionOperation(async (c, session, t, run) => {
+      const input = await readAction(c, t, redirectAction)
+      if (input instanceof Response) return input
+      const { fromPrefix } = input
+      const change =
+        input.action === 'add'
+          ? { add: [{ fromPrefix, toPrefix: input.toPrefix }], remove: [] }
+          : { add: [], remove: [fromPrefix] }
+      const expected = await arrivalRedirects(c.env.env.DB, change)
+      if (input.action === 'remove')
+        expected.redirects = [{ fromPrefix, targetId: input.targetId, targetPath: input.targetPath }]
+      return settleAction(c, session, redirectsPath, () =>
+        run(
+          'manage.redirect_action',
+          async ({ actor }, runtime) => {
+            await setRedirects(runtime, actor, change, expected)
+            return { message: input.action === 'add' ? 'redirectSaved' : 'redirectRemoved', actor }
+          },
+          'admin',
+        ),
+      )
+    }),
   )
 }

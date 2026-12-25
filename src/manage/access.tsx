@@ -4,6 +4,7 @@ import type { Config } from '../config'
 import type { Member } from '../core'
 import { messages } from '../i18n'
 import { manageCsp } from './origin'
+import { delegatedAccountLabels } from './ui/delegated-account-labels'
 import { Avatar } from './ui/page'
 
 // Classify 404 presentation only. Routing and Origin checks must use the original pathname.
@@ -100,7 +101,14 @@ export function manageError(
   config: Config,
   status: CardErrorStatus,
   lead: string,
-  options?: { home?: '/artefacts' | '/login'; retry?: boolean; noReferrer?: boolean; cookie?: string },
+  options?: {
+    home?: '/artefacts' | '/login'
+    retry?: boolean
+    // Links to the person's own connections and tokens, which they can revoke whatever this error.
+    credentials?: boolean
+    noReferrer?: boolean
+    cookie?: string
+  },
 ) {
   const t = messages(config)
   return manageAccessResponse(
@@ -120,6 +128,12 @@ export function manageError(
           <CardLink href={options?.home ?? '/'} primary={!options?.retry}>
             {options?.home === '/login' ? t.signIn : t.access.home}
           </CardLink>
+          {options?.credentials && (
+            <>
+              <CardLink href="/connections">{delegatedAccountLabels(config).connections}</CardLink>
+              <CardLink href="/tokens">{t.tokens}</CardLink>
+            </>
+          )}
         </>
       }
     />,

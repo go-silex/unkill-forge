@@ -13,7 +13,18 @@ const visualSpec =
           'favourites.spec.ts',
           'layouts.spec.ts',
           'bindings.spec.ts',
+          'contextual-conformance.spec.ts',
+          'contextual-creation.spec.ts',
+          'contextual-document.spec.ts',
+          'contextual-inherited.spec.ts',
+          'contextual-sharing.spec.ts',
+          'contextual-transfer.spec.ts',
+          'delegated-access.spec.ts',
+          'delegated-openings.spec.ts',
+          'delegated-account.spec.ts',
+          'delegated-transfer.spec.ts',
           'page-anchors.spec.ts',
+          'sharing.spec.ts',
         ]
 
 export default defineConfig({

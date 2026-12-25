@@ -2,6 +2,7 @@ import { artefactSlug } from './artefact-head'
 import { auditChange } from './audit'
 import { groupAdminSql, manageGroupSql, managerAffiliationSql } from './group-access'
 import type { Affiliation } from './index'
+import { type LocalRuntime, localAdministration } from './local-authority'
 
 type GroupKey = { id: string; slug: string }
 type NewGroup = { slug: string; name: string; affiliation: Affiliation }
@@ -87,11 +88,12 @@ function validName(name: string) {
 }
 
 export async function createGroup(
-  db: D1Database,
+  runtime: LocalRuntime,
   actorId: string,
   { slug, name, affiliation }: NewGroup,
   now: number,
 ): Promise<'created' | 'conflict' | 'invalid'> {
+  const db = localAdministration(runtime)
   name = name.trim()
   if (
     !artefactSlug.test(slug) ||
@@ -108,12 +110,13 @@ export async function createGroup(
 }
 
 export async function changeGroup(
-  db: D1Database,
+  runtime: LocalRuntime,
   actorId: string,
   { id, slug }: GroupKey,
   change: GroupChange,
   now: number,
 ): Promise<boolean> {
+  const db = localAdministration(runtime)
   const key = [actorId, id, slug] as const
   const audit = (action: string, detail?: object) =>
     auditChange(db, now, actorId, action, { id, slug, ...detail })

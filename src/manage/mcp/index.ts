@@ -2,13 +2,21 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprot
 import { z } from 'zod'
 import type { Runtime } from '../../config'
 import { activeMember, type Member } from '../../core'
-import { redirectBatchLimit, setAudience, setRedirects } from '../../core/artefacts'
+import { setAudience } from '../../core/artefacts'
 import { McpCredentialRevoked } from '../../core/mcp-authority'
 import type { OperationCaller } from '../../core/operation'
-import { maxRedirectPrefix } from '../../core/read-path'
+import { delegatedAudienceTools } from './audience'
 import { listArtefactsTool, listGroupsTool } from './catalogue'
 import { commentTools } from './comments'
+import {
+  contextualAudienceTool,
+  contextualDescriptions,
+  contextualGroupsTool,
+  publicationTools,
+} from './contextual'
+import { inheritedDescriptions } from './inherited'
 import { notesTools } from './notes'
+import { redirectsTool } from './redirects'
 import { revisionTools } from './revisions'
 import { audienceFields, cursor, slug, tag } from './schemas'
 import { settingsTools } from './settings'
@@ -41,7 +49,13 @@ export async function handleMcp(
   const { tools, allowed } =
     runtime.config.authority.mode !== 'delegated' && member
       ? memberTools(runtime, caller, member, ctx)
-      : { tools: operationTools(runtime, caller, ctx), allowed: () => true }
+      : {
+          tools:
+            runtime.config.contractVersion === '1'
+              ? operationTools(runtime, caller, ctx)
+              : contextualTools(runtime, caller, ctx),
+          allowed: () => true,
+        }
   server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: tools.map((tool) => tool.definition) }))
   server.setRequestHandler(CallToolRequestSchema, ({ params }) => {
     const entry = tools.find((tool) => tool.definition.name === params.name)
@@ -53,7 +67,8 @@ export async function handleMcp(
   return serveMcp(request, prepared)
 }
 
-// Tools whose every call is one operation, in both modes.
+// The tools of delegated mode under contract version 1: every call is one operation. Standalone shares all
+// but the audience tools, whose references and presentations only an application's groups have.
 function operationTools(runtime: Runtime, caller: McpCaller, ctx: ExecutionContext) {
   return [
     listArtefactsTool(runtime, caller, cursor, tag),
@@ -61,7 +76,34 @@ function operationTools(runtime: Runtime, caller: McpCaller, ctx: ExecutionConte
     ...revisionTools(runtime, caller, ctx),
     ...notesTools(runtime, caller, ctx),
     ...settingsTools(runtime, caller),
+    ...shareLinkTools(runtime, caller),
+    ...delegatedAudienceTools(runtime, caller),
+    redirectsTool(runtime, caller),
+    ...(runtime.config.shortOrigin ? shortLinkTools(runtime, caller) : []),
   ]
+}
+
+// The same under a contextual version. Its own tools replace those that create, or that describe or search
+// groups in the context of a document. The others keep their schema, with what an opening needs. Version 3
+// describes in its own words what an inherited rank changes.
+function contextualTools(runtime: Runtime, caller: McpCaller, ctx: ExecutionContext) {
+  const own = [
+    ...publicationTools(runtime, caller, ctx),
+    contextualAudienceTool(runtime, caller),
+    contextualGroupsTool(runtime, caller),
+  ]
+  const replaced = new Set(own.map(({ definition }) => definition.name))
+  const shared = operationTools(runtime, caller, ctx).filter(
+    ({ definition }) => !replaced.has(definition.name),
+  )
+  const descriptions =
+    runtime.config.contractVersion === '3'
+      ? { ...contextualDescriptions, ...inheritedDescriptions }
+      : contextualDescriptions
+  return [...own, ...shared].map(({ definition, call }) => {
+    const description = descriptions[definition.name] ?? definition.description
+    return { definition: { ...definition, description }, call }
+  })
 }
 
 function memberTools(
@@ -107,26 +149,11 @@ function memberTools(
       },
     ),
     tagsTool,
-    ...shareLinkTools(runtime, member),
+    ...shareLinkTools(runtime, caller),
     renameTool,
     deleteTool,
-    tool(
-      'set_redirects',
-      'Add or remove path-prefix redirects as an administrator. Targets must be live artefacts in the same namespace. Use URL-encoded canonical paths. Share prefixes only move slugs, never keys.',
-      z.strictObject({
-        add: z
-          .array(
-            z.strictObject({
-              fromPrefix: z.string().max(maxRedirectPrefix),
-              toPrefix: z.string().max(maxRedirectPrefix),
-            }),
-          )
-          .max(redirectBatchLimit),
-        remove: z.array(z.string().max(maxRedirectPrefix)).max(redirectBatchLimit),
-      }),
-      (input) => setRedirects(runtime, member, input),
-    ),
-    ...(config.shortOrigin ? shortLinkTools(runtime, member) : []),
+    redirectsTool(runtime, caller),
+    ...(config.shortOrigin ? shortLinkTools(runtime, caller) : []),
   ]
   const external = member.affiliation === 'external'
   return {

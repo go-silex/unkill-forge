@@ -4,9 +4,9 @@ import { base64url } from 'jose'
 import { expect, it, vi } from 'vitest'
 import type { Env } from '../src/config'
 import { hashSecret } from '../src/core'
-import { createOwnToken, revokeOwnToken } from '../src/core/admin'
 import { deletedRetentionMs } from '../src/core/artefacts'
 import { catalogueCountLimit } from '../src/core/catalogue-search'
+import { createOwnToken, revokeOwnToken } from '../src/core/own-tokens'
 import { absoluteTime, time } from '../src/dates'
 import { Action, Avatar } from '../src/manage/ui/page'
 import { addMember, createGroup, groupChange, groupFixture, identity } from './groups-helpers'
@@ -203,7 +203,7 @@ it('refuses every browser mutation without the manage origin and refuses insuffi
     [deleted, { action: 'restore', slug, artefactId: selectedId }],
     [deleted, { action: 'purge', slug, id: selectedId }],
     [redirects, { action: 'add', fromPrefix: '/a/alias/', toPrefix: `/a/${slug}/` }],
-    [redirects, { action: 'remove', fromPrefix: '/a/alias/' }],
+    [redirects, { action: 'remove', fromPrefix: '/a/alias/', targetId: selectedId, targetPath: '' }],
     [members, { action: 'admit', id, role: 'member', affiliation: 'internal' }],
     [members, { action: 'role', id, role: 'member' }],
     [members, { action: 'affiliation', id, affiliation: 'external' }],
@@ -711,6 +711,8 @@ it('pairs redirect creators and removal confirmations with their exact prefixes'
     const after = await post(owner, sheet.path, {
       action: sheet.action,
       fromPrefix: formValue(sheet.form, 'fromPrefix'),
+      targetId: formValue(sheet.form, 'targetId'),
+      targetPath: formValue(sheet.form, 'targetPath'),
     })
     expect(after).not.toContain(`<code>${fromPrefix}</code>`)
     if (fromPrefix === prefixes[0]) expect(after).toContain(`<code>${prefixes[1]}</code>`)
@@ -1835,7 +1837,12 @@ it('restores a revision, copies and revokes share links, then renames and restor
   })
   expect(location(await send(`${read}/a/report-alias/`)).pathname).toBe('/a/renamed-report/')
   expect(await html(owner, redirects)).toContain('/a/report-alias/')
-  await post(owner, redirects, { action: 'remove', fromPrefix: '/a/report-alias/' })
+  await post(owner, redirects, {
+    action: 'remove',
+    fromPrefix: '/a/report-alias/',
+    targetId: identity.artefactId,
+    targetPath: '',
+  })
   expect((await send(`${read}/a/report-alias/`)).status).toBe(404)
   await post(owner, '/artefacts/renamed-report', { action: 'delete', ...identity })
   expect((await send(`${read}/a/renamed-report/`)).status).toBe(404)

@@ -2,16 +2,17 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { configuration } from '../src/config'
 import { actorQuery, describedGroups } from '../src/core/actor-confirmation'
 import { type DelegatedProjection, projectDelegatedActor } from '../src/core/actor-projection'
+import { setAudience } from '../src/core/artefact-audience'
 import { ArtefactError } from '../src/core/artefact-error'
 import {
   type DelegatedAudienceChange,
   delegatedAudience,
   type GroupDescriber,
-  GroupDescriptionError,
   setDelegatedAudience,
 } from '../src/core/delegated-audience'
 import type { BoundActor } from '../src/core/delegated-identity'
 import type { Affiliation } from '../src/core/index'
+import { AuthorityUnavailable } from '../src/core/operation'
 import {
   artefact,
   bound,
@@ -21,6 +22,7 @@ import {
   grantLocal,
   grantReference,
   localGroup,
+  localMember,
   rank,
   seedFounder,
 } from './actor-projection-helpers'
@@ -137,9 +139,10 @@ function refusal(write: Promise<unknown>) {
   )
 }
 
-// A refused change leaves every grant, the audience, links and the audit log as they were.
+// A refused change leaves every grant, the audience, links and the audit log as they were, and every
+// other stored row.
 async function refusedWithoutWrite(id: string, write: () => Promise<unknown>) {
-  const state = () => Promise.all([grantRows(id), documentRow(id), links(), audits()])
+  const state = () => Promise.all([grantRows(id), documentRow(id), links(), audits(), storage()])
   const before = await state()
   const error = await refusal(write())
   expect(await state()).toEqual(before)
@@ -216,15 +219,14 @@ describe('presenting a delegated audience', () => {
   it('refuses an unavailable or mismatched description and a non-Manager', async () => {
     const { manager } = await setup()
     const answers = [
-      ['unavailable', { outcome: 'unavailable' }],
-      ['identity_mismatch', { outcome: 'refused', reason: 'identity_mismatch' }],
+      [AuthorityUnavailable, { outcome: 'unavailable' }],
+      [ArtefactError, { outcome: 'refused', reason: 'identity_mismatch' }],
     ] as const
-    for (const [outcome, answer] of answers) {
+    for (const [refused, answer] of answers) {
       const error = await refusal(
         delegatedAudience(runtime, manager, { describe: async () => answer }, 'doc'),
       )
-      expect(error).toBeInstanceOf(GroupDescriptionError)
-      expect(error).toMatchObject({ outcome })
+      expect(error).toBeInstanceOf(refused)
     }
     const reader = await delegated('user-reader', { groups: ['grp-design'] })
     await expect(present(reader)).rejects.toMatchObject({ code: 'forbidden' })
@@ -437,8 +439,7 @@ describe('changing a delegated audience', () => {
         presentation,
       }),
     )
-    expect(error).toBeInstanceOf(GroupDescriptionError)
-    expect(error).toMatchObject({ outcome: 'unavailable' })
+    expect(error).toBeInstanceOf(AuthorityUnavailable)
   })
 
   it.each([
@@ -494,7 +495,7 @@ describe('changing a delegated audience', () => {
         internalAccess: 'none',
       }),
     )
-    expect(refused).toBeInstanceOf(GroupDescriptionError)
+    expect(refused).toBeInstanceOf(AuthorityUnavailable)
   })
 
   it('changes visibility and internal access independently of grants and links', async () => {
@@ -569,14 +570,129 @@ describe('changing a delegated audience', () => {
   })
 })
 
-// #327: equal values and an equal recorded time do not make a recreated grant the one presented.
-describe('a replacement grant at the same recorded time', () => {
+// Real audience changes that touch no delegated grant of the presented document and instance.
+const elsewhere: [string, () => Promise<unknown>][] = [
+  [
+    'another instance grants the same reference',
+    async () => {
+      const outside = bound('user-other', 'human', 'forge-other')
+      const other = await projectDelegatedActor(
+        db,
+        outside,
+        confirmation(outside, { administration: { global: true, scopes: [] } }),
+      )
+      if (!other) throw new Error('Expected a projected actor')
+      await change(other, { groups: [{ reference: 'grp-team', access: 'reader' }] })
+    },
+  ],
+  [
+    'a local member grants a local group',
+    async () => {
+      const admin = await localMember('local-admin', { role: 'admin' })
+      await localGroup('local-team', [])
+      await setAudience(runtime, admin, 'doc', { groups: [{ group: 'local-team', access: 'reader' }] })
+    },
+  ],
+  [
+    'the same instance changes the grants of another document',
+    async () => {
+      const admin = await delegated('user-admin', { administration: { global: true, scopes: [] } })
+      await artefact({ slug: 'other' })
+      const { presentation } = await present(admin, 'other')
+      await setDelegatedAudience(runtime, admin, application(team).describer, 'other', {
+        groups: [{ reference: 'grp-team', access: 'reader' }],
+        presentation,
+      })
+    },
+  ],
+]
+
+describe('a confirmation and the audience history', () => {
+  // The event is a recorded audience change, so an ignored one cannot pass by never having happened.
+  const recorded = async (event: () => Promise<unknown>, entries = 1) => {
+    const before = (await audits()).length
+    await event()
+    expect((await audits()).length).toBe(before + entries)
+  }
+  const removed = ['grp-design', 'grp-team']
+
+  it.each(elsewhere)('stays valid when %s before the change', async (_, event) => {
+    const { manager, id } = await setup()
+    const { presentation } = await present(manager)
+    await recorded(event)
+    const view = await change(manager, { removeHidden: true, presentation })
+    expect(view.hidden).toEqual({ active: 0, inactive: 0 })
+    expect(await references(id)).toEqual(expect.arrayContaining(removed))
+    expect(await references(id)).not.toContain('grp-board')
+  })
+
+  it.each(elsewhere)('stays valid when %s before the commit', async (_, event) => {
+    const { manager, id } = await setup()
+    const { presentation } = await present(manager)
+    const concurrent = application(team, () => recorded(event))
+    const view = await setDelegatedAudience(runtime, manager, concurrent.describer, 'doc', {
+      removeHidden: true,
+      presentation,
+    })
+    expect(concurrent.calls).toHaveLength(1)
+    expect(view.hidden).toEqual({ active: 0, inactive: 0 })
+    expect(await references(id)).not.toContain('grp-board')
+  })
+
+  it.each([
+    ['internal access', { internalAccess: 'editor' }],
+    ['visibility', { visibility: 'public' }],
+    ['internal access and visibility', { internalAccess: 'editor', visibility: 'public' }],
+  ] as const)('stays valid when only %s changes', async (_, edit) => {
+    const { manager, id } = await setup()
+    const { presentation } = await present(manager)
+    await recorded(() => change(manager, edit), Object.keys(edit).length)
+    const view = await change(manager, { removeHidden: true, presentation })
+    expect(view).toMatchObject({ hidden: { active: 0, inactive: 0 }, ...edit })
+    expect(await references(id)).toEqual(removed)
+  })
+
+  it('keeps no label of a group that was visible in the history and is now hidden', async () => {
+    const { manager, id } = await setup()
+    const visible = { ...team, 'grp-board': { label: 'Board label' } }
+    const grants = (access: 'reader' | 'editor') => [
+      { reference: 'grp-team', access: 'manager' as const },
+      { reference: 'grp-board', access },
+    ]
+    await change(manager, { groups: grants('reader') }, visible)
+    const { presentation } = await present(manager)
+    await change(manager, { groups: grants('editor') }, visible)
+    const error = await refusedWithoutWrite(id, () => change(manager, { removeHidden: true, presentation }))
+    expect(error).toMatchObject({ code: 'conflict' })
+    await change(manager, { removeHidden: true })
+    expect(await references(id)).toEqual(['grp-team'])
+    const history = await audits()
+    expect(history).toHaveLength(3)
+    // Removed while hidden, the group is only counted.
+    expect(history.filter(({ detail_json }) => detail_json.includes('"hiddenGroups":3'))).toHaveLength(1)
+    expect(await storage()).not.toMatch(labels)
+  })
+})
+
+// #327, #329: neither equal values, an equal recorded time nor a clock that went back make a recreated
+// grant the one presented.
+describe('a replacement grant whatever its recorded time', () => {
   afterEach(() => vi.restoreAllMocks())
   const T = 1_800_000_000_000
   const shown: Record<string, Entry> = { 'grp-x': { label: 'X label' } }
   const hidden: Record<string, Entry> = { 'grp-x': {} }
-  const regrant = async (manager: DelegatedProjection) => {
+  // When the grant presented at T was removed, then recreated.
+  const times: [string, number, number][] = [
+    ['the same millisecond', T, T],
+    ['a later time', T + 1, T + 1],
+    ['a time before the whole history', T - 1, T - 1],
+    ['the same millisecond after a removal recorded earlier', T - 1, T],
+  ]
+  type Clock = { mockReturnValue(at: number): unknown }
+  const regrant = async (manager: DelegatedProjection, clock: Clock, removedAt: number, at: number) => {
+    clock.mockReturnValue(removedAt)
     await change(manager, { groups: [] }, shown)
+    clock.mockReturnValue(at)
     await change(manager, { groups: [{ reference: 'grp-x', access: 'reader' }] }, shown)
   }
 
@@ -589,56 +705,50 @@ describe('a replacement grant at the same recorded time', () => {
     return { clock, manager, id }
   }
 
-  it.each([
-    ['the same millisecond', T],
-    ['a later time', T + 1],
-  ])('refuses a presentation shown before the grant was recreated at %s', async (_, at) => {
+  it.each(times)('refuses a presentation shown before the grant was recreated at %s', async (_, gone, at) => {
     const { clock, manager, id } = await granted()
     const { presentation } = await present(manager, 'doc', hidden)
-    clock.mockReturnValue(at)
-    await regrant(manager)
+    await regrant(manager, clock, gone, at)
     const recreated = await grantRows(id)
+    expect(recreated).toMatchObject([{ delegated_group: 'grp-x', granted_at: at }])
     const error = await refusedWithoutWrite(id, () =>
       change(manager, { removeHidden: true, presentation }, hidden),
     )
     expect(error).toMatchObject({ code: 'conflict' })
     expect(await grantRows(id)).toEqual(recreated)
-    // A fresh presentation of the recreated grant still removes it, with time standing still.
+    // A fresh presentation of the recreated grant still removes it, at the recorded time of the grant.
     const view = await change(manager, { removeHidden: true }, hidden)
     expect(view.hidden).toEqual({ active: 0, inactive: 0 })
     expect(await grantRows(id)).toEqual([])
   })
 
-  it('keeps a presentation valid across an independent internal access or visibility change', async () => {
-    const { manager, id } = await setup()
-    const { presentation } = await present(manager)
-    await change(manager, { internalAccess: 'editor', visibility: 'public' })
-    const view = await change(manager, { removeHidden: true, presentation })
-    expect(view).toMatchObject({ hidden: { active: 0, inactive: 0 }, internalAccess: 'editor' })
-    expect(await references(id)).toEqual(['grp-design', 'grp-team'])
-  })
-
-  it('refuses the write when the grant is recreated between the operation read and the commit', async () => {
-    const { manager, id } = await granted()
-    const outer = bound('user-outer')
-    const actor = await projectDelegatedActor(
-      db,
-      outer,
-      confirmation(outer, { administration: { global: true, scopes: [] } }),
-    )
-    if (!actor) throw new Error('Expected a projected actor')
-    const { presentation } = await delegatedAudience(runtime, actor, application(hidden).describer, 'doc')
-    const concurrent = application(hidden, () => regrant(manager))
-    const audited = (await audits()).length
-    const error = await refusal(
-      setDelegatedAudience(runtime, actor, concurrent.describer, 'doc', { removeHidden: true, presentation }),
-    )
-    expect(error).toMatchObject({ code: 'conflict' })
-    expect(await references(id)).toEqual(['grp-x'])
-    // The two concurrent writes are audited; the refused one leaves no entry and no attribution.
-    expect(await audits()).toHaveLength(audited + 2)
-    expect(await db.prepare('SELECT count(*) AS n FROM members WHERE id = ?').bind(actor.id).first('n')).toBe(
-      0,
-    )
-  })
+  it.each(times)(
+    'refuses the write when the grant is recreated before the commit at %s',
+    async (_, gone, at) => {
+      const { clock, manager, id } = await granted()
+      const outer = bound('user-outer')
+      const actor = await projectDelegatedActor(
+        db,
+        outer,
+        confirmation(outer, { administration: { global: true, scopes: [] } }),
+      )
+      if (!actor) throw new Error('Expected a projected actor')
+      const { presentation } = await delegatedAudience(runtime, actor, application(hidden).describer, 'doc')
+      const concurrent = application(hidden, () => regrant(manager, clock, gone, at))
+      const audited = (await audits()).length
+      const error = await refusal(
+        setDelegatedAudience(runtime, actor, concurrent.describer, 'doc', {
+          removeHidden: true,
+          presentation,
+        }),
+      )
+      expect(error).toMatchObject({ code: 'conflict' })
+      expect(await grantRows(id)).toMatchObject([{ delegated_group: 'grp-x', granted_at: at }])
+      // The two concurrent writes are audited; the refused one leaves no entry and no attribution.
+      expect(await audits()).toHaveLength(audited + 2)
+      expect(
+        await db.prepare('SELECT count(*) AS n FROM members WHERE id = ?').bind(actor.id).first('n'),
+      ).toBe(0)
+    },
+  )
 })

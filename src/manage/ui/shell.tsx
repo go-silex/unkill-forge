@@ -5,6 +5,7 @@ import type { Member } from '../../core'
 import { DocumentHead } from '../../head'
 import { messages } from '../../i18n'
 import { AccountMenu } from './account-menu'
+import { delegatedOwnerLabels } from './delegated-owner-labels'
 import { NavIcon } from './nav-icons'
 import { TraySearch } from './search'
 
@@ -31,10 +32,14 @@ const navGroups = [
   ],
 ] as const
 
+// Local administration that the application owns instead in delegated mode.
+const localOnly = new Set<string>(['members', 'bots', 'owners'])
+
 export function ManageShell({
   config,
   title,
   member,
+  unconfirmed,
   path,
   pendingMembers,
   hasManagedGroups,
@@ -46,6 +51,8 @@ export function ManageShell({
   config: Config
   title: string
   member: Member
+  // Delegated, the page confirmed no rights: the shell names none.
+  unconfirmed: boolean
   path: string
   pendingMembers: boolean
   hasManagedGroups: boolean
@@ -65,7 +72,13 @@ export function ManageShell({
                 (minimum === 'internal' && member.affiliation === 'internal') ||
                 (minimum === 'group-access' && (member.affiliation === 'internal' || hasManagedGroups)) ||
                 (minimum === 'admin' && member.role === 'admin')) &&
-              (label !== 'short' || config.shortOrigin),
+              (label !== 'short' || config.shortOrigin) &&
+              (config.authority.mode !== 'delegated' ||
+                !localOnly.has(label) ||
+                // A contextual version can ask the application about the owners of one page.
+                (label === 'owners' && config.contractVersion !== '1')) &&
+              // A contextual group search needs the context of a document or a creation.
+              (config.contractVersion === '1' || label !== 'groups'),
           )
           return (
             visible.length > 0 && (
@@ -85,7 +98,9 @@ export function ManageShell({
                       ? t.short.manage.title
                       : label === 'groups'
                         ? t.groups.title
-                        : t[label]}
+                        : label === 'owners' && config.contractVersion !== '1'
+                          ? delegatedOwnerLabels(config).recovery.title
+                          : t[label]}
                     {label === 'members' && pendingMembers && (
                       <span class="forge-nav__pending" role="img" aria-label={t.tray.pendingMembers} />
                     )}
@@ -123,14 +138,26 @@ export function ManageShell({
                 <summary class="forge-menu forge-button">{t.menu}</summary>
                 <div class="forge-drawer__panel">
                   {navigation}
-                  <AccountMenu config={config} member={member} path={path} place="drawer" />
+                  <AccountMenu
+                    config={config}
+                    member={member}
+                    unconfirmed={unconfirmed}
+                    path={path}
+                    place="drawer"
+                  />
                 </div>
               </details>
             </div>
             {!topbar && (
               <div class="forge-tray__sections">
                 {navigation}
-                <AccountMenu config={config} member={member} path={path} place="tray" />
+                <AccountMenu
+                  config={config}
+                  member={member}
+                  unconfirmed={unconfirmed}
+                  path={path}
+                  place="tray"
+                />
               </div>
             )}
           </header>

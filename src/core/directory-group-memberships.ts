@@ -1,5 +1,6 @@
 import { type DirectoryGroupKey, validDirectoryPathKey } from './directory-groups'
 import { validDirectorySubject } from './directory-keys'
+import { type LocalRuntime, localAdministration } from './local-authority'
 
 type DirectoryMembershipError =
   | 'invalid_input'
@@ -116,11 +117,12 @@ async function replace(
 }
 
 export async function replaceDirectoryGroupMembers(
-  db: D1Database,
+  runtime: LocalRuntime,
   key: DirectoryGroupKey,
   subjects: string[],
   now: number,
 ): Promise<DirectoryMembershipResult> {
+  const db = localAdministration(runtime)
   if (
     !validDirectoryPathKey(key) ||
     subjects.length > 5000 ||
@@ -138,12 +140,13 @@ export async function replaceDirectoryGroupMembers(
 }
 
 export async function replaceDirectoryMemberGroups(
-  db: D1Database,
+  runtime: LocalRuntime,
   source: string,
   subject: string,
   groups: Binding[],
   now: number,
 ): Promise<DirectoryMembershipResult> {
+  const db = localAdministration(runtime)
   if (
     !source ||
     source.length > 64 ||

@@ -717,6 +717,32 @@ describe('OAuth with DCR enabled for this runtime only', () => {
     await tokens(await grant.refresh(issued.refresh_token))
   })
 
+  it('renews a grant for 90 days at each refresh, so only an unused one expires', async () => {
+    const send = runtime({ ALLOW_DCR: 'true' })
+    const b = await mockProvider().signedIn(send, 'oauth-idle')
+    const grant = await authorize(send, b, false)
+    const issued = await tokens(await grant.exchange())
+    const [userId, grantId] = issued.access_token.split(':')
+    const key = `grant:${userId}:${grantId}`
+    type Stored = { expiresAt: number }
+    const secondsLeft = async () =>
+      ((await bindings.OAUTH_KV.get<Stored>(key, 'json'))?.expiresAt ?? 0) - Date.now() / 1000
+    const leaveSeconds = async (seconds: number) => {
+      const stored = await bindings.OAUTH_KV.get<Stored>(key, 'json')
+      const expiresAt = Math.floor(Date.now() / 1000) + seconds
+      await bindings.OAUTH_KV.put(key, JSON.stringify({ ...stored, expiresAt }))
+    }
+    const day = 86_400
+    expect(Math.abs((await secondsLeft()) - 90 * day)).toBeLessThan(60)
+
+    await leaveSeconds(2 * day)
+    const renewed = await tokens(await grant.refresh(issued.refresh_token))
+    expect(Math.abs((await secondsLeft()) - 90 * day)).toBeLessThan(60)
+
+    await leaveSeconds(0)
+    await expectInvalidGrant(await grant.refresh(renewed.refresh_token))
+  })
+
   it('answers 503 and keeps the grant when a refresh-token revocation cannot be recorded', async () => {
     let fail = false
     const send = withKvPut((_key, write) => write(), {

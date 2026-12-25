@@ -4,11 +4,11 @@ Use the manage host's `https://manage.forge.example.com/mcp` (replace the exampl
 
 ## Choose a credential
 
-- **OAuth for people:** the client discovers authorization from `/mcp`. Sign in and approve the client identity and redirect on the manage host. Forge requires PKCE S256 and supports Client ID Metadata Documents (CIMD); leave Dynamic Client Registration (`ALLOW_DCR`) off unless a required client demonstrably needs it. Access lasts up to one hour per token and refreshes within a seven-day absolute grant. After the cap or revocation, reauthorize. See [OAuth limits](security.md#identity-and-oauth).
+- **OAuth for people:** the client discovers authorization from `/mcp`. Sign in and approve the client identity and redirect on the manage host. Forge requires PKCE S256 and supports Client ID Metadata Documents (CIMD); leave Dynamic Client Registration (`ALLOW_DCR`) off unless a required client demonstrably needs it. Access lasts up to one hour per token. Each refresh renews the grant for 90 days, so it ends only after 90 days without use or on revocation; then reauthorize. See [OAuth limits](security.md#identity-and-oauth).
 - **API token for automation:** an admin creates a separate internal robot in **Bots and API tokens** and issues a token. Copy it once into the client's secret store. Send `Authorization: Bearer fgt_…` on every MCP request. Revoke lost tokens from the manage UI. Robots start as Members. For trusted automation that needs full Forge privileges, a human Admin can set an active robot's role to Admin and then issue a new token. Changing the role revokes all previously issued credentials. Never reuse a person's token for automation.
 - **Personal API token:** internal members can create and revoke their own tokens under **API tokens**. Forge displays each token only once. Changing the member's affiliation to External revokes their tokens; making them internal again does not restore those tokens.
 
-MCP checks live Forge membership and group access in D1 on each request; it does not fetch identity-provider claims. Sign-in and browser revalidation can apply declared affiliation, but leave active members' stored affiliation unchanged on a directory-enabled provider. An admin declared External is still denied. OIDC does not sync group memberships. Directory updates in D1 apply to MCP without waiting for browser sign-in. An OAuth-only client cannot refresh past the seven-day grant cap; this cap does not apply to API tokens. See [provider revalidation](security.md#identity-and-oauth) and [offboarding](security.md#offboarding-a-member) for immediate revocation.
+MCP checks live Forge membership and group access in D1 on each request; it does not fetch identity-provider claims. Sign-in and browser revalidation can apply declared affiliation, but leave active members' stored affiliation unchanged on a directory-enabled provider. An admin declared External is still denied. OIDC does not sync group memberships. Directory updates in D1 apply to MCP without waiting for browser sign-in. An OAuth-only client can keep refreshing without a browser sign-in for as long as it is used, so remove a member who leaves or use directory sync. See [provider revalidation](security.md#identity-and-oauth) and [offboarding](security.md#offboarding-a-member) for immediate revocation.
 
 The manage host's **Connect an agent** page (`/connect`) shows the URL and client options for your instance.
 
@@ -92,6 +92,12 @@ To find Acme reports granted to the review team, call `list_artefacts` with:
 The artefact must be readable by you, carry **every** requested tag and have a direct grant to that group. Use a group slug from your Manage directory. Unknown groups and groups outside your directory match nothing. `tag` still works alone or alongside `tags` (ten distinct tags total). No instance menu configuration is required. Keep the same query, tag set and group when following a cursor.
 
 `list_artefacts` uses the same search as Manage: whitespace-trimmed, case-insensitive Unicode matching that preserves accents. Follow `nextCursor` even when a sparse search page has no results; the absence of `nextCursor` marks the end.
+
+### Refused external sharing
+
+When the instance restricts external sharing, a call that would open new external access without the External sharing capability returns `forbidden` with `"reason": "external_sharing"` and changes no artefact, access or link. If the capability is withdrawn while a `publish` is running, file bytes already sent can stay in storage without being part of any revision ([known limit](security.md#storage-and-purge)). A `forbidden` without this reason is about other access rules. `unavailable` with `"retryable": true` is not a refusal: the access could not be confirmed. Both carry an `explanation` in English (`en`) and French (`fr`) to show the user.
+
+Without the capability, Editors can still publish to the existing audience, and Managers can change internal access, reduce or revoke external access and retrieve an active link with `get_share_link`. A new revision reaches existing readers, and a Manager may forward an active link.
 
 ### Group grants
 

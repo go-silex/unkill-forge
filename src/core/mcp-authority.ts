@@ -1,5 +1,6 @@
-import { ArtefactError } from './artefact-error'
-import type { Grant } from './index'
+import type { Runtime } from '../config'
+import { IdentityRefusal } from './artefact-error'
+import type { BrowserSession, Grant } from './index'
 import { grantBindings, grantCredentialSource, liveGrantSource } from './oauth-grants'
 
 type TokenAuthority = { memberId: string; generation: number; tokenId: string }
@@ -7,9 +8,9 @@ type McpAuthority = TokenAuthority | (Grant & { grantId: string })
 
 const denied = 'forge_mcp_credential_revoked'
 
-export class McpCredentialRevoked extends ArtefactError {
+export class McpCredentialRevoked extends IdentityRefusal {
   constructor() {
-    super('forbidden', 'This credential is no longer valid')
+    super('This credential is no longer valid')
   }
 }
 
@@ -53,11 +54,18 @@ export function mcpDatabase(db: D1Database, authority: McpAuthority, delegated =
   return credentialDatabase(db, guard(db, authority, delegated))
 }
 
-// The credential guard of a delegated browser write: the session is still live, unexpired, unrevoked
+// The runtime of a browser operation: delegated, its statements run behind the session's credential
+// guard, so a session ended during the lookup commits and reads nothing.
+export function sessionRuntime(runtime: Runtime, session: BrowserSession): Runtime {
+  if (runtime.config.authority.mode !== 'delegated') return runtime
+  return { ...runtime, env: { ...runtime.env, DB: sessionDatabase(runtime.env.DB, session.idHash) } }
+}
+
+// The credential guard of a delegated browser operation: the session is still live, unexpired, unrevoked
 // and of its member's current generation when each statement runs, so a session ended during the
 // operation's lookup commits nothing. Like the delegated MCP guard, it reads no local status, role or
 // affiliation.
-export function sessionDatabase(db: D1Database, sessionHash: string): D1Database {
+function sessionDatabase(db: D1Database, sessionHash: string): D1Database {
   return credentialDatabase(
     db,
     db

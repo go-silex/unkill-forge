@@ -2,6 +2,7 @@ import { presenterStyle, roomStyle, shellNavStyle, shellStyle } from './brand-sh
 import { commentsStyle } from './comments-style'
 import { catalogueControlsStyle } from './manage/ui/catalogue-controls-style'
 import { catalogueStyle } from './manage/ui/catalogue-style'
+import { creationStyle } from './manage/ui/creation-style'
 import { defaultGalleryType, publicGalleryStyle } from './public-gallery-style'
 
 const darkTokens = `
@@ -285,6 +286,7 @@ const style = `
   }
   ${catalogueStyle}
   ${catalogueControlsStyle}
+  ${creationStyle}
   @media (max-width: 30rem) {
     .forge-copy { flex-direction: column }
     :where(.forge-sheet__actions) > .forge-button { flex: 1 1 100%; justify-content: center }

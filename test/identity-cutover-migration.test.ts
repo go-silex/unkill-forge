@@ -1,7 +1,9 @@
-import { applyD1Migrations, type D1Migration, env, reset } from 'cloudflare:test'
+import { applyD1Migrations, type D1Migration, env } from 'cloudflare:test'
 import { expect, it } from 'vitest'
 import { readSession } from '../src/core'
 import { startIdentitySession } from '../src/core/admission'
+import { localRuntime } from './local-runtime'
+import { reset } from './storage'
 
 const { DB: db, TEST_MIGRATIONS } = env as typeof env & { DB: D1Database; TEST_MIGRATIONS: D1Migration[] }
 
@@ -86,7 +88,7 @@ it('replays a previously approved pending snapshot and preserves retirement afte
     ['final', 'final-subject'],
   ]) {
     const now = Date.now()
-    const result = await startIdentitySession(db, {
+    const result = await startIdentitySession(localRuntime(db), {
       provider,
       subject,
       name: 'Restored',

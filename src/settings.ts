@@ -106,18 +106,47 @@ const providerJson = parseJson.transform((value, ctx) => {
   return value
 })
 
-const authorityInstance = z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$(?![\s\S])/)
-// One authority mode per installation. Omitted means standalone; delegated names its three inputs.
+const authorityLabel = z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$(?![\s\S])/)
+const delegatedInputs = {
+  instance: authorityLabel,
+  application: origin,
+  identitySource: z.string().min(1),
+}
+// One authority mode per installation. Omitted means standalone; delegated names its three inputs and
+// speaks contract version 1. Contextual is delegated under contract version 2. It has a name of its own,
+// and still requires the version: losing either one starts nothing, where a version added to `delegated`
+// could be lost and leave a valid version 1 configuration.
 const authority = z.discriminatedUnion('mode', [
   z.strictObject({ mode: z.literal('standalone') }),
-  z.strictObject({
-    mode: z.literal('delegated'),
-    instance: authorityInstance,
-    application: origin,
-    identitySource: z.string().min(1),
-  }),
+  z.strictObject({ mode: z.literal('delegated'), ...delegatedInputs }),
+  z
+    .strictObject({ mode: z.literal('contextual'), contractVersion: z.literal('2'), ...delegatedInputs })
+    .transform((contextual) => ({ ...contextual, mode: 'delegated' as const })),
+  // Contract version 3: contextual, with the current internal rank of each person instead of a stored level.
+  // `service` alone selects the private channel to a Worker of the same account; omitted means mutual TLS.
+  z
+    .strictObject({
+      mode: z.literal('contextual-inherited'),
+      contractVersion: z.literal('3'),
+      ...delegatedInputs,
+      service: authorityLabel.optional(),
+    })
+    .refine(
+      ({ service, application }) => service === undefined || application === `https://${service}.invalid`,
+      { path: ['application'], message: 'Must be https://<service>.invalid when service is set' },
+    )
+    .transform((inherited) => ({ ...inherited, mode: 'delegated' as const })),
 ])
 export type Authority = z.output<typeof authority>
+
+// The restriction of ADR-0003, off when omitted. Standalone, `group` designates the one internal group
+// whose active internal members hold the capability; without it, or if it is missing or archived,
+// nobody does. Delegated mode takes the capability from the application and refuses `group`.
+const externalSharing = z.discriminatedUnion('restricted', [
+  z.strictObject({ restricted: z.literal(false) }),
+  z.strictObject({ restricted: z.literal(true), group: z.string().trim().min(1).max(64).optional() }),
+])
+export type ExternalSharing = z.output<typeof externalSharing>
 
 const positiveInt = z
   .union([
@@ -162,6 +191,7 @@ export const settings = z.object({
     .transform((emails) => emails.map((email) => email.toLowerCase())),
   AUTH_PROVIDERS: providerJson.pipe(providersSchema),
   AUTHORITY: parseJson.pipe(authority).default({ mode: 'standalone' }),
+  EXTERNAL_SHARING: parseJson.pipe(externalSharing).default({ restricted: false }),
   MCP_ALLOWED_ORIGINS: csv.pipe(z.array(origin)).optional().default([]),
   ALLOW_DCR: booleanVar,
   ALLOW_MANUAL_GROUPS: z

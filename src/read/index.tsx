@@ -21,7 +21,9 @@ import { serveFile } from './file'
 import { guest } from './guest'
 import { completeHandoff, handoffCallback, readSessionCookie, startHandoff } from './handoff'
 import { readHeaders, readRedirect as redirect } from './headers'
+import { announceRevision, openProtected, pinnedRead } from './opening'
 import { documentResponse, handoffStatus, notFound, statusPage } from './pages'
+import { requestKind } from './request-kind'
 import { countShareVisit } from './share-visits'
 import { socialCard } from './social-card'
 
@@ -200,6 +202,10 @@ export async function read(
       headers.set('Content-Length', String(cover.size))
       return new Response(cover.body, { headers })
     }
+    if (config.authority.mode === 'delegated') {
+      const opened = await pinnedRead(request, url, runtime)
+      if (opened) return opened
+    }
     let decision: Awaited<ReturnType<typeof canonicalRead> | ReturnType<typeof shareRead>> | undefined
     if (url.pathname.startsWith('/s/')) {
       const target = sharePath(url.pathname)
@@ -222,6 +228,8 @@ export async function read(
       return await startHandoff(request, url, runtime)
     }
     switch (decision?.kind) {
+      case 'protected':
+        return await openProtected(request, url, runtime, decision)
       case 'serve': {
         const isPublic = 'public' in decision && decision.public === true
         const shareId = 'shareId' in decision ? decision.shareId : undefined
@@ -237,6 +245,8 @@ export async function read(
           config.allowIndexing,
           prefix,
         )
+        if (config.authority.mode === 'delegated' && requestKind(request) !== 'resource')
+          announceRevision(served, decision.revision)
         if (shareId !== undefined)
           countShareVisit(runtime, ctx, shareId, request, served, prefix !== undefined)
         return served

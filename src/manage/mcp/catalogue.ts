@@ -34,12 +34,14 @@ export function listArtefactsTool(
       cursor,
     }),
     (input) =>
-      runOperation(runtime, 'mcp.list_artefacts', caller, async ({ actor, groups }) =>
+      runOperation(runtime, 'mcp.list_artefacts', caller, async (context) =>
         listArtefacts(
           runtime,
-          actor,
+          context.actor,
           input,
-          isDelegated(actor) && input.group !== undefined && !(await selectableGroup(groups, input.group)),
+          isDelegated(context.actor) &&
+            input.group !== undefined &&
+            !(await selectableGroup(context, input.group)),
         ),
       ),
     true,

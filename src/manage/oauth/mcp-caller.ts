@@ -1,3 +1,5 @@
+import type { OAuthHelpers } from '@cloudflare/workers-oauth-provider'
+import { decodeJwt } from 'jose'
 import { z } from 'zod'
 import type { Env } from '../../config'
 import { activeMember } from '../../core'
@@ -39,9 +41,10 @@ async function oauthMember(
 // active local member. Delegated checks credential validity only and leaves authority to each tool
 // call's operation; a service has no local credential to guard.
 export async function mcpCaller(
-  bindings: Env,
+  bindings: Env & { OAUTH_PROVIDER?: unknown },
   props: unknown,
   delegated: boolean,
+  bearer: string,
 ): Promise<{ db: D1Database; operation: McpCaller } | null> {
   const external = apiToken.safeParse(props)
   if (external.success) {
@@ -69,12 +72,16 @@ export async function mcpCaller(
         operation: {
           credential: { type: 'oauth', grant: claims },
           member: { ...member, generation: claims.generation },
+          // The grant's guard covers neither the expiry nor the revocation of this one access token.
+          live: async () => (await (bindings.OAUTH_PROVIDER as OAuthHelpers).unwrapToken(bearer)) !== null,
         },
       }
     )
   }
   const caller = delegated ? service.safeParse(props) : null
-  return caller?.success
-    ? { db: bindings.DB, operation: { credential: { type: 'service', subject: caller.data.service } } }
-    : null
+  if (!caller?.success) return null
+  // The provider verified this token, which always has an expiry.
+  const expiresAt = (decodeJwt(bearer).exp ?? 0) * 1000
+  const credential = { type: 'service', subject: caller.data.service } as const
+  return { db: bindings.DB, operation: { credential, live: () => Date.now() < expiresAt } }
 }

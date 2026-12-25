@@ -6,6 +6,7 @@ import { groupKindLabel, groupLabels, groupSourceLabel } from './group-labels'
 import { GroupBindingControls, GroupBindingDetails } from './groups-binding-view'
 import { GroupInvites } from './groups-invites'
 import { Action, Avatar, Badge, Fold, pageLink, Table } from './page'
+import { DesignatedGroupNote, isDesignatedGroup } from './sharing-notes'
 
 export function GroupNameField({ config, value }: { config: Config; value?: string }) {
   return (
@@ -37,6 +38,9 @@ function Roster({ config, path, group, kind }: DetailView & { kind: 'member' | '
     return <p class="forge-empty">{managers ? t.groups.emptyManagers : t.groups.emptyMembers}</p>
   const canRemove = group.provider === null && (!managers || group.canAdminister)
   const label = managers ? t.groups.removeManager : t.groups.removeMember
+  const removeMemberBody = isDesignatedGroup(config, group.id)
+    ? `${t.groups.removeMemberBody} ${t.sharing.removeBody}`
+    : t.groups.removeMemberBody
   return (
     <Table columns={[t.legacy.member, { folded: t.legacy.email }, ...(canRemove ? [t.admin.actions] : [])]}>
       {rows.map(({ id, name, email }) => (
@@ -60,7 +64,7 @@ function Roster({ config, path, group, kind }: DetailView & { kind: 'member' | '
                 confirm={{
                   title: t.membership.removeTitle(name),
                   label,
-                  body: managers ? t.groups.removeManagerBody : t.groups.removeMemberBody,
+                  body: managers ? t.groups.removeManagerBody : removeMemberBody,
                   cancel: t.confirmation.cancel,
                 }}
               />
@@ -128,6 +132,7 @@ export function GroupDetailsView({
   }
   return (
     <>
+      <DesignatedGroupNote config={config} group={group} />
       <dl>
         <dt>{t.groups.slug}</dt>
         <dd>
@@ -169,7 +174,9 @@ export function GroupDetailsView({
             variant="danger"
             confirm={{
               title: t.confirmation.deleteTitle(group.name),
-              body: t.groups.deleteBody,
+              body: isDesignatedGroup(config, group.id)
+                ? `${t.groups.deleteBody} ${t.sharing.deleteBody}`
+                : t.groups.deleteBody,
               label: t.groups.delete,
               cancel: t.confirmation.cancel,
             }}

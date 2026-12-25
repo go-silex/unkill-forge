@@ -1,5 +1,5 @@
-// The entry of a guarded change: it must immediately follow its mutation. When that mutation changed
-// nothing, the NOT NULL failure aborts the whole batch, including a delegated reference that `ensure`
+// The entry of a guarded change: it must immediately follow its mutation. When that mutation did not
+// change exactly `changed` rows, the NOT NULL failure aborts the whole batch, including a delegated reference that `ensure`
 // created first, so a refused change leaves no write. `refusedChange` recognises that failure.
 export function auditGuarded(
   db: D1Database,
@@ -7,12 +7,13 @@ export function auditGuarded(
   memberId: string,
   action: string,
   detail: object,
-  artefactId: string,
+  artefactId: string | null,
+  changed = 1,
 ): D1PreparedStatement {
   return db
     .prepare(`INSERT INTO audit_log (id, at, member_id, action, artefact_id, detail_json)
-    VALUES (?1, ?2, ?3, ?4, ?5, CASE WHEN changes() = 1 THEN ?6 END)`)
-    .bind(crypto.randomUUID(), at, memberId, action, artefactId, JSON.stringify(detail))
+    VALUES (?1, ?2, ?3, ?4, ?5, CASE WHEN changes() = ?7 THEN ?6 END)`)
+    .bind(crypto.randomUUID(), at, memberId, action, artefactId, JSON.stringify(detail), changed)
 }
 
 export function refusedChange(error: unknown) {

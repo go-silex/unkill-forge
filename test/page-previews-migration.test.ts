@@ -1,8 +1,10 @@
-import { applyD1Migrations, type D1Migration, env, reset } from 'cloudflare:test'
+import { applyD1Migrations, type D1Migration, env } from 'cloudflare:test'
 import { expect, it } from 'vitest'
+import { reset } from './storage'
 
 const { DB: db, TEST_MIGRATIONS } = env as typeof env & { DB: D1Database; TEST_MIGRATIONS: D1Migration[] }
 const before = TEST_MIGRATIONS.filter(({ name }) => name < '0031_page_previews.sql')
+const through = TEST_MIGRATIONS.filter(({ name }) => name <= '0031_page_previews.sql')
 
 // Synthetic populated instance: members, sessions, live, deleted and covered artefacts.
 const seed = [
@@ -55,7 +57,7 @@ it('adds only the continuation table to fresh and populated databases', async ()
   await db.batch(seed.map((sql) => db.prepare(sql)))
   const data = await rows()
   const objects = await otherSchema()
-  await applyD1Migrations(db, TEST_MIGRATIONS)
+  await applyD1Migrations(db, through)
   expect(await rows()).toEqual(data)
   expect(await otherSchema()).toEqual(objects)
   expect(await db.prepare('SELECT count(*) AS n FROM page_previews').first('n')).toBe(0)

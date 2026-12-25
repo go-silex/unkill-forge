@@ -3,6 +3,7 @@ import { enMembership, frMembership } from './i18n-membership'
 import { enNoticeTone, enRecorded, frNoticeTone, frRecorded } from './i18n-notices'
 import { enRead, frRead } from './i18n-read'
 import { enShareVisits, frShareVisits } from './i18n-share-visits'
+import { enSharing, frSharing } from './i18n-sharing'
 import { enShort, frShort } from './i18n-short'
 import { enTray, frTray } from './i18n-tray'
 
@@ -135,6 +136,7 @@ const en = {
   },
   membership: enMembership,
   groups: enGroups,
+  sharing: enSharing,
   robots: {
     lead: 'Manage robots and their credentials for unattended access.',
     empty: 'No robots yet.',
@@ -491,6 +493,7 @@ const fr: typeof en = {
   },
   membership: frMembership,
   groups: frGroups,
+  sharing: frSharing,
   robots: {
     lead: 'Gérez les robots et leurs identifiants pour les accès automatisés.',
     empty: 'Aucun robot pour le moment.',

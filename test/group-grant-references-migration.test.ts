@@ -1,4 +1,4 @@
-import { applyD1Migrations, type D1Migration, env, reset } from 'cloudflare:test'
+import { applyD1Migrations, type D1Migration, env } from 'cloudflare:test'
 import { expect, it } from 'vitest'
 import { configuration } from '../src/config'
 import type { Member } from '../src/core'
@@ -7,6 +7,7 @@ import { catalogueCounts, searchArtefacts } from '../src/core/catalogue'
 import { catalogueFacets } from '../src/core/catalogue-facets'
 import { previousPruneGroupGrantsSql, previousUpsertGroupGrantsSql } from './fixtures/previous-grant-writes'
 import { configuredEnv } from './http'
+import { reset } from './storage'
 
 const { DB: db, TEST_MIGRATIONS } = env as typeof env & { DB: D1Database; TEST_MIGRATIONS: D1Migration[] }
 const before = TEST_MIGRATIONS.filter(({ name }) => name < '0030_group_grant_references.sql')

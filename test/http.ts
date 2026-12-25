@@ -3,13 +3,13 @@ import {
   createExecutionContext,
   type D1Migration,
   env,
-  reset,
   waitOnExecutionContext,
 } from 'cloudflare:test'
 import { base64url } from 'jose'
 import { beforeEach, expect } from 'vitest'
 import type { Env } from '../src/config'
 import worker from '../src/index'
+import { reset } from './storage'
 
 export const manage = 'https://manage.forge.example'
 export const read = 'https://read.forge.example'
@@ -71,11 +71,12 @@ export function runtime(overrides: Partial<Env> = {}): Handle {
   }
 }
 
+export async function emptyStorage() {
+  await reset()
+  await applyD1Migrations(bindings.DB, bindings.TEST_MIGRATIONS)
+}
 export function setupStorage() {
-  beforeEach(async () => {
-    await reset()
-    await applyD1Migrations(bindings.DB, bindings.TEST_MIGRATIONS)
-  })
+  beforeEach(emptyStorage)
 }
 
 export class Browser {

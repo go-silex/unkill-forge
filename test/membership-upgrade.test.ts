@@ -1,8 +1,9 @@
-import { applyD1Migrations, type D1Migration, env, reset } from 'cloudflare:test'
+import { applyD1Migrations, type D1Migration, env } from 'cloudflare:test'
 import { base64url } from 'jose'
 import { expect, it } from 'vitest'
 import { admin, listedId, location, mcpCall, runtime, sessionCookie, whoami } from './http'
 import { mockProvider, setupOidc } from './oidc'
+import { reset } from './storage'
 
 setupOidc()
 

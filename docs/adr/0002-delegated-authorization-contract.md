@@ -1,6 +1,6 @@
 # ADR-0002: Delegate Actor Facts to the Application, Keep Document Policy in Forge
 
-**Status:** Accepted as a target design. A deployment can select and validate delegated mode, Forge binds delegated identities from authenticated credentials (§1), and its provider client sends both queries (§2, §3), but no route uses the client and Forge refuses to start in delegated mode until [go-silex/unkill-forge#312](https://github.com/go-silex/unkill-forge/issues/312). Every running installation is standalone, and [ADR-0001](0001-directory-sync-and-group-bindings.md) remains the valid design for it. Contract v1 has never been enabled, so it is amended in place until then.
+**Status:** Accepted. Forge implements contract version 1 and starts a complete delegated configuration (go-silex/unkill-forge#312). That is a capability of the engine: it qualifies no application and no installation, each of which first meets §9. Standalone stays the default, and [ADR-0001](0001-directory-sync-and-group-bindings.md) remains the valid design for it. Now that version 1 can be enabled, a change to what it requires of an application needs a new version.
 
 ## Context
 
@@ -19,7 +19,7 @@ Both modes feed one **actor projection**: the status, affiliation, administratio
 
 OIDC continues to prove the sign-in identity. Local sessions, read handoffs, API tokens and OAuth grants keep their generation and revocation; they authenticate an identity and carry no business rights.
 
-**Selecting the mode.** The `AUTHORITY` setting selects the mode. Omitted or `{"mode":"standalone"}`, the installation is standalone and needs no new input. `{"mode":"delegated"}` names one `instance`, one `application` (an HTTPS origin other than Forge's) and one `identitySource`: the installation's only sign-in provider, which must be OIDC. Forge refuses missing, ambiguous or contradictory input, including every local source of business rights that is set: `ADMIN_EMAILS`, and on the provider `bootstrapAdmin`, `workspaceAdmins`, `directorySync`, `autoJoin`, `internal` and an explicit `accessRequests: true`, plus an explicit `ALLOW_MANUAL_GROUPS=true`. `accessRequests` and `ALLOW_MANUAL_GROUPS` default to on only for standalone; omitted, they are off in delegated mode. A complete delegated configuration validates on its own, but the Worker and `bun run deploy` refuse to start it until go-silex/unkill-forge#312. There is no partial activation, no per-route switch and no fallback to standalone.
+**Selecting the mode.** The `AUTHORITY` setting selects the mode. Omitted or `{"mode":"standalone"}`, the installation is standalone and needs no new input. `{"mode":"delegated"}` names one `instance`, one `application` (an HTTPS origin other than Forge's) and one `identitySource`: the installation's only sign-in provider, which must be OIDC. Forge refuses missing, ambiguous or contradictory input, including every local source of business rights that is set: `ADMIN_EMAILS`, and on the provider `bootstrapAdmin`, `workspaceAdmins`, `directorySync`, `autoJoin`, `internal` and an explicit `accessRequests: true`, plus an explicit `ALLOW_MANUAL_GROUPS=true`. `accessRequests` and `ALLOW_MANUAL_GROUPS` default to on only for standalone; omitted, they are off in delegated mode. The Worker starts only a complete delegated configuration, with the mutual TLS binding of the channel, and answers 503 to every request otherwise; `bun run deploy` checks the same settings and the binding first. There is no partial activation, no per-route switch and no fallback to standalone.
 
 ## Considered options
 
@@ -34,7 +34,7 @@ OIDC continues to prove the sign-in identity. Local sessions, read handoffs, API
 
 ## Normative specification
 
-Keywords _must_, _must not_ and _may_ state contract obligations. The contract is provider-neutral: any application that implements both queries is a provider. All examples are synthetic.
+Keywords _must_, _must not_ and _may_ state contract obligations. The contract is provider-neutral: any application that implements the three queries is a provider. All examples are synthetic.
 
 ### 1. Identity and correlation
 
@@ -68,14 +68,17 @@ The application recognises the human and service subjects of its instance, not a
 
 ### 2. Query 1: actor facts
 
-**Transport.** Both queries are `POST` requests with `Content-Type: application/json` to two fixed paths on the configured `application` origin:
+**Transport.** The three queries are `POST` requests with `Content-Type: application/json` to fixed paths on the configured `application` origin:
 
-| Query          | Path                         |
-| -------------- | ---------------------------- |
-| 1: actor facts | `/forge-authority/v1/actor`  |
-| 2: groups      | `/forge-authority/v1/groups` |
+| Query          | Path                             |
+| -------------- | -------------------------------- |
+| 1: actor facts | `/forge-authority/v1/actor`      |
+| 2: groups      | `/forge-authority/v1/groups`     |
+| 3: recipients  | `/forge-authority/v1/recipients` |
 
-The channel is mutually authenticated: Forge presents its client certificate through a Workers mTLS certificate binding and verifies the application's server certificate under standard TLS. Each call is one attempt with a deadline of 2 s that covers the whole response body: a timer cancels an unfinished exchange, and a response whose body completes more than 2 s after the call started is unavailable even if that timer has not run yet. A Worker's clock advances only at I/O events, so the elapsed time Forge observes is the time the body arrived; CPU time spent after that is not counted. This bound is checked with a controlled clock in tests, not measured in production. Forge follows no redirect (a `3xx` is unavailable), never caches a response, never replays a write and has no fallback. The transport carries no document, artefact or action and is the same for every application. The provider answers from committed state only.
+The channel is mutually authenticated: Forge presents its client certificate through a Workers mTLS certificate binding and verifies the application's server certificate under standard TLS. Each call is one attempt with a deadline of 2 s that covers the whole response body: a timer cancels an unfinished exchange, and a response whose body completes more than 2 s after the call started is unavailable even if that timer has not run yet. A Worker's clock advances only at I/O events, so the elapsed time Forge observes is the time the body arrived; CPU time spent after that is not counted. This bound is checked with a controlled clock in tests, not measured in production. Forge follows no redirect (a `3xx` is unavailable), never caches a response, never replays a write and has no fallback. The transport carries no document, artefact or action and, apart from the optional channel below, is the same for every application. The provider answers from committed state only.
+
+Contract version 3, on its own paths, alone has an optional second channel: a Service binding to a named private entrypoint of a Worker in the same Cloudflare account, selected explicitly. It authenticates the installation by the binding's platform-provided props, trusting whoever may deploy the receiving Worker, instead of by certificates. The deadline, single attempt and absence of redirect, cache and fallback are the same. See [Private channel](../delegated-operations.md#private-channel-to-a-worker-of-the-same-account).
 
 **Query 1.** Forge sends one actor-facts query per protected operation:
 
@@ -189,17 +192,52 @@ A search sends `"search": { "text": "design", "limit": 20 }` instead of `describ
 - The group query never grants access. Access comes only from the `groups` fact of Query 1 matched against grants, and only current memberships of active groups appear there.
 - An operation that names groups makes two sequential calls, so its provider time can reach twice the deadline (4 s). When the group information it requires cannot be confirmed, the operation is refused temporarily, like an unavailable Query 1, and writes nothing.
 
+### 3.1 Query 3: recipients of an ownership transfer
+
+Forge cannot tell whether another person is active and internal: Query 1 describes only the acting identity. Only to transfer or recover a document's ownership, and only after Query 1 confirmed the actor and Forge's own policy allowed them to transfer that document (its active internal owner or a global administrator, never another Manager or a group's administrator), Forge sends one `POST` to the recipient path (§2) with the same channel, deadline, identity fields and `operation_id`. It either searches or confirms, never both. One operation makes at most one second call: a group query or a recipient query.
+
+A search sends `"search": { "text": "rivera", "limit": 20 }`, plus the provider's opaque `"cursor"` for a later page. It returns at most `limit` distinct people, each **active, internal, human and discoverable by the actor**, and the next cursor or `null`:
+
+```json
+{
+  "contract_version": "1",
+  "instance": "forge-example",
+  "operation_id": "op-7d1b0c9e8f2a4b36",
+  "actor": { "kind": "human", "subject": "user-1001" },
+  "recipients": [{ "subject": "user-1002", "label": "Sam Rivera" }],
+  "next_cursor": null
+}
+```
+
+The transfer is a new operation with its own Query 1. It names the chosen person again with `"confirm": "user-1002"`, whatever an earlier search or a saved form showed. The answer names that person and says whether they are still such a recipient, with no reason:
+
+```json
+{
+  "contract_version": "1",
+  "instance": "forge-example",
+  "operation_id": "op-2e6f4a8b0c1d4e57",
+  "actor": { "kind": "human", "subject": "user-1001" },
+  "recipient": { "subject": "user-1002", "eligible": false }
+}
+```
+
+- An inactive, external, undiscoverable or unknown subject and a service are all `eligible: false`: the provider must not tell them apart. Forge refuses the transfer neutrally and changes nothing.
+- An answer about another subject, a duplicate or an entry with other fields, or more than `limit` entries is unavailable (§4). So is any failure of this query: the transfer is refused temporarily and writes nothing.
+- The query grants nothing. Being found gives no access and no right to transfer, and external sharing plays no part. The request names no document.
+- Forge keeps no directory. It stores the subject of a confirmed recipient only, as the document's owner, in the batch of the transfer; that batch also checks the document, its expected owner and the actor's right again.
+- **Recovery to oneself** is an explicit action of a global administrator in their own browser session, never automatic. It needs no recipient query: the fresh Query 1 of that same operation already confirms exactly this person as active, internal, human and global administrator of the instance. Rank alone, or facts from an earlier page, are not enough. Any other recipient needs the confirmation above.
+
 ### 4. Failure classes
 
-| Class              | Detected when                                                                                                                                                                                                                                            | Forge outcome                                                                                                         | Audit outcome |
-| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | ------------- |
-| Facts deny         | Valid facts, and Forge's policy refuses (for example `status: "inactive"` or no applicable right)                                                                                                                                                        | The existing refusal for that surface; an artefact without access answers as not found                                | `denied`      |
-| Unbound credential | Before any lookup: a session or grant from another sign-in provider, a token holder without an identity at the identity source, or a local robot                                                                                                         | Definitive refusal; no lookup is made and the credential is not revoked                                               | `denied`      |
-| Identity mismatch  | Either query answers `403` with an `identity_mismatch` error that echoes the request (example below), or Query 1 gives a service administration                                                                                                          | Definitive refusal, never reported as temporary unavailability                                                        | `denied`      |
-| Unavailable        | Timeout, including while the body arrives; transport or mutual-authentication failure; a redirect, a `503` (example below) or any other status; a body that is not JSON; an unsupported `contract_version`; invalid or partial facts or descriptors (§3) | Temporary refusal (`503` with `Retry-After` on HTTP, a retryable error on MCP); nothing is written, revoked or reused | `unavailable` |
-| Late or mismatched | A response after the deadline, or whose `operation_id`, `instance` or `actor` (including the represented human) differs from the request                                                                                                                 | Discarded and handled as unavailable; never applied to this or any other operation                                    | `unavailable` |
+| Class              | Detected when                                                                                                                                                                                                                                                        | Forge outcome                                                                                                         | Audit outcome |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | ------------- |
+| Facts deny         | Valid facts, and Forge's policy refuses (for example `status: "inactive"` or no applicable right)                                                                                                                                                                    | The existing refusal for that surface; an artefact without access answers as not found                                | `denied`      |
+| Unbound credential | Before any lookup: a session or grant from another sign-in provider, a token holder without an identity at the identity source, or a local robot                                                                                                                     | Definitive refusal; no lookup is made and the credential is not revoked                                               | `denied`      |
+| Identity mismatch  | Any query answers `403` with an `identity_mismatch` error that echoes the request (example below), or Query 1 gives a service administration                                                                                                                         | Definitive refusal, never reported as temporary unavailability                                                        | `denied`      |
+| Unavailable        | Timeout, including while the body arrives; transport or mutual-authentication failure; a redirect, a `503` (example below) or any other status; a body that is not JSON; an unsupported `contract_version`; invalid or partial facts, descriptors or recipients (§3) | Temporary refusal (`503` with `Retry-After` on HTTP, a retryable error on MCP); nothing is written, revoked or reused | `unavailable` |
+| Late or mismatched | A response after the deadline, or whose `operation_id`, `instance` or `actor` (including the represented human) differs from the request                                                                                                                             | Discarded and handled as unavailable; never applied to this or any other operation                                    | `unavailable` |
 
-Every provider response to either query, success or error, echoes `contract_version`, `instance`, `operation_id` and `actor` from the request. A refusal counts as an identity mismatch only when it echoes them; any other `403`, such as a proxy refusing the client certificate, is unavailable. Synthetic error bodies for the Query 1 request of §2:
+Every provider response to any query, success or error, echoes `contract_version`, `instance`, `operation_id` and `actor` from the request. A refusal counts as an identity mismatch only when it echoes them; any other `403`, such as a proxy refusing the client certificate, is unavailable. Synthetic error bodies for the Query 1 request of §2:
 
 ```json
 {
@@ -249,24 +287,28 @@ One protected operation gets one actor lookup:
 
 **Publication.** The commit batch evaluates the revision guard against the facts of the publishing operation. If authority was withdrawn after preparation, the publication check refuses and the batch writes nothing; the unconsumed upload expires under the existing rules.
 
-**Protected opening at a revision.** A document navigation to private artefact D is checked once and, when allowed, fixes the head revision R at decision time. Forge binds an opening reference to the read session, D, R and the operation. The reference is not a permission: it cannot start a navigation, does not match another document or revision, and ends with the read session or at an opening lifetime fixed when the opening was allowed, which is never extended. Requests are told apart as follows:
+**Protected opening at a revision.** A document navigation to private artefact D is checked once and, when allowed, fixes the head revision R at decision time. Forge binds an opening reference to the read session, D, R and the operation. The reference is not a permission: it cannot start a navigation, does not match another document or revision, and ends with the read session or at an opening lifetime fixed when the opening was allowed, which is never extended. That lifetime is at most **5 minutes (300 seconds)**, decided on 2026-12-22 for go-silex/unkill-forge#310: a page has that long to load what it shows, and a longer limit would only prolong the exception to a withdrawal. Requests are told apart as follows:
 
-| Request                                                                                      | Decision                                                        |
-| -------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| Subresource of the opening, carrying its reference, for a file of D at R                     | Served at R without a new lookup, even after a withdrawal       |
-| Reload, back-forward reload, new tab or any other navigation, including to another page of D | New operation and new lookup; a new opening at the current head |
-| Request for D at another revision, or for another document                                   | New operation and new lookup                                    |
-| Request without a valid opening reference                                                    | New operation and new lookup                                    |
+| Request                                                                                        | Decision                                                        |
+| ---------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| Resource request carrying a live reference, for a file of D at R, from any page of the session | Served at R without a new lookup, even after a withdrawal       |
+| Reload, back-forward reload, new tab or any other navigation, including to another page of D   | New operation and new lookup; a new opening at the current head |
+| Request for D at another revision, or for another document                                     | New operation and new lookup                                    |
+| Request without a valid opening reference                                                      | New operation and new lookup                                    |
+
+**The exception belongs to the read session, not to a page.** Published documents share one origin, so a server cannot prove which page or tab sends a request, and any of them can learn the address of another. The accepted limit, set by the operator on 2026-12-22 for go-silex/unkill-forge#310: withdrawing access to a document already opened takes effect within **5 minutes** at most, including from another tab of the same session, and never widens to another document or another version. Until the opening ends, any page of that session, a hostile one included, can therefore read every file of D at R, even one the opened page never loaded. Every navigation is still decided again, and the opening stops at once when the read session ends or D is deleted; restoring D does not resume it.
 
 **Retention.** Revision removal must not take away the resources of an opening that may still finish. Delegated mode therefore has one definition of an **expired revision**: beyond the configured retention count _and_ superseded for longer than the maximum opening lifetime. Every path that prunes the history of a live artefact (the pruning in the publication batch and the scheduled maintenance sweep) and every read inside a protected opening at R uses that definition. Paths that only show or reuse revisions (MCP revision reads, listing, restore and upload reuse) keep the count cutoff, because they delete nothing and can only narrow what is visible. This keeps no per-opening state and never admits a new opening at a superseded revision. Deleting the artefact still hides it immediately, including from an open opening: deletion is a document change, not a withdrawal of the actor's authority. Purging a soft-deleted artefact is not retention and stays unchanged: it removes every revision, the head included, after deletion has already ended its openings.
 
-Today every request resolves the current head, so a reader can receive [assets from two revisions](../spec.md#8-publishing-semantics) during a publish. A protected opening resolves its resources at R, so a publication during the read neither mixes revisions nor extends the opening to the new head. This does not change public or share URLs, which have no actor and continue to follow the current head. How the reference is carried (for example a revision-pinned path set by the navigation response) belongs to the implementation, within these rules. No time-based grace period applies to a new operation.
+Today every request resolves the current head, so a reader can receive [assets from two revisions](../spec.md#8-publishing-semantics) during a publish. A protected opening resolves its resources at R, so a publication during the read neither mixes revisions nor extends the opening to the new head. This does not change public or share URLs, which have no actor and continue to follow the current head. How the reference is carried (for example a revision-pinned path set by the navigation response) belongs to the implementation, within these rules; [Protected openings](../delegated-operations.md#protected-openings) describes it. No time-based grace period applies to a new operation.
+
+**Evidence.** [`revision-expiry.ts`](../../src/core/revision-expiry.ts) holds the lifetime and the one expiry definition. A revision is superseded when its successor is committed, timed by the database, so an old revision replaced a moment ago is not expired. With a retention of one, [`delegated-openings.test.ts`](../../test/delegated-openings.test.ts) publishes R+1 while R is open and runs the sweep: R stays usable, remains at exactly 300 seconds after its replacement and is reclaimed just after, by the sweep and by the publication batch alike.
 
 ### 6. Changes, withdrawal and recovery
 
 - **Withdrawal** that the application has committed takes effect at the next check, including in an open session or with an existing MCP credential. A rolled-back change never becomes visible and leaves access unchanged.
 - **In flight:** an operation already allowed may finish with the facts of its own check, including its commit. Its response is not reused for a retry or the next operation.
-- **Independent rights:** losing a group removes only the access that came from that group. An owner remains Manager while active and internal; internal access and other grants still apply. When the owner becomes inactive or external, ownership is inactive and is not transferred; transfer stays an administrator action.
+- **Independent rights:** losing a group removes only the access that came from that group. An owner remains Manager while active and internal; internal access and other grants still apply. When the owner becomes inactive or external, ownership is inactive and is not transferred: a global administrator transfers the document or takes it over explicitly (§3.1). Forge does not show another person's ownership as inactive, because it cannot know.
 - **Administration and recovery** belong to the application. Forge has no last-admin veto, no local administrator and no bootstrap fallback in delegated mode. Losing the last global administrator is recovered at the provider.
 - **Provider mutations** never wait for Forge: the application commits business changes while Forge is unavailable, and Forge sees them at its next check.
 - **Lost acknowledgement:** a response that did not arrive leaves the outcome unknown for either side, never confirmed. Forge has no identifier that ties a resulting revision to one request, so no readback establishes which request committed: reading state shows only whether the intended state exists now, whoever produced it. A retried write is a new operation with a new check; neither its success nor an `expectedRevision` conflict proves whether the lost write committed. Forge never infers facts from a missing answer.
@@ -310,6 +352,9 @@ Standalone keeps every path below unchanged. The table states what delegated mod
 | Directory Sync API and D1 memberships as an authorization source ([ADR-0001](0001-directory-sync-and-group-bindings.md))                                 | **Removed** from delegated mode; remains the standalone design.                                                                                                |
 | Local administration: admin role assignment, `ADMIN_EMAILS` bootstrap, `bootstrapAdmin`, `workspaceAdmins`, last-admin protection                        | **Removed** from delegated mode; recovery is at the provider.                                                                                                  |
 | Local status and membership changes: invitations, auto-join, pending requests, group-manager membership edits, robot roles                               | **Removed** from delegated mode; status and memberships are facts, services come from the application.                                                         |
+| Ownership transfer: eligible members and inactive owners read from D1                                                                                    | **Replaced** by Query 3 and the actor's facts. The list of inactive owners is **removed**: Forge cannot know another person's status.                          |
+| Trash: list, restore and purge                                                                                                                           | **Retained** for a current global administrator, on the operation's facts.                                                                                     |
+| One's own OAuth connections and API tokens                                                                                                               | **Retained.** Ending one needs only the holder's live session, never a lookup; creating a token needs internal facts.                                          |
 | Local robots, their tokens and Bots administration                                                                                                       | **Removed** from delegated mode; a robot credential is refused before any lookup (§1).                                                                         |
 
 Illustratively, the grant join keeps its shape and changes only its membership source:
@@ -327,22 +372,22 @@ Mapping existing owners and grants to delegated references is a separate per-pro
 
 Deployment prerequisites, established before delegated mode is enabled and outside any request:
 
-- Mutual authentication material on both sides, and its rotation: Forge's client certificate in a Workers mTLS certificate binding, and the application's server certificate for its HTTPS origin.
-- Both paths of §2 served on the `application` origin, without redirect.
+- Mutual authentication material on both sides, and its rotation: Forge's client certificate in a Workers mTLS certificate binding, and the application's server certificate for its HTTPS origin. With the private channel of contract version 3, the Service binding and the entrypoint's checks take their place.
+- The three paths of §2, or those of a later contract version, served on the `application` origin, without redirect.
 - A unique `instance` identifier per installation, known to the provider, and the stable subject references of humans and services. Agent references are minted by Forge and need no registration.
 - An identity source that signs in humans and issues service access tokens for Forge's MCP resource (§1).
-- A `contract_version` supported by both sides and reachable endpoints for both queries within the deadline.
+- A `contract_version` supported by both sides and reachable endpoints for the three queries within the deadline.
 - Stable group references whose affiliation never changes.
 - An administrator recovery procedure at the provider, including the loss of the last global administrator.
 
 Runtime guarantees, which hold for every operation once the mode is enabled:
 
 - Provider: answers from committed state; facts independent of the requested operation; echoed identity fields; no administration for services; hierarchy flattened into `groups`; business changes committed without Forge.
-- Forge: one lookup per protected operation and per catalogue page, and at most one group query after it; one attempt per call within 2 s; one rule owner for every decision; no cache, fallback or grace period; definitive refusal for identity mismatch and temporary refusal for unavailability; an allowed operation finishes with its own facts; audit entries without group data.
+- Forge: one lookup per protected operation and per catalogue page, and at most one group or recipient query after it; one attempt per call within 2 s; one rule owner for every decision; no cache, fallback or grace period; definitive refusal for identity mismatch and temporary refusal for unavailability; an allowed operation finishes with its own facts; audit entries without group data.
 
 ### 10. Conformance
 
-The scenarios of [go-silex/unkill-forge#299](https://github.com/go-silex/unkill-forge/issues/299) and the controls below check this contract.
+The scenarios of [go-silex/unkill-forge#299](https://github.com/go-silex/unkill-forge/issues/299) and the controls below check this contract. [Delegated conformance evidence](../delegated-conformance.md) maps each one to its tests and limits.
 
 | #   | Scenario                    | Provider obligation                                                                                                                                             | Forge guarantee                                                                                                                                                                                                                                                 |
 | --- | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -363,4 +408,5 @@ The scenarios of [go-silex/unkill-forge#299](https://github.com/go-silex/unkill-
 | C5  | Audit                       | None                                                                                                                                                            | Every lookup records the §7 fields, without groups or labels                                                                                                                                                                                                    |
 | 11  | Agent binding               | Returns the represented human's facts; keeps no agent registry                                                                                                  | Two connections of one human are two agents; refresh keeps the agent; a new consent or a replacement token is a new agent; revoking one leaves the others; removing the human denies them all at the next check                                                 |
 | 12  | Group description           | One descriptor per requested reference; hidden ones carry only reference and activity, unknown ones are hidden and inactive; a search lists no hidden group     | A missing, duplicate or extra descriptor or a hidden group in a search is unavailable; a hidden active group stays distinct from an inactive one; no label is stored and the group query grants nothing                                                         |
-| C6  | Startup gate                | None                                                                                                                                                            | A complete delegated configuration validates but the Worker and the pre-deploy check refuse to start it until go-silex/unkill-forge#312; standalone needs no new input                                                                                          |
+| 13  | Transfer recipient          | Lists and confirms only active internal humans the actor may discover; one neutral answer for anyone else                                                       | Only the active internal owner or a global administrator asks; the chosen person is confirmed again by the transfer; an ineligible person, an unavailable or mismatched answer or a concurrent owner change leaves the document and its owner unchanged         |
+| C6  | Startup gate                | None                                                                                                                                                            | A complete delegated configuration starts through the ordinary Worker; an incomplete, ambiguous or contradictory one serves nothing and never falls back to standalone, which needs no new input                                                                |

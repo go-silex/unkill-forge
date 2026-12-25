@@ -3,17 +3,24 @@ import type { Config } from '../../config'
 import type { ArtefactGroupOption } from '../../core/artefact-group-options'
 import type { RevisionSummary } from '../../core/artefact-queries'
 import type { ArtefactDetails, EligibleOwner } from '../../core/artefacts'
-import { encodeFilePath } from '../../core/revision-entry'
+import type { OfferedAudience } from '../../core/delegated-audience-view'
+import type { DocumentSharing } from '../../core/document-sharing'
 import { time } from '../../dates'
-import { type AdminTranslate, type DetailLabels, messages } from '../../i18n'
+import { type AdminTranslate, messages } from '../../i18n'
 import { roomPath } from '../../reading-room/paths'
 import { TagChips } from '../../tag-chips'
 import { artefactLabels } from './artefact-labels'
 import { OwnerTransfer } from './artefact-owners'
+import { RevisionFiles, RevisionMessage } from './artefact-revisions'
 import { AccessSettings, ManagerSettings, ShareLinks, TagSettings } from './artefact-settings'
+import { ContextualAccess } from './contextual-access'
 import { CopyField } from './copy'
+import { DelegatedAccess } from './delegated-access'
+import { DocumentContext } from './document-context'
 import { groupKindLabel } from './group-labels'
-import { Action, AudienceBadges, Badge, Table } from './page'
+import { inheritedLabels } from './inherited-labels'
+import { Action, AudienceBadges, Badge, pageLink } from './page'
+import { SharingNote } from './sharing-notes'
 
 type DetailProps = {
   config: Config
@@ -21,12 +28,18 @@ type DetailProps = {
   path: string
   t: AdminTranslate
   groupOptions: ArtefactGroupOption[]
-  // Delegated, only controls backed by operations on its facts show: tags, rename and deletion (#353).
+  // Delegated, only controls backed by operations on its facts show (#353, #354, #355).
   delegated?: boolean
+  // Whether a Manager may open external access; null when nothing restricts it.
+  capable: boolean | null
+  // The audience a delegated Manager may edit.
+  audience?: OfferedAudience
+  // Contextual versions: the document's context and what the actor may open in it.
+  sharing?: DocumentSharing
 }
 
 function EffectiveAudience(props: DetailProps) {
-  const { config, artefact, delegated } = props
+  const { config, artefact, delegated, audience, capable, sharing } = props
   const { detail: labels } = messages(config)
   const copy = artefactLabels(config)
   const grants = (
@@ -43,11 +56,16 @@ function EffectiveAudience(props: DetailProps) {
     <section class="forge-panel-card">
       <h2>{labels.effectiveAudience}</h2>
       <dl class="forge-detail__audience">
-        <dt>{copy.internalAccess}</dt>
-        <dd>{copy.levels[artefact.internalAccess]}</dd>
+        {artefact.internalAccess !== undefined && (
+          <>
+            <dt>{copy.internalAccess}</dt>
+            <dd>{copy.levels[artefact.internalAccess]}</dd>
+          </>
+        )}
         <dt>{copy.accessLevel}</dt>
         <dd>{copy.levels[artefact.access]}</dd>
       </dl>
+      {artefact.internalAccess === undefined && <p>{inheritedLabels(config).rule}</p>}
       {!delegated &&
         (artefact.groups.length === 0 ? (
           <p>{copy.noGroupGrants}</p>
@@ -62,60 +80,11 @@ function EffectiveAudience(props: DetailProps) {
             {grants}
           </details>
         ))}
+      <SharingNote config={config} capable={capable} />
       {!delegated && <AccessSettings {...props} />}
+      {audience && <DelegatedAccess {...props} audience={audience} />}
+      {sharing && artefact.access === 'manager' && <ContextualAccess {...props} sharing={sharing} />}
     </section>
-  )
-}
-
-function RevisionMessage({ message, label }: { message: string; label: string }) {
-  return message.length > 160 ? (
-    <>
-      <p>{message.slice(0, 160).toWellFormed()}…</p>
-      <details>
-        <summary>{label}</summary>
-        <p>{message}</p>
-      </details>
-    </>
-  ) : (
-    <p>{message}</p>
-  )
-}
-
-function RevisionFiles({
-  artefact,
-  readBase,
-  labels,
-  t,
-}: {
-  artefact: ArtefactDetails
-  readBase: string
-  labels: DetailLabels
-  t: AdminTranslate
-}) {
-  return artefact.files.length > 0 ? (
-    <Table columns={[t('file'), { secondary: t('type') }, t('size')]}>
-      {artefact.files.map((file) => (
-        <tr>
-          <td title={file.path}>
-            <a href={readBase + encodeFilePath(file.path)}>
-              <code>{file.path}</code>
-            </a>
-            {file.path === artefact.entryPath && (
-              <>
-                {' '}
-                <Badge variant="entry">{labels.entryPage}</Badge>
-              </>
-            )}
-          </td>
-          <td class="forge-col--secondary" title={file.type}>
-            {file.type}
-          </td>
-          <td>{file.size}</td>
-        </tr>
-      ))}
-    </Table>
-  ) : (
-    <p class="forge-empty">{t('noResults')}</p>
   )
 }
 
@@ -171,6 +140,9 @@ export function ArtefactDetail({
   customKeys,
   groupOptions,
   delegated,
+  capable,
+  audience: grantable,
+  sharing,
 }: DetailProps & {
   // The cover's address, as the page's decision issued it.
   preview?: string
@@ -185,7 +157,7 @@ export function ArtefactDetail({
   const copy = messages(config)
   const { detail: labels } = copy
   const audience = artefactLabels(config)
-  const settings = { config, artefact, path, t, groupOptions }
+  const settings = { config, artefact, path, t, groupOptions, capable }
   const readBase = `${config.readOrigin}/a/${artefact.slug}/`
   const { revisionMeta } = artefact
   const fileCount =
@@ -193,10 +165,16 @@ export function ArtefactDetail({
   return (
     <div class="forge-detail">
       <div class="forge-detail__meta">
-        <AudienceBadges config={config} scope={artefact.scope} shared={artefact.activeShareLinks > 0} t={t} />
+        <AudienceBadges
+          config={config}
+          scope={artefact.scope}
+          shared={artefact.activeShareLinks > 0}
+          t={t}
+          groupsKnown={artefact.access === 'manager'}
+        />
         <span>
           {audience.owner}: {artefact.owner.name}{' '}
-          {!artefact.owner.active && <Badge variant="warn">{audience.inactive}</Badge>}
+          {artefact.owner.active === false && <Badge variant="warn">{audience.inactive}</Badge>}
         </span>
         <span>
           v{artefact.revision}
@@ -264,6 +242,7 @@ export function ArtefactDetail({
           <details class="forge-detail__disclosure" open={!!query}>
             <summary>{labels.settings}</summary>
             <div class="forge-detail__aside">
+              {delegated && artefact.canTransfer && pageLink(`${path}/owner`, audience.transfer)}
               {eligibleOwners && (
                 <section class="forge-panel-card">
                   <h2>{audience.transfer}</h2>
@@ -277,13 +256,18 @@ export function ArtefactDetail({
         )}
       </div>
       <div class="forge-detail__overview">
-        <EffectiveAudience {...settings} delegated={delegated} />
+        {sharing && (
+          <DocumentContext config={config} sharing={sharing} manager={artefact.access === 'manager'} />
+        )}
+        <EffectiveAudience {...settings} delegated={delegated} audience={grantable} sharing={sharing} />
         <section class="forge-panel-card">
           <h2>{labels.canonicalAddress}</h2>
           <p>{artefact.visibility === 'public' ? labels.canonicalPublic : labels.canonicalRestricted}</p>
           <CopyField value={artefact.url} labels={{ ...copy, copy: labels.copyAddress }} />
         </section>
-        {!delegated && <ShareLinks {...settings} customKeys={customKeys} />}
+        {(!delegated || artefact.access === 'manager') && (
+          <ShareLinks {...settings} customKeys={customKeys} openings={sharing?.openings} />
+        )}
       </div>
     </div>
   )

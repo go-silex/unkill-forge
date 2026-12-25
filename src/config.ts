@@ -1,5 +1,6 @@
 import { z } from 'zod'
-import { checkAuthority, startupRefusal } from './authority'
+import { checkAuthority } from './authority'
+import type { ContractVersion } from './core/actor-confirmation'
 import { directoryTokenPattern } from './directory-token'
 import type { Locale } from './i18n'
 import { directoryTokenSecretName } from './provider-settings'
@@ -8,6 +9,7 @@ import {
   type Authority,
   type Brand,
   checkSettings,
+  type ExternalSharing,
   type ProviderSettings,
   providerSecretName,
   settings,
@@ -35,7 +37,8 @@ const vars = settings
     THEME: z
       .custom<Fetcher>((value) => typeof (value as Fetcher | undefined)?.fetch === 'function')
       .optional(),
-    // The Workers mTLS certificate binding of the channel to the application (ADR-0002 §2, §9).
+    // The channel to the application (ADR-0002 §2, §9): the Workers mTLS certificate binding or, when
+    // `AUTHORITY` names a `service`, its Service binding. Only `scripts/deploy.ts` can tell which it is.
     AUTHORITY_CHANNEL: z
       .custom<Fetcher>((value) => typeof (value as Fetcher | undefined)?.fetch === 'function')
       .optional(),
@@ -55,6 +58,9 @@ export type Env = Record<string, unknown> & {
 }
 export type Config = {
   authority: Authority
+  // The one contract version delegated mode speaks, fixed by `AUTHORITY`. Unused standalone.
+  contractVersion: ContractVersion
+  externalSharing: ExternalSharing
   name: string
   locale: Locale
   timeZone: string
@@ -96,15 +102,18 @@ export type InstanceConfiguration = { default: Config; locales: Record<Locale, C
 const cache = new WeakMap<Env, InstanceConfiguration | null>()
 const secret = z.string().min(1)
 
-// Checks a configuration on its own, delegated or not. Only `instanceConfiguration` decides startup.
+// The only admission of a configuration, standalone or delegated: one that is not complete and
+// consistent starts nothing, and never falls back to the other mode.
 export function validateConfiguration(env: Env): { config: Config } | { errors: string[] } {
   const parsed = vars.superRefine((value, ctx) => checkAuthority(value, env, ctx)).safeParse(env)
   if (!parsed.success) return { errors: settingsIssues(parsed.error) }
   const value = parsed.data
   const delegated = value.AUTHORITY.mode === 'delegated'
   const errors: string[] = []
-  if (delegated && !value.AUTHORITY_CHANNEL)
-    errors.push('AUTHORITY_CHANNEL: delegated authority requires the mTLS binding to the application')
+  if (delegated && !value.AUTHORITY_CHANNEL) {
+    const binding = 'service' in value.AUTHORITY ? 'Service' : 'mTLS'
+    errors.push(`AUTHORITY_CHANNEL: delegated authority requires the ${binding} binding to the application`)
+  }
   const providers: Provider[] = []
   const tokenOwners = new Map<string, string>()
   for (const provider of value.AUTH_PROVIDERS) {
@@ -149,6 +158,8 @@ export function validateConfiguration(env: Env): { config: Config } | { errors: 
   return {
     config: {
       authority: value.AUTHORITY,
+      contractVersion: 'contractVersion' in value.AUTHORITY ? value.AUTHORITY.contractVersion : '1',
+      externalSharing: value.EXTERNAL_SHARING,
       name: value.FORGE_NAME,
       locale: value.LOCALE,
       timeZone: value.TIMEZONE,
@@ -187,11 +198,7 @@ export function instanceConfiguration(env: Env): InstanceConfiguration | null {
   const result = validateConfiguration(env)
   let config: Config | null = null
   if ('errors' in result) console.error('Invalid Forge configuration', result.errors)
-  else {
-    const refusal = startupRefusal(result.config.authority)
-    if (refusal) console.error('Forge cannot start', [refusal])
-    else config = result.config
-  }
+  else config = result.config
   const instance: InstanceConfiguration | null = config && {
     default: config,
     locales: {

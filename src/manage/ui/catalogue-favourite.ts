@@ -43,7 +43,12 @@ export async function catalogueFavourite(
   if (query.has('favourites')) query.delete('cursor')
   const action = input.data
   const id = 'save' in action ? action.save : action.remove
-  await run('manage.favourite', ({ actor }, runtime) => setFavourite(runtime, actor, id, 'save' in action))
+  await run(
+    'manage.favourite',
+    ({ actor }, runtime) => setFavourite(runtime, actor, id, 'save' in action),
+    'member',
+    { id },
+  )
   const target = query.size ? `/artefacts?${query}` : '/artefacts'
   return c.redirect(query.has('favourites') ? target : `${target}#favourite-${id}`, 303)
 }

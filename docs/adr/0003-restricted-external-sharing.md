@@ -1,6 +1,6 @@
 # ADR-0003: Restrict Who Can Open External Access, Not Who Can Change Exposed Content
 
-**Status:** Accepted target. Not implemented: no release provides the setting yet.
+**Status:** Accepted. Implemented by the `EXTERNAL_SHARING` setting ([go-silex/unkill-forge#302](https://github.com/go-silex/unkill-forge/issues/302)).
 
 ## Context
 

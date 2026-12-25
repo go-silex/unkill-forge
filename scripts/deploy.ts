@@ -3,9 +3,10 @@ import { readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { parse } from 'tldts'
 import { z } from 'zod'
-import { checkAuthority, startupRefusal } from '../src/authority.ts'
+import { checkAuthority } from '../src/authority.ts'
 import { distinctDnsHosts, reservedSameSite } from '../src/same-site.ts'
 import { checkSettings, settings, settingsIssues } from '../src/settings.ts'
+import { assertUnambiguousJson } from './strict-json.ts'
 import { blockedSettings } from './wrangler-policy.ts'
 
 const args = process.argv.slice(2)
@@ -30,6 +31,21 @@ let proof: string | undefined
   // Check these settings before Wrangler's schema diagnostics can print their values.
   const configuredAssets = (target ? rawConfig.env?.[target]?.assets : undefined) ?? rawConfig.assets
   const problems: string[] = []
+  // Wrangler keeps the last of two equal keys without a word, so a file that declares an authority could
+  // name two, or a second `vars` could drop it. Only the text still shows both.
+  const text = readFileSync(external, 'utf8')
+  const unescaped = text.replace(/\\u([0-9a-f]{4})/gi, (_, code) => String.fromCharCode(parseInt(code, 16)))
+  if (unescaped.includes('"AUTHORITY"')) {
+    const comments = /"(?:[^"\\]|\\.)*"|\/\/.*|\/\*[\s\S]*?\*\//g
+    try {
+      assertUnambiguousJson(
+        text.replace(comments, (match) => (match.startsWith('"') ? match : ' ')),
+        'Wrangler config',
+      )
+    } catch (error) {
+      problems.push(error instanceof Error ? error.message : 'Wrangler config is ambiguous')
+    }
+  }
   if (configuredAssets) {
     if (configuredAssets.run_worker_first !== true) {
       problems.push('assets.run_worker_first: Must be true')
@@ -39,7 +55,8 @@ let proof: string | undefined
     }
   }
   if (!problems.length) {
-    const { vars, assets } = unstable_readConfig(
+    // Wrangler refuses here a second binding of one name, except those checked below.
+    const { vars, assets, mtls_certificates, services, ratelimits, send_email } = unstable_readConfig(
       { config: external, env: target },
       { hideWarnings: true, useRedirectIfAvailable: false },
     )
@@ -53,8 +70,29 @@ let proof: string | undefined
     problems.push(...blockedSettings(rawConfig))
     if (!parsed.success) problems.push(...settingsIssues(parsed.error).map((issue) => `vars.${issue}`))
     if (parsed.success) {
-      const refusal = startupRefusal(parsed.data.AUTHORITY)
-      if (refusal) problems.push(`vars.${refusal}`)
+      // Only here can the type and target of the channel be told: the Worker sees just its `fetch`.
+      const authority = parsed.data.AUTHORITY
+      const isChannel = ({ binding }: { binding: string }) => binding === 'AUTHORITY_CHANNEL'
+      // The names that its count (`getBindingNames`) misses: lists keyed by `name`, and every variable once
+      // one of them is called `binding` or `bindings`, which it then takes for the binding itself.
+      const uncounted = [...Object.keys(vars), ...[...ratelimits, ...send_email].map(({ name }) => name)]
+      if (authority.mode === 'delegated' && uncounted.includes('AUTHORITY_CHANNEL'))
+        problems.push('AUTHORITY_CHANNEL: Must not also name a variable, a rate limiter or an email binding')
+      if ('service' in authority && authority.service !== undefined) {
+        // Strict, so that no other environment, account or remote target can be named beside the service.
+        const channel = z.strictObject({
+          binding: z.string(),
+          service: z.literal(authority.service),
+          entrypoint: z.literal('ForgeAuthority'),
+          props: z.strictObject({ instance: z.literal(authority.instance) }),
+          remote: z.literal(false).optional(),
+        })
+        if (!channel.safeParse(services?.find(isChannel)).success)
+          problems.push(
+            'services: AUTHORITY_CHANNEL must bind exactly the service of AUTHORITY, entrypoint ForgeAuthority and props.instance equal to its instance',
+          )
+      } else if (authority.mode === 'delegated' && !mtls_certificates.some(isChannel))
+        problems.push('mtls_certificates: Delegated authority requires the AUTHORITY_CHANNEL binding')
       const { READ_ORIGIN, MANAGE_ORIGIN } = parsed.data
       const hosts = distinctDnsHosts(READ_ORIGIN, MANAGE_ORIGIN)
       if (hosts?.some((host) => host.endsWith('.'))) {

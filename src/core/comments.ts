@@ -10,7 +10,6 @@ import {
   commentAuthorJoins,
   commentColumns,
   commentView,
-  delegatedReadableCommentArtefactSql,
   readableCommentArtefactSql,
 } from './comment-rows'
 
@@ -48,10 +47,15 @@ const pageTail = `), live_roots AS (
   commentAuthorJoins,
   ' ORDER BY c.parent_id IS NOT NULL, c.created_at, c.id',
 )
-const sql = 'WITH artefact AS ('.concat(readableCommentArtefactSql, pageTail)
-const delegatedSql = 'WITH artefact AS ('.concat(delegatedReadableCommentArtefactSql('?10'), pageTail)
+const sql = 'WITH artefact AS ('.concat(readableCommentArtefactSql(false, 10), pageTail)
+const delegatedSql = 'WITH artefact AS ('.concat(readableCommentArtefactSql(true, 10), pageTail)
 
-export async function listComments(db: D1Database, actor: Actor, input: z.output<typeof listCommentsInput>) {
+export async function listComments(
+  db: D1Database,
+  actor: Actor,
+  input: z.output<typeof listCommentsInput>,
+  expectedId?: string,
+) {
   const { slug, cursor } = input
   const status = input.status ?? null
   const slide = input.slide ?? null
@@ -73,6 +77,7 @@ export async function listComments(db: D1Database, actor: Actor, input: z.output
     after?.[5] ?? '',
     after?.[0] ?? null,
     pageSize,
+    expectedId ?? null,
   ]
   const { results } = await db
     .prepare(facts === undefined ? sql : delegatedSql)

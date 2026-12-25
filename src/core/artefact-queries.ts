@@ -8,6 +8,7 @@ import {
   accessRankSql,
   type InternalAccess,
   requireMember,
+  shownInternalAccess,
 } from './artefact-access'
 import { ArtefactError } from './artefact-error'
 import {
@@ -43,7 +44,8 @@ export const artefactOwnerColumns = `owner.id AS ownerId, owner.name AS ownerNam
   (owner.status = 'active' AND owner.affiliation = 'internal') AS ownerActive`
 
 export type OwnerColumns = { ownerId: string; ownerName: string; ownerActive: number }
-export type ArtefactOwner = { id: string; name: string; active: boolean }
+// `active` is a local fact. Delegated, it is omitted: Forge knows no other person's status.
+export type ArtefactOwner = { id: string; name: string; active?: boolean }
 type ListedArtefact = OwnerColumns & {
   id: string
   slug: string
@@ -54,14 +56,20 @@ type ListedArtefact = OwnerColumns & {
   tagList: string | null
   rank: number
 }
-export function artefactOwner({ ownerId, ownerName, ownerActive }: OwnerColumns): ArtefactOwner {
-  return { id: ownerId, name: ownerName, active: !!ownerActive }
+export function artefactOwner(
+  { ownerId, ownerName, ownerActive }: OwnerColumns,
+  delegated = false,
+): ArtefactOwner {
+  return { id: ownerId, name: ownerName, ...(!delegated && { active: !!ownerActive }) }
 }
 const tagsColumn = `(SELECT group_concat(tag, ',' ORDER BY tag) FROM artefact_tags WHERE artefact_id = a.id) AS tagList`
 const detailHead = `a.id, a.slug, a.title, a.visibility, a.current_revision AS revision,
         a.created_by AS createdBy, a.created_at AS createdAt, a.updated_at AS updatedAt,
         a.internal_access AS internalAccess, `
-const shareCount = `CASE WHEN ?3 THEN (SELECT COUNT(*) FROM share_links INDEXED BY share_links_active_artefact
+// Delegated, only a Manager's detail counts the links.
+const shareCount = (
+  shown: string,
+) => `CASE WHEN ${shown} THEN (SELECT COUNT(*) FROM share_links INDEXED BY share_links_active_artefact
         WHERE artefact_id = a.id AND revoked_at IS NULL) ELSE 0 END AS activeShareLinks`
 
 function detailQuery(facts?: string) {
@@ -72,10 +80,10 @@ function detailQuery(facts?: string) {
           ' END AS grantsJson, CASE WHEN ?3 AND rank = 3 THEN ',
           groupGrantsSql('a', 'snapshot'),
           ' END AS grantSnapshot, ',
-          shareCount,
+          shareCount('?3'),
         )
-      : 'NULL AS grantsJson, NULL AS grantSnapshot, 0 AS activeShareLinks'
-  const transfer = facts === undefined ? '(?3 AND '.concat(canTransferSql('a', '?2'), ')') : '0'
+      : 'NULL AS grantsJson, NULL AS grantSnapshot, '.concat(shareCount('?3 AND rank = 3'))
+  const transfer = '(?3 AND '.concat(canTransferSql('a', '?2', facts), ')')
   return 'SELECT a.*, '.concat(
     grants,
     ' FROM (SELECT ',
@@ -95,27 +103,6 @@ function detailQuery(facts?: string) {
 const standaloneDetailsSql = detailQuery()
 const delegatedDetailsSql = detailQuery('?4')
 
-export async function getArtefact(
-  runtime: Runtime,
-  actor: Actor,
-  slug: string,
-  cursor?: string,
-  ctx?: ExecutionContext,
-) {
-  const {
-    id: _id,
-    entryPath: _entryPath,
-    revisionMeta: _revisionMeta,
-    canTransfer: _canTransfer,
-    scope: _scope,
-    internalAccess: _internalAccess,
-    groups: _groups,
-    activeShareLinks: _activeShareLinks,
-    grantSnapshot: _grantSnapshot,
-    ...artefact
-  } = await getArtefactDetails(runtime, actor, slug, cursor, ctx, false)
-  return artefact
-}
 export type ArtefactDetails = Pick<
   ListedArtefact,
   'id' | 'slug' | 'title' | 'visibility' | 'revision' | 'updatedAt'
@@ -127,29 +114,34 @@ export type ArtefactDetails = Pick<
   tags: string[]
   files: Pick<ArtefactFile, 'path' | 'size' | 'type'>[]
   url: string
-  audience?: { internalAccess: InternalAccess; groups?: GroupGrant[] }
+  // `hasGroups`: under contract version 2, whether groups that this read cannot name hold access.
+  audience?: { internalAccess?: InternalAccess; groups?: GroupGrant[]; hasGroups?: boolean }
   shareLinks?: (ShareLinkMetadata & { creator?: string })[]
   hasNotes?: boolean
   nextCursor?: string
   entryPath: string
   revisionMeta: { author: string; createdAt: number; fileCount: number; message: string | null } | null
   scope: AudiencePreset
-  internalAccess: InternalAccess
+  // Absent under contract version 3: a document has no collective level.
+  internalAccess?: InternalAccess
   groups: GroupGrant[]
   grantSnapshot: string | null
   activeShareLinks: number
   canTransfer: boolean
 }
 
-export async function canReadArtefact(
+// The actor's access to one document now, or null when it is not theirs to read or no longer that document.
+export async function currentAccess(
   { env: { DB: db } }: Runtime,
   actor: Actor,
   slug: string,
   expectedId: string,
 ) {
   const row = await head(db, slug, actor)
-  return row !== null && row.id === expectedId && row.rank > 0
+  return row?.id === expectedId ? accessLevel(row.rank) : null
 }
+export const canReadArtefact = async (...document: Parameters<typeof currentAccess>) =>
+  (await currentAccess(...document)) !== null
 export async function getArtefactDetails(
   { env: { DB: db }, config }: Runtime,
   actor: Actor,
@@ -167,7 +159,8 @@ export async function getArtefactDetails(
     .bind(slug, actor.id, Number(ui), ...(facts === undefined ? [] : [facts]))
     .first<
       ListedArtefact &
-        Pick<ArtefactDetails, 'createdBy' | 'createdAt' | 'internalAccess' | 'grantSnapshot'> & {
+        Pick<ArtefactDetails, 'createdBy' | 'createdAt' | 'grantSnapshot'> & {
+          internalAccess: InternalAccess
           canTransfer: number
           grantsJson: string | null
           activeShareLinks: number
@@ -176,7 +169,8 @@ export async function getArtefactDetails(
     >()
   const access = row && accessLevel(row.rank)
   if (!row || !access) throw new ArtefactError('not_found', 'Artefact not found')
-  const { id, revision, internalAccess, grantsJson } = row
+  const { id, revision, grantsJson } = row
+  const internalAccess = shownInternalAccess(actor, row.internalAccess)
   const after = cursor === undefined ? null : decodeCursor(cursor, fileCursor)
   if (after && after[0] !== id)
     throw new ArtefactError('invalid_input', 'Cursor belongs to a different artefact')
@@ -188,7 +182,7 @@ export async function getArtefactDetails(
       .bind(id, revision, after?.[2] ?? '')
       .all<Pick<ArtefactFile, 'path' | 'size' | 'type'>>(),
     revisionEntry(db, id, revision, { ctx }),
-    facts === undefined && access === 'manager' ? shareLinkMetadata(db, id, actor.id, ui) : undefined,
+    access === 'manager' ? shareLinkMetadata(db, id, actor, ui) : undefined,
     ui
       ? db
           .prepare(`SELECT m.name AS author, r.created_at AS createdAt, r.message,
@@ -215,7 +209,7 @@ export async function getArtefactDetails(
     createdBy: row.createdBy,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
-    owner: artefactOwner(row),
+    owner: artefactOwner(row, delegated),
     access,
     tags: unpackArtefactTags(row.tagList),
     files,
@@ -224,7 +218,7 @@ export async function getArtefactDetails(
     ...(access === 'manager'
       ? {
           audience: delegated ? { internalAccess } : { internalAccess, groups },
-          ...(delegated ? {} : { shareLinks }),
+          shareLinks,
         }
       : {}),
     nextCursor: last ? base64url.encode(JSON.stringify([id, revision, last.path])) : undefined,
@@ -234,8 +228,8 @@ export async function getArtefactDetails(
     internalAccess,
     groups,
     grantSnapshot: delegated ? null : row.grantSnapshot,
-    activeShareLinks: delegated ? 0 : row.activeShareLinks,
-    canTransfer: delegated ? false : !!row.canTransfer,
+    activeShareLinks: row.activeShareLinks,
+    canTransfer: !!row.canTransfer,
   }
 }
 

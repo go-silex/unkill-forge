@@ -1,5 +1,9 @@
 import type { Grant, Member } from './index'
 
+// An OAuth grant ends once no client has refreshed it for this long. Revocation records must outlive
+// it: daily maintenance derives their retention from this value.
+export const grantIdleSeconds = 90 * 24 * 3_600
+
 // Credential validity alone: identity, generation and revocations. Delegated mode stops here; the
 // operation's facts, not the local status, decide what the actor may do.
 export const grantCredentialSource = `FROM members m
@@ -46,6 +50,17 @@ export async function recordGrantRevocation(db: D1Database, grantId: string, now
     .prepare('INSERT OR IGNORE INTO oauth_grant_revocations (grant_id, revoked_at) VALUES (?, ?)')
     .bind(grantId, now)
     .run()
+}
+
+// Those of these grants that the database refuses, whatever the provider's KV records still say.
+export async function endedGrants(db: D1Database, grantIds: readonly string[]): Promise<Set<string>> {
+  const { results } = await db
+    .prepare(`SELECT value AS id FROM json_each(?)
+      WHERE value IN (SELECT grant_id FROM oauth_grant_revocations)
+        OR value IN (SELECT grant_id FROM oauth_code_replays)`)
+    .bind(JSON.stringify(grantIds))
+    .all<{ id: string }>()
+  return new Set(results.map(({ id }) => id))
 }
 
 function codeReplayStatement(db: D1Database, grantId: string): D1PreparedStatement {

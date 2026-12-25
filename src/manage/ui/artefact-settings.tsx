@@ -1,15 +1,19 @@
 import type { Config } from '../../config'
-import { internalAccessValues } from '../../core/artefact-access'
 import { maxGroupGrants } from '../../core/artefact-grants'
 import type { ArtefactGroupOption } from '../../core/artefact-group-options'
 import { type ArtefactDetails, deletedRetentionMs } from '../../core/artefacts'
+import type { Openings } from '../../core/contextual-opening'
 import { shareKeyMax } from '../../core/share-keys'
 import { time } from '../../dates'
 import { type AdminTranslate, messages } from '../../i18n'
 import { ArtefactGroupPicker } from './artefact-group-picker'
 import { artefactLabels } from './artefact-labels'
+import { AudienceFields } from './audience-fields'
+import { contextualAccessLabels } from './contextual-access-labels'
 import { ShareLinkCopy } from './copy'
+import { delegatedAccountLabels } from './delegated-account-labels'
 import { Action } from './page'
+import { LinkSharingNote } from './sharing-notes'
 
 type SettingsProps = { config: Config; artefact: ArtefactDetails; path: string; t: AdminTranslate }
 export const maxShareLabelLength = 200
@@ -25,6 +29,10 @@ function ShareLinkList({
   const { confirmation, detail, shareVisits } = labels
   const copy = artefactLabels(config)
   const fields = { artefactId: artefact.id }
+  const answers = config.authority.mode === 'delegated' && {
+    refused: delegatedAccountLabels(config).copyRefused,
+    outage: labels.sharing.unavailable,
+  }
   return (
     <>
       {/* biome-ignore lint/a11y/noRedundantRoles: Safari removes unstyled lists from the accessibility tree. */}
@@ -61,6 +69,7 @@ function ShareLinkList({
                   artefactId={artefact.id}
                   labels={{ copy: t('copyShare'), copied: labels.copied, copyFailed: labels.copyFailed }}
                   unavailable={detail.shareUnavailable}
+                  {...answers}
                 />
                 <a class="forge-button" href={statsPath}>
                   {shareVisits.statistics}
@@ -99,18 +108,28 @@ function ShareLinkList({
   )
 }
 
-export function ShareLinks(props: SettingsProps & { customKeys: boolean }) {
-  const { config, artefact, path, t, customKeys } = props
+export function ShareLinks(
+  props: SettingsProps & {
+    customKeys: boolean
+    capable: boolean | null
+    // Contract version 2: what the actor may open in the context of the document.
+    openings?: Openings
+  },
+) {
+  const { config, artefact, path, t, customKeys, capable, openings } = props
   const { detail: labels } = messages(config)
   const { shareLinks } = artefact
+  const closed = openings?.anonymous === false
   return (
     <section class="forge-panel-card">
       <h2>{t('shareLinks')}</h2>
       <strong>{labels.activeLinks(artefact.activeShareLinks)}</strong>
       <p>{t('shareWarning')}</p>
-      {shareLinks && (
+      {shareLinks && closed && <p>{contextualAccessLabels(config).linkClosed}</p>}
+      {shareLinks && !closed && (
         <details class="forge-detail__disclosure">
           <summary>{labels.addLink}</summary>
+          <LinkSharingNote config={config} capable={capable} reason="missingLink" />
           <Action
             action="create-share"
             label={t('createShare')}
@@ -161,28 +180,7 @@ export function AccessSettings({
         fields={{ artefactId: artefact.id, grantSnapshot }}
         path={path}
       >
-        <label>
-          {t('visibility')}{' '}
-          <select name="visibility" aria-describedby="forge-visibility-help">
-            <option value="private" selected={artefact.visibility === 'private'}>
-              {t('private')}
-            </option>
-            <option value="public" selected={artefact.visibility === 'public'}>
-              {t('public')}
-            </option>
-          </select>
-        </label>
-        <label>
-          {copy.internalAccess}{' '}
-          <select name="internalAccess">
-            {internalAccessValues.map((level) => (
-              <option value={level} selected={artefact.internalAccess === level}>
-                {copy.levels[level]}
-              </option>
-            ))}
-          </select>
-        </label>
-        <p id="forge-visibility-help">{copy.visibilityHelp}</p>
+        <AudienceFields config={config} artefact={artefact} t={t} />
         <ArtefactGroupPicker
           config={config}
           options={groupOptions.filter(({ slug }) => !artefact.groups.some(({ group }) => group === slug))}

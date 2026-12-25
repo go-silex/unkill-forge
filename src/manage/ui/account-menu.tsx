@@ -4,6 +4,7 @@ import { messages } from '../../i18n'
 import { languagePath } from '../../language'
 import { offersSchemeChoice, schemePath } from '../../scheme'
 import { avatarInitials } from './avatar'
+import { delegatedAccountLabels } from './delegated-account-labels'
 
 const languages = [
   ['fr', 'Français', 'FR'],
@@ -22,17 +23,20 @@ const schemes = [
 export function AccountMenu({
   config,
   member,
+  unconfirmed,
   path,
   place,
 }: {
   config: Config
   member: Member
+  unconfirmed: boolean
   path: string
   place: 'tray' | 'drawer'
 }) {
   const t = messages(config)
   const id = `forge-account-menu-${place}`
-  const membership = `${t.roles[member.role]} · ${t.affiliations[member.affiliation]}`
+  const membership = unconfirmed ? null : `${t.roles[member.role]} · ${t.affiliations[member.affiliation]}`
+  const delegated = config.authority.mode === 'delegated' && delegatedAccountLabels(config)
   return (
     <div class="forge-account">
       <button type="button" class="forge-account__trigger" popovertarget={id}>
@@ -43,7 +47,7 @@ export function AccountMenu({
           <span class="forge-account__name" dir="auto">
             {member.name}
           </span>
-          <span class="forge-account__role">{membership}</span>
+          {membership && <span class="forge-account__role">{membership}</span>}
         </span>
         <svg class="forge-account__chevron" aria-hidden="true" width="16" height="16" viewBox="0 0 16 16">
           <path d="m5 6 3-3 3 3m-6 4 3 3 3-3" fill="none" stroke="currentColor" />
@@ -59,10 +63,19 @@ export function AccountMenu({
               {member.email}
             </span>
           )}
-          <span class="forge-account__role">{membership}</span>
+          {membership && <span class="forge-account__role">{membership}</span>}
         </div>
         {member.status === 'active' && (
           <>
+            {delegated && (
+              <a
+                class="forge-account-menu__item"
+                href="/account"
+                aria-current={path === '/account' ? 'page' : undefined}
+              >
+                {delegated.access}
+              </a>
+            )}
             <a
               class="forge-account-menu__item"
               href="/connect"
@@ -70,7 +83,17 @@ export function AccountMenu({
             >
               {t.connect}
             </a>
-            {member.affiliation === 'internal' && (
+            {/* Delegated, anyone may withdraw a connection or token they already hold. */}
+            {delegated && (
+              <a
+                class="forge-account-menu__item"
+                href="/connections"
+                aria-current={path === '/connections' ? 'page' : undefined}
+              >
+                {delegated.connections}
+              </a>
+            )}
+            {(member.affiliation === 'internal' || delegated) && (
               <a
                 class="forge-account-menu__item"
                 href="/tokens"

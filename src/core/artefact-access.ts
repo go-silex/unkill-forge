@@ -1,4 +1,4 @@
-import { type Actor, isDelegated } from './actor-projection'
+import { type Actor, inheritsRank, isDelegated } from './actor-projection'
 import { ArtefactError, HiddenArtefactError } from './artefact-error'
 
 export const artefactAccessValues = ['reader', 'editor', 'manager'] as const
@@ -28,7 +28,49 @@ export function requireMember(actor: Actor, minimum: MemberRequirement = 'member
   }
 }
 
-function rankSql(access: string) {
+// Whether the facts reach the artefact's stored context (docs/proposals/contextual-authority-v2 §6.2):
+// always under contract version 1, whose facts name no context, and under a contextual version only when
+// `list` names that very context in the facts' instance. An artefact without a context is then never
+// reached. The list is an uncorrelated subquery, built once per statement like the groups below.
+type ContextList = 'owns' | 'receives' | `inherits.${ArtefactAccess}`
+function inContextSql(artefact: string, facts: string, list: ContextList): string {
+  return `(json_type(${facts}, '$.${list}') IS NULL
+    OR (${artefact}.context_instance IS json_extract(${facts}, '$.instance')
+      AND ${artefact}.context_ref IN (SELECT value FROM json_each(${facts}, '$.${list}'))))`
+}
+
+// The internal access level that applies to the actor. Under contract version 3 it is their own rank in the
+// artefact's context, and the level the artefact stores counts for nobody; otherwise it is that stored
+// level, limited under version 2 to the contexts whose internal audience the actor receives.
+function receivedLevelSql(artefact: string, facts?: string): string {
+  if (facts === undefined) return `${artefact}.internal_access`
+  const inherited = artefactAccessValues
+    .map((rank) => `WHEN ${inContextSql(artefact, facts, `inherits.${rank}`)} THEN '${rank}'`)
+    .join(' ')
+  return `CASE WHEN json_type(${facts}, '$.inherits') IS NOT NULL THEN CASE ${inherited} END
+    WHEN ${inContextSql(artefact, facts, 'receives')} THEN ${artefact}.internal_access END`
+}
+
+// The stored internal access as an operation may show it, or `undefined` under contract version 3, where a
+// document has no collective level: nobody is asked for one, shown one or able to return one.
+export function shownInternalAccess(actor: Actor, stored: InternalAccess): InternalAccess | undefined {
+  return inheritsRank(actor) ? undefined : stored
+}
+
+// Whether the actor owns the artefact. Delegated, only a delegated reference row owns for the actor,
+// never a local row with an equal ID, and under a contextual version only while the actor is attached to
+// the artefact's context. `owner_id` never changes when that attachment ends or returns.
+export function ownsSql(artefact: string, memberId: string, facts?: string): string {
+  const owned = `${artefact}.owner_id = ${memberId}`
+  return facts === undefined
+    ? owned
+    : `${owned} AND EXISTS (SELECT 1 FROM members owner_reference
+        WHERE owner_reference.id = ${memberId} AND owner_reference.kind = 'delegated')
+        AND ${inContextSql(artefact, facts, 'owns')}`
+}
+
+// The rank of an access level column or parameter.
+export function rankSql(access: string) {
   return `CASE ${access} WHEN 'manager' THEN 3 WHEN 'editor' THEN 2 WHEN 'reader' THEN 1 ELSE 0 END`
 }
 
@@ -37,14 +79,14 @@ function rankSql(access: string) {
 // local groups it belongs to, read from D1 in this statement. With `facts`, the expression of a
 // delegated actor's facts (`actorFacts`), the same policy reads only those facts: `memberId` is the
 // attribution reference, and a grant applies when it names one of the actor's groups in the facts'
-// instance with the actor's affiliation. The membership list is an uncorrelated subquery, built once
-// per statement and probed for each grant, never scanned per candidate.
+// instance with the actor's affiliation, whatever the artefact's context. The membership list is an
+// uncorrelated subquery, built once per statement and probed for each grant, never scanned per
+// candidate. Contextual facts limit ownership and internal access to the artefact's context.
 export function accessRankSql(artefact: string, memberId: string, facts?: string): string {
   const source =
     facts === undefined
       ? {
           admin: "access_member.role = 'admin'",
-          owner: `${artefact}.owner_id = access_member.id`,
           grants: `FROM artefact_grants ag
         CROSS JOIN group_members gm ON gm.group_id = ag.group_id AND gm.member_id = access_member.id
         JOIN groups g ON g.id = ag.group_id AND g.affiliation = access_member.affiliation AND g.status = 'active'
@@ -53,22 +95,20 @@ export function accessRankSql(artefact: string, memberId: string, facts?: string
         }
       : {
           admin: 'access_member.admin',
-          // Only the delegated reference row owns for the actor, never a local row with an equal ID.
-          owner: `${artefact}.owner_id = access_member.id AND EXISTS (SELECT 1 FROM members owner_reference
-        WHERE owner_reference.id = access_member.id AND owner_reference.kind = 'delegated')`,
           grants: `FROM artefact_grants ag WHERE ag.artefact_id = ${artefact}.id AND ag.group_id IS NULL
         AND ag.delegated_instance = access_member.instance AND ag.delegated_affiliation = access_member.affiliation
         AND ag.delegated_group IN (SELECT value FROM json_each(${facts}, '$.groups'))`,
           actor: `FROM (SELECT ${memberId} AS id, json_extract(${facts}, '$.instance') AS instance,
         json_extract(${facts}, '$.affiliation') AS affiliation, json_extract(${facts}, '$.admin') AS admin) access_member`,
         }
+  const received = receivedLevelSql(artefact, facts)
   return `COALESCE((SELECT CASE
     WHEN access_member.affiliation = 'internal'
-      AND (${source.admin} OR (${source.owner})
-        OR ${artefact}.internal_access = 'manager') THEN 3
+      AND (${source.admin} OR (${ownsSql(artefact, 'access_member.id', facts)})
+        OR ${received} = 'manager') THEN 3
     ELSE max(
       CASE WHEN ${artefact}.visibility = 'public' THEN 1 ELSE 0 END,
-      CASE WHEN access_member.affiliation = 'internal' THEN ${rankSql(`${artefact}.internal_access`)} ELSE 0 END,
+      CASE WHEN access_member.affiliation = 'internal' THEN ${rankSql(received)} ELSE 0 END,
       COALESCE((SELECT MAX(CASE WHEN access_member.affiliation = 'external' THEN 1 ELSE ${rankSql('ag.access')} END)
         ${source.grants}), 0)
     ) END ${source.actor}), 0)`

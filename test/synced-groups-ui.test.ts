@@ -6,6 +6,7 @@ import { changeGroup } from '../src/core/groups-changes'
 import { createInvite } from '../src/core/invites'
 import { addMember, createGroup, groupChange, groupFixture, groupsPath, page } from './groups-helpers'
 import { configuredEnv, formValue, location, provider, read, setupStorage } from './http'
+import { localRuntime } from './local-runtime'
 import { setupOidc } from './oidc'
 
 setupStorage()
@@ -60,15 +61,24 @@ it('links and unlinks atomically, removing manual authority and protecting stale
     .run()
   await groupChange(fixture.owner, group, 'add-member', { memberId: member.id })
   await groupChange(fixture.owner, group, 'add-manager', { memberId: member.id })
-  expect(await createInvite(db, actor, 'member', 'external', 100, [key.id])).toBeTruthy()
-  expect(await linkGroup(db, member.id, key, source, providers, 101)).toBe(false)
-  expect(await linkGroup(db, actor, { ...key, slug: 'stale' }, source, providers, 101)).toBe(false)
-  expect(await linkGroup(db, actor, key, source, [], 101)).toBe(false)
-  expect(await linkGroup(db, actor, key, source, providers, 101)).toBe(true)
-  const other = await createGroup(fixture.owner, 'other-team', 'Other team')
-  expect(await linkGroup(db, actor, { id: other.groupId, slug: 'other-team' }, source, providers, 101)).toBe(
+  expect(await createInvite(localRuntime(db), actor, 'member', 'external', 100, [key.id])).toBeTruthy()
+  expect(await linkGroup(localRuntime(db), member.id, key, source, providers, 101)).toBe(false)
+  expect(await linkGroup(localRuntime(db), actor, { ...key, slug: 'stale' }, source, providers, 101)).toBe(
     false,
   )
+  expect(await linkGroup(localRuntime(db), actor, key, source, [], 101)).toBe(false)
+  expect(await linkGroup(localRuntime(db), actor, key, source, providers, 101)).toBe(true)
+  const other = await createGroup(fixture.owner, 'other-team', 'Other team')
+  expect(
+    await linkGroup(
+      localRuntime(db),
+      actor,
+      { id: other.groupId, slug: 'other-team' },
+      source,
+      providers,
+      101,
+    ),
+  ).toBe(false)
   expect(
     await db
       .prepare('SELECT count(*) AS n FROM group_members WHERE group_id = ?')
@@ -90,15 +100,15 @@ it('links and unlinks atomically, removing manual authority and protecting stale
   expect(await db.prepare('SELECT provider FROM groups WHERE id = ?').bind(key.id).first('provider')).toBe(
     'team',
   )
-  expect(await changeGroup(db, actor, key, { action: 'delete' }, 102)).toBe(false)
-  expect(await rekeyGroup(db, actor, key, 'binding-renamed', 103)).toBe(true)
-  expect(await unlinkGroup(db, actor, key, 104)).toBe(false)
+  expect(await changeGroup(localRuntime(db), actor, key, { action: 'delete' }, 102)).toBe(false)
+  expect(await rekeyGroup(localRuntime(db), actor, key, 'binding-renamed', 103)).toBe(true)
+  expect(await unlinkGroup(localRuntime(db), actor, key, 104)).toBe(false)
   const renamed = { ...key, slug: 'binding-renamed' }
   await db
     .prepare('INSERT INTO group_members (group_id, member_id, added_by, added_at) VALUES (?, ?, ?, 103)')
     .bind(key.id, member.id, actor)
     .run()
-  expect(await unlinkGroup(db, actor, renamed, 104)).toBe(true)
+  expect(await unlinkGroup(localRuntime(db), actor, renamed, 104)).toBe(true)
   expect(
     await db.prepare('SELECT group_id FROM group_members WHERE group_id = ?').bind(key.id).first(),
   ).toBeNull()
@@ -156,8 +166,10 @@ it('rejects membership and invitations for an archived manual group', async () =
   const group = await createGroup(fixture.owner, 'archived-team', 'Archived team')
   await db.prepare("UPDATE groups SET status = 'archived' WHERE id = ?").bind(group.groupId).run()
   const key = { id: group.groupId, slug: 'archived-team' }
-  expect(await changeGroup(db, actor, key, { action: 'add-member', memberId: member.id }, 100)).toBe(false)
-  expect(await createInvite(db, actor, 'member', 'external', 100, [key.id])).toBeNull()
+  expect(
+    await changeGroup(localRuntime(db), actor, key, { action: 'add-member', memberId: member.id }, 100),
+  ).toBe(false)
+  expect(await createInvite(localRuntime(db), actor, 'member', 'external', 100, [key.id])).toBeNull()
   const html = await page(fixture.owner, group.path)
   expect(html).not.toContain('value="add-member"')
   expect(html).not.toContain('value="create-invite"')

@@ -18,6 +18,7 @@ export const catalogueControlsStyle = `
   }
   .forge-catalogue-filters__fields { display: flex; flex-wrap: wrap; gap: var(--forge-space) }
   .forge-catalogue-filters__fields label { flex: 1 1 9rem }
+  .forge-catalogue-filters__fields > .forge-button { align-self: end; justify-content: center; min-height: 44px }
   #catalogue-tag-error { display: none; grid-column: 1 / -1; color: var(--forge-danger); font-size: var(--forge-text-small) }
   .forge-catalogue-filters:has(:invalid) + #catalogue-tag-error { display: block }
   @media (width > 45rem) {

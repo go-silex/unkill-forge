@@ -25,14 +25,18 @@ export async function readBoundedBody(
 
 export const formBodyLimit = 32 * 1024
 
-export async function readForm(request: Request, repeatedField?: string): Promise<URLSearchParams | null> {
+export async function readForm(
+  request: Request,
+  repeatedField?: string,
+  limit = formBodyLimit,
+): Promise<URLSearchParams | null> {
   if (
     request.body &&
     request.headers.get('Content-Type')?.split(';', 1)[0].trim().toLowerCase() !==
       'application/x-www-form-urlencoded'
   )
     return null
-  const bytes = await readBoundedBody(request, formBodyLimit)
+  const bytes = await readBoundedBody(request, limit)
   if (bytes === null) return null
   const form = new URLSearchParams(new TextDecoder().decode(bytes))
   const seen = new Set<string>()
@@ -75,6 +79,13 @@ export function readCookie(request: Request, name: string): string | null {
   return value
 }
 
-export function writeCookie(name: string, value: string, maxAge: number, sameSite: 'Lax' | 'None' = 'Lax') {
-  return `${name}=${value}; Path=/; Max-Age=${maxAge}; Secure; HttpOnly; SameSite=${sameSite}`
+export function writeCookie(
+  name: string,
+  value: string,
+  maxAge: number | null,
+  sameSite: 'Lax' | 'None' = 'Lax',
+  path = '/',
+) {
+  const lifetime = maxAge === null ? '' : ` Max-Age=${maxAge};`
+  return `${name}=${value}; Path=${path};${lifetime} Secure; HttpOnly; SameSite=${sameSite}`
 }

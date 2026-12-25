@@ -1,12 +1,15 @@
 import type { Hono } from 'hono'
 import type { Child } from 'hono/jsx'
 import type { Runtime } from '../../config'
+import { isDelegated } from '../../core/actor-projection'
 import { type CopyLabels, messages } from '../../i18n'
 import { localClientPath } from '../oauth/local-client'
-import { browser } from './admin-browser'
+import { operationBrowser } from './admin-browser'
 import { cataloguePath } from './catalogue-page'
 import { CopyField } from './copy'
-import { Notice, page } from './page'
+import { delegatedAccountLabels } from './delegated-account-labels'
+import { inheritedLabels } from './inherited-labels'
+import { Notice, page, pageLink } from './page'
 
 const connectPath = '/connect'
 function ConnectClient({
@@ -42,7 +45,7 @@ function ConnectClient({
 export function registerConnectPage(app: Hono<{ Bindings: Runtime }>) {
   app.get(
     connectPath,
-    browser('member', async (c, session, actor, t) => {
+    operationBrowser('manage.connect', 'member', async (c, session, { actor }, t) => {
       const origin = c.env.config.manageOrigin
       const labels = messages(c.env.config)
       const url = `${origin}/mcp`
@@ -55,6 +58,8 @@ export function registerConnectPage(app: Hono<{ Bindings: Runtime }>) {
         },
       }
       const variable = 'FORGE_API_TOKEN'
+      // Contract version 3: the first page is open to its context, and publishing names no internal level.
+      const inherited = c.env.config.contractVersion === '3' ? inheritedLabels(c.env.config) : undefined
       return page(
         c,
         session,
@@ -113,28 +118,32 @@ export function registerConnectPage(app: Hono<{ Bindings: Runtime }>) {
                 [t('ompAuthorize')],
               ]}
             />
-            <ConnectClient
-              labels={labels}
-              name="Hermes"
-              kind={t('clientRobot')}
-              steps={[
-                [t('hermesCredentials')],
-                [t('hermesEnv'), `${variable}=…`],
-                [
-                  t('hermesConfig'),
-                  `mcp_servers:\n  forge:\n    url: ${JSON.stringify(url)}\n    headers:\n      Authorization: "Bearer \${${variable}}"`,
-                ],
-              ]}
-            />
+            {/* A robot is a local account: delegated, the application registers its own services. */}
+            {!isDelegated(actor) && (
+              <ConnectClient
+                labels={labels}
+                name="Hermes"
+                kind={t('clientRobot')}
+                steps={[
+                  [t('hermesCredentials')],
+                  [t('hermesEnv'), `${variable}=…`],
+                  [
+                    t('hermesConfig'),
+                    `mcp_servers:\n  forge:\n    url: ${JSON.stringify(url)}\n    headers:\n      Authorization: "Bearer \${${variable}}"`,
+                  ],
+                ]}
+              />
+            )}
           </section>
           <Notice config={c.env.config} tone="info" title={t('verifyConnection')}>
-            <p>{t('verifyAgent')}</p>
+            <p>{inherited?.verifyAgent ?? t('verifyAgent')}</p>
+            {isDelegated(actor) && pageLink('/connections', delegatedAccountLabels(c.env.config).connections)}
           </Notice>
-          {actor.affiliation === 'internal' && (
+          {(isDelegated(actor) ? actor.delegated : actor).affiliation === 'internal' && (
             <section id="first-publish" class="forge-panel-card" aria-labelledby="first-publish-title">
               <h2 id="first-publish-title">{t('firstPublish')}</h2>
-              <p>{t('firstAudience')}</p>
-              <CopyField value={t('firstPrompt')} labels={labels} block />
+              <p>{inherited?.firstAudience ?? t('firstAudience')}</p>
+              <CopyField value={inherited?.firstPrompt ?? t('firstPrompt')} labels={labels} block />
               <p>{t('firstOpen')}</p>
               <a class="forge-button" href={`${cataloguePath}?q=hello`}>
                 {t('findHello')}
@@ -142,6 +151,7 @@ export function registerConnectPage(app: Hono<{ Bindings: Runtime }>) {
             </section>
           )}
         </>,
+        { actor },
       )
     }),
   )

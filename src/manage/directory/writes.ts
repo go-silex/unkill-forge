@@ -7,6 +7,7 @@ import {
 import { type DirectoryGroupKey, upsertDirectoryGroup } from '../../core/directory-groups'
 import { validDirectoryString } from '../../core/directory-keys'
 import { upsertDirectoryMember } from '../../core/directory-members'
+import type { LocalRuntime } from '../../core/local-authority'
 import { readBoundedBody } from '../../http'
 import { directoryError, directoryJson } from './responses'
 
@@ -67,7 +68,7 @@ function failure(code: keyof typeof failures, invalid?: string[]): Response {
 
 export async function directoryWrite(
   request: Request,
-  db: D1Database,
+  runtime: LocalRuntime,
   source: string,
   target: Target,
 ): Promise<Response> {
@@ -86,25 +87,25 @@ export async function directoryWrite(
   if ('member' in target) {
     const parsed = member.safeParse(body)
     if (!parsed.success) return invalidInput()
-    const result = await upsertDirectoryMember(db, source, target.member, parsed.data, now)
+    const result = await upsertDirectoryMember(runtime, source, target.member, parsed.data, now)
     return 'error' in result ? failure(result.error) : directoryJson(result, result.created ? 201 : 200)
   }
   if ('group' in target) {
     const parsed = group.safeParse(body)
     if (!parsed.success) return invalidInput()
-    const result = await upsertDirectoryGroup(db, target.group, parsed.data, now)
+    const result = await upsertDirectoryGroup(runtime, target.group, parsed.data, now)
     if (!result.ok) return failure(result.error)
     if ('group' in result) return directoryJson(result.group, result.group.created ? 201 : 200)
     return directoryJson({ archived: result.archived, created: result.created })
   }
-  const result = await replaceMemberships(db, source, target, body, now)
+  const result = await replaceMemberships(runtime, source, target, body, now)
   if (!result.ok) return failure(result.error, result.invalid)
   const { ok: _, ...data } = result
   return directoryJson(data)
 }
 
 async function replaceMemberships(
-  db: D1Database,
+  runtime: LocalRuntime,
   source: string,
   target: { groupMembers: DirectoryGroupKey } | { memberGroups: string },
   body: unknown,
@@ -113,11 +114,11 @@ async function replaceMemberships(
   if ('groupMembers' in target) {
     const parsed = groupMembers.safeParse(body)
     if (parsed.success)
-      return replaceDirectoryGroupMembers(db, target.groupMembers, parsed.data.subjects, now)
+      return replaceDirectoryGroupMembers(runtime, target.groupMembers, parsed.data.subjects, now)
   } else {
     const parsed = memberGroups.safeParse(body)
     if (parsed.success)
-      return replaceDirectoryMemberGroups(db, source, target.memberGroups, parsed.data.groups, now)
+      return replaceDirectoryMemberGroups(runtime, source, target.memberGroups, parsed.data.groups, now)
   }
   return { ok: false, error: 'invalid_input' }
 }

@@ -59,10 +59,7 @@ export async function runGroupBindingAction(
   group: Group,
   input: GroupBindingInput,
 ) {
-  const {
-    config,
-    env: { DB: db },
-  } = c.env
+  const { config } = c.env
   const t = messages(config)
   const error = (status: 400 | 403 | 404 | 409) =>
     manageError(
@@ -98,7 +95,7 @@ export async function runGroupBindingAction(
   const changed =
     input.action === 'link-directory'
       ? await linkGroup(
-          db,
+          c.env,
           session.member.id,
           group,
           { source: input.source, externalType: input.externalType, externalId: input.externalId },
@@ -107,8 +104,8 @@ export async function runGroupBindingAction(
           expected,
         )
       : input.action === 'unlink-directory'
-        ? await unlinkGroup(db, session.member.id, group, now, expected)
-        : await rekeyGroup(db, session.member.id, group, input.slug, now, expected)
+        ? await unlinkGroup(c.env, session.member.id, group, now, expected)
+        : await rekeyGroup(c.env, session.member.id, group, input.slug, now, expected)
   if (!changed) return error(409)
   const path = `/groups/${input.action === 'rekey-directory' ? input.slug : group.slug}`
   const notice =

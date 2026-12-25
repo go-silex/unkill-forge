@@ -7,10 +7,12 @@ import { apiAccess, forgeTools } from '../audience-fixtures'
 import { createGroup } from '../groups-helpers'
 import { admin, Browser, type Handle, listedId, manage, provider, read, runtime } from '../http'
 import { mockProvider } from '../oidc'
+import { contextualJourney } from './contextual-journey'
+import { delegatedJourney } from './delegated-journey'
 import { internal, publications } from './demo-content'
 import horizonsHtml from './horizons.html?raw'
 import horizonsImage from './horizons.jpg?inline'
-import { type Command, longTitle, type Mode } from './protocol'
+import { type Agent, type Command, longTitle, type Mode } from './protocol'
 import terrainImage from './terrain.jpg?inline'
 
 const referenceTheme = (css: string) => ({
@@ -29,7 +31,13 @@ const image = (content: string) => ({
 export async function scenario() {
   const common = { FORGE_NAME: 'Forge', MAX_INLINE_BYTES: '500000' }
   const directoryToken = 'a'.repeat(32)
-  const transports = {
+  const delegated = delegatedJourney((path, init) => transports.default(path, init))
+  const contextual = contextualJourney()
+  const transports: Record<Mode, Handle> = {
+    delegated: delegated.send,
+    contextual: contextual.send,
+    // Restricted external sharing without a designated group, until the `sharing` sample names one.
+    sharing: runtime({ ...common, EXTERNAL_SHARING: JSON.stringify({ restricted: true }) }),
     bindings: runtime({
       ...common,
       AUTH_PROVIDERS: JSON.stringify([{ ...provider, directorySync: true }]),
@@ -82,6 +90,30 @@ export async function scenario() {
   let member = owner
 
   async function seed(sample: Extract<Command, { op: 'seed' }>['sample']) {
+    if (sample === 'delegated-opening') {
+      mode = 'delegated'
+      return delegated.seedOpening()
+    }
+    if (sample === 'delegated') return delegated.seed('scoped')
+    if (sample === 'delegated-admin') return delegated.seed('global')
+    if (sample === 'delegated-member') return delegated.seed('member')
+    if (sample === 'delegated-outage') return delegated.seed('outage')
+    if (
+      sample === 'contextual' ||
+      sample === 'contextual-withdrawn' ||
+      sample === 'contextual-none' ||
+      sample === 'contextual-outage' ||
+      sample === 'contextual-owner' ||
+      sample === 'contextual-detached' ||
+      sample === 'contextual-admin' ||
+      sample === 'contextual-sharing' ||
+      sample === 'contextual-reduced' ||
+      sample === 'inherited' ||
+      sample === 'inherited-admin'
+    ) {
+      mode = 'contextual'
+      return contextual.seed(sample)
+    }
     if (sample === 'bindings') {
       mode = 'bindings'
       await createGroup(owner, 'manual-team', 'Manual team', 'internal')
@@ -132,6 +164,16 @@ export async function scenario() {
       vi.setSystemTime(start + 120_000)
     }
 
+    if (sample === 'sharing') {
+      const { groupId } = await createGroup(owner, 'sharing', 'External sharing', 'internal')
+      transports.sharing = runtime({
+        ...common,
+        EXTERNAL_SHARING: JSON.stringify({ restricted: true, group: groupId }),
+      })
+      return publish('plan', 'Plan', 'strategy', [
+        { path: 'index.html', content: '<!doctype html><h1>Plan</h1>' },
+      ])
+    }
     if (sample === 'facets' || sample === 'paginated') {
       await createGroup(owner, 'review-team', 'Review team', 'internal')
       for (const [slug, title, tags, granted] of [
@@ -263,6 +305,7 @@ export async function scenario() {
   }
 
   async function withdraw(slug: string) {
+    if (mode === 'delegated') return delegated.withdraw()
     const call = forgeTools(send, await apiAccess(owner))
     expect(await call('set_audience', { slug, internalAccess: 'none' })).toMatchObject({
       internalAccess: 'none',
@@ -271,6 +314,7 @@ export async function scenario() {
   // The owner publishes one internal HTML entry, as an agent would through MCP.
   let ownerToken: string | undefined
   async function publish(slug: string, html: string, expectedRevision: number) {
+    if (mode === 'delegated') return delegated.publish(expectedRevision)
     ownerToken ??= await apiAccess(owner)
     expect(
       await forgeTools(send, ownerToken)('publish', {
@@ -282,7 +326,9 @@ export async function scenario() {
       }),
     ).toMatchObject({ revision: expectedRevision + 1, url: `${read}/a/${slug}/` })
   }
-  async function tool(name: string, args: object): Promise<unknown> {
+  async function tool(name: string, args: object, agent: Agent = 'token'): Promise<unknown> {
+    if (mode === 'delegated') return delegated.lookups()
+    if (mode === 'contextual') return contextual.tool(name, args, agent)
     ownerToken ??= await apiAccess(owner)
     return forgeTools(send, ownerToken)(name, args)
   }
@@ -291,6 +337,7 @@ export async function scenario() {
     if (url.origin !== manage && url.origin !== read)
       throw new Error(`Unexpected visual scenario origin: ${url.origin}`)
     mode = selected
+    if (mode === 'delegated') return delegated.send(url, init)
     return (url.origin === manage ? member : visitor).request(url, init)
   }
 
