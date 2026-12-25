@@ -77,6 +77,41 @@ it('reads the text a browser shows', () => {
   expect(quotedText(html)).toBe('A & B 1 < 2 boldlinei{}Chart a <b> < insideend')
 })
 
+// Each one reads differently in a browser than as plain text between tags.
+it.each([
+  [
+    'an inert template in a drawing',
+    'gauge<svg><foreignObject><template>x</template></foreignObject></svg> held.',
+  ],
+  [
+    'a style inside HTML in a drawing',
+    'gauge<svg><foreignObject><style>x</style></foreignObject></svg> held.',
+  ],
+  ['an HTML element that ends a drawing', 'gauge<svg><p></p><style>x</style></svg> held.'],
+  ['a drawing closed out of order', '<div>gauge<svg><g></div><style>x</style></svg> held.'],
+  ['character data in a drawing', '<svg><text>gauge <![CDATA[held]]></text></svg>'],
+  ['a slash inside an unquoted value', '<svg a=b/><text>gauge <![CDATA[held]]></text></svg>'],
+  ['text moved out of a table', '<table><tr><td>gauge </td></tr>held</table>'],
+  ['a field moved out of a table', '<table><tr><td>gauge </td></tr><textarea>held</textarea></table>'],
+  ['a title after the head', 'gauge<title> held.</title>'],
+  ['a stray quote in a tag', '<p a=="x>gauge">held</p>'],
+  ['a quote in an end tag', 'gauge</p title=">"> held.'],
+  ['a script nested in a script comment', '<script><!-- <script>x</script>gauge held--></script>'],
+  ['a line feed written as a reference', 'gauge<pre>&#10;held</pre>'],
+])('gives no text for %s', (_name, html) => {
+  expect(quotedText(`<!doctype html><body>${html}`)).toBeNull()
+})
+
+it('reads ordinary drawings, tables and forms', () => {
+  const html = `<!doctype html><title>Flow</title>
+    <svg viewBox="0 0 9 9"><style>.n{fill:red}</style><title>Crew</title><g class="n"><rect width="9"/>
+      <foreignObject width="9" height="9"><div xmlns="http://www.w3.org/1999/xhtml"><span><p>Start<br/>here</p></span></div></foreignObject>
+      <text>End</text></g></svg>
+    <table><tr><th>Pier</th> <td>gauge held.</td></tr></table>
+    <select><option>One<option>Two</select><input value="x>y">`
+  expect(quotedText(html)).toBe('.n{fill:red}Crew Starthere End Pier gauge held. OneTwo')
+})
+
 it('gives readers the proof of visible quotes only, without the earlier text, and none once it is gone', async () => {
   const fixture = await groupFixture()
   const owner = forgeTools(fixture.send, await apiAccess(fixture.owner))

@@ -442,7 +442,7 @@ Handles are opaque strings the room assigns per page load, never comment IDs. A 
 - `unique`: the original document held one passage with this text and context. The guest accepts a single match in the whole document.
 - `unknown`: nothing proves which passage was quoted, in particular when the original document held several. The quote is orphaned; its thread and quoted text stay listed.
 
-An origin is `unknown` when the revision is beyond `REVISION_RETENTION`, even if later revisions changed only other files; when the text is not in the stored HTML, for example because a script writes it; or when the document is too large or its markup too irregular to compare. One page of comments reads at most 32 MiB of earlier documents. A selection made while a newer revision is already published is stored with that newer revision.
+An origin is `unknown` when the revision is beyond `REVISION_RETENTION`, even if later revisions changed only other files; when the text is not in the stored HTML, for example because a script writes it; or when the document is too large, or holds markup Forge cannot be sure to read as a browser does. One page of comments reads at most 32 MiB of earlier documents. A selection made while a newer revision is already published is stored with that newer revision.
 
 The guest draws the highlight of an anchored target without changing the artefact's files or served HTML, and never draws an orphaned one.
 

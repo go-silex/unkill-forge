@@ -148,6 +148,22 @@ window.ForgeDeck = { version: 1, slides: () => [{ el: document.querySelector('.s
   }
 })
 
+// Hidden text inside the second copy must not make the first one look unique.
+test('a copy the stored page hides from a plain reading still counts', async ({ page, forge }) => {
+  const slug = 'drawing'
+  const hidden =
+    '<svg width="1" height="1"><foreignObject width="1" height="1"><template>decoy</template></foreignObject></svg>'
+  const second = `<p>gauge${hidden} held.</p>`
+  const html = (body: string) =>
+    `<!doctype html><html lang="en"><title>Gauge</title><body>${body}</body></html>`
+  await forge.publish(slug, html(`<p>gauge held.</p>${second}`), 0)
+  const target = { type: 'quote', exact: 'gauge held', element: 'body > p:nth-of-type(1)' }
+  await forge.tool('add_comment', { slug, body: 'Agent', target })
+  await forge.publish(slug, html(second), 1)
+  await open(page, slug)
+  expect(await settled(page, slug)).toEqual({ orphans: ['Agent'], painted: [] })
+})
+
 test('a quote follows its text while its context singles it out', async ({ page, forge }) => {
   const slug = 'context'
   const pierOf = (name: string) =>
