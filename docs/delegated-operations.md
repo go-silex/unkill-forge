@@ -320,9 +320,8 @@ version 2 only and treats an answer in version 1 as unavailable.
   Publication checks it against new facts and refuses if it can no longer be used, even when another
   unit remains. Every file is sent again, since saying that Forge holds one could reveal a document;
   the limit on inline files counts every distinct file for the same reason.
-- A creation with both uploads and inline files is one attempt: before storing anything, it checks every
-  upload on D1's clock, and its batch judges their one hour at that instant. The expiry never changes, and
-  the batch still checks everything else, so a purge, a cleanup or a competing publication refuses it.
+- A creation with both uploads and inline files follows the [rule of every publication](spec.md#9-mcp-server):
+  uploads are checked before anything is stored, and their one hour is judged at that instant.
 - The document, its context, first revision and initial audience are written in one batch. The default is
   private, with internal Editor only when the person has both `receive_internal` and `target_internal`.
   Each explicit opening needs its own power in that context: `target_internal` for internal access,
