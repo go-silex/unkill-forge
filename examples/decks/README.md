@@ -74,7 +74,7 @@ Three limits also orphan a quote on text that appeared once:
 
 - **The original revision is gone.** Forge keeps the last 20 revisions by default (`REVISION_RETENTION`). Past that, a quote is orphaned even if later revisions changed only images.
 - **A script writes the text.** Forge compares the published HTML without running it, so after the document changes it cannot find the quoted text in the original.
-- **The markup is irregular.** Forge reads the original without a browser. If it cannot be sure to read it as a browser does, for example because of text placed directly in a table or an unusual element inside an SVG drawing, it orphans every quote on that document. Ordinary tables and SVG diagrams are read.
+- **The document is too large or unusual.** Forge does not read an original above 2 MiB, embedded images included, or above 50,000 elements, attributes and comments. It also skips the few constructs browsers read differently, such as a `select` holding more than options. Every quote on that document is then orphaned after a change.
 
 ## Selecting text in a deck that advances on click
 

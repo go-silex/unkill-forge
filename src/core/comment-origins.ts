@@ -1,9 +1,9 @@
 import type { Runtime } from '../config'
 import type { QuoteOrigin } from '../reading-room/quote-text'
 import type { ArtefactFile, ArtefactHead } from './artefact-head'
-import { blobText, MAX_TEXT_BYTES } from './blobs'
+import { blobText } from './blobs'
 import type { StoredCommentTarget } from './comment-input'
-import { namesOnePassage, quotedText } from './quote-origin'
+import { maxDocumentBytes, namesOnePassage, quotedText } from './quote-origin'
 
 type QuotedThread = { id: string; revision: number; target: StoredCommentTarget | null }
 type Source = Omit<ArtefactFile, 'path'> & {
@@ -14,7 +14,7 @@ type Source = Omit<ArtefactFile, 'path'> & {
 }
 
 // All the documents one page of comments may read, one after the other.
-const maxSourceBytes = 4 * MAX_TEXT_BYTES
+const maxSourceBytes = 4 * maxDocumentBytes
 
 // What the revision each quote was posted on says about it, for the viewer's page of threads only. A
 // quote without an answer has no proof left: its revision is no longer retained, or its document does
@@ -64,7 +64,7 @@ export async function commentOrigins(
   }
   let bytes = 0
   for (const { source, threads } of byDocument.values()) {
-    if (bytes + source.size > maxSourceBytes) continue
+    if (source.size > maxDocumentBytes || bytes + source.size > maxSourceBytes) continue
     bytes += source.size
     const document = await readQuotedText(blobs, source)
     if (document === null) continue

@@ -164,6 +164,19 @@ test('a copy the stored page hides from a plain reading still counts', async ({ 
   expect(await settled(page, slug)).toEqual({ orphans: ['Agent'], painted: [] })
 })
 
+test('a diagram label without optional end tags keeps the quote beside it', async ({ page, forge }) => {
+  const slug = 'label'
+  const html = (title: string) =>
+    `<!doctype html><html lang="en"><title>${title}</title><p>The gauge held.</p><svg viewBox="0 0 120 40"><foreignObject width="120" height="40"><div xmlns="http://www.w3.org/1999/xhtml"><p>Start</div></foreignObject></svg></html>`
+  await forge.publish(slug, html('Flow'), 0)
+  await forge.tool('add_comment', { slug, body: 'Agent', target: { type: 'quote', exact: 'gauge held' } })
+  await forge.publish(slug, html('Flow v2'), 1)
+  await open(page, slug)
+  const { orphans, painted } = await settled(page, slug)
+  expect(orphans).toEqual([])
+  expect(painted).toHaveLength(1)
+})
+
 test('a quote follows its text while its context singles it out', async ({ page, forge }) => {
   const slug = 'context'
   const pierOf = (name: string) =>

@@ -1,13 +1,13 @@
 import { Buffer, isUtf8 } from 'node:buffer'
 import { MIMEType } from 'node:util'
 import { openBlob, textSlice } from '../core/blobs'
-import { numericReference } from '../core/character-references'
 import { headElements, metaKey } from './head-elements'
 
 const MAX_HTML_BYTES = 64 * 1024
 const MAX_TITLE = 200
 const MAX_DESCRIPTION = 500
 
+// HTMLRewriter exposes source text and attributes without decoding character references.
 const entities: Record<string, string> = {
   amp: '&',
   lt: '<',
@@ -21,7 +21,11 @@ function clean(value: string | undefined, limit: number): string | undefined {
   if (!value) return undefined
   const decoded = value.replace(/&(#(?:x[\da-f]+|\d+)|[a-z][\da-z]+);/gi, (original, entity: string) => {
     if (entity[0] !== '#') return Object.hasOwn(entities, entity) ? entities[entity] : original
-    return numericReference(entity)
+    const hex = entity[1]?.toLowerCase() === 'x'
+    const code = Number.parseInt(entity.slice(hex ? 2 : 1), hex ? 16 : 10)
+    return code === 0 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)
+      ? '\ufffd'
+      : String.fromCodePoint(code)
   })
   const normalized = decoded.replace(/[\s\p{Cc}]+/gu, ' ').trim()
   return textSlice(normalized, 0, limit).text.trimEnd() || undefined

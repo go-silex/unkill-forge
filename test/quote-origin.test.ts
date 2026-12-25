@@ -16,8 +16,7 @@ const quote = (exact: string, more: Partial<StoredCommentTarget['quote']> = {}) 
   ({ quote: { type: 'TextQuoteSelector', exact, ...more } }) as StoredCommentTarget
 
 function unique(html: string, target: StoredCommentTarget) {
-  const text = quotedText(html)
-  return text !== null && namesOnePassage(text, target)
+  return namesOnePassage(quotedText(html), target)
 }
 
 const P = '<p>The gauge held.</p>'
@@ -42,7 +41,7 @@ const cases: [string, string, StoredCommentTarget, boolean][] = [
     quote('Café de la gare'),
     true,
   ],
-  ['an unknown reference', '<p>One &nosuch; gauge held</p>', quote('gauge held'), false],
+  ['text beside a rare reference', '<p>&hearts; One gauge held</p>', quote('gauge held'), true],
   [
     'text the page never shows',
     `<head><title>gauge held</title></head><body><script>"gauge held"</script><template>${P}</template>${P}</body>`,
@@ -61,7 +60,7 @@ const cases: [string, string, StoredCommentTarget, boolean][] = [
     quote('gauge held', { prefix: 'Log:Daily ' }),
     false,
   ],
-  ['copies in open markup', '<ul><li>gauge held<li>gauge held</ul>', quote('gauge held'), false],
+  ['copies in items left open', '<ul><li>gauge held<li>gauge held</ul>', quote('gauge held'), false],
   ['copies past the comparison limit', `<p>${'a '.repeat(10_001)}</p>`, quote('a', { prefix: 'b' }), false],
 ]
 it.each(cases)('tells whether a quote names %s', (_name, html, target, expected) => {
@@ -77,35 +76,52 @@ it('reads the text a browser shows', () => {
   expect(quotedText(html)).toBe('A & B 1 < 2 boldlinei{}Chart a <b> < insideend')
 })
 
-// Each one reads differently in a browser than as plain text between tags.
+// The expected texts are what Chromium shows.
 it.each([
   [
     'an inert template in a drawing',
     'gauge<svg><foreignObject><template>x</template></foreignObject></svg> held.',
+    'gauge held.',
   ],
   [
     'a style inside HTML in a drawing',
     'gauge<svg><foreignObject><style>x</style></foreignObject></svg> held.',
+    'gauge held.',
   ],
-  ['an HTML element that ends a drawing', 'gauge<svg><p></p><style>x</style></svg> held.'],
-  ['a drawing closed out of order', '<div>gauge<svg><g></div><style>x</style></svg> held.'],
-  ['character data in a drawing', '<svg><text>gauge <![CDATA[held]]></text></svg>'],
-  ['a slash inside an unquoted value', '<svg a=b/><text>gauge <![CDATA[held]]></text></svg>'],
-  ['text moved out of a table', '<table><tr><td>gauge </td></tr>held</table>'],
-  ['a field moved out of a table', '<table><tr><td>gauge </td></tr><textarea>held</textarea></table>'],
-  ['a title after the head', 'gauge<title> held.</title>'],
-  ['a stray quote in a tag', '<p a=="x>gauge">held</p>'],
-  ['a quote in an end tag', 'gauge</p title=">"> held.'],
-  ['a script nested in a script comment', '<script><!-- <script>x</script>gauge held--></script>'],
-  ['a line feed written as a reference', 'gauge<pre>&#10;held</pre>'],
-])('gives no text for %s', (_name, html) => {
-  expect(quotedText(`<!doctype html><body>${html}`)).toBeNull()
+  ['an HTML element that ends a drawing', 'gauge<svg><p></p><style>x</style></svg> held.', 'gauge held.'],
+  ['a drawing closed out of order', '<div>gauge<svg><g></div><style>x</style></svg> held.', 'gauge held.'],
+  ['character data in a drawing', '<svg><text>gauge <![CDATA[held]]></text></svg>', 'gauge held'],
+  ['a slash inside an unquoted value', '<svg a=b/><text>gauge <![CDATA[held]]></text></svg>', 'gauge held'],
+  ['text moved out of a table', '<table><tr><td>gauge </td></tr>held</table>', 'heldgauge'],
+  [
+    'a field moved out of a table',
+    '<table><tr><td>gauge </td></tr><textarea>held</textarea></table>',
+    'heldgauge',
+  ],
+  ['a title after the head', 'gauge<title> held.</title>', 'gauge held.'],
+  ['a stray quote in a tag', '<p a=="x>gauge">held</p>', 'gauge">held'],
+  ['a quote in an end tag', 'gauge</p title=">"> held.', 'gauge held.'],
+  ['a script nested in a script comment', '<script><!-- <script>x</script>gauge held--></script>', ''],
+  ['a line feed written as a reference', 'gauge<pre>&#10;held</pre>', 'gaugeheld'],
+])('reads %s as a browser does', (_name, html, text) => {
+  expect(quotedText(`<!doctype html><body>${html}`)).toBe(text)
+})
+
+it.each([
+  ['a select holding more than options', '<select><option>One<b>gauge held</b></select>'],
+  ['character data in a drawing title', '<svg><title><![CDATA[gauge held]]></title></svg>'],
+  ['a frameset', '<frameset><noframes>gauge held</noframes></frameset>'],
+  ['a drawing element outside a drawing', '<foreignObject>gauge held</foreignObject>'],
+  ['too much markup', '<br>'.repeat(50_001)],
+  ['markup nested too deeply', '<div>'.repeat(600)],
+])('does not read %s', (_name, html) => {
+  expect(() => quotedText(`<!doctype html>${html}`)).toThrow(RangeError)
 })
 
 it('reads ordinary drawings, tables and forms', () => {
   const html = `<!doctype html><title>Flow</title>
     <svg viewBox="0 0 9 9"><style>.n{fill:red}</style><title>Crew</title><g class="n"><rect width="9"/>
-      <foreignObject width="9" height="9"><div xmlns="http://www.w3.org/1999/xhtml"><span><p>Start<br/>here</p></span></div></foreignObject>
+      <foreignObject width="9" height="9"><div xmlns="http://www.w3.org/1999/xhtml"><p>Start<br/>here</div></foreignObject>
       <text>End</text></g></svg>
     <table><tr><th>Pier</th> <td>gauge held.</td></tr></table>
     <select><option>One<option>Two</select><input value="x>y">`
