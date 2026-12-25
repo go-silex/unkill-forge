@@ -122,11 +122,6 @@ function elementRange(doc: Document, el: Element) {
   range.selectNodeContents(el)
   return range
 }
-function depthOf(el: Element) {
-  let depth = 0
-  for (let at: Element | null = el; at && at !== el.ownerDocument.body; at = at.parentElement) depth++
-  return depth
-}
 // The document changed since the quote was posted, so a position proves nothing. The quote keeps its
 // passage only where the original document held one copy: the whole document, else the slide the
 // target names, else the ancestor with a stable ID. Without a proof of that, the copy found may not
@@ -138,17 +133,12 @@ function findQuoted(
   selector: string,
   find: (root: Element) => Range | null,
 ) {
-  const proof = origin === 'unique' ? { depth: 0, id: true } : isRecord(origin) ? origin : null
-  if (!proof || typeof proof.depth !== 'number') return null
+  const unique = origin === 'unique'
+  const proof = unique ? { slide: true, id: true } : isRecord(origin) ? origin : null
+  if (!proof) return null
   const { body } = room.doc
-  if (proof.depth === 0) {
-    const range = find(body)
-    if (range) return range
-  }
-  if (slide && depthOf(slide) >= proof.depth) {
-    const range = find(slide)
-    if (range) return range
-  }
+  const range = (unique && find(body)) || (proof.slide === true && slide && find(slide))
+  if (range) return range
   const id = /^#([^ ]+)/.exec(selector)?.[1]
   const named = proof.id === true && id ? walk(body, (el) => el.id === id) : []
   return named.length === 1 && (!slide || slide.contains(named[0])) ? find(named[0]) : null

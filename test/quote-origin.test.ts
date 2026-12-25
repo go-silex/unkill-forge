@@ -2,7 +2,7 @@ import { env } from 'cloudflare:test'
 import { expect, it } from 'vitest'
 import type { Env } from '../src/config'
 import type { StoredCommentTarget } from '../src/core/comment-input'
-import { quotedText, quoteOrigin } from '../src/core/quote-origin'
+import { attributesOf, quotedText, quoteOrigin } from '../src/core/quote-origin'
 import { apiAccess, forgeTools } from './audience-fixtures'
 import { addMember, createGroup, groupChange, groupFixture } from './groups-helpers'
 import { setupStorage } from './http'
@@ -24,7 +24,8 @@ function origin(html: string, target: StoredCommentTarget) {
 }
 
 const P = '<p>The gauge held.</p>'
-const cases: [string, string, StoredCommentTarget, unknown][] = [
+type Case = [string, string, StoredCommentTarget, unknown]
+const cases: Case[] = [
   ['one passage', `<h1>Log</h1>${P}`, quote('gauge held'), 'unique'],
   [
     'one passage for its context',
@@ -50,37 +51,52 @@ const cases: [string, string, StoredCommentTarget, unknown][] = [
     'a copy in another section',
     `<section>${P}</section><section>${P}</section>`,
     quote('gauge held', {}, 'body > section:nth-of-type(1) > p:nth-of-type(1)'),
-    { depth: 1, id: false },
+    null,
   ],
   [
     'a copy in another named section',
     `<main><section id="n">${P}</section><section id="s">${P}</section></main>`,
     quote('gauge held', {}, '#n > p:nth-of-type(1)'),
-    { depth: 2, id: true },
+    { slide: false, id: true },
+  ],
+  [
+    'a copy outside an element named alone',
+    `<section id="n">${P}</section><section id="s">${P}</section>`,
+    quote('gauge held', {}, '#n'),
+    { slide: false, id: true },
   ],
   [
     'a copy in the same named section',
     `<section id="n">${P}${P}</section>`,
     quote('gauge held', {}, '#n > p:nth-of-type(2)'),
-    { depth: 2, id: false },
+    null,
+  ],
+  ...(
+    [
+      ['a marked slide', 'section data-forge-slide=" n&amp;1 "', { key: 'n&1' }],
+      ['a slide a deck script keys', 'section class="slide" data-key="n&amp;1"', { key: 'n&1' }],
+      ['a slide by position', 'section class="wide slide"', { index: 1 }],
+    ] as const
+  ).flatMap(([name, tag, slide]): Case[] => {
+    const deck = (copies: number) =>
+      `<main><${tag}>${P.repeat(copies)}</section><section class="slide" data-key="s">${P}</section></main>`
+    const target = { ...quote('gauge held'), slide }
+    return [
+      [`a copy outside ${name}`, deck(1), target, { slide: true, id: false }],
+      [`a copy on ${name}`, deck(2), target, null],
+    ]
+  }),
+  [
+    'a copy outside a Reveal.js slide of a stack',
+    `<div class="reveal"><div class="slides"><section><section>${P}</section><section>${P}</section></section></div></div>`,
+    { ...quote('gauge held'), slide: { index: 2 } },
+    { slide: true, id: false },
   ],
   [
-    'a copy beside a column of the same slide',
-    `<section><div>${P}</div>${P}</section>`,
-    quote('gauge held', {}, 'body > section:nth-of-type(1) > div:nth-of-type(1) > p:nth-of-type(1)'),
-    { depth: 2, id: false },
-  ],
-  [
-    'the quoted copy only, by its path',
-    `<section>${P}</section><section>${P}${P}</section>`,
-    quote('gauge held', {}, 'body > section:nth-of-type(1) > p:nth-of-type(1)'),
-    { depth: 1, id: false },
-  ],
-  [
-    'every copy without a path',
-    `<section>${P}</section><section>${P}${P}</section>`,
-    quote('gauge held'),
-    { depth: 2, id: false },
+    'the line feed a browser drops after a start tag',
+    '<div>Log:<pre>Daily gauge held</pre></div><div>Log:<pre>\nDaily gauge held</pre></div>',
+    quote('gauge held', { prefix: 'Log:Daily ' }),
+    null,
   ],
   [
     'copies in markup whose nesting the source leaves open',
@@ -133,7 +149,9 @@ it('reads markup as the platform parser does', async () => {
     .transform(new Response(html))
     .text()
   expect(
-    document?.nodes.map(({ tag, id }) => `${tag}#${id}`).filter((name, at, all) => name !== all[at - 1]),
+    document?.nodes
+      .map((node) => `${node.tag}#${attributesOf(node).get('id') ?? ''}`)
+      .filter((name, at, all) => name !== all[at - 1]),
   ).toEqual(expected)
 })
 
@@ -179,14 +197,26 @@ it('gives readers the proof of visible quotes only, without the earlier text, an
   }
   expect(await list(fixture.owner)).toMatchObject({ revision: 1, origins: {} })
   await publish(1, `<section>${P}</section>`, 'two')
-  const ambiguous = { depth: 1, id: false }
   expect(await list(fixture.owner)).toMatchObject({ revision: 2 })
   expect((await list(fixture.owner)).origins).toEqual({
-    [copies]: ambiguous,
     [single]: 'unique',
     [same]: 'same',
   })
-  expect((await list(guest.browser)).origins).toEqual({ [copies]: ambiguous, [same]: 'same' })
+  expect((await list(guest.browser)).origins).toEqual({ [same]: 'same' })
+
+  // The same bytes under another media type or charset are not the same document.
+  const serve = (revision: number, type: string) =>
+    db
+      .prepare(
+        "UPDATE files SET content_type = ? WHERE path = 'kept.html' AND revision = ? AND artefact_id = (SELECT id FROM artefacts WHERE slug = ?)",
+      )
+      .bind(type, revision, slug)
+      .run()
+  await serve(2, 'text/html; charset=windows-1252')
+  expect((await list(guest.browser)).origins).toEqual({ [same]: 'unique' })
+  await serve(1, 'text/html; charset=iso-8859-1')
+  expect((await list(guest.browser)).origins).toEqual({})
+  for (const revision of [1, 2]) await serve(revision, 'text/html; charset=utf-8')
 
   // A lost source leaves the list readable; a pruned revision leaves no proof at all.
   const { results } = await db

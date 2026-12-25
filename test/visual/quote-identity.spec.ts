@@ -121,6 +121,14 @@ test('swapping, removing or adding a copy never moves a quote on a page', async 
     await open(page, slug)
     expect(await settled(page, slug)).toEqual({ orphans: ['Agent'], painted: ['North pier', ferry] })
   }
+  // An agent may name the element by its ID alone.
+  const [north, south] = [pier('North', true), pier('South', true)]
+  const id = /id="([^"]+)"/.exec(north)?.[1]
+  await forge.publish('id-only', page1(north, south), 0)
+  await forge.tool('add_comment', { slug: 'id-only', body: 'Agent', target: { ...mcp, element: `#${id}` } })
+  await forge.publish('id-only', page1(south, north), 1)
+  await open(page, 'id-only')
+  expect(await settled(page, 'id-only')).toEqual({ orphans: [], painted: ['North pier'] })
   // A copy added in front takes the position of a passage that was alone.
   await forge.publish('added', page1(pier('North')), 0)
   await open(page, 'added')
@@ -147,7 +155,15 @@ test('a slide key tells slides apart, not copies on one slide', async ({ page, f
     })
     await forge.publish(deck, doubled(1), 1)
     await open(page, deck)
-    expect(await settled(page, deck)).toEqual({ orphans: ['Copy'], painted: ['Method', 'Results'] })
+    const kept = { orphans: ['Copy'], painted: ['Method', 'Results'] }
+    expect(await settled(page, deck)).toEqual(kept)
+    // Deeper slides prove nothing more about the copies the first revision held.
+    const slides = deck === 'forgedeck' ? /<main[\s\S]*<\/main>/ : /<section[\s\S]*<\/section>/
+    const wrapped = doubled(1).replace(slides, '<div><div>$&</div></div>')
+    expect(wrapped).toContain('<div><div><')
+    await forge.publish(deck, wrapped, 2)
+    await open(page, deck)
+    expect(await settled(page, deck)).toEqual(kept)
   }
 })
 

@@ -5,9 +5,8 @@ export type QuoteOrigin =
   | 'same'
   // One passage carried the quote in the whole document.
   | 'unique'
-  // Several did. `depth` is how far below the body an ancestor must be to hold only the quoted one;
-  // `id` tells whether the ancestor whose ID starts the element's CSS path does.
-  | { depth: number; id: boolean }
+  // Several did, and only one was on the target's slide, or in the element whose ID starts its CSS path.
+  | { slide: boolean; id: boolean }
 
 export function collapse(value: string) {
   return value.replace(/\s+/g, ' ').trim()

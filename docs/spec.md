@@ -438,12 +438,12 @@ Handles are opaque strings the room assigns per page load, never comment IDs. A 
 
 **Quote origin.** After a revision, one remaining copy of a text looks the same whether it is the quoted passage, moved, or another copy. For each quote posted on an earlier revision, Forge compares the retained revision with the head and the room passes the answer to the guest as `origin`:
 
-- `same`: the document has not changed. The rule above applies.
+- `same`: neither the document nor its content type has changed. The rule above applies.
 - `unique`: the original document held one matching passage. The guest accepts a single match in the whole document, else in the target's slide (its key, or its position without keys), else in the element whose stable `id` starts the CSS path.
-- `{depth, id}`: the original document held several. The guest accepts a single match only inside the target's slide or that identified element, and only if it told the quoted passage from the copies then: a slide at least `depth` levels below the body, an element when `id` is true. Two copies on one slide are therefore not told apart by its key.
+- `{slide, id}`: the original document held several, but only one was on the target's slide (`slide`) or in the element whose stable `id` starts the CSS path (`id`). The guest accepts a single match only there. Two copies on one slide are therefore not told apart by its key. Forge finds that slide in the stored HTML by its `data-forge-slide` value or, for a deck script's own key, by an `id` or `data-*` attribute with that value; without a key, by its position among marked, Reveal.js or `section.slide` elements.
 - `unknown`: nothing proves which passage was quoted. The quote is orphaned; its thread and quoted text stay listed.
 
-An origin is `unknown` when the revision is beyond `REVISION_RETENTION`, even if later revisions changed only other files; when the text is not in the stored HTML, for example because a script writes it; or when the document is too large or its markup too irregular to compare. One page of comments reads at most 32 MiB of earlier documents. A selection made while a newer revision is already published is stored with that newer revision.
+An origin is `unknown` when the revision is beyond `REVISION_RETENTION`, even if later revisions changed only other files; when the text is not in the stored HTML, for example because a script writes it; when a script chooses a slide key the markup does not carry and the text is repeated; or when the document is too large or its markup too irregular to compare. One page of comments reads at most 32 MiB of earlier documents. A selection made while a newer revision is already published is stored with that newer revision.
 
 The guest draws the highlight of an anchored target without changing the artefact's files or served HTML, and never draws an orphaned one.
 

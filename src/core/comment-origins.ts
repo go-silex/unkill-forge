@@ -6,7 +6,12 @@ import type { StoredCommentTarget } from './comment-input'
 import { type QuotedText, quotedText, quoteOrigin } from './quote-origin'
 
 type QuotedThread = { id: string; revision: number; target: StoredCommentTarget | null }
-type Source = Omit<ArtefactFile, 'path'> & { revision: number; asked: string | null; current: string | null }
+type Source = Omit<ArtefactFile, 'path'> & {
+  revision: number
+  asked: string | null
+  current: string | null
+  shown: string
+}
 
 // All the documents one page of comments may read, one after the other.
 const maxSourceBytes = 4 * MAX_TEXT_BYTES
@@ -25,7 +30,8 @@ export async function commentOrigins(
   const { results } = await db
     .prepare(`WITH asked AS (
         SELECT json_extract(value, '$[0]') AS revision, json_extract(value, '$[1]') AS path FROM json_each(?3)
-      ) SELECT q.revision, q.path AS asked, f.size, f.content_type AS type, f.sha256, shown.sha256 AS current
+      ) SELECT q.revision, q.path AS asked, f.size, f.content_type AS type, f.sha256, shown.sha256 AS current,
+        shown.content_type AS shown
       FROM asked q
       JOIN revisions r ON r.artefact_id = ?1 AND r.number = q.revision AND r.number > ?2 - ?4
       JOIN revisions h ON h.artefact_id = ?1 AND h.number = ?2
@@ -41,17 +47,19 @@ export async function commentOrigins(
     )
     .all<Source>()
   const sources = new Map(results.map((source) => [key(source.revision, source.asked), source]))
-  const byDocument = new Map<Source['sha256'], { source: Source; threads: QuotedThread[] }>()
+  const byDocument = new Map<string, { source: Source; threads: QuotedThread[] }>()
   const origins: Record<string, QuoteOrigin> = {}
   for (const thread of quoted) {
     const source = sources.get(key(thread.revision, thread.target?.path))
     // A document the head no longer has orphans its threads without a proof.
     if (!source || source.current === null) continue
-    if (source.sha256 === source.current) origins[thread.id] = 'same'
+    // A browser reads the same bytes differently under another media type or charset.
+    if (source.sha256 === source.current && source.type === source.shown) origins[thread.id] = 'same'
     else {
-      const entry = byDocument.get(source.sha256)
+      const document = JSON.stringify([source.sha256, source.type])
+      const entry = byDocument.get(document)
       if (entry) entry.threads.push(thread)
-      else byDocument.set(source.sha256, { source, threads: [thread] })
+      else byDocument.set(document, { source, threads: [thread] })
     }
   }
   let bytes = 0
@@ -71,6 +79,8 @@ export async function commentOrigins(
 // Without a readable source the comments still list, and their quotes have no proof.
 async function readQuotedText(blobs: R2Bucket, source: Source): Promise<QuotedText | null> {
   if (!/^(?:text\/html|application\/xhtml\+xml)\b/i.test(source.type)) return null
+  const charset = /;\s*charset\s*=\s*"?([^\s;"]+)/i.exec(source.type)?.[1]
+  if (charset && !/^utf-?8$/i.test(charset)) return null
   try {
     const { text } = await blobText(blobs, source)
     return text === undefined ? null : quotedText(text)

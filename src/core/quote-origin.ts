@@ -1,20 +1,25 @@
-import { collapse, contextAgrees, type QuoteOrigin, stableId } from '../reading-room/quote-text'
+import { collapse, contextAgrees, type QuoteOrigin } from '../reading-room/quote-text'
 import { decodeText } from './character-references'
 import type { StoredCommentTarget } from './comment-input'
 
 type Node = {
   parent: Node | null
   tag: string
-  id: string
+  source: string
+  attributes?: Map<string, string>
   // Below the body, which is 0.
   depth: number
-  // Position among the siblings with the same tag.
-  nth: number
   hidden: boolean
-  counts?: Map<string, number>
 }
-type Passage = { holder: Node; below: number }
-export type QuotedText = { text: string; starts: number[]; nodes: Node[]; nested: boolean }
+export type QuotedText = {
+  text: string
+  starts: number[]
+  nodes: Node[]
+  nested: boolean
+  // The slides the guest detects, and whether they carry `data-forge-slide`.
+  slides: Node[]
+  marked: boolean
+}
 
 const maxElements = 300_000
 // Browsers stop nesting at 512 elements.
@@ -34,13 +39,20 @@ function within(node: Node | null, match: (node: Node) => boolean) {
   return null
 }
 
-function idIn(attributes: string) {
-  if (!/id\s*=/i.test(attributes)) return ''
-  for (const [, name, double, single, bare] of attributes.matchAll(
+export function attributesOf(node: Node) {
+  if (node.attributes) return node.attributes
+  const found = new Map<string, string>()
+  for (const [, name, double, single, bare] of node.source.matchAll(
     /([^\s=/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"']+)))?/g,
-  ))
-    if (name.toLowerCase() === 'id') return double ?? single ?? bare ?? ''
-  return ''
+  )) {
+    const value = double ?? single ?? bare ?? ''
+    if (!found.has(name.toLowerCase())) found.set(name.toLowerCase(), decodeText(value) ?? value)
+  }
+  node.attributes = found
+  return found
+}
+function hasClass(node: Node, name: string) {
+  return /class/i.test(node.source) && (attributesOf(node).get('class') ?? '').split(/\s+/).includes(name)
 }
 
 // The text of a stored HTML document as the guest flattens it, with the element of each run. Null
@@ -49,11 +61,14 @@ function idIn(attributes: string) {
 export function quotedText(html: string): QuotedText | null {
   const token =
     /<!--(?:-?>|[\s\S]*?(?:--!?>|$))|<[!?][^>]*>|<\/([a-z][^\s/>]*)[^>]*>|<([a-z][^\s/>]*)((?:[^"'>]|"[^"]*"|'[^']*')*)>|[^<]+|<(?![a-z/!?])/giy
-  const body: Node = { parent: null, tag: 'body', id: '', depth: 0, nth: 1, hidden: false }
+  const body: Node = { parent: null, tag: 'body', source: '', depth: 0, hidden: false }
   const open = [body]
   const starts: number[] = []
   const nodes: Node[] = []
   const runs: string[] = []
+  const marked: Node[] = []
+  const reveal = new Set<Node>()
+  const sections: Node[] = []
   let length = 0
   let elements = 0
   let space = false
@@ -70,6 +85,16 @@ export function quotedText(html: string): QuotedText | null {
     runs.push(spaced ? ` ${run}` : run)
     length += run.length + (spaced ? 1 : 0)
   }
+  // The markup behind the guest's detection order: marked elements, Reveal.js slides, `section.slide`.
+  function addSlide(node: Node) {
+    if (/data-forge-slide/i.test(node.source) && attributesOf(node).has('data-forge-slide')) marked.push(node)
+    if (node.tag !== 'section') return
+    if (hasClass(node, 'slide')) sections.push(node)
+    if (!within(node.parent, (at) => hasClass(at, 'slides'))) return
+    // Reveal.js counts the inner slides of a vertical stack, not the stack.
+    if (node.parent) reveal.delete(node.parent)
+    if (!/data-visibility/i.test(node.source)) reveal.add(node)
+  }
   function close(tag: string) {
     const at = open.findLastIndex((node) => node.tag === tag)
     if (at !== open.length - 1) nested = false
@@ -84,7 +109,10 @@ export function quotedText(html: string): QuotedText | null {
     const ended = match[1]?.toLowerCase()
     const tag = match[2]?.toLowerCase()
     if (/^(?:html|head|body)$/.test(ended ?? tag ?? '')) {
-      if (tag === 'body') body.id = idIn(match[3])
+      if (tag === 'body') {
+        body.source = match[3]
+        addSlide(body)
+      }
       continue
     }
     if (ended !== undefined) {
@@ -100,19 +128,21 @@ export function quotedText(html: string): QuotedText | null {
     }
     if (tag === 'plaintext' || ++elements > maxElements || parent.depth >= maxDepth) return null
     if (closesParagraph.test(tag) && within(parent, (node) => node.tag === 'p')) nested = false
-    parent.counts ??= new Map()
-    const nth = (parent.counts.get(tag) ?? 0) + 1
-    parent.counts.set(tag, nth)
     const foreign = within(parent, (node) => node.tag === 'svg' || node.tag === 'math') !== null
-    if (voidTags.test(tag) || (match[3].endsWith('/') && (foreign || tag === 'svg' || tag === 'math')))
-      continue
     const node: Node = {
       parent,
       tag,
-      id: idIn(match[3]),
+      source: match[3],
       depth: parent.depth + 1,
-      nth,
       hidden: parent.hidden || hiddenTags.has(tag) || (tag === 'title' && !foreign),
+    }
+    if (!parent.hidden) addSlide(node)
+    if (voidTags.test(tag) || (match[3].endsWith('/') && (foreign || tag === 'svg' || tag === 'math')))
+      continue
+    // A browser drops a line feed right after these start tags.
+    if (!foreign && /^(?:pre|listing|textarea)$/.test(tag)) {
+      if (html.startsWith('\r\n', token.lastIndex)) token.lastIndex += 2
+      else if (/[\r\n]/.test(html.charAt(token.lastIndex))) token.lastIndex++
     }
     if (foreign || !textTags.test(tag)) {
       open.push(node)
@@ -130,7 +160,14 @@ export function quotedText(html: string): QuotedText | null {
     }
     token.lastIndex = end.lastIndex
   }
-  return { text: runs.join(''), starts, nodes, nested: nested && open.length === 1 }
+  return {
+    text: runs.join(''),
+    starts,
+    nodes,
+    nested: nested && open.length === 1,
+    slides: marked.length ? marked : reveal.size ? [...reveal] : sections,
+    marked: marked.length > 0,
+  }
 }
 
 function shared(a: Node, b: Node) {
@@ -155,48 +192,39 @@ function holderOf({ starts, nodes }: QuotedText, start: number, end: number) {
   return holder
 }
 
-// Whether the guest stores this CSS path, split on ' > ', for this element.
-function hasPath(node: Node, parts: string[]) {
-  let at = node
-  for (let part = parts.length - 1; part > 0; part--) {
-    if (!at.parent || parts[part] !== `${at.tag}:nth-of-type(${at.nth})`) return false
-    at = at.parent
-    if (stableId(at.id)) return part === 1 && parts[0] === `#${at.id}`
+// The slide the target names. A deck script chooses its own keys, commonly from an attribute.
+function onSlide({ slides, marked }: QuotedText, slide: NonNullable<StoredCommentTarget['slide']>) {
+  const { key, index } = slide
+  if (!key) {
+    const named = index === undefined ? undefined : slides[index - 1]
+    return (node: Node) => node === named
   }
-  return at.depth === 0 && parts[0] === 'body'
+  if (marked) return (node: Node) => attributesOf(node).get('data-forge-slide')?.trim() === key
+  return (node: Node) =>
+    [...attributesOf(node)].some(
+      ([name, value]) => (name === 'id' || name.startsWith('data-')) && value.trim() === key,
+    )
 }
 
-// Whether the quote named one passage of the document it was posted on, and if not, which ancestors
-// told its passage from the copies. Null when that document does not show it.
+// Whether the quote named one passage of the document it was posted on, and if not, whether the
+// target's slide or identified element held only one. Null when nothing singles it out.
 export function quoteOrigin(document: QuotedText, target: StoredCommentTarget): QuoteOrigin | null {
   const exact = collapse(target.quote?.exact ?? '')
   if (!exact) return null
   const { prefix = '', suffix = '' } = target.quote ?? {}
-  const passages: Passage[] = []
+  const holders: Node[] = []
   let copies = 0
   for (let at = document.text.indexOf(exact); at >= 0; at = document.text.indexOf(exact, at + 1)) {
     if (++copies > maxCopies) return null
-    if (!contextAgrees(document.text, at, at + exact.length, prefix, suffix)) continue
-    passages.push({ holder: holderOf(document, at, at + exact.length), below: 0 })
+    if (contextAgrees(document.text, at, at + exact.length, prefix, suffix))
+      holders.push(holderOf(document, at, at + exact.length))
   }
-  if (passages.length < 2) return passages.length ? 'unique' : null
+  if (holders.length < 2) return holders.length ? 'unique' : null
   if (!document.nested) return null
-  // In document order, the deepest ancestor shared with any copy is shared with a neighbour.
-  for (let at = 1; at < passages.length; at++) {
-    const depth = shared(passages[at - 1].holder, passages[at].holder).depth + 1
-    passages[at - 1].below = Math.max(passages[at - 1].below, depth)
-    passages[at].below = depth
-  }
-  // The stored CSS path names the quoted copy. Without it, every copy must be told apart.
-  const selector = target.element?.value ?? ''
-  const path = selector.split(' > ')
-  const named = selector ? passages.filter(({ holder }) => within(holder, (node) => hasPath(node, path))) : []
-  const quoted = named.length ? named : passages
-  const id = /^#([^ ]+)/.exec(selector)?.[1]
-  return {
-    depth: Math.max(...quoted.map(({ below }) => below)),
-    id:
-      id !== undefined &&
-      quoted.every(({ holder, below }) => within(holder, (node) => node.id === id && node.depth >= below)),
-  }
+  const holdsOne = (match: (node: Node) => boolean) =>
+    holders.filter((holder) => within(holder, match)).length === 1
+  const id = /^#([^ ]+)/.exec(target.element?.value ?? '')?.[1]
+  const slide = target.slide !== undefined && holdsOne(onSlide(document, target.slide))
+  const named = id !== undefined && holdsOne((node) => attributesOf(node).get('id') === id)
+  return slide || named ? { slide, id: named } : null
 }
