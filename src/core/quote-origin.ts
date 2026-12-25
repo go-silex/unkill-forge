@@ -6,17 +6,37 @@ const maxCopies = 10_000
 // These hold text up to their end tag, never elements.
 const textTags = /^(?:script|style|noscript|textarea|title|iframe|xmp|noembed|noframes)$/
 const hiddenTags = /^(?:script|style|noscript|title)$/
+const headTags = /^(?:html|head|meta|link|base|title|script|style|noscript|template)$/
+const voidTags = /^(?:area|base|br|col|embed|hr|img|input|link|meta|source|track|wbr)$/
+const cellTags = /^(?:td|th|caption)$/
+const tableTags = /^(?:table|thead|tbody|tfoot|tr|colgroup|col)$/
+// HTML elements that end an SVG or MathML drawing when they appear directly in it.
+const breakoutTags =
+  /^(?:b|big|blockquote|body|br|center|code|dd|div|dl|dt|em|embed|font|h[1-6]|head|hr|i|img|li|menu|meta|nobr|ol|p|ruby|s|small|span|strong|strike|sub|sup|tt|u|ul|var)$/
+// HTML elements with rules of their own, not followed inside a drawing.
+const specialTags =
+  /^(?:template|noscript|textarea|iframe|xmp|noembed|noframes|pre|listing|select|table|thead|tbody|tfoot|tr|td|th|caption|colgroup|col)$/
+// Attributes whose quotes a browser reads as this scan does.
+const plainAttributes =
+  /^(?:[\t\n\f\r /]|[^\t\n\f\r /"'=]+(?![^\t\n\f\r /"'=])(?:[\t\n\f\r ]*=[\t\n\f\r ]*(?:"[^"]*"|'[^']*'|[^\t\n\f\r "'=]+(?:=[^\t\n\f\r "'=]*)*(?=[\t\n\f\r ]|$)))?)*$/
 
-// The text of a stored HTML document as the guest flattens it. Null when what a browser would show is
-// uncertain. Scripts do not run, so their text is absent. A page of comments may read many documents:
+type Open = { tag: string; kind: 'svg' | 'math' | 'html' }
+
+// The text of a stored HTML document as the guest flattens it. Scripts do not run, so their text is
+// absent. Null as soon as the markup needs more than this scan to be read as a browser reads it: a
+// wrong text could hide a second copy of a quote. A page of comments may read many documents:
 // HTMLRewriter calls back per node, about 70 times slower.
 export function quotedText(html: string): string | null {
   const token =
-    /<!--(?:-?>|[\s\S]*?(?:--!?>|$))|<[!?][^>]*>|<\/([a-z][^\s/>]*)[^>]*>|<([a-z][^\s/>]*)((?:[^"'>]|"[^"]*"|'[^']*')*)>|[^<]+|<(?![a-z/!?])/giy
+    /<!--(?:-?>|[\s\S]*?(?:--!?>|$))|<[!?][^>]*>|<\/([a-z][^\t\n\f\r />]*)[^>]*>|<([a-z][^\t\n\f\r />]*)((?:[^"'>]|"[^"]*"|'[^']*')*)>|[^<]+|<(?![a-z/!?])/giy
   const runs: string[] = []
   let space = false
   let templates = 0
-  let foreign = 0
+  // Elements open since the start of a drawing, which must be closed in order.
+  const drawing: Open[] = []
+  let inBody = false
+  // Directly in a table, where a browser moves text out.
+  let betweenCells = false
 
   function addText(value: string) {
     const words = value.replace(/\s+/g, ' ')
@@ -26,46 +46,90 @@ export function quotedText(html: string): string | null {
     if (run) runs.push(spaced ? ` ${run}` : run)
   }
 
+  function endTag(tag: string) {
+    if (drawing.length) return drawing.pop()?.tag === tag
+    if (tag === 'template') templates = Math.max(0, templates - 1)
+    if (templates) return true
+    if (tag === 'table') betweenCells = false
+    else if (cellTags.test(tag) || tableTags.test(tag)) betweenCells = true
+    return true
+  }
+
+  // False when the element is not followed.
+  function drawingTag(tag: string, closed: boolean) {
+    if (specialTags.test(tag)) return false
+    const parent = drawing.at(-1)?.kind ?? 'html'
+    let kind = parent
+    if (tag === 'svg' || tag === 'math') kind = tag
+    else if (parent !== 'html' && breakoutTags.test(tag)) return false
+    else if (parent !== 'svg' && /^(?:script|style|title)$/.test(tag)) return false
+    else if (parent === 'svg' && /^(?:foreignobject|desc|title)$/.test(tag)) kind = 'html'
+    // An HTML element ignores a closing slash.
+    if (parent === 'html' && kind === 'html' ? !voidTags.test(tag) : !closed) drawing.push({ tag, kind })
+    return true
+  }
+
+  // False when the element is not followed. Outside a template, where nothing shows.
+  function pageTag(tag: string) {
+    if (cellTags.test(tag)) betweenCells = false
+    else if (tableTags.test(tag)) betweenCells = true
+    if (tag === 'title' && inBody && !drawing.length) return false
+    if (!headTags.test(tag)) inBody = true
+    return true
+  }
+
   while (token.lastIndex < html.length) {
     const match = token.exec(html)
-    // Markup this scan does not follow.
     if (!match) return null
     const ended = match[1]?.toLowerCase()
     const tag = match[2]?.toLowerCase()
     if (ended !== undefined) {
-      if (ended === 'template') templates = Math.max(0, templates - 1)
-      if (ended === 'svg' || ended === 'math') foreign = Math.max(0, foreign - 1)
+      if (/["']/.test(match[0]) || !endTag(ended)) return null
       continue
     }
     if (tag === undefined) {
-      if (templates || /^<./.test(match[0])) continue
+      if (/^<./.test(match[0])) {
+        if (drawing.length && match[0].startsWith('<![')) return null
+        continue
+      }
+      if (templates || !match[0].trim()) {
+        if (!templates) addText(match[0])
+        continue
+      }
       const value = decodeText(match[0])
-      if (value === null) return null
+      if (value === null || betweenCells) return null
+      inBody = true
       addText(value)
       continue
     }
-    if (tag === 'plaintext') return null
-    if (tag === 'svg' || tag === 'math') {
-      if (!match[3].endsWith('/')) foreign++
+    const attributes = match[3]
+    if (!plainAttributes.test(attributes) || /^(?:plaintext|frameset|selectedcontent)$/.test(tag)) return null
+    if (!templates && !pageTag(tag)) return null
+    if (drawing.length || tag === 'svg' || tag === 'math') {
+      const closed = attributes.endsWith('/')
+      // An unquoted value may own the slash.
+      if (closed && /[^\t\n\f\r "'/]\/$/.test(attributes) && attributes.includes('=')) return null
+      if (!drawingTag(tag, closed)) return null
       continue
     }
-    // Inside SVG and MathML every element holds markup, and the guest reads all its text.
-    if (foreign) continue
     if (tag === 'template') templates++
     // A browser drops a line feed right after these start tags.
     if (/^(?:pre|listing|textarea)$/.test(tag)) {
+      if (html.startsWith('&#', token.lastIndex)) return null
       if (html.startsWith('\r\n', token.lastIndex)) token.lastIndex += 2
       else if (/[\r\n]/.test(html.charAt(token.lastIndex))) token.lastIndex++
     }
     if (!textTags.test(tag)) continue
-    const end = new RegExp(`</${tag}(?=[\\s/>])[^>]*>`, 'gi')
+    const end = new RegExp(`</${tag}(?=[\\t\\n\\f\\r />])[^>]*>`, 'gi')
     end.lastIndex = token.lastIndex
     const closing = end.exec(html)
-    if (!closing) return null
+    if (!closing || /["']/.test(closing[0])) return null
+    const source = html.slice(token.lastIndex, closing.index)
+    // A script inside a comment inside a script moves its end.
+    if (tag === 'script' && /<!--[\s\S]*<script/i.test(source)) return null
     if (!templates && !hiddenTags.test(tag)) {
-      const source = html.slice(token.lastIndex, closing.index)
       const value = tag === 'textarea' ? decodeText(source) : source
-      if (value === null) return null
+      if (value === null || betweenCells) return null
       addText(value)
     }
     token.lastIndex = end.lastIndex
