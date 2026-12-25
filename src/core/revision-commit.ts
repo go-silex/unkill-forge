@@ -10,12 +10,19 @@ import {
   parseGroupGrants,
   replaceGroupGrants,
 } from './artefact-grants'
-import { type ArtefactFile, diagnostic } from './artefact-head'
+import { diagnostic } from './artefact-head'
 import { type ContextualCreator, insertArtefact, isCreator } from './artefact-insert'
 import { replaceArtefactTags } from './artefact-tags'
 import { externalOpeningGuard, type Opening, openingRefusal, refusedOpening } from './external-sharing'
 import { auditChange } from './index'
-import { type Receipt, receiptChunks, uploadScope, uploadTarget, usableUploadSql } from './publication-files'
+import {
+  type Receipt,
+  receiptChunks,
+  type StagedFiles,
+  uploadScope,
+  uploadTarget,
+  usableUploadSql,
+} from './publication-files'
 import { cacheRevisionEntries, computeRevisionEntry, entryUrl, type RevisionEntry } from './revision-entry'
 import { expiredRevisionSql, supersededBefore } from './revision-expiry'
 import type { StoredNotes } from './revision-notes'
@@ -27,13 +34,9 @@ type Publication = {
   tags?: string[]
   audience?: PreparedAudience
   carry: string[]
-  newFiles: ArtefactFile[]
   uploaded: Receipt[]
-  epoch?: number
-  // When `stageFiles` admitted the receipts of this attempt; without it, they are judged at the commit.
-  admittedAt?: number
   notes?: StoredNotes | null
-}
+} & StagedFiles
 
 const pruneExpired = [
   'DELETE FROM revisions WHERE artefact_id = ?1 AND number IN (',

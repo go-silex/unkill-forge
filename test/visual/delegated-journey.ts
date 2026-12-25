@@ -119,6 +119,13 @@ export function delegatedJourney(assets: Handle) {
       await runtime.env.OAUTH_KV.put(`grant:reader-one:${id}`, JSON.stringify({ ...grant, ...dates }))
     }
     cookie = (await signedIn('reader-one', 'user-1001')).cookie
+    // Another person, for the access reset of a global administrator.
+    await signedIn('camille-moreau', 'user-2001')
+    await db.batch([
+      db.prepare("UPDATE members SET name = 'Camille Moreau' WHERE id = 'camille-moreau'"),
+      db.prepare(`UPDATE identities SET email = 'camille@forge.example', last_login_at = 1768471200000
+        WHERE subject = 'user-2001'`),
+    ])
     // The write guard reads the database's real clock; the fixture's own clock is fixed.
     await db.prepare('UPDATE sessions SET expires_at = 9e15').run()
   }
@@ -176,7 +183,7 @@ export function delegatedJourney(assets: Handle) {
     }
     if (
       url.origin === read ||
-      !/^\/(?:account|connections|artefacts|groups|links|tokens|admin\/(?:redirects|deleted)|view|auth\/handoff)(?:\/|$)/.test(
+      !/^\/(?:account|connections|artefacts|groups|links|tokens|admin\/(?:redirects|deleted|access-reset)|view|auth\/handoff)(?:\/|$)/.test(
         url.pathname,
       )
     )

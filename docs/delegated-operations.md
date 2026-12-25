@@ -320,9 +320,8 @@ version 2 only and treats an answer in version 1 as unavailable.
   Publication checks it against new facts and refuses if it can no longer be used, even when another
   unit remains. Every file is sent again, since saying that Forge holds one could reveal a document;
   the limit on inline files counts every distinct file for the same reason.
-- A creation with both uploads and inline files is one attempt: before storing anything, it checks every
-  upload on D1's clock, and its batch judges their one hour at that instant. The expiry never changes, and
-  the batch still checks everything else, so a purge, a cleanup or a competing publication refuses it.
+- A creation with both uploads and inline files follows the [rule of every publication](spec.md#9-mcp-server):
+  uploads are checked before anything is stored, and their one hour is judged at that instant.
 - The document, its context, first revision and initial audience are written in one batch. The default is
   private, with internal Editor only when the person has both `receive_internal` and `target_internal`.
   Each explicit opening needs its own power in that context: `target_internal` for internal access,
@@ -830,6 +829,60 @@ admission and claimed affiliation it receives.
 The application's services are created, authorised and withdrawn there alone. Forge has no page or
 registry for them, or for agents.
 
+### Access reset
+
+**Reset access** (`/admin/access-reset`) ends every credential Forge issued to one person: all their
+browser sessions, OAuth connections with their refresh, and personal API tokens. It serves a lost device,
+a leaked token or a departure, and needs neither the person nor their credentials.
+
+- **Who.** A person in their own browser session whom the application confirms as a global administrator
+  for that very request. The page and the form are two operations, so an administrator withdrawn between
+  them ends nothing. A group administrator, an agent, a service or a local role cannot use it. A refusal
+  answers 403, an outage 503, and neither changes anything.
+- **Whom.** One person, by the exact subject of the configured identity source, who has signed in to this
+  installation. The application is not asked about them, so they may already be inactive. A name or an
+  email address selects nobody, and the page lists and suggests nobody. The form carries the person it
+  showed: if the subject no longer names that same record, nothing changes. The page shows any character
+  of a subject other than visible ASCII, and `%` itself, as `%{code}`, for example `%{20}` for a space, so
+  two subjects never look the same. This is for display only: the lookup takes the original subject.
+- **Effect.** One D1 batch records the audit entry and applies the
+  [credential reset](../src/core/member-credentials.ts) that member changes already use: a new generation,
+  higher than any other, refuses earlier sessions, grants and unfinished sign-ins, and open sessions and
+  tokens are marked revoked. The same batch ends the uploads the person or their agents prepared, whether
+  or not their bytes arrived. Either all of it is committed or none of it. Reactivating the person in the
+  application restores none of it.
+- **Result.** The response to the form reports the committed reset itself, without another lookup. A 503
+  reports no success: read the audit entry below, or repeat the reset, which is safe but also ends what
+  the person obtained since.
+- **Limits.** This is not a ban. While the application admits the person, they can sign in, authorize
+  clients and create tokens again: deactivate them in the application first to keep them out. It changes
+  no role, membership, document, audience or share link, and it does not end the person's session at the
+  identity provider. A request that already passed its checks completes. Ended connections can stay listed
+  under the person's own connections until their end date.
+
+To verify a reset, read its audit entry. `actor` is the application subject of the administrator, and
+`operation_id` matches the `authority.lookup` entry that confirmed them:
+
+```sql
+SELECT a.at, admin.delegated_subject AS actor, json_extract(a.detail_json, '$.subject') AS target,
+  json_extract(a.detail_json, '$.operation_id') AS operation_id
+FROM audit_log a JOIN members admin ON admin.id = a.member_id
+WHERE a.action = 'identity.revoke' AND json_extract(a.detail_json, '$.by') = 'administrator'
+ORDER BY a.at DESC;
+```
+
+Then count what is still open for that person, which is zero until they sign in again:
+
+```sql
+SELECT
+  (SELECT count(*) FROM sessions s WHERE s.member_id = i.member_id AND s.revoked_at IS NULL) AS sessions,
+  (SELECT count(*) FROM api_tokens t WHERE t.member_id = i.member_id AND t.revoked_at IS NULL) AS tokens
+FROM identities i WHERE i.provider = '<identity source>' AND i.subject = '<subject>';
+```
+
+OAuth grants live in KV and are refused by their generation, so these counts do not show them: a client
+of the person gets 401 from `/mcp` and cannot refresh.
+
 ## Provider prerequisites and recovery
 
 Three separate mechanisms meet around sign-in. Do not use one for another:
@@ -901,6 +954,7 @@ delegated mode; MCP offers only operation tools.
 | Ownership transfer `/artefacts/:slug/owner`                                                                                                             | Search recipients, transfer, take over                                                | Session                                    | One per page or form, with one recipient query                         | `delegated-transfer.ts`                                           | **#311, served**                                                                      |
 | Trash `/admin/deleted`                                                                                                                                  | List, restore, purge                                                                  | Session                                    | One per page or form                                                   | `artefacts.ts`, `purge.ts`                                        | **#311, served**                                                                      |
 | Own API tokens `/tokens`; connection help `/connect`                                                                                                    | List, create, revoke; show the address                                                | Session                                    | None to list or revoke; one to create or show help                     | `own-tokens.ts`                                                   | **#311, served**                                                                      |
+| Access reset `/admin/access-reset`                                                                                                                      | Select one person, end all their credentials                                          | Session (a person)                         | One per page or form                                                   | `access-reset.ts`, `member-credentials.ts`                        | **#398, served**                                                                      |
 | Your access `/account`                                                                                                                                  | Show one's own facts, read-only                                                       | Session                                    | One per page, with one group description                               | `delegated-account.tsx`                                           | **#300, served**                                                                      |
 | Own connections `/connections`                                                                                                                          | List, revoke                                                                          | Session                                    | None                                                                   | `manage/oauth/own-connections.ts`                                 | **#300, served**                                                                      |
 | Local administration: approvals, `/admin/members`, `/admin/bots`, `/admin/owners`, group changes, invitations, MCP `whoami`                             | Admission, roles, robots, groups, inactive owners                                     | Session, grant, token                      | None                                                                   | `local-authority.ts` refuses                                      | **#311, removed** from delegated mode                                                 |

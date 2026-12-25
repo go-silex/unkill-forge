@@ -4,6 +4,7 @@ import type { Config } from '../../config'
 import type { Member } from '../../core'
 import { DocumentHead } from '../../head'
 import { messages } from '../../i18n'
+import { accessResetLabels } from './access-reset-labels'
 import { AccountMenu } from './account-menu'
 import { delegatedOwnerLabels } from './delegated-owner-labels'
 import { NavIcon } from './nav-icons'
@@ -28,6 +29,7 @@ const navGroups = [
       ['/admin/owners', 'owners', 'admin'],
       ['/admin/deleted', 'deleted', 'admin'],
       ['/admin/redirects', 'redirects', 'admin'],
+      ['/admin/access-reset', 'reset', 'admin'],
     ],
   ],
 ] as const
@@ -73,6 +75,7 @@ export function ManageShell({
                 (minimum === 'group-access' && (member.affiliation === 'internal' || hasManagedGroups)) ||
                 (minimum === 'admin' && member.role === 'admin')) &&
               (label !== 'short' || config.shortOrigin) &&
+              (label !== 'reset' || config.authority.mode === 'delegated') &&
               (config.authority.mode !== 'delegated' ||
                 !localOnly.has(label) ||
                 // A contextual version can ask the application about the owners of one page.
@@ -100,7 +103,9 @@ export function ManageShell({
                         ? t.groups.title
                         : label === 'owners' && config.contractVersion !== '1'
                           ? delegatedOwnerLabels(config).recovery.title
-                          : t[label]}
+                          : label === 'reset'
+                            ? accessResetLabels(config).title
+                            : t[label]}
                     {label === 'members' && pendingMembers && (
                       <span class="forge-nav__pending" role="img" aria-label={t.tray.pendingMembers} />
                     )}
