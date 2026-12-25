@@ -52,23 +52,23 @@ All four decks share the same three slides (Morning survey, Method, Results), ea
 
 Revision 2 inserts an Agenda slide in front, with the same footer, and swaps Method and Results. Revision 3 then removes the tide sentence. The [browser check](../../test/visual/decks.spec.ts) records where the reading room lists and highlights each comment:
 
-| Comment                                  | Stable unique keys (ForgeDeck, `data-forge-slide`)                | No keys or a repeated key                               |
-| ---------------------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------- |
-| Quote on a unique passage                | Slide 2, highlighted on that sentence. Orphaned after revision 3. | Same                                                    |
-| Quote on text repeated on several slides | Slide 4, on Method's footer                                       | Slide 2, on the Morning survey footer: a different copy |
-| Slide comment                            | Slide 4, Method                                                   | Slide 2, now Morning survey: a different slide          |
+| Comment                                  | Stable unique keys (ForgeDeck, `data-forge-slide`)                | No keys or a repeated key                      |
+| ---------------------------------------- | ----------------------------------------------------------------- | ---------------------------------------------- |
+| Quote on a unique passage                | Slide 2, highlighted on that sentence. Orphaned after revision 3. | Same                                           |
+| Quote on text repeated on several slides | Orphaned: nothing proves which copy it named                      | Same                                           |
+| Slide comment                            | Slide 4, Method                                                   | Slide 2, now Morning survey: a different slide |
 
 **What positional fallback preserves.** A quote is found again wherever its slide moves while its exact words and saved context still single out one passage in the document. The context is up to 32 characters on each side, within the slide. Keys do not change what a quote needs. Editing the quoted words or the text right next to them orphans the comment. An orphaned comment is never drawn at a stale position.
 
-**What only keys preserve.** Slide comments, speaker notes and quotes on text repeated with the same context. Without keys Forge looks for them at their old position. After an insert or reorder they silently attach to whichever slide, or the copy on it, now sits there. A slide comment is orphaned only when its position no longer exists. With keys, a slide comment follows its slide and is orphaned when you remove that slide.
+**What only keys preserve.** Slide comments and speaker notes. Without keys Forge looks for them at their old position. After an insert or reorder they silently attach to whichever slide now sits there. A slide comment is orphaned only when its position no longer exists. With keys, a slide comment follows its slide and is orphaned when you remove that slide.
 
 [Speaker notes](../../docs/mcp.md#speaker-notes-and-comments) follow the same rule: in a deck without stable keys, send the reordered notes in the same `publish`.
 
 ### Repeated text
 
-A quote never moves to another identical copy that Forge can tell apart. When a page or deck changes, Forge checks the revision the quote was posted on. If the text and its context appeared once, the quote follows them. If they appeared several times, the quote stays only on its slide, or in its element with a stable `id`, and only if that held a single copy. Otherwise the comment is orphaned: its thread and quoted text stay in the panel, and nothing is highlighted.
+When a page or deck changes, a quote keeps its highlight only if its text and saved context appeared once in the revision it was posted on and still appear once. If either holds several copies, the comment is orphaned: its thread and quoted text stay in the panel, and nothing is highlighted. A slide key or an `id` does not change this, because a revision can move it to another copy. To quote repeated text so that it survives a change, include words that differ. A quote on a document that has not changed stays where it was posted.
 
-In a ForgeDeck deck, put each key on the slide element itself, in its `id` or a `data-*` attribute, as [`forgedeck.html`](forgedeck.html) does. Without that, Forge cannot confirm the slide, so quotes on repeated text are orphaned after a change.
+Forge cannot see one case: a revision that removes the only copy and adds the same text, in the same context, somewhere else.
 
 Two limits also orphan a quote on text that appeared once:
 

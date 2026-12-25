@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- After a revision, a comment on repeated text no longer moves to another identical copy. It stays on its passage when Forge can identify it from the revision it was posted on; otherwise it is listed as orphaned with its quote, and nothing is highlighted. This applies to existing comments and to quotes added through MCP. A quote is also orphaned once its original revision is no longer retained, even if the document has not changed since, or when a script writes the quoted text and the document changes ([limits](examples/decks/README.md#repeated-text)).
+- After a revision, a comment on repeated text no longer moves to another identical copy. It keeps its highlight only if its text and context appear once both in the revision it was posted on and in the current one; otherwise it is listed as orphaned with its quote, and nothing is highlighted, even if a slide key or an `id` named the passage. This applies to existing comments and to quotes added through MCP. A quote is also orphaned once its original revision is no longer retained, even if the document has not changed since, or when a script writes the quoted text and the document changes ([limits](examples/decks/README.md#repeated-text)).
 
 ## v2.29.0 — 2026-12-25
 

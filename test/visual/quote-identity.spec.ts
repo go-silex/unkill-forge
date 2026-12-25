@@ -105,14 +105,10 @@ test('swapping, removing or adding a copy never moves a quote on a page', async 
     await comment(page, slug, exact, 'Reader')
     await comment(page, slug, ferry, 'Control')
     await forge.tool('add_comment', { slug, body: 'Agent', target: mcp })
-    // A change elsewhere keeps the control; swapped sections keep the reader's only by a stable ID.
+    // A change elsewhere keeps the control. An ID proves nothing: a revision can move it to a copy.
     await forge.publish(slug, page1(south, north), 1)
     await open(page, slug)
-    expect(await settled(page, slug)).toEqual(
-      named
-        ? { orphans: ['Agent'], painted: ['North pier', ferry] }
-        : { orphans: ['Agent', 'Reader'], painted: [ferry] },
-    )
+    expect(await settled(page, slug)).toEqual({ orphans: ['Agent', 'Reader'], painted: [ferry] })
     await forge.publish(slug, page1(south), 2)
     await open(page, slug)
     expect(await settled(page, slug)).toEqual({ orphans: ['Agent', 'Reader'], painted: [ferry] })
@@ -121,14 +117,6 @@ test('swapping, removing or adding a copy never moves a quote on a page', async 
     await open(page, slug)
     expect(await settled(page, slug)).toEqual({ orphans: ['Agent'], painted: ['North pier', ferry] })
   }
-  // An agent may name the element by its ID alone.
-  const [north, south] = [pier('North', true), pier('South', true)]
-  const id = /id="([^"]+)"/.exec(north)?.[1]
-  await forge.publish('id-only', page1(north, south), 0)
-  await forge.tool('add_comment', { slug: 'id-only', body: 'Agent', target: { ...mcp, element: `#${id}` } })
-  await forge.publish('id-only', page1(south, north), 1)
-  await open(page, 'id-only')
-  expect(await settled(page, 'id-only')).toEqual({ orphans: [], painted: ['North pier'] })
   // A copy added in front takes the position of a passage that was alone.
   await forge.publish('added', page1(pier('North')), 0)
   await open(page, 'added')
@@ -138,59 +126,41 @@ test('swapping, removing or adding a copy never moves a quote on a page', async 
   expect(await settled(page, 'added')).toEqual({ orphans: ['Reader'], painted: [] })
 })
 
-test('a slide key tells slides apart, not copies on one slide', async ({ page, forge }) => {
-  for (const deck of ['forgedeck', 'attribute']) {
-    const html = await readFile(`examples/decks/${deck}.html`, 'utf8')
-    const p = `<p>${text}</p>`
-    const doubled = (count: number) =>
-      html.replace('<h1>Morning survey</h1>', `<h1>Morning survey</h1>${p.repeat(count)}`)
-    await forge.publish(deck, doubled(2), 0)
-    await open(page, deck)
-    await comment(page, deck, exact, 'Copy')
-    await comment(page, deck, 'Questions welcome', 'Footer', 1)
-    await forge.tool('add_comment', {
-      slug: deck,
-      body: 'Agent',
-      target: { type: 'quote', exact: 'Questions welcome', slide: { key: 'results' } },
-    })
-    await forge.publish(deck, doubled(1), 1)
-    await open(page, deck)
-    const kept = { orphans: ['Copy'], painted: ['Method', 'Results'] }
-    expect(await settled(page, deck)).toEqual(kept)
-    // Deeper slides prove nothing more about the copies the first revision held.
-    const slides = deck === 'forgedeck' ? /<main[\s\S]*<\/main>/ : /<section[\s\S]*<\/section>/
-    const wrapped = doubled(1).replace(slides, '<div><div>$&</div></div>')
-    expect(wrapped).toContain('<div><div><')
-    await forge.publish(deck, wrapped, 2)
-    await open(page, deck)
-    expect(await settled(page, deck)).toEqual(kept)
-  }
-})
-
-// Only the deck script knows its slides: the markup may suggest another element or another order.
-test('a slide the markup misnames proves nothing', async ({ page, forge }) => {
-  const [first, second] = [`<p data-key="intro">${text}</p>`, `<p>${text}</p>`]
-  const other = '<section class="slide"><p>Tide table.</p></section>'
-  const deck = (order: string, key: string, ...slides: string[]) =>
-    `<!doctype html><html lang="en"><title>Deck</title><body>${slides.join('')}<script>
-const slides = [...document.querySelectorAll('.slide')]${order}
-window.ForgeDeck = { version: 1, slides: () => slides.map((el, index) => ({ el${key} })), current: () => 1, go() {}, onChange: () => () => {} }
-</script></body></html>`
-  const section = (...copies: string[]) => `<section class="slide">${copies.join('')}</section>`
+// A slide key or an ID can move to the other copy in the revision that removes the quoted one.
+test('a key or an ID that changes element never moves a quote', async ({ page, forge }) => {
+  const forgeDeck = `<script>
+window.ForgeDeck = { version: 1, slides: () => [{ el: document.querySelector('.slide'), key: 'intro' }], current: () => 1, go() {}, onChange: () => () => {} }
+</script>`
   const cases = [
-    ['child-key', { key: 'intro' }, '', ", key: index ? 'other' : 'intro'", [other]],
-    ['declared-order', { index: 1 }, '.reverse()', '', []],
+    ['forgedeck', 'data-key="intro"', { slide: { key: 'intro' } }, forgeDeck],
+    ['marked', 'data-forge-slide="intro"', { slide: { key: 'intro' } }, ''],
+    ['named', 'id="intro"', { element: '#intro' }, ''],
   ] as const
-  for (const [slug, slide, order, key, rest] of cases) {
-    // In reverse order, the first slide in the markup is the second one the deck declares.
-    const lead = order ? [section(second)] : []
-    await forge.publish(slug, deck(order, key, ...lead, section(first, second), ...rest), 0)
-    const target = { type: 'quote', exact, slide }
-    await forge.tool('add_comment', { slug, body: 'Agent', target })
-    await forge.publish(slug, deck(order, key, ...lead, section(second), ...rest), 1)
+  for (const [slug, marker, layer, script] of cases) {
+    const html = (slide: string, copies: string) =>
+      `<!doctype html><html lang="en"><title>Deck</title><body><section class="slide" ${slide}>${copies}</section><p>The ferry left at nine.</p>${script}</body></html>`
+    const copy = `<p>${text}</p>`
+    await forge.publish(slug, html('', `<p ${marker}>${text}</p>${copy}`), 0)
+    await forge.tool('add_comment', { slug, body: 'Agent', target: { type: 'quote', exact, ...layer } })
+    await forge.publish(slug, html(marker, copy), 1)
     await open(page, slug)
     expect(await settled(page, slug)).toEqual({ orphans: ['Agent'], painted: [] })
   }
+})
+
+test('a quote follows its text while its context singles it out', async ({ page, forge }) => {
+  const slug = 'context'
+  const pierOf = (name: string) =>
+    `<section><h2>${name}</h2><p>At the far end of the ${name} pier the gauge held, as the crew noted twice in the evening log.</p></section>`
+  await forge.publish(slug, page1(pierOf('North'), pierOf('South')), 0)
+  await open(page, slug)
+  await comment(page, slug, 'gauge held', 'Reader', 1)
+  await forge.publish(slug, page1(pierOf('South'), pierOf('North')), 1)
+  await open(page, slug)
+  expect(await settled(page, slug)).toEqual({ orphans: [], painted: ['South'] })
+  await forge.publish(slug, page1(pierOf('North')), 2)
+  await open(page, slug)
+  expect(await settled(page, slug)).toEqual({ orphans: ['Reader'], painted: [] })
 })
 
 // The two limits of the proof: the thread and its quote stay listed, and nothing is highlighted.

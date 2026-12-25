@@ -3,25 +3,11 @@
 export type QuoteOrigin =
   // The document is the one the quote was posted on.
   | 'same'
-  // One passage carried the quote in the whole document.
+  // One passage of that document carried the quoted text in its context.
   | 'unique'
-  // Several did, and only one was on the target's slide, or in the element whose ID starts its CSS path.
-  | { slide: boolean; id: boolean }
 
 export function collapse(value: string) {
   return value.replace(/\s+/g, ' ').trim()
-}
-
-export function stableId(id: string) {
-  return /^[A-Za-z_][A-Za-z0-9_-]*$/.test(id)
-}
-
-// Whether an element carries this slide key. Only the guest knows which element a deck script declared
-// as the slide, so the key proves nothing unless that element carries it too.
-export function carriesKey(attributes: Iterable<readonly [string, string]>, key: string) {
-  for (const [name, value] of attributes)
-    if ((name === 'id' || name.startsWith('data-')) && value.trim() === key) return true
-  return false
 }
 
 // `text` is already collapsed, so a window two characters longer than the context holds all of it.

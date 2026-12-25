@@ -2,7 +2,7 @@ import { env } from 'cloudflare:test'
 import { expect, it } from 'vitest'
 import type { Env } from '../src/config'
 import type { StoredCommentTarget } from '../src/core/comment-input'
-import { attributesOf, quotedText, quoteOrigin } from '../src/core/quote-origin'
+import { namesOnePassage, quotedText } from '../src/core/quote-origin'
 import { apiAccess, forgeTools } from './audience-fixtures'
 import { addMember, createGroup, groupChange, groupFixture } from './groups-helpers'
 import { setupStorage } from './http'
@@ -12,147 +12,69 @@ setupStorage()
 setupOidc()
 const { DB: db, BLOBS: blobs } = env as typeof env & Pick<Env, 'DB' | 'BLOBS'>
 
-const quote = (exact: string, more: Partial<StoredCommentTarget['quote']> = {}, element?: string) =>
-  ({
-    quote: { type: 'TextQuoteSelector', exact, ...more },
-    ...(element === undefined ? {} : { element: { type: 'CssSelector', value: element } }),
-  }) as StoredCommentTarget
+const quote = (exact: string, more: Partial<StoredCommentTarget['quote']> = {}) =>
+  ({ quote: { type: 'TextQuoteSelector', exact, ...more } }) as StoredCommentTarget
 
-function origin(html: string, target: StoredCommentTarget) {
-  const document = quotedText(html)
-  return document && quoteOrigin(document, target)
+function unique(html: string, target: StoredCommentTarget) {
+  const text = quotedText(html)
+  return text !== null && namesOnePassage(text, target)
 }
 
 const P = '<p>The gauge held.</p>'
-type Case = [string, string, StoredCommentTarget, unknown]
-const cases: Case[] = [
-  ['one passage', `<h1>Log</h1>${P}`, quote('gauge held'), 'unique'],
+const cases: [string, string, StoredCommentTarget, boolean][] = [
+  ['one passage', `<h1>Log</h1>${P}`, quote('gauge held'), true],
   [
     'one passage for its context',
-    `<p>North gauge held.</p><p>South gauge held.</p>`,
+    '<p>North gauge held.</p><p>South gauge held.</p>',
     quote('gauge held', { prefix: 'South ' }),
-    'unique',
+    true,
   ],
-  ['an absent passage', P, quote('gauge fell'), null],
+  ['an absent passage', P, quote('gauge fell'), false],
+  [
+    'an absent context',
+    '<p>North gauge held.</p><p>South gauge held.</p>',
+    quote('gauge held', { prefix: 'East ' }),
+    false,
+  ],
   [
     'text split by inline markup and entities',
     '<p>Caf&eacute;&nbsp;<b>de</b>\n la&#32;gare</p>',
     quote('Café de la gare'),
-    'unique',
+    true,
   ],
-  ['an unknown reference', '<p>One &nosuch; gauge held</p>', quote('gauge held'), null],
+  ['an unknown reference', '<p>One &nosuch; gauge held</p>', quote('gauge held'), false],
   [
     'text the page never shows',
     `<head><title>gauge held</title></head><body><script>"gauge held"</script><template>${P}</template>${P}</body>`,
     quote('gauge held'),
-    'unique',
+    true,
   ],
   [
-    'a copy in another section',
-    `<section>${P}</section><section>${P}</section>`,
-    quote('gauge held', {}, 'body > section:nth-of-type(1) > p:nth-of-type(1)'),
-    null,
+    'copies an ID and a slide key would name',
+    `<section id="n" data-forge-slide="n">${P}</section><section id="s" data-forge-slide="s">${P}</section>`,
+    { ...quote('gauge held'), element: { type: 'CssSelector', value: '#n' }, slide: { key: 'n', index: 1 } },
+    false,
   ],
   [
-    'a copy in another named section',
-    `<main><section id="n">${P}</section><section id="s">${P}</section></main>`,
-    quote('gauge held', {}, '#n > p:nth-of-type(1)'),
-    { slide: false, id: true },
-  ],
-  [
-    'a copy outside an element named alone',
-    `<section id="n">${P}</section><section id="s">${P}</section>`,
-    quote('gauge held', {}, '#n'),
-    { slide: false, id: true },
-  ],
-  [
-    'a copy in the same named section',
-    `<section id="n">${P}${P}</section>`,
-    quote('gauge held', {}, '#n > p:nth-of-type(2)'),
-    null,
-  ],
-  ...(
-    [
-      ['a marked slide', 'section data-forge-slide=" n&amp;1 "', { key: 'n&1' }],
-      ['a slide a deck script keys', 'section class="slide" data-key="n&amp;1"', { key: 'n&1' }],
-      ['a slide by position', 'section class="wide slide"', { index: 1 }],
-    ] as const
-  ).flatMap(([name, tag, slide]): Case[] => {
-    const deck = (copies: number) =>
-      `<main><${tag}>${P.repeat(copies)}</section><section class="slide" data-key="s">${P}</section></main>`
-    const target = { ...quote('gauge held'), slide }
-    return [
-      [`a copy outside ${name}`, deck(1), target, { slide: true, id: false }],
-      [`a copy on ${name}`, deck(2), target, null],
-    ]
-  }),
-  [
-    'a copy outside a Reveal.js slide of a stack',
-    `<div class="reveal"><div class="slides"><section><section>${P}</section><section>${P}</section></section></div></div>`,
-    { ...quote('gauge held'), slide: { index: 2 } },
-    { slide: true, id: false },
-  ],
-  [
-    'the line feed a browser drops after a start tag',
+    'copies apart from a line feed a browser drops',
     '<div>Log:<pre>Daily gauge held</pre></div><div>Log:<pre>\nDaily gauge held</pre></div>',
     quote('gauge held', { prefix: 'Log:Daily ' }),
-    null,
+    false,
   ],
-  [
-    'copies in markup whose nesting the source leaves open',
-    '<ul><li>gauge held<li>gauge held</ul>',
-    quote('gauge held'),
-    null,
-  ],
-  ['a document past the element limit', `${'<i>a</i>'.repeat(300_001)}${P}`, quote('gauge held'), null],
-  ['copies past the comparison limit', `<p>${'a '.repeat(10_001)}</p>`, quote('a'), null],
+  ['copies in open markup', '<ul><li>gauge held<li>gauge held</ul>', quote('gauge held'), false],
+  ['copies past the comparison limit', `<p>${'a '.repeat(10_001)}</p>`, quote('a', { prefix: 'b' }), false],
 ]
-it.each(cases)('describes %s', (_name, html, target, expected) => {
-  expect(origin(html, target)).toEqual(expected)
+it.each(cases)('tells whether a quote names %s', (_name, html, target, expected) => {
+  expect(unique(html, target)).toBe(expected)
 })
 
-// HTMLRewriter is the platform's own parser: same shown text and same elements on well-formed markup.
-it('reads markup as the platform parser does', async () => {
+it('reads the text a browser shows', () => {
   const html = `<!doctype html><html><head><title>No &nosuch; text</title><style>a > b {}</style></head>
     <body id="top"><!-- <p>not shown</p> --><!--><h1 title="a > b" data-x='<i>'>A&nbsp;&amp; B</h1>
-    <p data-id="no" title="id=no" id=yes>1 < 2 <b>bold</b><br/>line</p><svg><title>Chart</title><path d="M0"/><g></g></svg>
+    <p data-id="no" title="id=no" id=yes>1 < 2 <b>bold</b><br/>line</p><svg><style>i{}</style><title>Chart</title><path d="M0"/><g></g></svg>
     <textarea>a <b> &lt;</textarea><script>if (a < b) "</p>"</script><noscript><p>none</p></noscript>
     <div class=x/><p>inside</p></div><template><p>stamped</p></template><P ID='caps'>end</P></body></html>`
-  const document = quotedText(html)
-  expect(document).toMatchObject({
-    text: 'A & B 1 < 2 boldlineChart a <b> < insideend',
-    nested: true,
-  })
-  const expected: string[] = []
-  const stack: string[] = []
-  await new HTMLRewriter()
-    .on('body *', {
-      element(element) {
-        const name = `${element.tagName}#${element.getAttribute('id') ?? ''}`
-        try {
-          element.onEndTag(() => void stack.pop())
-          stack.push(name)
-        } catch {
-          // Void.
-        }
-      },
-      text({ text }) {
-        const top = stack.at(-1) ?? ''
-        if (
-          text.trim() &&
-          !stack.some((item) => /^(?:script|noscript|template)#/.test(item)) &&
-          expected.at(-1) !== top
-        )
-          expected.push(top)
-      },
-    })
-    .transform(new Response(html))
-    .text()
-  expect(
-    document?.nodes
-      .map((node) => `${node.tag}#${attributesOf(node).get('id') ?? ''}`)
-      .filter((name, at, all) => name !== all[at - 1]),
-  ).toEqual(expected)
+  expect(quotedText(html)).toBe('A & B 1 < 2 boldlinei{}Chart a <b> < insideend')
 })
 
 it('gives readers the proof of visible quotes only, without the earlier text, and none once it is gone', async () => {

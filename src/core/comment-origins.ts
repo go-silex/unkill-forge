@@ -3,7 +3,7 @@ import type { QuoteOrigin } from '../reading-room/quote-text'
 import type { ArtefactFile, ArtefactHead } from './artefact-head'
 import { blobText, MAX_TEXT_BYTES } from './blobs'
 import type { StoredCommentTarget } from './comment-input'
-import { type QuotedText, quotedText, quoteOrigin } from './quote-origin'
+import { namesOnePassage, quotedText } from './quote-origin'
 
 type QuotedThread = { id: string; revision: number; target: StoredCommentTarget | null }
 type Source = Omit<ArtefactFile, 'path'> & {
@@ -18,7 +18,7 @@ const maxSourceBytes = 4 * MAX_TEXT_BYTES
 
 // What the revision each quote was posted on says about it, for the viewer's page of threads only. A
 // quote without an answer has no proof left: its revision is no longer retained, or its document does
-// not hold the text or is too large. The answer never carries text of that revision.
+// not hold the text once in its context or is too large. The answer never carries text of that revision.
 export async function commentOrigins(
   { env: { DB: db, BLOBS: blobs }, config }: Runtime,
   head: ArtefactHead,
@@ -67,17 +67,15 @@ export async function commentOrigins(
     if (bytes + source.size > maxSourceBytes) continue
     bytes += source.size
     const document = await readQuotedText(blobs, source)
-    if (!document) continue
-    for (const { id, target } of threads) {
-      const origin = quoteOrigin(document, target as StoredCommentTarget)
-      if (origin) origins[id] = origin
-    }
+    if (document === null) continue
+    for (const { id, target } of threads)
+      if (namesOnePassage(document, target as StoredCommentTarget)) origins[id] = 'unique'
   }
   return origins
 }
 
 // Without a readable source the comments still list, and their quotes have no proof.
-async function readQuotedText(blobs: R2Bucket, source: Source): Promise<QuotedText | null> {
+async function readQuotedText(blobs: R2Bucket, source: Source): Promise<string | null> {
   if (!/^(?:text\/html|application\/xhtml\+xml)\b/i.test(source.type)) return null
   const charset = /;\s*charset\s*=\s*"?([^\s;"]+)/i.exec(source.type)?.[1]
   if (charset && !/^utf-?8$/i.test(charset)) return null

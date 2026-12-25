@@ -1,12 +1,15 @@
-import { carriesKey, collapse, type QuoteOrigin, stableId } from '../quote-text'
+import { collapse, type QuoteOrigin } from '../quote-text'
 import { walk } from './guest-detect'
 import { boundaryIndex, findExact, flatten } from './guest-quote'
 import { isRecord, type LoadedRoom, type Model, type QuoteTarget, type Resolution } from './guest-types'
 
+function ident(id: string) {
+  return /^[A-Za-z_][A-Za-z0-9_-]*$/.test(id)
+}
 function idAncestor(el: Element) {
   let node = el.parentElement
   while (node) {
-    if (node.id && stableId(node.id)) return node
+    if (node.id && ident(node.id)) return node
     node = node.parentElement
   }
   return null
@@ -122,40 +125,9 @@ function elementRange(doc: Document, el: Element) {
   range.selectNodeContents(el)
   return range
 }
-// The document changed since the quote was posted, so a position proves nothing. The quote keeps its
-// passage only where the original document held one copy: the whole document, else the slide the
-// target names, else the ancestor with a stable ID. Without a proof of that, the copy found may not
-// be the quoted one.
-function findQuoted(
-  room: LoadedRoom,
-  origin: unknown,
-  slide: Element | null,
-  key: unknown,
-  selector: string,
-  find: (root: Element) => Range | null,
-) {
-  const unique = origin === 'unique'
-  const proof = unique ? { slide: true, id: true } : isRecord(origin) ? origin : null
-  if (!proof) return null
-  const { body } = room.doc
-  const confirmed =
-    proof.slide === true &&
-    slide &&
-    (unique ||
-      (typeof key === 'string' && key
-        ? carriesKey(
-            Array.from(slide.attributes, ({ name, value }) => [name, value] as const),
-            key,
-          )
-        : !room.model.deck))
-  const range = (unique && find(body)) || (confirmed && find(slide))
-  if (range) return range
-  const id = /^#([^ ]+)/.exec(selector)?.[1]
-  const named = proof.id === true && id ? walk(body, (el) => el.id === id) : []
-  return named.length === 1 && (!slide || slide.contains(named[0])) ? find(named[0]) : null
-}
-// `origin` comes with a quote posted on an earlier revision (see `QuoteOrigin`); `undefined` or
-// 'same' resolves the target on the document it was posted on.
+// `origin` comes with a quote posted on an earlier revision; `undefined` or 'same' resolves the target
+// on the document it was posted on. On a changed document, only text and context that named one
+// passage then and name one now identify it: a slide, a position or an ID may have moved to a copy.
 export function resolveTarget(
   room: LoadedRoom,
   target: unknown,
@@ -194,7 +166,9 @@ export function resolveTarget(
     const range =
       origin === undefined || origin === 'same'
         ? find(scope) || (scope === doc.body ? null : find(doc.body))
-        : findQuoted(room, origin, slide && slide.el, layer && layer.key, selector, find)
+        : origin === 'unique'
+          ? find(doc.body)
+          : null
     if (!range) return { state: 'orphaned' }
     const host =
       range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement
