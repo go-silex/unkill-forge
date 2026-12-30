@@ -336,6 +336,10 @@ Public and share URLs keep following the current head. An editor can change what
 
 The Worker answers anonymous `GET` and `HEAD` requests to the literal paths `/favicon.ico` and `/apple-touch-icon.png` on both configured hosts before resolving access or artefact routes (see §12).
 
+`GET /health` on the read origin identifies a live Forge engine. It returns `200`, `Content-Type: application/json`, `Cache-Control: no-store` and exactly `{"service":"unkill-forge","status":"ok"}`, whatever the theme, brand, locale or authority mode; `HEAD` returns the same status and headers without a body. The response carries no cookie, version, configuration or instance data. No other origin has this route, and other methods or nearby paths such as `/health/` get the usual 404.
+
+It shows only that the Worker answers with a valid configuration: it reads no storage and sends no request, so it still answers when D1, R2 or an identity provider is down. An invalid configuration returns the usual 503. A check must not follow redirects and must compare the body, because another service can also answer 200. Forge releases without this route return 404: treat that as "not confirmed", not as proof of another service.
+
 Resolution order for other read requests:
 
 1. `/a/<slug>` → 301 to `/a/<slug>/`.
