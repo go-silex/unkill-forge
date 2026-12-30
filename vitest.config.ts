@@ -63,7 +63,8 @@ export default defineConfig({
         ],
         test: {
           name: 'worker',
-          ...(visualPort && { testTimeout: process.env.FORGE_DEMO_INTERACTIVE === '1' ? 0 : 60_000 }),
+          // Tests write D1 and R2 to disk: on a busy one, correct tests exceed Vitest's default 5 seconds.
+          testTimeout: visualPort ? (process.env.FORGE_DEMO_INTERACTIVE === '1' ? 0 : 60_000) : 20_000,
           // Vitest otherwise replaces even raw stylesheet imports with empty strings.
           css: { include: /\/examples\/themes\/[^/]+\/theme\.css/ },
           include: ['test/**/*.test.ts', ...(visualPort ? ['test/visual/worker.ts'] : [])],
