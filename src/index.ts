@@ -95,6 +95,15 @@ export default {
         headers.set('Location', `${config.manageOrigin}/?from=read`)
         return new Response(null, { status: 302, headers })
       }
+      // Answer before read(), which can reach storage: this must hold when D1 and R2 do not.
+      if (url.pathname === '/health' && (request.method === 'GET' || request.method === 'HEAD')) {
+        const body = '{"service":"unkill-forge","status":"ok"}'
+        const headers = readHeaders()
+        headers.set('Cache-Control', 'no-store')
+        headers.set('Content-Type', 'application/json')
+        headers.set('Content-Length', String(body.length))
+        return new Response(request.method === 'HEAD' ? null : body, { headers })
+      }
       if (url.pathname.startsWith(previewPrefix)) return galleryPreview(request, url, runtime, 'public')
       if (url.pathname === languagePath) return setLanguage(request, url.origin, readHeaders())
       const asset = brandAsset(request.method, url.pathname, config)
