@@ -97,10 +97,11 @@ export default {
       }
       // Answer before read(), which can reach storage: this must hold when D1 and R2 do not.
       if (url.pathname === '/health' && (request.method === 'GET' || request.method === 'HEAD')) {
+        const body = '{"service":"unkill-forge","status":"ok"}'
         const headers = readHeaders()
         headers.set('Cache-Control', 'no-store')
         headers.set('Content-Type', 'application/json')
-        const body = '{"service":"unkill-forge","status":"ok"}'
+        headers.set('Content-Length', String(body.length))
         return new Response(request.method === 'HEAD' ? null : body, { headers })
       }
       if (url.pathname.startsWith(previewPrefix)) return galleryPreview(request, url, runtime, 'public')

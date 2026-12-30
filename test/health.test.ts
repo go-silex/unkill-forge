@@ -29,7 +29,11 @@ function broken(name: string) {
 
 const instances: [string, Partial<Env>, Record<string, string>][] = [
   ['the default instance', {}, {}],
-  ['a browser navigation with cookies', {}, { ...navigation, cookie: '__Host-forge=stale; forge-locale=fr' }],
+  [
+    'a browser navigation with cookies',
+    {},
+    { ...navigation, cookie: '__Host-forge=stale; __Host-forge-language=fr' },
+  ],
   [
     'another brand, theme and locale',
     {
@@ -76,6 +80,8 @@ it.each(instances)(
     // The full header set: no cookie, location, version or instance data.
     const expected = {
       'cache-control': 'no-store',
+      // Explicit, or the runtime sends it for GET and omits it for HEAD.
+      'content-length': '40',
       'content-type': 'application/json',
       'referrer-policy': 'same-origin',
       'x-content-type-options': 'nosniff',
