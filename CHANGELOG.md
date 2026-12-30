@@ -6,6 +6,7 @@
 
 - `GET /health` on the read origin lets a monitor confirm that a hostname is served by a live Forge engine. It does not check storage or sign-in: the [spec](docs/spec.md#7-read-host) describes the response and its limits.
 - After a revision, a comment on repeated text no longer moves to another identical copy. It keeps its highlight only if its text and context appear once both in the revision it was posted on and in the current one; otherwise it is listed as orphaned with its quote, and nothing is highlighted, even if a slide key or an `id` named the passage. This applies to existing comments and to quotes added through MCP. A quote is also orphaned once its original revision is no longer retained, even if the document has not changed since, or when a script writes the quoted text and the document changes ([limits](examples/decks/README.md#repeated-text)).
+- An MCP client that identifies itself with a metadata document URL (CIMD) can no longer connect if that URL redirects. The client must use the address that serves the document directly. Forge fetches each document again on first use after the upgrade.
 
 ## v2.29.0 — 2026-12-25
 
