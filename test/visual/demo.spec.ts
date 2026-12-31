@@ -85,7 +85,7 @@ for (const mode of modes) {
           await page.locator('.forge-catalogue-action a[href$="panel=details"]').first().click()
           await expect(page.locator('.forge-detail__current')).toContainText('2')
           if (mode === 'gallery') {
-            const revisions = page.locator('.forge-detail__disclosure').first()
+            const revisions = page.locator('#forge-room-panel-details .forge-detail__disclosure').first()
             await revisions.locator('summary').click()
             await expect(revisions).toHaveAttribute('open', '')
             await expect(revisions.locator('.forge-version')).toContainText('1')
