@@ -50,7 +50,8 @@ export const presenterStyle = `
   .forge-presenter { display: grid; grid-template-columns: minmax(0, 3fr) minmax(16rem, 2fr); gap: calc(2 * var(--forge-space)) calc(3 * var(--forge-space)); align-items: start; align-content: start; min-height: 100vh; min-height: 100dvh; padding: calc(2 * var(--forge-space)) clamp(1rem, 3vw, 2rem); overflow-wrap: anywhere }
   .forge-presenter [hidden] { display: none }
   .forge-presenter__bar { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--forge-space) calc(2 * var(--forge-space)) }
-  .forge-presenter__title { flex: 1 1 16rem; margin: 0; font-size: var(--forge-text-heading); line-height: 1.25 }
+  .forge-presenter__bar .forge-title { flex: 1 1 16rem; margin: 0; font-size: var(--forge-text-heading); letter-spacing: normal; line-height: 1.25 }
+  :where(.forge-presenter__bar .forge-title) a { color: inherit }
   .forge-presenter__times { display: flex; gap: calc(2 * var(--forge-space)); margin: 0; font-variant-numeric: tabular-nums }
   :where(.forge-presenter__times) dd { margin: 0; font-size: var(--forge-text-heading); font-weight: 600 }
   .forge-presenter__link { color: var(--forge-muted) }
