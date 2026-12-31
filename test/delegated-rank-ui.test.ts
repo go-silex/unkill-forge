@@ -291,6 +291,16 @@ it('says what a restore brings back, and refuses it without the power to open in
   expect(allowed).not.toContain('the restore will be refused')
   expect((await submit(allowed, 'restore')).status).toBe(303)
   expect(await deletion(id)).toBeNull()
+
+  // A document that opted out comes back to its owner and the administrators alone, without that power.
+  await db.prepare('UPDATE artefacts SET inherits_access = 0').run()
+  await deleteArtefact(runtime, admin, 'gone', id)
+  app.facts = { administration, contexts: [inheriting(a)] }
+  const closed = (await get('/admin/deleted')).html
+  expect(closed).toContain('Once restored, only its owner and the administrators can open it.')
+  expect(closed).not.toContain('Restoring brings back')
+  expect((await submit(closed, 'restore')).status).toBe(303)
+  expect(await deletion(id)).toBeNull()
 })
 
 it('never calls a document internal or private where its context still opens it', async () => {

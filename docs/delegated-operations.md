@@ -200,7 +200,7 @@ only what the service is told, no decision of the application: the operation's a
 nothing is written, and the same request can succeed after the outage. A person, or a service that names no
 group, is told of the outage.
 
-**One write for everything.** `setDelegatedAudience` changes visibility and groups, and with
+**One write for everything.** `setDelegatedAudience` changes visibility, inherited access and groups, and with
 `shareLink` also creates one share link, in a single batch: a missing power for any of them leaves none. The
 Manage access form asks for it with the field `shareLink=create`. The
 document's page then gives the URL as after a link created alone, unless the change ended the person's Manager access: only its creation is then reported. MCP keeps
@@ -235,6 +235,9 @@ document, whatever became of it. An outage stays `unavailable`, except for the s
   only; a Manager who is not learns that, and nothing else.
 - **Inherited access.** `inheritsAccess`, in `get_artefact` and in the audience that `set_audience` returns, says
   whether the ranks of the context apply to the document. Every reader sees it, attached or not. It names no group.
+  A Manager changes it with `set_audience`. The write is refused as `conflict` if the choice changed since it was
+  read, and is audited apart, as `artefact.inherited_access` with the value before and after. When it is turned
+  off, `remaining` lists what still opens the document: `public`, `groups` or `share_links`.
 - **Three steps in Manage.** **See and change groups**, or a group found from the document, posts to
   `/artefacts/<slug>/access` and shows the current audience. **Review** shows the effect of the whole change:
   what is kept, added or removed, archived grants apart, hidden grants as a count, and existing links. It

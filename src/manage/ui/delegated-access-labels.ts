@@ -64,6 +64,7 @@ const en = {
   savedUnconfirmed: 'Access saved. Forge could not check whether you still have access to this document.',
   savedLink: 'A share link was also created; a Manager can copy or disable it.',
   restores: 'Restoring brings back',
+  restoresNothing: 'Once restored, only its owner and the administrators can open it.',
   shortLinks: 'Short links to them',
   restoredGroups: 'Group access',
   restorePower:
@@ -169,6 +170,7 @@ const fr: typeof en = {
   savedUnconfirmed: 'Accès enregistrés. Forge n’a pas pu vérifier si vous avez encore accès à ce document.',
   savedLink: 'Un lien de partage a aussi été créé ; un Gestionnaire peut le copier ou le désactiver.',
   restores: 'La restauration rétablit',
+  restoresNothing: 'Une fois restauré, seuls son propriétaire et les administrateurs pourront l’ouvrir.',
   shortLinks: 'Liens courts vers eux',
   restoredGroups: 'Accès par groupe',
   restorePower:

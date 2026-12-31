@@ -23,7 +23,7 @@ const en = {
       'You cannot create a document in this context. Nothing else was chosen: choose again.',
     no_creation_context: 'You cannot create a document in any context.',
     power_missing:
-      'You cannot create a document in this context: a new document is always open to its internal people, and you do not have the power to open it to them. Nothing else was chosen: choose another context, or ask the application’s administrators.',
+      'By default, a new document is open to the internal people of its context, and you do not have the power to open it to them here. Nothing else was chosen: choose another context, ask your assistant to create the document without inherited access, or ask the application’s administrators.',
   },
   reviewTitle: 'Review your choice',
   reviewLead: 'Nothing is saved or published. Forge checks the choice again when the document is created.',
@@ -33,7 +33,7 @@ const en = {
   audience: 'Access at the start',
   private: 'Private: no public access, group or share link.',
   audienceHelp:
-    'This is a separate decision. To start with public access or groups, tell your assistant; Forge refuses what this context does not allow. The access inherited from the context cannot be changed.',
+    'This is a separate decision. To start with public access or groups, tell your assistant; Forge refuses what this context does not allow. Your assistant can also create the document without the access inherited from the context.',
   handOff: 'Pass the choice to your assistant',
   handOffHelp:
     'Copy this message into the conversation. It gives no right. If the context is no longer available, the creation is refused and never moves to another one.',
@@ -60,7 +60,7 @@ const fr: typeof en = {
       'Vous ne pouvez pas créer de document dans ce contexte. Aucun autre n’a été choisi : choisissez de nouveau.',
     no_creation_context: 'Vous ne pouvez créer de document dans aucun contexte.',
     power_missing:
-      'Vous ne pouvez pas créer de document dans ce contexte : un nouveau document est toujours ouvert à ses personnes internes et vous n’avez pas le pouvoir de le leur ouvrir. Aucun autre n’a été choisi : choisissez un autre contexte ou contactez les administrateurs de l’application.',
+      'Par défaut, un nouveau document est ouvert aux personnes internes de son contexte, et vous n’avez pas le pouvoir de le leur ouvrir ici. Aucun autre n’a été choisi : choisissez un autre contexte, demandez à votre assistant de créer le document sans accès hérité ou contactez les administrateurs de l’application.',
   },
   reviewTitle: 'Vérifier votre choix',
   reviewLead: 'Rien n’est enregistré ni publié. Forge vérifie de nouveau le choix à la création du document.',
@@ -70,7 +70,7 @@ const fr: typeof en = {
   audience: 'Accès au départ',
   private: 'Privé : ni accès public, ni groupe, ni lien de partage.',
   audienceHelp:
-    'C’est une décision distincte. Pour commencer avec un accès public ou des groupes, dites-le à votre assistant ; Forge refuse ce que ce contexte ne permet pas. L’accès hérité du contexte ne se modifie pas.',
+    'C’est une décision distincte. Pour commencer avec un accès public ou des groupes, dites-le à votre assistant ; Forge refuse ce que ce contexte ne permet pas. Votre assistant peut aussi créer le document sans l’accès hérité du contexte.',
   handOff: 'Transmettre le choix à votre assistant',
   handOffHelp:
     'Copiez ce message dans la conversation. Il ne donne aucun droit. Si le contexte n’est plus disponible, la création est refusée et ne passe jamais à un autre.',

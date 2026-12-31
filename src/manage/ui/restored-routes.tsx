@@ -15,17 +15,19 @@ export function RestoredRoutes({
   access: RestoredAccess
 }) {
   const labels = delegatedAccessLabels(config)
-  const { visibility, activeLinks, shortLinks, hasGroups, refusal, groupsMayRefuse } = access
+  const { visibility, inheritsAccess, activeLinks, shortLinks, hasGroups, refusal, groupsMayRefuse } = access
   const routes = [
     visibility === 'public' && t('public'),
-    contextRankLabels(config).restored,
+    inheritsAccess && contextRankLabels(config).restored,
     hasGroups && labels.restoredGroups,
     activeLinks > 0 && `${labels.links} (${activeLinks})`,
     shortLinks > 0 && `${labels.shortLinks} (${shortLinks})`,
   ].filter((route) => route !== false)
   return (
     <small class="forge-admin-meta">
-      {`${labels.restores}${config.locale === 'fr' ? ' ' : ''}: ${routes.join(', ')}.`}
+      {routes.length
+        ? `${labels.restores}${config.locale === 'fr' ? ' ' : ''}: ${routes.join(', ')}.`
+        : labels.restoresNothing}
       {refusal && ` ${refusal === 'unbound_context' ? labels.restoreUnbound : labels.restorePower}`}
       {groupsMayRefuse && ` ${labels.restoreGroups}`}
     </small>

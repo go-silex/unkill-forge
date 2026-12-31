@@ -62,6 +62,8 @@ export type DelegatedAudienceChange = RequestedChange & {
   // Always refused: collective access is each person's own rank in the context.
   internalAccess?: unknown
   visibility?: Visibility
+  // Whether the ranks people hold in the document's context apply to it; omitted, the choice stays.
+  inheritsAccess?: boolean
   // Also creates one share link, in the same batch.
   shareLink?: true
   // What a review showed, `links` being the mark of the share links (`reviewed-links.ts`): the change is
@@ -74,10 +76,10 @@ export type DelegatedAudienceChange = RequestedChange & {
 const guardSql = `UPDATE artefacts AS a
   SET internal_access = CASE WHEN a.slug = ?4 AND a.deleted_at IS NULL AND `.concat(
   accessRankSql('a', '?5', '?6'),
-  ` = 3 AND a.visibility = ?7 AND `,
+  ` = 3 AND a.visibility = ?7 AND a.inherits_access = ?11 AND `,
   snapshotSql('?6'),
   ` = ?8 THEN a.internal_access END,
-    visibility = COALESCE(?1, a.visibility),
+    visibility = COALESCE(?1, a.visibility), inherits_access = COALESCE(?10, a.inherits_access),
     updated_at = CASE WHEN ?9 THEN MAX(?2, a.updated_at) ELSE a.updated_at END
   WHERE a.id = ?3`,
 )
@@ -135,6 +137,7 @@ async function decide(
   const known = {
     visibility,
     link: change.shareLink,
+    inheritsAccess: change.inheritsAccess,
     ...(added && { delegatedGroups: added }),
   }
   await requireExternalOpening(runtime.env.DB, runtime.config, actor, current.id, known)
@@ -160,7 +163,21 @@ async function decide(
   return { current, described, decided, visibility, namesGroups: asks }
 }
 
-type Written = DelegatedAudience & { shareLink?: { id: string; url: string } }
+// What still opens a document whose inherited access was just turned off, beside its owner and administrators.
+export type RemainingAccess = 'public' | 'groups' | 'share_links'
+type Written = DelegatedAudience & {
+  shareLink?: { id: string; url: string }
+  remaining?: RemainingAccess[]
+}
+
+function remainingAccess({ visibility, stored, shared }: State): RemainingAccess[] {
+  const kinds: [RemainingAccess, boolean][] = [
+    ['public', visibility === 'public'],
+    ['groups', stored.length > 0],
+    ['share_links', !!shared],
+  ]
+  return kinds.flatMap(([kind, held]) => (held ? [kind] : []))
+}
 
 export function setDelegatedAudience(
   runtime: Runtime,
@@ -186,11 +203,15 @@ async function write(
   const { removed, writes } = decided
   const grantsChanged = removed.length > 0 || writes.length > 0
   const visibilityChanged = visibility !== null && visibility !== current.visibility
+  const { inheritsAccess } = change
+  const inherited = !!current.inheritsAccess
   const now = Date.now()
   const { id } = current
   const audits: [string, object][] = []
   if (grantsChanged) audits.push(['artefact.audience', auditDetail(decided)])
   if (visibilityChanged) audits.push(['artefact.visibility', { visibility }])
+  if (inheritsAccess !== undefined && inheritsAccess !== inherited)
+    audits.push(['artefact.inherited_access', { before: inherited, after: inheritsAccess }])
   const prepared = writes.length ? prepareDelegatedGrants(writes) : null
   const link = change.shareLink && (await newShareLink(db, runtime.config, actor, { id, slug }))
   // A change writes the actor's reference, so `ensure` runs first, but only for a change.
@@ -201,6 +222,7 @@ async function write(
   const routes = {
     visibility,
     link: change.shareLink,
+    inheritsAccess,
     ...(prepared && { delegatedGroups: { instance, writes: prepared } }),
   }
   const opening = externalOpeningGuard(db, runtime.config, actor, id, routes)
@@ -220,6 +242,8 @@ async function write(
         current.visibility,
         current.grants,
         audits.length ? 1 : 0,
+        inheritsAccess === undefined ? null : Number(inheritsAccess),
+        current.inheritsAccess,
       ),
     // Each entry follows the guard or the previous entry; one that follows no change (the artefact is
     // gone) has no detail and aborts the batch, `ensure` included.
@@ -248,8 +272,12 @@ async function write(
       throw error
   }
   if (updated) {
-    const audience = await present(runtime, actor, state(updated), described)
-    return link ? { ...audience, shareLink: { id: link.id, url: link.url } } : audience
+    const result = state(updated)
+    return {
+      ...(await present(runtime, actor, result, described)),
+      ...(link && { shareLink: { id: link.id, url: link.url } }),
+      ...(inheritsAccess === false && { remaining: remainingAccess(result) }),
+    }
   }
   // Refused by the guard: report lost authority or a replaced artefact, else a concurrent change.
   await readState(db, actor, slug, id)

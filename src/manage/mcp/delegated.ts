@@ -44,7 +44,7 @@ export function publicationTools(runtime: Runtime, caller: McpCaller, ctx: Execu
   return [
     tool(
       'publish',
-      'Create an artefact in one context or, with mode, publish a revision of one you can edit, with inline content or stored upload IDs. A revision keeps the context, visibility and groups. A new artefact is private by default with no groups. Internal people always have the rank they currently hold in its context: nothing sets, limits or removes that access, so creating one also needs the power to open to that context internally (else power_missing). Report the URL, revision, context and audience returned.',
+      'Create an artefact in one context or, with mode, publish a revision of one you can edit, with inline content or stored upload IDs. A revision keeps the context, visibility and groups. A new artefact is private by default with no groups. Internal people have the rank they currently hold in its context, so creating one also needs the power to open to that context internally (else power_missing), unless the person asks for audience.inheritsAccess false. Report the URL, revision, context and audience returned.',
       z.strictObject({
         slug,
         context,
@@ -54,6 +54,12 @@ export function publicationTools(runtime: Runtime, caller: McpCaller, ctx: Execu
           .strictObject({
             visibility: z.enum(['private', 'public']).optional(),
             internalAccess: internalLevel,
+            inheritsAccess: z
+              .boolean()
+              .optional()
+              .describe(
+                'false: the ranks of the context give nothing on this artefact; only its owner, global administrators and the access you add can open it. Omitted: true.',
+              ),
             groups: groupReferences
               .max(maxGroupGrants)
               .optional()
@@ -61,7 +67,7 @@ export function publicationTools(runtime: Runtime, caller: McpCaller, ctx: Execu
           })
           .optional()
           .describe(
-            'Separate from the context, and for a new artefact only: a field left out keeps its default. Change the visibility and groups of an existing one with set_audience.',
+            'Separate from the context, and for a new artefact only: a field left out keeps its default. Change the visibility, inherited access and groups of an existing one with set_audience.',
           ),
         mode: z
           .enum(['merge', 'replace'])
@@ -83,8 +89,15 @@ export function publicationTools(runtime: Runtime, caller: McpCaller, ctx: Execu
     ),
     tool(
       'create_uploads',
-      'Prepare binary or large files for publish, in the context returned: the one of a new artefact, or the one that an artefact you can edit already has. A new artefact also needs the power to open to that context internally (else power_missing, and nothing is prepared). PUT each file to its single-use URL with exact Content-Length, except when alreadyStored is true, then use the uploadId and path in publish. Publication never moves them to another context. Never share upload URLs.',
-      z.strictObject({ ...uploadBatch(maxBlobWritesPerCall), context }),
+      'Prepare binary or large files for publish, in the context returned: the one of a new artefact, or the one that an artefact you can edit already has. A new artefact also needs the power to open to that context internally (else power_missing, and nothing is prepared), unless inheritsAccess is false; then pass the same choice to publish in audience, which decides again. PUT each file to its single-use URL with exact Content-Length, except when alreadyStored is true, then use the uploadId and path in publish. Publication never moves them to another context. Never share upload URLs.',
+      z.strictObject({
+        ...uploadBatch(maxBlobWritesPerCall),
+        context,
+        inheritsAccess: z
+          .boolean()
+          .optional()
+          .describe('For a new artefact only: the audience.inheritsAccess that publish will receive.'),
+      }),
       (input) =>
         run('create_uploads', input.slug, (operation, id) => prepareInContext(runtime, operation, input, id)),
       false,
@@ -119,9 +132,9 @@ export function delegatedGroupsTool(runtime: Runtime, caller: McpCaller) {
 // What delegated mode changes for the caller of a tool it shares with standalone.
 export const delegatedDescriptions: Record<string, string> = {
   get_artefact:
-    'Inspect the head, owner, your access, tags, files and entry URL. inheritsAccess says whether internal people get the rank they hold in the context on this artefact; when false, that rank gives nothing here, and its owner, global administrators, granted groups, public visibility and share links are unchanged. Internal members also see whether the head has speaker notes. sharing gives the context, when you are attached to it, and facts about you there: inheritedRank, the rank you currently hold there, and openings to identified external groups and to anonymous readers. openings.internal only matters for creating or restoring an artefact there. An opening is no right on the artefact: only a Manager can use one. Managers also see whether groups have access (never which: see set_audience) and keyless share-link metadata. Keep the revision for conditional writes.',
+    'Inspect the head, owner, your access, tags, files and entry URL. inheritsAccess says whether internal people get the rank they hold in the context on this artefact; when false, that rank gives nothing here, and its owner, global administrators, granted groups, public visibility and share links are unchanged. Internal members also see whether the head has speaker notes. sharing gives the context, when you are attached to it, and facts about you there: inheritedRank, the rank you currently hold there, and openings to identified external groups and to anonymous readers. openings.internal only matters for creating or restoring an artefact there, or turning inheritsAccess on. An opening is no right on the artefact: only a Manager can use one. Managers also see whether groups have access (never which: see set_audience) and keyless share-link metadata. Keep the revision for conditional writes.',
   set_visibility:
-    'Change canonical visibility without publishing a revision. Public lets everyone read. Private only means not public: internal people keep the rank they hold in the context, and groups and share links stay. Making a private artefact public needs a context (else unbound_context) and sharing.openings.anonymous (else power_missing, or ceiling_route for a service): a refusal changes nothing. Keeping it public or making it private needs neither. Report the resulting visibility.',
+    'Change canonical visibility without publishing a revision. Public lets everyone read. Private only means not public: inheritsAccess does not change, and groups and share links stay. Making a private artefact public needs a context (else unbound_context) and sharing.openings.anonymous (else power_missing, or ceiling_route for a service): a refusal changes nothing. Keeping it public or making it private needs neither. Report the resulting visibility.',
   create_share_link:
     'Create a bearer URL that anyone can use until revoked, even for a private artefact. Needs Manager access, a context (else unbound_context) and sharing.openings.anonymous (else power_missing, or ceiling_route for a service): a refusal creates no link; never make the artefact public instead. Share the URL only with its intended recipients. Only admins may supply their own key.',
   create_short_link:
@@ -138,11 +151,15 @@ export function delegatedAudienceTool(runtime: Runtime, caller: McpCaller) {
   const run = documentOperation(runtime, caller)
   return tool(
     'set_audience',
-    'Change visibility and group grants as one write, without publishing a revision. Requires Manager access. Internal people always have the rank they currently hold in the context of the artefact, and nothing here changes it. In that context, a new external group and public visibility each need their own power (sharing.openings in get_artefact); a new internal group needs none, only that it is eligible there. Omitted values are unchanged; share links never change. Any change of groups must confirm the current ones: without a current presentation nothing is written, and the refusal audience_changed returns them with a presentation. Show them, get approval, then call again with it. Find groups to add with list_groups. inherited_access_fixed, power_missing, unbound_context, ceiling_route and target_not_eligible are refusals: do not retry them. target_not_eligible never says which group or why. unavailable is temporary. In every case nothing was written.',
+    'Change visibility and group grants as one write, without publishing a revision. Requires Manager access. inheritsAccess false takes away the rank internal people hold in the context, possibly yours too; it needs no power, changes nothing else, and remaining lists what still opens the artefact: public, groups or share_links. Show that list to the person. inheritsAccess true gives those ranks back and needs sharing.openings.internal. In that context, a new external group and public visibility each need their own power (sharing.openings in get_artefact); a new internal group needs none, only that it is eligible there. Omitted values are unchanged; share links never change. Any change of groups must confirm the current ones: without a current presentation nothing is written, and the refusal audience_changed returns them with a presentation. Show them, get approval, then call again with it. Find groups to add with list_groups. inherited_access_fixed, power_missing, unbound_context, ceiling_route and target_not_eligible are refusals: do not retry them. target_not_eligible never says which group or why. unavailable is temporary. In every case nothing was written.',
     z.strictObject({
       slug,
       visibility: z.enum(['private', 'public']).optional(),
       internalAccess: internalLevel,
+      inheritsAccess: z
+        .boolean()
+        .optional()
+        .describe('Whether the ranks people hold in the context apply to this artefact. Omit to keep it.'),
       groups: groupReferences
         .max(maxGroupGrants)
         .optional()
@@ -166,10 +183,12 @@ export function delegatedAudienceTool(runtime: Runtime, caller: McpCaller) {
         try {
           const audience = await setDelegatedAudience(runtime, actor, query, slug, change, id)
           // Without groups in the change, the application described none.
-          const { visibility, inheritsAccess } = audience
-          return fields.groups || removeHidden
-            ? { visibility, ...publicAudience(audience) }
-            : { visibility, inheritsAccess }
+          const { visibility, inheritsAccess, remaining } = audience
+          return {
+            visibility,
+            ...(fields.groups || removeHidden ? publicAudience(audience) : { inheritsAccess }),
+            ...(remaining && { remaining }),
+          }
         } catch (error) {
           // The same answer for an unknown, hidden, archived or ineligible group.
           if (error instanceof GroupGrantWriteError)
