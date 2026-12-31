@@ -4,7 +4,7 @@ import { createServer, type ServerResponse } from 'node:http'
 import { createServer as createHttpsServer } from 'node:https'
 import { json, text } from 'node:stream/consumers'
 import { test as base, expect } from '@playwright/test'
-import type { DelegatedSample } from './protocol'
+import type { DelegatedSample, Identity } from './protocol'
 import { type Agent, type Command, httpsPort, type Mode, type Reply } from './protocol'
 
 export const manage = 'https://manage.forge.example'
@@ -13,9 +13,9 @@ export const read = 'https://read.forge.example'
 type Forge = {
   seed(options?: { longTitle?: boolean }): Promise<void>
   demo(
-    sample: 'demo' | 'showcase' | 'facets' | 'paginated' | 'bindings' | DelegatedSample | 'sharing',
+    sample: 'demo' | 'showcase' | 'facets' | 'paginated' | 'bindings' | DelegatedSample | 'sharing' | 'roles',
   ): Promise<void>
-  firstUse(identity: 'publisher' | 'reader'): Promise<void>
+  firstUse(identity: Identity): Promise<void>
   confirmFirstPublish(): Promise<void>
   tool(name: string, args: object, agent?: Agent): Promise<unknown>
   /** Removes internal read access from a seeded artefact; the owner keeps it. */
