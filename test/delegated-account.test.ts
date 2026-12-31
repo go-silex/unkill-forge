@@ -93,7 +93,8 @@ describe('delegated access page', () => {
     expect(admin).toContain('Global administrator')
     expect(admin).toContain('Not restricted on this instance')
     expect(admin).not.toContain('No group is chosen for it in Forge.')
-    expect(admin).toContain('href="/admin/deleted"')
+    expect(admin).toContain('Administration</a>')
+    expect(member).not.toContain('Administration</a>')
     for (const path of ['members', 'bots', 'owners']) expect(admin).not.toContain(`href="/admin/${path}"`)
   })
 
