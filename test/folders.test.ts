@@ -21,7 +21,10 @@ const slugs = (html: string) =>
 const cards = (html: string) =>
   Array.from(html.matchAll(/<a class="forge-folder" href="([^"]+)">(.*?)<\/a>/gs), ([, href, card]) => ({
     href: decoded(href),
-    text: card.replace(/<[^>]+>/g, ''),
+    text: Array.from(
+      card.matchAll(/<span class="forge-folder__(?:name|count)">([^<]*)/g),
+      ([, text]) => text,
+    ).join(' '),
     cover: /src="([^"]+)"/.exec(card)?.[1],
   }))
 // The sidebar is rendered twice: for a wide window and for a phone.
@@ -32,7 +35,7 @@ const sidebar = (html: string) =>
     ),
     ([tag, href]) => (tag.includes('aria-current') ? `${decoded(href)} current` : decoded(href)),
   )
-const heading = (html: string) => /<h1[^>]*>(.*?)<\/h1>/s.exec(html)?.[1].replace(/<[^>]+>/g, '')
+const heading = (html: string) => /<h1 class="forge-title"><span><span>([^<]*)/.exec(html)?.[1]
 
 async function library() {
   const fixture = await groupFixture({ CATALOGUE_FACETS: families })
