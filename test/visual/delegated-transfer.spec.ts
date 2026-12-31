@@ -33,7 +33,7 @@ test('a delegated administrator transfers a document with the keyboard, then man
   await contrast(rows.first().locator('code'))
   await noOverflow(page)
   await shot('recipients')
-  const search = page.locator('.forge-content input[type="search"]')
+  const search = page.locator('.forge-content input[type="search"]:not([data-forge-search])')
   await search.focus()
   await page.keyboard.type('sam')
   await page.keyboard.press('Enter')

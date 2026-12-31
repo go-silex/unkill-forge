@@ -46,7 +46,7 @@ test('a Manager finds a group, reviews the effect and confirms it, or is told wh
   await shot('document')
   await press('Enter', access.locator('a[href^="/groups?artefact=river-atlas&"]'))
   await expect(page).toHaveURL((url) => url.pathname === '/groups')
-  await page.locator('.forge-content input[type="search"]').focus()
+  await page.locator('.forge-content input[type="search"]:not([data-forge-search])').focus()
   await page.keyboard.type('reviewers')
   await page.keyboard.press('Enter')
   await expect(page.locator('.forge-table tbody tr')).toHaveCount(2)

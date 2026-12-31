@@ -2,7 +2,7 @@ import { catalogueQueryLimit } from '../../core/catalogue-search'
 import { NavIcon } from './nav-icons'
 
 // A plain GET form, so search works without JavaScript; the page script only adds the shortcut.
-export function TraySearch({ label, placeholder }: { label: string; placeholder: string }) {
+export function QuickSearch({ label }: { label: string }) {
   return (
     <search>
       <form class="forge-search" action="/artefacts" method="get">
@@ -12,7 +12,7 @@ export function TraySearch({ label, placeholder }: { label: string; placeholder:
           type="search"
           name="q"
           maxlength={catalogueQueryLimit}
-          placeholder={placeholder}
+          placeholder={label}
           aria-label={label}
           data-forge-search=""
         />

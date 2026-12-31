@@ -47,7 +47,7 @@ export async function cataloguePage(
   const facetsRequest = catalogueFacets(runtime, operation, selectedGroup)
   const hiddenGroup = selectedGroup !== undefined && !(await facetsRequest).groups.length
   const [
-    { artefacts, query: q, tag, facets, group, favourites, sort, continued, nextCursor, changed },
+    { artefacts, query: q, tag, facets, group, favourites, mine, sort, continued, nextCursor, changed },
     counts,
     options,
   ] = await Promise.all([
@@ -66,6 +66,7 @@ export async function cataloguePage(
   if (tag) params.set('tag', tag)
   for (const facet of facets) params.append('facet', facet)
   if (group) params.set('group', group)
+  if (mine) params.set('mine', '1')
   if (favourites) params.set('favourites', '1')
   const viewParams = new URLSearchParams(params)
   if (!changed && continued && cursor) viewParams.set('cursor', cursor)
@@ -79,21 +80,24 @@ export async function cataloguePage(
       : nextParams.toString()
   if (nextCursor) nextParams.set('cursor', nextCursor)
   const narrowed = !!(q || selected || tag || facets.length || group)
-  const filtered = favourites || narrowed
+  const filtered = favourites || mine || narrowed
+  const labels = catalogueLabels(config)
   const internal = (isDelegated(actor) ? actor.delegated : actor).affiliation === 'internal'
   let empty = ''
   if (!changed && !artefacts.length) {
     if (nextCursor) empty = t('noNewMatches')
     else if (continued) empty = t('noMoreResults')
-    else if (favourites && (!narrowed || !(await hasReadableFavourites(runtime, actor))))
-      empty = catalogueLabels(config).noFavourites
+    else if (favourites && ((!mine && !narrowed) || !(await hasReadableFavourites(runtime, actor))))
+      empty = labels.noFavourites
+    else if (mine && !favourites && !narrowed) empty = labels.noMine
     else if (filtered) empty = t('noResults')
     else empty = t(internal ? 'catalogueEmpty' : 'catalogueNothingShared')
   }
+  const scope = mine ? 'mine' : favourites ? 'favourites' : undefined
   return page(
     c,
     session,
-    t('artefacts'),
+    scope ? labels[scope] : t('artefacts'),
     <>
       <CatalogueControls
         path={cataloguePath}
@@ -105,6 +109,8 @@ export async function cataloguePage(
         counts={changed ? null : counts}
         tag={tag}
         favourites={favourites}
+        mine={mine}
+        ownable={internal || mine}
         facets={facets}
         group={group}
         options={options}
@@ -141,6 +147,6 @@ export async function cataloguePage(
       )}
       <script>{raw(catalogueScrollScript)}</script>
     </>,
-    { actor },
+    { actor, scope },
   )
 }

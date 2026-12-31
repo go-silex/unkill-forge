@@ -237,7 +237,7 @@ test.describe('native form without JavaScript', () => {
     await families.nth(1).selectOption('type-brief')
     await controls.locator('select[name="group"]').selectOption('review-team')
     await expect(page.locator('.forge-catalogue-title')).toHaveText(['Acme brief'])
-    await controls.locator('button[type="submit"]').click()
+    await controls.locator('.forge-button--primary').click()
     await expect(controls.locator('[name="tag"]')).toHaveCount(0)
     expect(params(page).getAll('facet')).toEqual(['client-acme', 'type-brief'])
     expect(params(page).get('group')).toBe('review-team')

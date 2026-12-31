@@ -1,9 +1,10 @@
-export const catalogueScrollScriptSource = "'sha256-2aHyq7QnbuJv9Xb0d9aoiltMXkEUEbk1F63GP6Qh32M='"
+export const catalogueScrollScriptSource = "'sha256-E2c9rlHq7sY2d3xk5Azq2t8/T3nokyMwLtbws6tGQ8E='"
 
 // The Manage CSP test hashes the exact script emitted in a catalogue response.
 export const catalogueScrollScript = `(() => {
   const form = document.querySelector('form.forge-catalogue-controls');
   const summary = document.querySelector('.forge-catalogue-summary');
+  const viewForm = document.getElementById('forge-catalogue-view');
   let panel = document.querySelector('[data-catalogue-panel]');
   if (!form || !panel || !summary) return;
   const view = panel.dataset.cataloguePanel;
@@ -115,10 +116,9 @@ export const catalogueScrollScript = `(() => {
     const url = filterUrl();
     pendingFilters = url;
     if (!url) return;
-    const viewReturn = summary.querySelector('input[name="return"]');
     const returnUrl = new URL(url);
     returnUrl.searchParams.delete('view');
-    if (viewReturn) viewReturn.value = returnUrl.pathname + returnUrl.search;
+    viewForm.elements.return.value = returnUrl.pathname + returnUrl.search;
     const current = generation;
     timer = setTimeout(async () => {
       const controller = new AbortController();
@@ -130,6 +130,7 @@ export const catalogueScrollScript = `(() => {
         if (current !== generation) return;
         const incoming = page.querySelector('[data-catalogue-panel]');
         const incomingSummary = page.querySelector('.forge-catalogue-summary');
+        const incomingViewForm = page.getElementById('forge-catalogue-view');
         const incomingForm = page.querySelector('form.forge-catalogue-controls');
         const fields = (element) => Array.from(element.querySelectorAll('input:not([type="hidden"]), select'), (field) => field.tagName + ':' + field.name).join('|');
         if (!incoming || !incomingSummary || !incomingForm || fields(form) !== fields(incomingForm)) throw new Error();
@@ -154,16 +155,18 @@ export const catalogueScrollScript = `(() => {
           clear.textContent = incomingClear.textContent;
         } else if (clear) clear.remove();
         else if (incomingClear) summary.prepend(incomingClear);
-        const returnField = summary.querySelector('input[name="return"]');
-        const incomingReturn = incomingSummary.querySelector('input[name="return"]');
-        if (returnField && incomingReturn) returnField.value = incomingReturn.value;
+        viewForm.elements.return.value = incomingViewForm.elements.return.value;
+        // My documents and Favourites are also pages: their title and sidebar entry follow the filter.
+        document.title = page.title;
+        const headings = page.querySelectorAll('.forge-title, .forge-nav');
+        document.querySelectorAll('.forge-title, .forge-nav').forEach((heading, index) => heading.replaceWith(headings[index]));
         panel.replaceWith(incoming);
         panel = incoming;
         pendingFilters = undefined;
         const count = summary.querySelector('[data-catalogue-count]');
         const incomingCount = incomingSummary.querySelector('[data-catalogue-count]');
         if (count && incomingCount) count.textContent = incomingCount.textContent;
-        else if (incomingCount) summary.querySelector('.forge-catalogue-views').before(incomingCount.parentElement);
+        else if (incomingCount) summary.querySelector('.forge-catalogue-display').before(incomingCount.parentElement);
         else count?.parentElement.remove();
         watch();
       } catch {
@@ -172,9 +175,9 @@ export const catalogueScrollScript = `(() => {
     }, delay);
   };
   form.addEventListener('change', (event) => {
-    if (!(event.target instanceof HTMLSelectElement) && event.target.name !== 'favourites') return;
+    if (!(event.target instanceof HTMLSelectElement) && event.target.type !== 'checkbox') return;
     if (!form.reportValidity()) {
-      if (event.target.name === 'favourites') event.target.checked = !event.target.checked;
+      if (event.target.type === 'checkbox') event.target.checked = !event.target.checked;
       return;
     }
     update(0);
@@ -190,7 +193,7 @@ export const catalogueScrollScript = `(() => {
   });
   form.addEventListener('submit', cancel);
   document.addEventListener('submit', (event) => {
-    if (event.target === summary.querySelector('form.forge-catalogue-views')) cancel();
+    if (event.target === viewForm) cancel();
     if (event.target.id === 'forge-favourite-form') {
       cancel();
       const source = sourcePages.get(event.submitter?.closest('[data-artefact-id]'));

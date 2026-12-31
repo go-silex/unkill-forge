@@ -5,38 +5,11 @@ import type { Member } from '../../core'
 import { DocumentHead } from '../../head'
 import { messages } from '../../i18n'
 import { PageTitle } from '../../page-title'
-import { accessResetLabels } from './access-reset-labels'
-import { AccountMenu } from './account-menu'
-import { delegatedOwnerLabels } from './delegated-owner-labels'
-import { NavIcon } from './nav-icons'
-import { TraySearch } from './search'
+import { currentPlace, managementPlaces } from './management-places'
+import { QuickSearch } from './search'
+import { AdminSections, type CatalogueScope, Sidebar } from './sidebar'
 
-export type PageHead = { lead?: string; actions?: Child }
-
-const navGroups = [
-  [
-    'content',
-    [
-      ['/artefacts', 'artefacts', 'member'],
-      ['/groups', 'groups', 'group-access'],
-      ['/links', 'short', 'internal'],
-    ],
-  ],
-  [
-    'admin',
-    [
-      ['/admin/members', 'members', 'admin'],
-      ['/admin/bots', 'bots', 'admin'],
-      ['/admin/owners', 'owners', 'admin'],
-      ['/admin/deleted', 'deleted', 'admin'],
-      ['/admin/redirects', 'redirects', 'admin'],
-      ['/admin/access-reset', 'reset', 'admin'],
-    ],
-  ],
-] as const
-
-// Local administration that the application owns instead in delegated mode.
-const localOnly = new Set<string>(['members', 'bots', 'owners'])
+export type PageHead = { lead?: string; actions?: Child; scope?: CatalogueScope }
 
 export function ManageShell({
   config,
@@ -49,6 +22,7 @@ export function ManageShell({
   beforeTitle,
   lead,
   actions,
+  scope,
   children,
 }: {
   config: Config
@@ -63,60 +37,20 @@ export function ManageShell({
   children: Child
 } & PageHead) {
   const t = messages(config)
-  const navigation = member.status === 'active' && (
-    <>
-      {path !== '/artefacts' && <TraySearch label={t.tray.search} placeholder={t.tray.searchPlaceholder} />}
-      <nav class="forge-nav" aria-label={t.navigation}>
-        {navGroups.map(([group, links]) => {
-          const visible = links.filter(
-            ([, label, minimum]) =>
-              (minimum === 'member' ||
-                (minimum === 'internal' && member.affiliation === 'internal') ||
-                (minimum === 'group-access' && (member.affiliation === 'internal' || hasManagedGroups)) ||
-                (minimum === 'admin' && member.role === 'admin')) &&
-              (label !== 'short' || config.shortOrigin) &&
-              (label !== 'reset' || config.authority.mode === 'delegated') &&
-              (config.authority.mode !== 'delegated' ||
-                !localOnly.has(label) ||
-                // A contextual version can ask the application about the owners of one page.
-                (label === 'owners' && config.contractVersion !== '1')) &&
-              // A contextual group search needs the context of a document or a creation.
-              (config.contractVersion === '1' || label !== 'groups'),
-          )
-          return (
-            visible.length > 0 && (
-              <section class="forge-nav__group" aria-label={t.tray.groups[group]}>
-                <span class="forge-nav__group-label">{t.tray.groups[group]}</span>
-                {visible.map(([href, label]) => (
-                  <a
-                    class="forge-nav__link"
-                    href={href}
-                    aria-current={path === href || path.startsWith(`${href}/`) ? 'page' : undefined}
-                  >
-                    <NavIcon
-                      name={label === 'owners' || label === 'groups' ? 'members' : label}
-                      class="forge-nav__icon"
-                    />
-                    {label === 'short'
-                      ? t.short.manage.title
-                      : label === 'groups'
-                        ? t.groups.title
-                        : label === 'owners' && config.contractVersion !== '1'
-                          ? delegatedOwnerLabels(config).recovery.title
-                          : label === 'reset'
-                            ? accessResetLabels(config).title
-                            : t[label]}
-                    {label === 'members' && pendingMembers && (
-                      <span class="forge-nav__pending" role="img" aria-label={t.tray.pendingMembers} />
-                    )}
-                  </a>
-                ))}
-              </section>
-            )
-          )
-        })}
-      </nav>
-    </>
+  const places = managementPlaces(config, member, hasManagedGroups, pendingMembers)
+  const active = member.status === 'active'
+  const administering =
+    active && member.role === 'admin' && places.some(({ href }) => currentPlace(href, path))
+  const sidebar = (place: 'tray' | 'drawer') => (
+    <Sidebar
+      config={config}
+      member={member}
+      unconfirmed={unconfirmed}
+      path={path}
+      scope={scope}
+      places={places}
+      place={place}
+    />
   )
   const titleElement = <PageTitle>{title}</PageTitle>
   const heading =
@@ -141,30 +75,14 @@ export function ManageShell({
               <BrandBlock config={config} variant="home-link" icon />
               <details class="forge-drawer">
                 <summary class="forge-menu forge-button">{t.menu}</summary>
-                <div class="forge-drawer__panel">
-                  {navigation}
-                  <AccountMenu
-                    config={config}
-                    member={member}
-                    unconfirmed={unconfirmed}
-                    path={path}
-                    place="drawer"
-                  />
-                </div>
+                <div class="forge-drawer__panel">{sidebar('drawer')}</div>
               </details>
             </div>
-            <div class="forge-tray__sections">
-              {navigation}
-              <AccountMenu
-                config={config}
-                member={member}
-                unconfirmed={unconfirmed}
-                path={path}
-                place="tray"
-              />
-            </div>
+            <div class="forge-tray__sections">{sidebar('tray')}</div>
           </header>
           <main class="forge-content">
+            {active && path !== '/artefacts' && <QuickSearch label={t.tray.search} />}
+            {administering && <AdminSections config={config} path={path} places={places} />}
             {beforeTitle}
             {heading}
             {children}

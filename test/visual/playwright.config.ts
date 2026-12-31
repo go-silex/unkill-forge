@@ -27,6 +27,7 @@ const visualSpec =
           'page-anchors.spec.ts',
           'quote-identity.spec.ts',
           'sharing.spec.ts',
+          'sidebar.spec.ts',
         ]
 
 export default defineConfig({

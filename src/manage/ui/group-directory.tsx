@@ -26,7 +26,17 @@ const directoryQuery = z.strictObject({
   for: z.literal('catalogue').optional(),
   'flash-id': z.string().optional(),
 })
-const catalogueFields = new Set(['q', 'visibility', 'tag', 'facet', 'group', 'favourites', 'sort', 'view'])
+const catalogueFields = new Set([
+  'q',
+  'visibility',
+  'tag',
+  'facet',
+  'group',
+  'mine',
+  'favourites',
+  'sort',
+  'view',
+])
 
 // Delegated `/groups`: read-only discovery through the operation's one search. It reads no local group
 // and decides nothing about the document it returns to, whose own page describes the choices again.

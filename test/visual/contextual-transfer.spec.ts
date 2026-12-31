@@ -54,7 +54,7 @@ test('an administrator recovers a document with the keyboard, without taking it 
   )
   await shot('refused')
 
-  const search = page.locator('.forge-content input[type="search"]')
+  const search = page.locator('.forge-content input[type="search"]:not([data-forge-search])')
   await search.focus()
   await page.keyboard.type('sam')
   await page.keyboard.press('Enter')
