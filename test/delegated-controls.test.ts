@@ -998,12 +998,24 @@ describe.each([
     await delegatedDocument({ slug: 'doc', context: a, owner: 'user-1', grants: [hidden] })
     await delegatedDocument({ slug: 'theirs', context: a, owner: 'user-9' })
     app.facts = { contexts: [inheriting(a, { target_internal: true }), inheriting(b, powers)] }
-    expect((await call('get_artefact', { slug: 'doc' })).value.sharing).toEqual({
-      attachment: 'attached',
-      context: { ref: a, kind: 'unit' },
-      inheritedRank: 'none',
-      openings: { internal: true, identified: false, anonymous: false },
+    expect((await call('get_artefact', { slug: 'doc' })).value).toMatchObject({
+      inheritsAccess: true,
+      sharing: {
+        attachment: 'attached',
+        context: { ref: a, kind: 'unit' },
+        inheritedRank: 'none',
+        openings: { internal: true, identified: false, anonymous: false },
+      },
     })
+    // A reader who is not attached to the context sees the choice, and nothing about the context or the groups.
+    const closed = { slug: 'closed', context: b, owner: 'user-9', inheritsAccess: false } as const
+    await delegatedDocument({ ...closed, visibility: 'public', grants: [hidden] })
+    app.facts = { contexts: [inheriting(a, { target_internal: true })] }
+    const seen = (await call('get_artefact', { slug: 'closed' })).value
+    expect(seen).toMatchObject({ access: 'reader', inheritsAccess: false })
+    expect(seen).not.toHaveProperty('sharing')
+    expect(JSON.stringify(seen)).not.toMatch(/grp-|ctx-|hasGroups/)
+    app.facts = { contexts: [inheriting(a, { target_internal: true }), inheriting(b, powers)] }
     exchanges()
     const list = async (slug: string, query?: string) => (await call('list_groups', { slug, query })).value
     const { groups } = await list('doc', 'grp')

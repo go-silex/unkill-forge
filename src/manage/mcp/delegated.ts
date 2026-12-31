@@ -119,7 +119,7 @@ export function delegatedGroupsTool(runtime: Runtime, caller: McpCaller) {
 // What delegated mode changes for the caller of a tool it shares with standalone.
 export const delegatedDescriptions: Record<string, string> = {
   get_artefact:
-    'Inspect the head, owner, your access, tags, files and entry URL. Internal members also see whether the head has speaker notes. sharing gives the context, when you are attached to it, and facts about you there: inheritedRank, the rank you currently hold on its artefacts, and openings to identified external groups and to anonymous readers. openings.internal only matters for creating or restoring an artefact there. An opening is no right on the artefact: only a Manager can use one. Managers also see whether groups have access (never which: see set_audience) and keyless share-link metadata. Keep the revision for conditional writes.',
+    'Inspect the head, owner, your access, tags, files and entry URL. inheritsAccess says whether internal people get the rank they hold in the context on this artefact; when false, only its owner, global administrators and granted groups have internal access. Internal members also see whether the head has speaker notes. sharing gives the context, when you are attached to it, and facts about you there: inheritedRank, the rank you currently hold there, and openings to identified external groups and to anonymous readers. openings.internal only matters for creating or restoring an artefact there. An opening is no right on the artefact: only a Manager can use one. Managers also see whether groups have access (never which: see set_audience) and keyless share-link metadata. Keep the revision for conditional writes.',
   set_visibility:
     'Change canonical visibility without publishing a revision. Public lets everyone read. Private only means not public: internal people keep the rank they hold in the context, and groups and share links stay. Making a private artefact public needs a context (else unbound_context) and sharing.openings.anonymous (else power_missing, or ceiling_route for a service): a refusal changes nothing. Keeping it public or making it private needs neither. Report the resulting visibility.',
   create_share_link:
@@ -166,8 +166,10 @@ export function delegatedAudienceTool(runtime: Runtime, caller: McpCaller) {
         try {
           const audience = await setDelegatedAudience(runtime, actor, query, slug, change, id)
           // Without groups in the change, the application described none.
-          const { visibility } = audience
-          return fields.groups || removeHidden ? { visibility, ...publicAudience(audience) } : { visibility }
+          const { visibility, inheritsAccess } = audience
+          return fields.groups || removeHidden
+            ? { visibility, ...publicAudience(audience) }
+            : { visibility, inheritsAccess }
         } catch (error) {
           // The same answer for an unknown, hidden, archived or ineligible group.
           if (error instanceof GroupGrantWriteError)
@@ -182,6 +184,6 @@ export function delegatedAudienceTool(runtime: Runtime, caller: McpCaller) {
 }
 
 // The audience as MCP returns it. `presentation` is what `set_audience` needs to change grants.
-function publicAudience({ groups, hidden, presentation }: DelegatedAudience) {
-  return { groups, hiddenGroups: hidden, presentation }
+function publicAudience({ inheritsAccess, groups, hidden, presentation }: DelegatedAudience) {
+  return { inheritsAccess, groups, hiddenGroups: hidden, presentation }
 }

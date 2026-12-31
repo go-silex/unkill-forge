@@ -155,7 +155,10 @@ The rank keeps one definition, `accessRankSql` in [`artefact-access.ts`](../src/
 the head, details, lists, counts, facets, previews, openings, comments and every guarded write bind the
 facts of their one lookup to it. Those facts list the contexts the actor is attached to and the rank they
 inherit in each. A group reference never matches a context of the same name. A document **without a
-stored context** has no effective owner and no inherited rank.
+stored context** has no effective owner and no inherited rank. On a document that
+[opted out](authority-contract/README.md#inherited-access-of-one-document) (`artefacts.inherits_access`), the
+inherited rank gives nothing: `receivedLevelSql` alone reads that choice, in delegated mode only. Its owner,
+global administrators and granted groups keep their access.
 
 - **Audit.** The entry names the stored context of the document, also when the actor may not know the
   document exists, and `null` for a catalogue page. `publish` and `create_uploads` on a slug whose document
@@ -230,6 +233,8 @@ document, whatever became of it. An outage stays `unavailable`, except for the s
   `sharing` field of MCP `get_artefact` show them apart from the owner, visibility and audience. A reader
   sees them too, without a control: only a Manager can use an opening. The context is named to people attached to it
   only; a Manager who is not learns that, and nothing else.
+- **Inherited access.** `inheritsAccess`, in `get_artefact` and in the audience that `set_audience` returns, says
+  whether the ranks of the context apply to the document. Every reader sees it, attached or not. It names no group.
 - **Three steps in Manage.** **See and change groups**, or a group found from the document, posts to
   `/artefacts/<slug>/access` and shows the current audience. **Review** shows the effect of the whole change:
   what is kept, added or removed, archived grants apart, hidden grants as a count, and existing links. It

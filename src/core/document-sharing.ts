@@ -12,7 +12,8 @@ export type DocumentSharing = {
   // `detached`: the document has a context, which this actor is not attached to and is not shown.
   attachment: 'attached' | 'detached' | 'none'
   context: CreationOption | null
-  // Independent facts about the actor in that context: their own current rank on all its documents, and
+  // Independent facts about the actor in that context: their own current rank there, which a document that
+  // does not inherit access ignores (`inheritsAccess` of its details and audience), and
   // opening documents to it or to others, which gives no right on this one.
   inheritedRank: InheritedRank
   openings: Openings

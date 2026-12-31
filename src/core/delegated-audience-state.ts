@@ -10,6 +10,7 @@ import type { StoredGrant } from './delegated-audience-plan'
 export type Row = {
   id: string
   visibility: Visibility
+  inheritsAccess: number
   // The document's context in the facts' instance.
   context: string | null
   rank: number
@@ -41,7 +42,7 @@ export function snapshotSql(facts: string) {
     FROM artefact_grants WHERE artefact_id = a.id AND group_id IS NULL
       AND delegated_instance = json_extract(${facts}, '$.instance')))`
 }
-const stateColumns = `SELECT a.id, a.visibility,
+const stateColumns = `SELECT a.id, a.visibility, a.inherits_access AS inheritsAccess,
   CASE WHEN a.context_instance = json_extract(?3, '$.instance') THEN a.context_ref END AS context, `.concat(
   accessRankSql('a', '?2', '?3'),
   ' AS rank, ',

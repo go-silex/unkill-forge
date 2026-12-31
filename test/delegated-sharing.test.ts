@@ -469,6 +469,7 @@ describe('the powers of a context, over MCP', () => {
       message: expect.any(String),
       reason: 'audience_changed',
       audience: {
+        inheritsAccess: true,
         groups: [expect.objectContaining({ reference: 'grp-partners' })],
         hiddenGroups: { active: 1, inactive: 0 },
         presentation: expect.any(String),
@@ -491,6 +492,7 @@ describe('the powers of a context, over MCP', () => {
     // Without a group in the change, none is described or confirmed.
     expect((await call('set_audience', { slug: 'doc', visibility: 'public' })).value).toEqual({
       visibility: 'public',
+      inheritsAccess: true,
     })
     app.down = false
     const cleared = (await share('doc', { removeHiddenGroups: true })).value
