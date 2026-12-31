@@ -30,7 +30,7 @@ const fr: typeof en = {
     bots: 'Les comptes des assistants et des scripts, et les jetons qui leur servent à se connecter.',
     owners: 'Les documents dont le propriétaire est parti. Confiez-les à quelqu’un d’autre.',
     recovery: 'Voir à qui appartient chaque document et remplacer un propriétaire qui ne peut plus l’être.',
-    restricted: 'Les documents que tous les membres internes ne peuvent pas ouvrir.',
+    restricted: 'Les documents que certains membres internes ne peuvent pas ouvrir.',
     deleted: 'Récupérer un document supprimé par erreur ou l’effacer définitivement.',
     redirects: 'Renvoyer une ancienne adresse vers une nouvelle.',
     links: 'Des adresses courtes, faciles à partager.',
