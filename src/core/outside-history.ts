@@ -43,7 +43,9 @@ const key = (grant: string) =>
 // local group that already had this slug; a group known to be internal is left out.
 // Entries follow the order they were written in: `at` is taken before the write, so overlapping changes can
 // carry it in the other order. A page continues from the position in this document's own history, never from
-// the row number, which counts the whole instance. The links disabled together carry the date of their entry.
+// the row number, which counts the whole instance.
+// An entry that disabled links together gives their number and date alone. They are named only when exactly
+// that number of links ended at that date; otherwise the number stands.
 // `?3` is 1 for a delegated reader: Forge asks the application nothing for a read, so it cannot know which
 // groups this person may discover, and gives neither their name nor their affiliation.
 const eventsSql = (rank: string) => `WITH entries AS MATERIALIZED (
@@ -53,16 +55,21 @@ const eventsSql = (rank: string) => `WITH entries AS MATERIALIZED (
   FROM audit_log l JOIN artefacts a ON a.id = l.artefact_id
   WHERE l.artefact_id = ?1 AND a.deleted_at IS NULL AND ${rank} = 3 AND l.action IN
     ('artefact.audience', 'artefact.visibility', 'share.create', 'share.revoke', 'share.revoke_all')
+), closed AS MATERIALIZED (
+  SELECT rowid AS item, label, revoked_at, count(*) OVER (PARTITION BY revoked_at) AS together
+  FROM share_links WHERE artefact_id = ?1 AND revoked_at IS NOT NULL
 ), events AS (
-  SELECT e.at, e.seq, COALESCE(s.rowid, 0) AS item, e.member_id,
+  SELECT e.at, e.seq, 0 AS item, e.member_id,
     e.action = 'share.create' OR COALESCE(e.visibility = 'public', 0) AS opened,
-    CASE WHEN e.action = 'artefact.visibility' THEN 'public'
-      WHEN e.action = 'share.revoke_all' AND s.id IS NULL THEN 'links' ELSE 'link' END AS kind,
-    s.label AS name, COALESCE(json_extract(e.detail, '$.count'), 1) AS count
-  FROM entries e LEFT JOIN share_links s ON s.artefact_id = ?1 AND CASE e.action
-    WHEN 'share.revoke_all' THEN s.revoked_at = e.at ELSE s.id = json_extract(e.detail, '$.id') END
-  WHERE e.action <> 'artefact.audience'
-    AND (e.action <> 'artefact.visibility' OR e.visibility <> COALESCE(e.previous, 'private'))
+    CASE e.action WHEN 'artefact.visibility' THEN 'public' ELSE 'link' END AS kind, s.label AS name, 1 AS count
+  FROM entries e LEFT JOIN share_links s ON s.id = json_extract(e.detail, '$.id') AND s.artefact_id = ?1
+  WHERE e.action IN ('share.create', 'share.revoke')
+    OR (e.action = 'artefact.visibility' AND e.visibility <> COALESCE(e.previous, 'private'))
+  UNION ALL
+  SELECT e.at, e.seq, COALESCE(c.item, 0), e.member_id, 0, CASE WHEN c.item IS NULL THEN 'links' ELSE 'link' END,
+    c.label, json_extract(e.detail, '$.count')
+  FROM entries e LEFT JOIN closed c ON c.revoked_at = e.at AND c.together = json_extract(e.detail, '$.count')
+  WHERE e.action = 'share.revoke_all'
   UNION ALL
   SELECT at, seq, item, member_id, opened, CASE WHEN named THEN 'client' ELSE 'group' END, CASE WHEN named THEN name END, 1
   FROM (
