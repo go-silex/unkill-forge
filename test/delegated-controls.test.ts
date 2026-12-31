@@ -174,7 +174,12 @@ describe('a document page', () => {
     const mine = (await get('/artefacts/mine')).html
     expect(mine).toContain(`<code dir="ltr">${a}</code>`)
     expect(mine).not.toContain(b)
-    expect(mine).toContain('its owner while attached to that context')
+    expect(mine).toContain('the people with a role in its context')
+    expect(mine).toContain('its owner while attached to its context')
+    await db.prepare("UPDATE artefacts SET inherits_access = 0 WHERE slug = 'mine'").run()
+    const apart = (await get('/artefacts/mine')).html
+    expect(apart).not.toContain('the people with a role in its context')
+    expect(apart).toContain('its owner while attached to its context')
     const labels = [
       'Your role',
       'You can open documents to its internal people, one of the powers needed to create or restore one',

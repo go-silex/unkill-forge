@@ -4,7 +4,7 @@ export const catalogueStyle = `
   .forge-catalogue-table th:nth-child(2) { width: 10rem }
   .forge-catalogue-table th:nth-child(3) { width: 6rem }
   .forge-catalogue-table th:nth-child(4) { width: 9rem }
-  .forge-catalogue-table th:last-child { width: 8rem }
+  .forge-catalogue-table th:last-child { width: 13rem }
   .forge-catalogue-table th { font-weight: 500; font-size: var(--forge-text-small); letter-spacing: .015em }
   :where(.forge-catalogue-table tbody) tr:where(:hover, :focus-within) { background: color-mix(in srgb, var(--forge-ink) 3%, transparent) }
   .forge-catalogue-table :is(th, td) { padding: calc(.5 * var(--forge-space)) var(--forge-space) }

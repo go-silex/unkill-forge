@@ -29,7 +29,12 @@ function readersSentence({ config, artefact, sharing, delegated, internal, reade
   const named = internal && !delegated && active.length <= maxNamedGroups
   const who = [
     ...(delegated
-      ? [copy.admins, ...(sharing?.attachment === 'none' ? [] : [copy.context, copy.attachedOwner])]
+      ? [
+          copy.admins,
+          ...(sharing?.attachment === 'none'
+            ? []
+            : [...(artefact.inheritsAccess ? [copy.context] : []), copy.attachedOwner]),
+        ]
       : artefact.internalAccess === 'none'
         ? [...(artefact.owner.active ? [copy.owner] : []), copy.admins]
         : [copy.team]),
