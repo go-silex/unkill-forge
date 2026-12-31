@@ -26,8 +26,9 @@ const columns = (facts?: string) =>
   (SELECT group_concat(tag, ',' ORDER BY tag) FROM artefact_tags WHERE artefact_id = a.id) AS tagList,
   current_revision AS revision, updated_at AS updatedAt`,
   ].join(' ')
-// Seek the member's saved IDs first for sparse favourites, then the documents they own in order.
-// Otherwise merge the two ordered visibility seeks. Every path applies access and filters before LIMIT.
+// Seek the documents a member owns, or their saved IDs for sparse favourites; otherwise merge the two
+// ordered visibility seeks. Access and filters apply before LIMIT, except to owned documents: LIMIT counts
+// every one examined and `kept` tells which to list, so a rare filter cannot read all that a person owns.
 // A delegated actor's facts take ?9 and move the tags one place.
 const orderedCandidates = (
   sort: 'recent' | 'title',
@@ -38,24 +39,30 @@ const orderedCandidates = (
 ) => {
   const title = sort === 'title'
   const facts = delegated ? '?9' : undefined
-  const candidate = [
-    'SELECT',
-    columns(facts),
-    `, ${favourites ? '1' : favourite} AS favourite`,
-    title ? ', a.display_title_key AS titleKey' : '',
-    favourites
-      ? 'FROM artefact_favourites f CROSS JOIN artefacts a ON a.id = f.artefact_id WHERE f.member_id = ?1 AND'
-      : mine
-        ? `FROM artefacts a INDEXED BY artefacts_owner_${title ? 'title' : 'recent'} WHERE`
-        : `FROM artefacts a INDEXED BY artefacts_catalogue_${title ? 'title_seek' : 'recent'} WHERE`,
-    mine ? 'a.owner_id = ?1 AND' : '',
+  const selected = [
     catalogueEligibleSql(facts),
     'AND',
     catalogueFilterSql('?1', '?5', delegated ? 10 : 9, tagCount, facts),
-    title ? 'AND (a.display_title_key, a.id) > (?3, ?4)' : 'AND (updated_at, id) < (?3, ?4)',
   ].join(' ')
+  const select = ['SELECT', columns(facts), title ? ', a.display_title_key AS titleKey' : ''].join(' ')
+  const position = title ? '(a.display_title_key, a.id) > (?3, ?4)' : '(updated_at, id) < (?3, ?4)'
   const order = title ? 'ORDER BY titleKey, id LIMIT ?6' : 'ORDER BY updatedAt DESC, id DESC LIMIT ?6'
-  return favourites || mine
+  if (mine)
+    return `${select}, ${favourite} AS favourite,
+      (visibility IN (?2, ?8) AND ${selected}${favourites ? ` AND ${favourite}` : ''}) IS TRUE AS kept
+      FROM artefacts a INDEXED BY artefacts_owner_${title ? 'title' : 'recent'}
+      WHERE a.owner_id = ?1 AND a.deleted_at IS NULL AND ${position} ${order}`
+  const candidate = [
+    select,
+    `, ${favourites ? '1' : favourite} AS favourite`,
+    favourites
+      ? 'FROM artefact_favourites f CROSS JOIN artefacts a ON a.id = f.artefact_id WHERE f.member_id = ?1 AND'
+      : `FROM artefacts a INDEXED BY artefacts_catalogue_${title ? 'title_seek' : 'recent'} WHERE`,
+    selected,
+    'AND',
+    position,
+  ].join(' ')
+  return favourites
     ? `${candidate} AND visibility IN (?2, ?8) ${order}`
     : `${candidate} AND visibility = ?2 UNION ALL ${candidate} AND visibility = ?8 ${order}`
 }
@@ -72,6 +79,8 @@ type Row = {
   hasGroups: number
   shared: number
   favourite: number
+  // My documents only. 0: examined, and left out by access or a filter.
+  kept?: number
   revision: number
   updatedAt: number
 }

@@ -112,6 +112,33 @@ it('lists what the person owns, combined with every other filter, and follows a 
     expect((await bob.browser.request(`/artefacts?${query}`)).status).toBe(400)
 })
 
+// The database, counting the rows its statements read.
+function counting() {
+  const count = { read: 0 }
+  const measured = new Proxy(db, {
+    get(target, key) {
+      if (key !== 'prepare') return Reflect.get(target, key).bind(target)
+      return (sql: string) => {
+        const wrap = (statement: D1PreparedStatement): D1PreparedStatement =>
+          new Proxy(statement, {
+            get(inner, name) {
+              if (name === 'bind') return (...args: unknown[]) => wrap(inner.bind(...args))
+              if (name === 'all')
+                return async () => {
+                  const result = await inner.all()
+                  count.read += result.meta.rows_read
+                  return result
+                }
+              return Reflect.get(inner, name).bind(inner)
+            },
+          })
+        return wrap(target.prepare(sql))
+      }
+    },
+  })
+  return { count, measured }
+}
+
 it.each(['recent', 'title'])(
   'pages %s documents of one owner without reading the rest of the catalogue',
   async (sort) => {
@@ -119,42 +146,70 @@ it.each(['recent', 'title'])(
     const alice = await addMember(fixture, 'mine-pages', 'internal')
     await seed(fixture, alice.id, 1_500)
     const actor = await member(alice.id)
-    let read = 0
-    const measured = new Proxy(db, {
-      get(target, key) {
-        if (key !== 'prepare') return Reflect.get(target, key).bind(target)
-        return (sql: string) => {
-          const wrap = (statement: D1PreparedStatement): D1PreparedStatement =>
-            new Proxy(statement, {
-              get(inner, name) {
-                if (name === 'bind') return (...args: unknown[]) => wrap(inner.bind(...args))
-                if (name === 'all')
-                  return async () => {
-                    const result = await inner.all()
-                    read += result.meta.rows_read
-                    return result
-                  }
-                return Reflect.get(inner, name).bind(inner)
-              },
-            })
-          return wrap(target.prepare(sql))
-        }
-      },
-    })
+    const { count, measured } = counting()
     const params = new URLSearchParams({ mine: '1', sort })
     const first = await searchArtefacts(core(measured), actor, params)
     const second = await searchArtefacts(core(measured), actor, params, undefined, first.nextCursor)
     const seen = [...first.artefacts, ...second.artefacts].map(({ slug }) => slug)
     expect(seen).toEqual(seen.map((_, index) => `item-${String(index + 1).padStart(4, '0')}`))
     expect(first.artefacts.length).toBe(second.artefacts.length)
-    expect(read).toBeGreaterThan(0)
+    expect(count.read).toBeGreaterThan(0)
     // A few rows per listed document, whatever the 1,500 owned.
-    expect(read).toBeLessThan(seen.length * 10)
+    expect(count.read).toBeLessThan(seen.length * 10)
 
     // A continuation belongs to its own filters.
     for (const other of [`sort=${sort}`, `favourites=1&sort=${sort}`, `mine=1&favourites=1&sort=${sort}`])
       await expect(
         searchArtefacts(core(), actor, new URLSearchParams(other), undefined, first.nextCursor),
       ).rejects.toMatchObject({ code: 'invalid_input' })
+  },
+)
+
+it.each(['recent', 'title'])(
+  'examines a bounded part of the owned documents under a rare filter, by %s',
+  async (sort) => {
+    const fixture = await groupFixture()
+    const alice = await addMember(fixture, 'mine-rare', 'internal')
+    const other = await addMember(fixture, 'mine-other', 'internal')
+    const reads: Record<string, number[]> = { tag: [], favourites: [] }
+    const filters = { tag: { tag: 'rare' }, favourites: { favourites: '1' } }
+    const query = (name: keyof typeof filters) => new URLSearchParams({ mine: '1', sort, ...filters[name] })
+    for (const owned of [1_500, 3_000]) {
+      await db.prepare('DELETE FROM artefacts').run()
+      await seed(fixture, alice.id, owned)
+      const actor = await member(alice.id)
+      for (const name of ['tag', 'favourites'] as const) {
+        const { count, measured } = counting()
+        const page = await searchArtefacts(core(measured), actor, query(name))
+        expect(page.artefacts).toEqual([])
+        expect(page.nextCursor).toBeDefined()
+        reads[name].push(count.read)
+      }
+    }
+    for (const [small, large] of Object.values(reads)) expect(large).toBe(small)
+
+    // Following Next reaches the last match; an owned document someone else took over never appears.
+    const last = '10000000-0000-4000-8000-000000003000'
+    const taken = '10000000-0000-4000-8000-000000002999'
+    await db.batch([
+      db
+        .prepare("INSERT INTO artefact_tags (artefact_id, tag) VALUES (?1, 'rare'), (?2, 'rare')")
+        .bind(last, taken),
+      db
+        .prepare('INSERT INTO artefact_favourites (member_id, artefact_id) VALUES (?1, ?2), (?1, ?3)')
+        .bind(alice.id, last, taken),
+      db.prepare('UPDATE artefacts SET owner_id = ? WHERE id = ?').bind(other.id, taken),
+    ])
+    const actor = await member(alice.id)
+    for (const name of ['tag', 'favourites'] as const) {
+      const found: string[] = []
+      let cursor: string | undefined
+      do {
+        const page = await searchArtefacts(core(), actor, query(name), undefined, cursor)
+        found.push(...page.artefacts.map(({ slug }) => slug))
+        cursor = page.nextCursor
+      } while (cursor)
+      expect(found).toEqual(['item-3000'])
+    }
   },
 )
