@@ -24,7 +24,6 @@ import {
 import {
   application,
   audits,
-  contract,
   groupQueries,
   instance,
   lookups,
@@ -158,7 +157,7 @@ describe('the agents of one person', () => {
 
   it('never include a local robot, refused without asking the application', async () => {
     new SyntheticApplication({ [ada]: person() })
-    await document('internal', {}, { internal: 'editor' })
+    await document('internal')
     const bearer = `fgt_${'r'.repeat(43)}`
     const id = crypto.randomUUID()
     await db.batch([
@@ -276,9 +275,7 @@ describe('one catalogue page', () => {
     for (const client of await connect(ada)) {
       const asked = application.calls.length
       expect((await client.list()).sort()).toEqual(['one', 'three', 'two'])
-      expect(application.calls.slice(asked).map(({ path }) => path)).toEqual([
-        `/forge-authority/v${contract}/actor`,
-      ])
+      expect(application.calls.slice(asked).map(({ path }) => path)).toEqual(['/forge-authority/v3/actor'])
     }
   })
 })

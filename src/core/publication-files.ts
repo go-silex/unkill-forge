@@ -1,4 +1,4 @@
-import { type Actor, isContextual, isDelegated } from './actor-projection'
+import { type Actor, isDelegated } from './actor-projection'
 import { ArtefactError } from './artefact-error'
 import { type ArtefactFile, checkPath, tooLarge } from './artefact-head'
 import { contentType, storeBlobs } from './blobs'
@@ -73,20 +73,18 @@ export function receiptChunks(uploaded: Receipt[]): string[] {
 // The upload `u` named by an entry of ?1, sent for slug ?2 by ?3.
 export const receiptSql = `u.upload_id = json_extract(entry.value, '$.uploadId')
   AND u.path = json_extract(entry.value, '$.path') AND u.slug = ?2 AND u.member_id = ?3`
-// Whether the chosen document takes uploads prepared in `context`, under contract version 2: it still
+// Whether the chosen document takes uploads prepared in `context`, in delegated mode: it still
 // exists at that slug, belongs to this instance or to none, and has that same context or, like them, none.
 // The issue, the admission and the commit each ask it in the statement that decides, so a document renamed
 // or purged since it was chosen takes nothing, whatever holds the slug now.
 export const takesUploadsSql = (d: { id: string; slug: string; instance: string; context: string }) =>
   `EXISTS (SELECT 1 FROM artefacts d WHERE d.id = ${d.id} AND d.slug = ${d.slug} AND d.deleted_at IS NULL
     AND (d.context_instance IS NULL OR d.context_instance = ${d.instance}) AND d.context_ref IS ${d.context})`
-// Where uploads may be published: a settled context (version 1 has none), or that of an existing document.
+// Where uploads may be published: a settled context (standalone has none), or that of an existing document.
 export type UploadTarget = { context: string | null } | { document: string; instance: string }
 // The target of a revision of the document `id`.
 export const uploadTarget = (actor: Actor, id: string): UploadTarget =>
-  isDelegated(actor) && isContextual(actor)
-    ? { document: id, instance: actor.delegated.instance }
-    : { context: null }
+  isDelegated(actor) ? { document: id, instance: actor.delegated.instance } : { context: null }
 const chosen = { id: '?6', slug: '?2', instance: '?4', context: 'u.context_ref' }
 // Whether it can be published: ?4 is the settled context, or the instance of the document ?6. The one hour
 // to publish it is judged now, or at ?5, when `stageFiles` admitted this attempt.

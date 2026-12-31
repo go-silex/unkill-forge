@@ -1,9 +1,9 @@
 import type { Config } from '../../config'
 import type { DocumentSharing } from '../../core/document-sharing'
 import { artefactLabels } from './artefact-labels'
-import { contextualAccessLabels } from './contextual-access-labels'
+import { contextRankLabels } from './context-rank-labels'
 import { creationLabels } from './creation-labels'
-import { inheritedLabels } from './inherited-labels'
+import { delegatedAccessLabels } from './delegated-access-labels'
 
 // The document's context, apart from its owner and audience, and each fact about the actor in it.
 export function DocumentContext({
@@ -15,16 +15,12 @@ export function DocumentContext({
   sharing: DocumentSharing
   manager: boolean
 }) {
-  const labels = contextualAccessLabels(config)
-  const { attachment, context, receivesInternal, inheritedRank, openings } = sharing
-  // Contract version 3 describes the actor by the rank they inherit instead of what they receive.
-  const inherited = inheritedRank === undefined ? undefined : inheritedLabels(config)
-  const answer = (held: boolean | undefined) => (held ? labels.yes : labels.no)
+  const labels = delegatedAccessLabels(config)
+  const { attachment, context, inheritedRank, openings } = sharing
+  const answer = (held: boolean) => (held ? labels.yes : labels.no)
   const facts: [string, string][] = [
-    inheritedRank === undefined
-      ? [labels.receives, answer(receivesInternal)]
-      : [inheritedLabels(config).rank, artefactLabels(config).levels[inheritedRank]],
-    [inherited?.internal ?? labels.internal, answer(openings.internal)],
+    [contextRankLabels(config).rank, artefactLabels(config).levels[inheritedRank]],
+    [labels.internal, answer(openings.internal)],
     [labels.identified, answer(openings.identified)],
     [labels.anonymous, answer(openings.anonymous)],
   ]
@@ -44,10 +40,10 @@ export function DocumentContext({
               </>
             ))}
           </dl>
-          <p>{inherited?.independent ?? labels.independent}</p>
+          <p>{labels.independent}</p>
         </>
       ) : (
-        <p>{attachment === 'none' ? labels.none : (inherited?.detached ?? labels.detached)}</p>
+        <p>{attachment === 'none' ? labels.none : labels.detached}</p>
       )}
       {!manager && <p>{labels.managersOnly}</p>}
     </section>

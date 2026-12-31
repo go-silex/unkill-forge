@@ -6,7 +6,9 @@ import { z } from 'zod'
 import { configuration, type Env } from '../src/config'
 import type { Member } from '../src/core'
 import { listArtefacts, restoreDeletedArtefact, setRedirects } from '../src/core/artefacts'
-import { searchArtefacts } from '../src/core/catalogue'
+import { catalogueCounts, publicArtefacts, searchArtefacts } from '../src/core/catalogue'
+import { catalogueFacets } from '../src/core/catalogue-facets'
+import { hasReadableFavourites, setFavourite } from '../src/core/favourites'
 import { maintain } from '../src/core/maintenance'
 import { purgeArtefact } from '../src/core/purge'
 import { sealShareKey, unsealShareKey } from '../src/core/share-keys'
@@ -243,6 +245,210 @@ it('allows editors but not readers to set and clear live tags without making a r
     ]),
   )
   expect(results).toHaveLength(2)
+})
+
+it('corrects a title without publishing, and refuses one changed since it was read', async () => {
+  const send = runtime()
+  const { call: own } = await bot(send)
+  const { call, id: editorId } = await bot(send, 'Editor robot')
+  const { member, core } = await coreAdmin()
+  const slug = 'mistitled'
+  const input = { slug, mode: 'replace', files: [file('index.html', '<title>Published</title>')] }
+  await own('publish', { ...input, title: 'Zulu', audience: { internalAccess: 'reader' } })
+  await own('publish', { ...input, slug: 'neighbour', title: 'Mike' })
+  const readAt = async (): Promise<number> => (await own('get_artefact', { slug })).updatedAt
+  const { id } = await own('get_artefact', { slug })
+  const retitle = { slug, id, title: 'Alpha', expectedUpdatedAt: await readAt() }
+  expect(await call('set_artefact_title', retitle)).toMatchObject({ error: 'forbidden' })
+  await own('set_audience', { slug, internalAccess: 'editor' })
+  await own('create_share_link', { slug })
+  const before = await own('get_artefact', { slug })
+  retitle.expectedUpdatedAt = before.updatedAt
+  expect(await call('set_artefact_title', { ...retitle, title: 'x'.repeat(201) })).toMatchObject({
+    error: 'invalid_input',
+  })
+  expect(await call('set_artefact_title', retitle)).toEqual({ title: 'Alpha' })
+  const { updatedAt: _updatedAt, ...after } = await own('get_artefact', { slug })
+  expect(before).toMatchObject({ ...after, title: 'Zulu' })
+  expect(await own('read_file', { slug, path: 'index.html' })).toMatchObject({
+    text: '<title>Published</title>',
+    revision: 1,
+  })
+
+  // Sorting and search follow at once.
+  const byTitle = await searchArtefacts(core, member, new URLSearchParams('sort=title'))
+  expect(byTitle.artefacts.map(({ title }) => title)).toEqual(['Alpha', 'Mike'])
+  expect((await call('list_artefacts', { query: 'alpha' })).artefacts).toHaveLength(1)
+  expect(await call('list_artefacts', { query: 'zulu' })).toMatchObject({ artefacts: [] })
+
+  // The stale reader is refused, whether the title moved before the call or during it.
+  expect(await call('set_artefact_title', { ...retitle, title: 'Stale' })).toMatchObject({
+    error: 'conflict',
+  })
+  // A title changed and changed back was still changed.
+  const stale = await readAt()
+  await own('set_artefact_title', { slug, id, title: 'Review', expectedUpdatedAt: stale })
+  await own('set_artefact_title', { slug, id, title: 'Alpha', expectedUpdatedAt: await readAt() })
+  expect(
+    await call('set_artefact_title', { slug, id, title: 'Stale', expectedUpdatedAt: stale }),
+  ).toMatchObject({
+    error: 'conflict',
+  })
+  // So is one changed by a publication whose clock is behind the document's.
+  await db.prepare('UPDATE artefacts SET updated_at = updated_at + 60000 WHERE id = ?').bind(id).run()
+  const ahead = await readAt()
+  await own('publish', { ...input, title: 'Late' })
+  expect(
+    await call('set_artefact_title', { slug, id, title: 'Stale', expectedUpdatedAt: ahead }),
+  ).toMatchObject({ error: 'conflict' })
+  expect(await call('get_artefact', { slug })).toMatchObject({ title: 'Late' })
+  await own('set_artefact_title', { slug, id, title: 'Alpha', expectedUpdatedAt: await readAt() })
+  let raced = false
+  const racingDb = watchBatches(async (queries) => {
+    if (raced || !queries.some((sql) => sql.includes('updated_at = ?5'))) return
+    raced = true
+    await own('set_artefact_title', { slug, id, title: 'Bravo', expectedUpdatedAt: await readAt() })
+  })
+  expect(
+    await call(
+      'set_artefact_title',
+      { slug, id, title: 'Lost', expectedUpdatedAt: await readAt() },
+      runtime({ DB: racingDb }),
+    ),
+  ).toMatchObject({ error: 'conflict' })
+  expect(raced).toBe(true)
+
+  // An unchanged title writes nothing, and a publication without a title keeps the corrected one.
+  await call('set_artefact_title', { slug, id, title: 'Bravo', expectedUpdatedAt: await readAt() })
+  await call('publish', input)
+  expect(await call('get_artefact', { slug })).toMatchObject({ title: 'Bravo', revision: 3 })
+  const { results } = await db
+    .prepare(
+      "SELECT member_id AS memberId, detail_json AS detail FROM audit_log WHERE action = 'artefact.title' ORDER BY rowid",
+    )
+    .all<{ memberId: string; detail: string }>()
+  expect(results.map(({ detail }) => JSON.parse(detail))).toEqual([
+    { from: 'Zulu', to: 'Alpha' },
+    { from: 'Alpha', to: 'Review' },
+    { from: 'Review', to: 'Alpha' },
+    { from: 'Late', to: 'Alpha' },
+    { from: 'Alpha', to: 'Bravo' },
+  ])
+  expect(results[0].memberId).toBe(editorId)
+})
+
+it('never gives a title to another document that took the slug since it was read', async () => {
+  const { call } = await bot(runtime())
+  const { member, core } = await coreAdmin()
+  const slug = 'reused'
+  const input = { slug, mode: 'replace', files: [file('index.html')] }
+  await call('publish', input)
+  const { id, title, updatedAt } = await call('get_artefact', { slug })
+  await call('rename_artefact', { slug, newSlug: 'moved-away' })
+  await setRedirects(core, member, { add: [], remove: [`/a/${slug}/`, `/s/${slug}/`] })
+  await call('publish', input)
+  // Even with the same title at the same millisecond.
+  await db.prepare('UPDATE artefacts SET updated_at = ? WHERE slug = ?').bind(updatedAt, slug).run()
+  expect(await call('get_artefact', { slug })).toMatchObject({ title, updatedAt })
+  expect(
+    await call('set_artefact_title', { slug, id, title: 'Wrong', expectedUpdatedAt: updatedAt }),
+  ).toMatchObject({ error: 'conflict' })
+  expect(await call('get_artefact', { slug })).toMatchObject({ title })
+})
+
+it('takes an archived document out of every list and leaves its access unchanged', async () => {
+  const send = runtime()
+  const { call: own } = await bot(send)
+  const { call } = await bot(send, 'Editor robot')
+  const { member, core: base } = await coreAdmin()
+  const core = {
+    ...base,
+    config: {
+      ...base.config,
+      catalogueFacets: [{ prefix: 'type-', label: { en: 'Type', fr: 'Type' } }],
+    },
+  }
+  const slug = 'finished'
+  const input = { slug, mode: 'replace', files: [file('index.html')], tags: ['type-report'] }
+  await own('publish', { ...input, audience: { internalAccess: 'editor' } })
+  await own('set_visibility', { slug, visibility: 'public' })
+  const { url: shareUrl } = await own('create_share_link', { slug })
+  const comment = await call('add_comment', { slug, body: 'Before' })
+  const id = await artefactId(slug)
+  await setFavourite(core, member, id, true)
+
+  const lists = async () => {
+    const search = async (query: string) =>
+      (await searchArtefacts(core, member, new URLSearchParams(query))).artefacts.length
+    const [facets, counts] = [await catalogueFacets(core, member), await catalogueCounts(core, member)]
+    return {
+      mcp: (await call('list_artefacts')).artefacts.length,
+      recent: await search(''),
+      byTitle: await search('sort=title'),
+      text: await search('q=finished'),
+      favourites: await search('favourites=1'),
+      anyFavourite: await hasReadableFavourites(core, member),
+      folder: facets.families[0].values,
+      counts: [counts?.all, counts?.public, counts?.shared],
+      gallery: (await publicArtefacts(core)).length,
+    }
+  }
+  const listed = {
+    mcp: 1,
+    recent: 1,
+    byTitle: 1,
+    text: 1,
+    favourites: 1,
+    anyFavourite: true,
+    folder: [{ tag: 'type-report', count: 1 }],
+    counts: [1, 1, 1],
+    gallery: 1,
+  }
+  const unlisted = {
+    mcp: 0,
+    recent: 0,
+    byTitle: 0,
+    text: 0,
+    favourites: 0,
+    anyFavourite: false,
+    folder: [],
+    counts: [0, 0, 0],
+    gallery: 0,
+  }
+  expect(await lists()).toEqual(listed)
+
+  expect(await call('set_artefact_archived', { slug, archived: true })).toMatchObject({ error: 'forbidden' })
+  const before = await own('get_artefact', { slug })
+  expect(before).not.toHaveProperty('archivedAt')
+  expect(await own('set_artefact_archived', { slug, archived: true })).toEqual({ archived: true })
+  const { archivedAt, updatedAt: _updatedAt, ...archived } = await own('get_artefact', { slug })
+  expect(before).toMatchObject(archived)
+  expect(archivedAt).toEqual(expect.any(Number))
+  // Repeating it writes nothing: the date and the audit stay those of the first call.
+  await own('set_artefact_archived', { slug, archived: true })
+  expect(await own('get_artefact', { slug })).toMatchObject({ archivedAt })
+  expect(await lists()).toEqual(unlisted)
+
+  for (const url of [`${read}/a/${slug}/`, shareUrl]) expect((await send(url)).status).toBe(200)
+  expect(await call('reply_comment', { slug, id: comment.id, body: 'After' })).toHaveProperty('id')
+  expect((await call('list_revisions', { slug })).revisions).toHaveLength(1)
+
+  // Neither a publication that replaces every tag, nor a deletion and its restoration, brings it back.
+  expect(await call('publish', { ...input, tags: [] })).toMatchObject({ revision: 2 })
+  await own('delete_artefact', { slug })
+  await restoreDeletedArtefact(core, member, slug)
+  await own('set_artefact_tags', { slug, tags: ['type-report'] })
+  expect(await lists()).toEqual(unlisted)
+
+  expect(await own('set_artefact_archived', { slug, archived: false })).toEqual({ archived: false })
+  expect(await own('get_artefact', { slug })).not.toHaveProperty('archivedAt')
+  const { results } = await db
+    .prepare("SELECT action FROM audit_log WHERE artefact_id = ? AND action LIKE '%archive' ORDER BY rowid")
+    .bind(id)
+    .all()
+  expect(results).toEqual([{ action: 'artefact.archive' }, { action: 'artefact.unarchive' }])
+  // Restoring a deleted document makes it private and may revoke its links, archived or not.
+  expect(await lists()).toMatchObject({ mcp: 1, recent: 1, byTitle: 1, text: 1, folder: listed.folder })
 })
 
 it('keeps current tags across rename and both restores until a hard purge', async () => {

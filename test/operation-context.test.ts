@@ -5,11 +5,12 @@ import { runOperation } from '../src/core/operation'
 import { publicHome } from '../src/core/read-path'
 import { loginRoute } from '../src/manage/login'
 import { manageUi } from '../src/manage/ui/index'
-import { artefact, db, grantReference, localMember } from './actor-projection-helpers'
+import { artefact, db, grantReference, inheriting, localMember, unit } from './actor-projection-helpers'
 import {
   application,
   audits,
   confirm,
+  holding,
   instance,
   lookups,
   mcp,
@@ -30,19 +31,19 @@ afterEach(() => vi.unstubAllGlobals())
 describe('a Manage catalogue page is one operation', () => {
   it('decides every row, count and facet with one lookup and records it without facts', async () => {
     const session = await signedIn('alice', 'user-1')
-    for (let at = 1; at <= 3; at++) await artefact({ slug: `team-${at}`, internal: 'reader', at })
-    await artefact({ slug: 'private-elsewhere', at: 4 })
-    const granted = await artefact({ slug: 'granted', at: 5 })
+    for (let at = 1; at <= 3; at++) await artefact({ slug: `team-${at}`, at })
+    await artefact({ slug: 'private-elsewhere', at: 4, context: 'ctx-unit-b' })
+    const granted = await artefact({ slug: 'granted', at: 5, context: 'ctx-unit-b' })
     await grantReference(granted, 'grp-7', 'reader')
-    application.answer = confirm({ groups: ['grp-7'] })
+    application.answer = confirm({ ...holding('reader'), groups: ['grp-7'] })
 
     const response = await visit(session, '/artefacts')
     const html = await response.text()
     expect(response.status).toBe(200)
     for (const slug of ['team-1', 'team-2', 'team-3', 'granted']) expect(html).toContain(slug)
     expect(html).not.toContain('private-elsewhere')
-    // One fact lookup for the page, and no group query: no group is selected.
-    expect(application.calls.map(({ path }) => path)).toEqual(['/forge-authority/v1/actor'])
+    // One fact lookup for the page, and no group query.
+    expect(application.calls.map(({ path }) => path)).toEqual(['/forge-authority/v3/actor'])
     expect(html).not.toContain('grp-7')
 
     const [entry] = await audits()
@@ -55,15 +56,17 @@ describe('a Manage catalogue page is one operation', () => {
       operation: 'manage.catalogue',
       confirmation: 'confirmed',
       outcome: 'allowed',
-      contract_version: '1',
+      context: null,
+      directory: null,
+      contract_version: '3',
     })
     expect(entry.detail_json).not.toMatch(/grp-|affiliation|internal|"facts"|"groups"|cookie/)
   })
 
   it('refuses inactive facts and an unavailable application without a local fallback', async () => {
     const session = await signedIn('alice', 'user-1')
-    await artefact({ slug: 'team', internal: 'reader' })
-    application.answer = confirm({ status: 'inactive' })
+    await artefact({ slug: 'team' })
+    application.answer = confirm({ ...holding('reader'), status: 'inactive' })
     const denied = await visit(session, '/artefacts')
     expect(denied.status).toBe(403)
     expect(await denied.text()).not.toContain('team')
@@ -88,14 +91,8 @@ describe('a Manage catalogue page is one operation', () => {
 
   it('continues under the same facts and restarts the listing under changed facts', async () => {
     const session = await signedIn('alice', 'user-1')
-    await db.batch(
-      Array.from({ length: 51 }, (_, index) =>
-        db
-          .prepare(`INSERT INTO artefacts (id, slug, title, visibility, current_revision, created_by, created_at,
-            updated_at, owner_id, internal_access) VALUES (?1, ?2, ?2, 'private', 1, 'founder', ?3, ?3, 'founder', 'reader')`)
-          .bind(crypto.randomUUID(), `page-${index}`, index + 1),
-      ),
-    )
+    for (let index = 0; index < 51; index++) await artefact({ slug: `page-${index}`, at: index + 1 })
+    application.answer = confirm(holding('reader'))
     const first = await (await visit(session, '/artefacts')).text()
     const next = /href="(\/artefacts\?[^"]*cursor=[^"]+)"/.exec(first)?.[1]?.replaceAll('&amp;', '&')
     if (!next) throw new Error('Expected a next page')
@@ -104,45 +101,24 @@ describe('a Manage catalogue page is one operation', () => {
     expect(same).toContain('page-0')
     expect(same).not.toContain('Your role or group memberships changed')
 
-    application.answer = confirm({ groups: ['grp-new'] })
+    application.answer = confirm({ ...holding('reader'), groups: ['grp-new'] })
     const changed = await (await visit(session, next)).text()
     expect(changed).toContain('Your role or group memberships changed')
     expect(changed).not.toContain('page-0')
     expect(lookups()).toHaveLength(3)
   })
 
-  it('filters by an opaque group reference across pages and selects nothing by a hidden group', async () => {
+  it('selects nothing by a group reference and asks the directory nothing', async () => {
     const session = await signedIn('alice', 'user-1')
     const reference = 'division:42'
-    for (let index = 0; index < 51; index++)
-      await grantReference(await artefact({ slug: `div-${index}`, at: index + 1 }), reference, 'reader')
-    await artefact({ slug: 'elsewhere', internal: 'reader', at: 100 })
+    await grantReference(await artefact({ slug: 'div' }), reference, 'reader')
     application.answer = confirm({ groups: [reference] })
 
-    const filtered = `/artefacts?group=${encodeURIComponent(reference)}`
-    const first = await visit(session, filtered)
-    expect(first.status).toBe(200)
-    const firstHtml = await first.text()
-    expect(firstHtml).toContain('div-50')
-    expect(firstHtml).toContain(`Label ${reference}`)
-    expect(firstHtml).not.toContain('elsewhere')
-    const next = /href="(\/artefacts\?[^"]*cursor=[^"]+)"/.exec(firstHtml)?.[1]?.replaceAll('&amp;', '&')
-    if (!next) throw new Error('Expected a next page')
-    const second = await (await visit(session, next)).text()
-    expect(second).toContain('div-0')
-    expect(second).not.toContain('Your role or group memberships changed')
-    // One description per page names the selection.
-    const described = application.calls.filter(({ path }) => path.endsWith('/groups'))
-    expect(described.map(({ body }) => body.describe)).toEqual([[reference], [reference]])
-
-    // A group the application hides selects nothing, so no document reveals its grant.
-    application.answer = confirm({ groups: [reference] }, [reference])
-    const hidden = await visit(session, filtered)
-    expect(hidden.status).toBe(200)
-    const hiddenHtml = await hidden.text()
-    expect(hiddenHtml).not.toMatch(/div-\d/)
-    expect(hiddenHtml).not.toContain(`Label ${reference}`)
-    expect(lookups()).toHaveLength(3)
+    expect(await (await visit(session, '/artefacts')).text()).toContain('/artefacts/div"')
+    const filtered = await visit(session, `/artefacts?group=${encodeURIComponent(reference)}`)
+    expect(filtered.status).toBe(200)
+    expect(await filtered.text()).not.toContain('/artefacts/div"')
+    expect(application.calls.map(({ path }) => path)).toEqual(Array(2).fill('/forge-authority/v3/actor'))
   })
 
   it('sends an anonymous read-origin visitor to the public gallery and a signed-in one to the catalogue', async () => {
@@ -167,8 +143,9 @@ describe('a Manage catalogue page is one operation', () => {
 
   it('serves no route that would decide with the local member', async () => {
     const session = await signedIn('alice', 'user-1')
-    await artefact({ slug: 'team', internal: 'manager' })
-    for (const path of ['/admin/members', '/admin/bots', '/admin/owners'])
+    await artefact({ slug: 'team' })
+    application.answer = confirm(holding('manager'))
+    for (const path of ['/admin/members', '/admin/bots'])
       expect((await visit(session, path)).status).toBe(404)
     // Document settings and favourites are operations (#353): a malformed form makes no lookup.
     const settings = await visit(session, '/artefacts/team', {
@@ -185,13 +162,22 @@ describe('a Manage catalogue page is one operation', () => {
     expect(favourite.status).toBe(400)
     expect(application.calls).toEqual([])
     expect(await audits()).toEqual([])
+    // The owners page is served to administrators of the facts only, whatever the local row says.
+    await db
+      .prepare(
+        "UPDATE members SET role = 'admin', status = 'active', affiliation = 'internal' WHERE id = 'alice'",
+      )
+      .run()
+    expect((await visit(session, '/admin/owners')).status).toBe(403)
+    expect(lookups()).toHaveLength(1)
   })
 })
 
 describe('an MCP tool call is one operation', () => {
   it('looks up each call afresh under one credential and sees a withdrawal at the next call', async () => {
     const bearer = await token('user-2')
-    for (let at = 1; at <= 3; at++) await artefact({ slug: `doc-${at}`, internal: 'reader', at })
+    for (let at = 1; at <= 3; at++) await artefact({ slug: `doc-${at}`, at })
+    application.answer = confirm(holding('reader'))
 
     const allowed = await toolResult(await mcp(bearer, 'list_artefacts'))
     expect(allowed.isError).toBe(false)
@@ -202,7 +188,7 @@ describe('an MCP tool call is one operation', () => {
     ])
 
     // The local row stays active and internal: only the application's answer withdraws access.
-    application.answer = confirm({ status: 'inactive' })
+    application.answer = confirm({ ...holding('reader'), status: 'inactive' })
     const withdrawn = await toolResult(await mcp(bearer, 'list_artefacts'))
     expect(withdrawn).toMatchObject({ isError: true, value: { error: 'forbidden' } })
 
@@ -233,6 +219,10 @@ describe('an MCP tool call is one operation', () => {
     const listed = await mcp(bearer, '', {}, 'tools/list')
     const { result } = await listed.json<{ result: { tools: { name: string }[] } }>()
     expect(result.tools.map(({ name }) => name)).toEqual([
+      'publish',
+      'create_uploads',
+      'set_audience',
+      'list_groups',
       'list_artefacts',
       'list_comments',
       'add_comment',
@@ -242,24 +232,22 @@ describe('an MCP tool call is one operation', () => {
       'delete_comment',
       'get_artefact',
       'read_file',
-      'publish',
-      'create_uploads',
       'edit_file',
       'list_revisions',
       'restore_revision',
       'get_notes',
       'edit_notes',
       'set_visibility',
+      'set_artefact_title',
       'set_artefact_tags',
       'rename_artefact',
+      'set_artefact_archived',
       'delete_artefact',
       'create_share_link',
       'list_share_links',
       'get_share_link_stats',
       'get_share_link',
       'revoke_share_link',
-      'set_audience',
-      'list_groups',
       'set_redirects',
       'create_short_link',
       'update_short_link',
@@ -284,7 +272,9 @@ describe('an MCP tool call is one operation', () => {
       operation: 'mcp.list_artefacts',
       confirmation: 'unbound',
       outcome: 'denied',
-      contract_version: '1',
+      context: null,
+      directory: null,
+      contract_version: '3',
     })
   })
 
@@ -314,7 +304,9 @@ describe('an MCP tool call is one operation', () => {
       .setIssuedAt(now)
       .setExpirationTime(now + 300)
       .sign(privateKey)
-    await artefact({ slug: 'shared', internal: 'reader' })
+    await artefact({ slug: 'shared' })
+    // A service inherits a rank and holds no power.
+    application.answer = confirm({ contexts: [inheriting(unit, { inherited_rank: 'reader' })] })
 
     const listed = await toolResult(await mcp(bearer, 'list_artefacts'))
     expect(listed.value.artefacts.map(({ slug }: { slug: string }) => slug)).toEqual(['shared'])
@@ -346,41 +338,6 @@ describe('an MCP tool call is one operation', () => {
   })
 })
 
-describe('an MCP catalogue continuation', () => {
-  it('pages an opaque group reference, restarts under changed facts and hides a hidden group', async () => {
-    const bearer = await token('user-3')
-    const reference = 'division:42'
-    for (let index = 0; index < 51; index++)
-      await grantReference(await artefact({ slug: `div-${index}`, at: index + 1 }), reference, 'reader')
-    application.answer = confirm({ groups: [reference] })
-    const list = (args: object) => mcp(bearer, 'list_artefacts', { group: reference, ...args })
-
-    const first = await toolResult(await list({}))
-    expect(first.value.artefacts).toHaveLength(50)
-    const second = await toolResult(await list({ cursor: first.value.nextCursor }))
-    expect(second.value.artefacts.map(({ slug }: { slug: string }) => slug)).toEqual(['div-0'])
-
-    application.answer = confirm({ groups: [reference, 'grp-new'] })
-    const changed = await toolResult(await list({ cursor: first.value.nextCursor }))
-    expect(changed.isError).toBe(true)
-    expect(changed.value.message).toMatch(/restart/)
-
-    application.answer = confirm({ groups: [reference] }, [reference])
-    const hidden = await toolResult(await list({}))
-    expect(hidden.value).toEqual({ artefacts: [] })
-    expect(
-      application.calls.filter(({ path }) => path.endsWith('/groups')).map(({ body }) => body.describe),
-    ).toEqual([[reference], [reference], [reference], [reference]])
-    // Confirmation stays distinct from the outcome of a call that fails after it.
-    expect((await audits()).map(({ detail }) => [detail.confirmation, detail.outcome])).toEqual([
-      ['confirmed', 'allowed'],
-      ['confirmed', 'allowed'],
-      ['confirmed', 'failed'],
-      ['confirmed', 'allowed'],
-    ])
-  })
-})
-
 describe('browser sign-in in delegated mode', () => {
   setupOidc()
 
@@ -394,7 +351,8 @@ describe('browser sign-in in delegated mode', () => {
     }
     const b = new Browser(send)
     expect((await idp.login(b, 'user-9')).status).toBe(302)
-    await artefact({ slug: 'team', internal: 'reader' })
+    await artefact({ slug: 'team' })
+    application.answer = confirm(holding('reader'))
     const listed = await b.request('/artefacts', { headers: navigation })
     expect(listed.status).toBe(200)
     expect(await listed.text()).toContain('team')

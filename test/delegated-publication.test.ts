@@ -4,6 +4,7 @@ import {
   application,
   audits,
   confirm,
+  holding,
   lookups,
   mcp,
   putUpload,
@@ -231,68 +232,37 @@ it('reports a revision conflict without writing', async () => {
   ).toBe(1)
   expect(await outcomes()).toEqual([
     ['mcp.publish', 'allowed'],
-    ['mcp.publish', 'failed'],
+    ['mcp.publish', 'denied'],
   ])
 })
 
-it('refuses delegated group lists and allows only a manager to set internal access', async () => {
+it('keeps the visibility and groups of its artefact through a revision', async () => {
   const bearer = await session('author')
-  await artefact({ slug: 'shared', internal: 'editor' })
-  const groups = await call(
-    bearer,
-    'publish',
-    publish('shared', { audience: { groups: [] }, expectedRevision: 1 }),
-  )
-  expect(groups).toMatchObject({
-    isError: true,
-    value: { error: 'invalid_input', message: 'Group grants change through the audience operation' },
-  })
-  const editor = await call(bearer, 'publish', publish('shared', { audience: { internalAccess: 'reader' } }))
-  expect(editor).toMatchObject({ isError: true, value: { error: 'forbidden' } })
+  application.answer = confirm(holding('manager'))
+  await artefact({ slug: 'shared' })
+  for (const audience of [{ groups: [] }, { visibility: 'public' }]) {
+    const refused = await call(bearer, 'publish', publish('shared', { audience, expectedRevision: 1 }))
+    expect(refused).toMatchObject({
+      isError: true,
+      value: {
+        error: 'invalid_input',
+        message: 'A revision keeps the visibility and groups of its artefact',
+      },
+    })
+  }
   expect(await references('author')).toBe(0)
   expect(
     await db
       .prepare("SELECT current_revision FROM artefacts WHERE slug = 'shared'")
       .first('current_revision'),
   ).toBe(1)
-
-  application.answer = confirm({ administration: { global: true, scopes: [] } })
-  const manager = await call(bearer, 'publish', {
-    ...publish('shared', { expectedRevision: 1 }),
-    audience: { internalAccess: 'reader' },
-  })
-  expect(manager).toMatchObject({
-    isError: false,
-    value: { revision: 2, audience: { internalAccess: 'reader' } },
-  })
-  const audience = await db
-    .prepare("SELECT detail_json FROM audit_log WHERE action = 'artefact.audience'")
-    .first<string>('detail_json')
-  const detail = JSON.parse(String(audience))
-  expect(detail.before.groups).toEqual(detail.after.groups)
-  expect(detail.after.internalAccess).toBe('reader')
-
-  const again = await call(
-    bearer,
-    'publish',
-    publish('shared', { audience: { groups: [{ group: 'team', access: 'reader' }] } }),
-  )
-  expect(again).toMatchObject({
-    isError: true,
-    value: { error: 'invalid_input', message: 'Group grants change through the audience operation' },
-  })
-  expect(
-    await db
-      .prepare("SELECT current_revision FROM artefacts WHERE slug = 'shared'")
-      .first('current_revision'),
-  ).toBe(2)
-  expect((await outcomes()).map(([, outcome]) => outcome)).toEqual(['failed', 'denied', 'allowed', 'failed'])
+  expect((await outcomes()).map(([, outcome]) => outcome)).toEqual(['denied', 'denied'])
 })
 
 it('lets an actor without grants read a public artefact but not publish it', async () => {
   const bearer = await session('reader')
   application.answer = confirm({ affiliation: 'external' })
-  await artefact({ slug: 'open', visibility: 'public', internal: 'none' })
+  await artefact({ slug: 'open', visibility: 'public' })
   const listed = await call(bearer, 'list_artefacts')
   expect(listed.value.artefacts.map(({ slug }: { slug: string }) => slug)).toEqual(['open'])
   const refused = await call(bearer, 'publish', publish('open'))

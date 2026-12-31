@@ -2,25 +2,23 @@ import { exportJWK, generateKeyPair, type JWK, SignJWT } from 'jose'
 import { expect, vi } from 'vitest'
 import type { Runtime } from '../src/config'
 import type { ArtefactAccess, InternalAccess } from '../src/core/artefact-access'
-import { publish } from '../src/core/artefacts'
 import { lookupAuditAction } from '../src/core/operation-audit'
-import { db, delegated, grantReference } from './actor-projection-helpers'
-import { contextualDocument } from './contextual-documents'
+import { db, unit } from './actor-projection-helpers'
+import { delegatedDocument } from './delegated-documents'
 import {
   type Answer,
   application,
   audits,
   type Call,
-  contract,
   type DirectoryEntry,
   directory,
   environment,
+  holding,
   instance,
   lookups,
   mcp,
   runtime,
   toolResult,
-  unit,
   visit,
 } from './delegated-operation-harness'
 import { type Browser, manage, provider, runtime as worker } from './http'
@@ -37,6 +35,8 @@ export type Person = {
   administration: { global: boolean; scopes: string[] }
   // Direct memberships. An answer adds every group above them.
   memberships: Set<string>
+  // The rank the person inherits in the context of the documents.
+  rank?: 'reader' | 'editor' | 'manager'
 }
 type Directory = {
   people: Map<string, Person>
@@ -108,12 +108,13 @@ export class SyntheticApplication {
         ? services.get(subject)
         : people.get(kind === 'agent' ? `${represents?.subject}` : subject)
     if (!found) return { status: 403, body: { ...call.body, error: { class: 'identity_mismatch' } } }
-    const { memberships, ...facts } = found
+    const { memberships, rank, ...facts } = found
     const flattened = new Set<string>()
     for (const direct of memberships)
       for (let ref: string | undefined = direct; ref; ref = groups.get(ref)?.parent) flattened.add(ref)
     const entries: Record<string, DirectoryEntry> = Object.fromEntries(groups)
-    return directory({ ...facts, groups: [...flattened] }, entries)(call)
+    const inherited = rank && holding(rank)
+    return directory({ ...facts, ...inherited, groups: [...flattened] }, entries)(call)
   }
 }
 
@@ -125,28 +126,19 @@ export async function document(
   grants: Record<string, ArtefactAccess> = {},
   { owner = 'user-author', internal = 'none' }: { owner?: string; internal?: InternalAccess } = {},
 ): Promise<Document> {
-  if (contract === '2') {
-    const held = Object.entries(grants).map(([reference, access]) => ({
-      reference,
-      access,
-      affiliation: 'internal' as const,
-    }))
-    const id = await contextualDocument({
-      slug,
-      context: unit,
-      owner,
-      internalAccess: internal,
-      grants: held,
-      at: instance,
-    })
-    return { id, slug }
-  }
-  const files = [{ path: 'index.html', content: 'first' }]
-  await publish(runtime, await delegated(owner), { slug, mode: 'replace', files })
-  const id = await db.prepare('SELECT id FROM artefacts WHERE slug = ?').bind(slug).first<string>('id')
-  if (!id) throw new Error('Expected a published document')
-  await db.prepare('UPDATE artefacts SET internal_access = ? WHERE id = ?').bind(internal, id).run()
-  for (const [reference, access] of Object.entries(grants)) await grantReference(id, reference, access)
+  const held = Object.entries(grants).map(([reference, access]) => ({
+    reference,
+    access,
+    affiliation: 'internal' as const,
+  }))
+  const id = await delegatedDocument({
+    slug,
+    context: unit,
+    owner,
+    internalAccess: internal,
+    grants: held,
+    at: instance,
+  })
   return { id, slug }
 }
 
@@ -359,9 +351,10 @@ export async function expectAgreedAudit() {
       operation: expect.stringMatching(/^(?:manage|mcp)\./),
       confirmation: expect.stringMatching(/^(?:confirmed|refused|unavailable)$/),
       outcome: expect.stringMatching(/^(?:allowed|denied|unavailable|failed)$/),
-      // Version 2 also names the document's context and the exchange about groups or people, here none.
-      ...(contract === '2' && { context: expect.toBeOneOf([unit, null]), directory: null }),
-      contract_version: contract,
+      // The document's context, and the exchange about groups or people: only a change of audience has one.
+      context: expect.toBeOneOf([unit, null]),
+      directory: detail.operation === 'mcp.set_audience' ? 'groups.describe' : null,
+      contract_version: '3',
     })
   }
 }

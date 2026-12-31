@@ -1,33 +1,25 @@
 import type { Config } from '../config'
-import {
-  type Actor,
-  externalSharingSql,
-  isContextual,
-  isDelegated,
-  opensExternally,
-} from './actor-projection'
-import type { InternalAccess } from './artefact-access'
+import { type Actor, externalSharingSql, isDelegated } from './actor-projection'
 import { ArtefactError } from './artefact-error'
 import { resolveGroupGrantsSql } from './artefact-grants'
 import type { Visibility } from './artefact-head'
 import { diagnostic } from './artefact-head'
-import { contextualRefusalSql } from './contextual-opening'
+import { openingRefusalSql } from './context-powers'
 import { ContextRefusal } from './creation-context'
 import type { GroupStatus } from './group-metadata'
 import { describeByReference } from './group-query'
-import type { Affiliation, Member } from './index'
+import type { Affiliation } from './index'
 import type { GroupQuery } from './provider-client'
 
-// The one decision of restricted external sharing (ADR-0003, spec §6). With the deployment setting
-// off it adds nothing, and the ordinary checks alone decide. With it on, a mutation that opens a new
-// external route also needs `can_open_external(actor)` from the actor projection, read in the
-// mutation's own batch: standalone, live membership of the designated group; delegated, the
-// operation's `external_sharing` fact. Each channel is compared on its own with the live artefact,
-// so an exposed artefact authorizes no other route and replacing group A with group B opens B.
-// A route that already exists is never checked again.
+// The one decision about opening a route. Standalone it is restricted external sharing (ADR-0003, spec
+// §6). With the deployment setting off it adds nothing, and the ordinary checks alone decide. With it on,
+// a mutation that opens a new external route also needs live membership of the designated group, read in
+// the mutation's own batch. Each channel is compared on its own with the live artefact, so an exposed
+// artefact authorizes no other route and replacing group A with group B opens B. A route that already
+// exists is never checked again.
 //
-// A contextual contract has no such capability but separate powers by context, always required whatever the
-// setting, for internal access too: `contextual-opening.ts` holds that rule, applied here in the same way.
+// Delegated, separate powers by context are always required:
+// `context-powers.ts` holds that rule, applied here in the same way.
 //
 // The guard writes nothing: refused, it aborts the whole batch, so neither the operation nor its
 // audit entries, revision, link or attribution reference remain. The operation's own audit entries,
@@ -37,29 +29,24 @@ import type { GroupQuery } from './provider-client'
 export type Opening = {
   // The visibility it sets; only `public` over a non-public artefact opens a route.
   visibility?: Visibility | null
-  // The internal access it sets, which needs a power only under contract version 2, when it is raised.
-  internalAccess?: InternalAccess | null
   // The prepared local grant list; an external group without a grant opens a route, whatever the
   // other grants, and a kept grant opens none, even to an archived group.
   localGroups?: string | null
-  // The prepared delegated grant writes of `instance`; a reference keeps the affiliation it was
-  // granted with, so only a new external reference opens a route. Under contract version 2 any new
-  // reference does, and one without an affiliation is not described yet.
+  // The prepared delegated grant writes of `instance`: any new reference opens a route, and one without
+  // an affiliation is not described yet.
   delegatedGroups?: { instance: string; writes: string }
   // A new share link, or a short link that its compare-and-set write moves to a share link it did not
   // target. The caller places the guard after that write, so the ordinary refusal comes first.
   link?: boolean
   // A restore from trash in this batch: every route the artefact still holds resumes, public
   // visibility, grants to external groups, active share links and the short links to them. A local
-  // archived group opens nothing. An application group counts whatever its state, which Forge does not
-  // know without asking: the restore also covers the groups the actor cannot see. Under contract version 2
-  // internal access is a route too, and the application was asked: `inactive` names the groups that do not count,
-  // or says that none does, for a listing that describes no group.
+  // archived group opens nothing. Delegated, the ranks its context gives are a route too, and `inactive` names the
+  // application groups that do not count, or says that none does, for a listing that describes no group.
   restore?: true
   inactive?: string[] | 'all'
 }
 
-function predicates(actor: Actor, opening: Opening, bind: (value: unknown) => string) {
+function predicates(opening: Opening, bind: (value: unknown) => string) {
   const opened: string[] = []
   if (opening.visibility === 'public') opened.push(`a.visibility <> 'public'`)
   if (opening.localGroups != null)
@@ -70,25 +57,12 @@ function predicates(actor: Actor, opening: Opening, bind: (value: unknown) => st
           WHERE held.artefact_id = a.id AND held.group_id = g.id))`,
       ),
     )
-  if (opening.delegatedGroups) {
-    const { instance, writes } = opening.delegatedGroups
-    opened.push(`EXISTS (SELECT 1 FROM json_each(${bind(writes)}) w
-      WHERE json_extract(w.value, '$.affiliation') = 'external' AND NOT EXISTS (
-        SELECT 1 FROM artefact_grants held WHERE held.artefact_id = a.id AND held.group_id IS NULL
-          AND held.delegated_instance = ${bind(instance)}
-          AND held.delegated_group = json_extract(w.value, '$.reference')))`)
-  }
   if (opening.link) opened.push('1')
-  if (opening.restore) {
-    const external = isDelegated(actor)
-      ? `FROM artefact_grants held WHERE held.artefact_id = a.id AND held.group_id IS NULL
-        AND held.delegated_instance = ${bind(actor.delegated.instance)} AND held.delegated_affiliation = 'external'`
-      : `FROM artefact_grants held JOIN groups g ON g.id = held.group_id
-        WHERE held.artefact_id = a.id AND g.affiliation = 'external' AND g.status = 'active'`
+  if (opening.restore)
     opened.push(`a.deleted_at IS NULL AND (a.visibility = 'public'
-      OR EXISTS (SELECT 1 ${external})
+      OR EXISTS (SELECT 1 FROM artefact_grants held JOIN groups g ON g.id = held.group_id
+        WHERE held.artefact_id = a.id AND g.affiliation = 'external' AND g.status = 'active')
       OR EXISTS (SELECT 1 FROM share_links WHERE artefact_id = a.id AND revoked_at IS NULL))`)
-  }
   return opened
 }
 
@@ -104,20 +78,17 @@ function refusal(
   if (artefactId === null) return null
   const values: unknown[] = [artefactId]
   const bind = (value: unknown) => `?${values.push(value)}`
-  if (isContextual(actor)) {
-    const reason = contextualRefusalSql(actor, opening, bind)
+  if (isDelegated(actor)) {
+    const reason = openingRefusalSql(actor, opening, bind)
     if (reason === null) return null
     const rows = `FROM (SELECT live.id, ${reason} AS reason
       FROM (SELECT ?1 AS id) live LEFT JOIN artefacts a ON a.id = live.id) x WHERE x.reason IS NOT NULL`
     return { rows, values }
   }
   if (!policy.restricted) return null
-  if (isDelegated(actor) && opensExternally(actor)) return null
-  const opened = predicates(actor, opening, bind)
+  const opened = predicates(opening, bind)
   if (!opened.length) return null
-  const capable = isDelegated(actor)
-    ? '0'
-    : externalSharingSql(actor, bind(actor.id), bind(policy.restricted ? (policy.group ?? null) : null))
+  const capable = externalSharingSql(bind(actor.id), bind(policy.group ?? null))
   const from = "FROM (SELECT ?1 AS id, 'external_sharing' AS reason) x LEFT JOIN artefacts a ON a.id = x.id"
   const rows = from.concat(
     ' WHERE NOT ',
@@ -168,7 +139,7 @@ export async function requireExternalOpening(
 }
 type OpeningReason = 'external_sharing' | 'ceiling_route' | 'unbound_context' | 'power_missing'
 
-// The error of an operation whose batch the guard refused. Under contract version 2 the decision is read
+// The error of an operation whose batch the guard refused. Delegated, the decision is read
 // again for its reason; when it no longer refuses, the document changed meanwhile.
 export async function openingRefusal(
   db: D1Database,
@@ -177,7 +148,7 @@ export async function openingRefusal(
   artefactId: string | null,
   opening: Opening,
 ): Promise<ArtefactError> {
-  if (!isContextual(actor)) return new ExternalSharingError()
+  if (!isDelegated(actor)) return new ExternalSharingError()
   try {
     await requireExternalOpening(db, config, actor, artefactId, opening)
   } catch (error) {
@@ -187,7 +158,7 @@ export async function openingRefusal(
   return new ArtefactError('conflict', 'Artefact changed')
 }
 
-// What a restore from trash opens, to guard its batch. Under contract version 2 only the external groups
+// What a restore from trash opens, to guard its batch. Delegated, only the external groups
 // that are active now count, hidden ones included, so the operation describes them, once every other
 // route is known to be allowed.
 export async function restoredRoutes(
@@ -197,7 +168,7 @@ export async function restoredRoutes(
   describer: Pick<GroupQuery, 'describe'> | null,
   artefactId: string,
 ): Promise<Opening> {
-  if (!isContextual(actor)) return { restore: true }
+  if (!isDelegated(actor)) return { restore: true }
   const { results } = await db
     .prepare(`SELECT delegated_group AS reference FROM artefact_grants WHERE artefact_id = ?1
       AND group_id IS NULL AND delegated_instance = ?2 AND delegated_affiliation = 'external'
@@ -226,17 +197,16 @@ export function refusedOpening(error: unknown) {
 }
 
 // What the interface explains before an action, from the same capability the guard reads. It authorizes
-// nothing: the guard decides again at the write. Null with the restriction off, and under contract version
-// 2, whose powers belong to each document's context.
+// nothing: the guard decides again at the write. Null with the restriction off, and in
+// delegated mode, whose powers belong to each document's context.
 export async function externalSharingCapability(
   db: D1Database,
   { externalSharing: policy }: Pick<Config, 'externalSharing'>,
   actor: Actor,
 ): Promise<boolean | null> {
-  if (isContextual(actor) || !policy.restricted) return null
-  if (isDelegated(actor)) return opensExternally(actor)
+  if (isDelegated(actor) || !policy.restricted) return null
   const capable = await db
-    .prepare('SELECT 1 WHERE '.concat(externalSharingSql(actor, '?1', '?2')))
+    .prepare('SELECT 1 WHERE '.concat(externalSharingSql('?1', '?2')))
     .bind(actor.id, policy.group ?? null)
     .first()
   return capable !== null
@@ -255,13 +225,12 @@ export type DesignatedGroup = {
 export async function designatedSharingGroup(
   db: D1Database,
   groupId: string | undefined,
-  admin: Member,
 ): Promise<DesignatedGroup | null> {
   if (groupId === undefined) return null
   return db
     .prepare(
       'SELECT g.slug, g.name, g.affiliation, g.status, (SELECT count(*) FROM members m WHERE '.concat(
-        externalSharingSql(admin, 'm.id', '?1'),
+        externalSharingSql('m.id', '?1'),
         ') AS holders FROM groups g WHERE g.id = ?1',
       ),
     )

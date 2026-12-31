@@ -1,9 +1,10 @@
 import { raw } from 'hono/html'
 import type { Child } from 'hono/jsx'
 import type { Config } from '../../config'
+import type { OutsideReaders } from '../../core/document-readers'
 import inlineScripts from '../../reading-room/generated/inline-scripts.json'
 import { roomPath } from '../../reading-room/paths'
-import { commentLabels } from './comment-labels'
+import { commentLabels, outsideReaders } from './comment-labels'
 
 function Choice(props: {
   name: string
@@ -27,8 +28,20 @@ function Choice(props: {
 }
 
 // Server-rendered shell; the hashed panel script fills it from `/view/<slug>/comments`.
-export function CommentsPanel({ config, slug }: { config: Config; slug: string }) {
+export function CommentsPanel({
+  config,
+  slug,
+  internal,
+  outside,
+}: {
+  config: Config
+  slug: string
+  internal: boolean
+  // Who could read a shared comment outside the team, for an internal member; null when nobody can.
+  outside: OutsideReaders | null
+}) {
   const labels = commentLabels(config)
+  const who = outside && outsideReaders(config, outside)
   return (
     <div
       class="forge-comments"
@@ -38,6 +51,9 @@ export function CommentsPanel({ config, slug }: { config: Config; slug: string }
       data-time-zone={config.timeZone}
       data-labels={JSON.stringify(labels.client)}
     >
+      <noscript>
+        <p>{labels.noScript}</p>
+      </noscript>
       <fieldset class="forge-comments__filter" data-filter="where" hidden>
         <legend>{labels.show}</legend>
         <Choice name="forge-comments-where" value="slide">
@@ -58,7 +74,7 @@ export function CommentsPanel({ config, slug }: { config: Config; slug: string }
       </fieldset>
       <p class="forge-comments__status" role="status" />
       <p class="forge-comments__error" role="alert" hidden />
-      <form class="forge-comments__composer">
+      <form class="forge-comments__composer" data-scope={internal ? 'internal' : 'shared'} autocomplete="off">
         <h3>{labels.composer}</h3>
         <label>
           {labels.body}
@@ -78,13 +94,18 @@ export function CommentsPanel({ config, slug }: { config: Config; slug: string }
               </option>
             </select>
           </label>
-          <label>
-            {labels.scope}
-            <select name="forge-comment-scope" disabled>
-              <option value="internal">{labels.internal}</option>
-              <option value="shared">{labels.shared}</option>
-            </select>
-          </label>
+          {who && (
+            <label class="forge-comments__outside">
+              <input type="checkbox" name="forge-comment-outside" />
+              <span>{labels.showOutside(who)}</span>
+            </label>
+          )}
+          <p class="forge-comments__readers" aria-live="polite">
+            <span data-readers={who ? 'team' : undefined}>
+              {internal ? labels.teamReads : labels.everyoneReads}
+            </span>
+            {who && <span data-readers="outside">{labels.outsideReads(who)}</span>}
+          </p>
           <button type="submit" class="forge-button forge-button--primary" disabled>
             {labels.post}
           </button>

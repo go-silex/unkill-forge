@@ -2,14 +2,14 @@ import type { Hono } from 'hono'
 import { z } from 'zod'
 import type { Runtime } from '../../config'
 import type { BrowserSession } from '../../core'
-import type { ContextualProjection } from '../../core/actor-projection'
-import { previewCreation } from '../../core/contextual-creation'
+import type { DelegatedProjection } from '../../core/actor-projection'
 import { ContextRefusal, type CreationOption, creationChoice } from '../../core/creation-context'
+import { previewCreation } from '../../core/delegated-creation'
 import { messages } from '../../i18n'
-import { contextualBrowser, readAction } from './admin-browser'
+import { delegatedBrowser, readAction } from './admin-browser'
+import { contextRankLabels } from './context-rank-labels'
 import { CopyField } from './copy'
 import { creationLabels, type ExplainedRefusal } from './creation-labels'
-import { inheritedLabels } from './inherited-labels'
 import { Notice, page, pageLink, type UiContext } from './page'
 
 const creationPath = '/create'
@@ -51,7 +51,7 @@ function choicePage(
           <fieldset aria-describedby="context-help">
             <legend>{labels.legend}</legend>
             <p id="context-help">{labels.help}</p>
-            {config.contractVersion === '3' && <p>{inheritedLabels(config).rule}</p>}
+            <p>{contextRankLabels(config).rule}</p>
             {contexts.map(({ ref, kind }) => (
               <label>
                 <input type="radio" name="context" value={ref} required checked={ref === automatic} />
@@ -76,7 +76,7 @@ function choicePage(
   )
 }
 
-// Optional preparation of a creation under a contextual version: the person chooses a context and passes it
+// Optional preparation of a creation in delegated mode: the person chooses a context and passes it
 // to their assistant. It stores nothing and grants nothing; the creation decides again.
 export function registerCreationPage(app: Hono<{ Bindings: Runtime }>) {
   // A refusal the page can explain, with the choices that remain.
@@ -93,14 +93,14 @@ export function registerCreationPage(app: Hono<{ Bindings: Runtime }>) {
       )
         throw error
       c.status(code === 'forbidden' ? 403 : 400)
-      // A missing power (contract version 3) names no other choice: every creatable context stays one.
+      // A missing power names no other choice: every creatable context stays one.
       const contexts = reason === 'power_missing' ? creatable() : (remedy.contexts ?? [])
       return choicePage(c, session, contexts, { refused: contexts.length ? reason : 'no_creation_context' })
     }
 
   app.get(
     creationPath,
-    contextualBrowser((c, session, _t, run) =>
+    delegatedBrowser((c, session, _t, run) =>
       run('manage.create', ({ actor }) => {
         const { contexts, automatic } = creationChoice(actor)
         return choicePage(c, session, contexts, { automatic })
@@ -111,7 +111,7 @@ export function registerCreationPage(app: Hono<{ Bindings: Runtime }>) {
   // There was nothing to undo. It decides nothing, so it asks the application nothing.
   app.get(
     cancelledPath,
-    contextualBrowser((c, session) => {
+    delegatedBrowser((c, session) => {
       const labels = creationLabels(c.env.config)
       return page(c, session, labels.cancelled, pageLink(creationPath, labels.restart), {
         lead: labels.cancelledLead,
@@ -121,17 +121,16 @@ export function registerCreationPage(app: Hono<{ Bindings: Runtime }>) {
 
   app.post(
     creationPath,
-    contextualBrowser(async (c, session, t, run) => {
+    delegatedBrowser(async (c, session, t, run) => {
       const input = await readAction(c, t, choice)
       if (input instanceof Response) return input
       const { config } = c.env
       const labels = creationLabels(config)
-      let actor: ContextualProjection | undefined
+      let actor: DelegatedProjection | undefined
       return run('manage.prepare_creation', (operation) => {
         actor = operation.actor
-        const { ref, kind, audience } = previewCreation(operation, input.context)
+        const { ref, kind } = previewCreation(operation, input.context)
         const kindLabel = labels.kinds[kind]
-        const inherited = audience.internalAccess === undefined ? inheritedLabels(config) : undefined
         return page(
           c,
           session,
@@ -142,17 +141,15 @@ export function registerCreationPage(app: Hono<{ Bindings: Runtime }>) {
               <div>
                 <Context kind={kindLabel} value={ref} />
               </div>
-              <p>{inherited?.creationContext ?? labels.contextHelp}</p>
+              <p>{labels.contextHelp}</p>
             </section>
             <section class="forge-panel-card" aria-labelledby="review-audience">
               <h2 id="review-audience">{labels.audience}</h2>
               <ul>
                 <li>{labels.private}</li>
-                <li>
-                  {inherited?.rule ?? labels.internal[audience.internalAccess === 'none' ? 'none' : 'editor']}
-                </li>
+                <li>{contextRankLabels(config).rule}</li>
               </ul>
-              <p>{inherited?.creationAudience ?? labels.audienceHelp}</p>
+              <p>{labels.audienceHelp}</p>
             </section>
             <section class="forge-panel-card" aria-labelledby="review-hand-off">
               <h2 id="review-hand-off">{labels.handOff}</h2>

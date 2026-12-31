@@ -1,5 +1,5 @@
 import type { Runtime } from '../config'
-import { isContextual } from './actor-projection'
+import { isDelegated } from './actor-projection'
 import { requireMember } from './artefact-access'
 import { artefactSlug } from './artefact-head'
 import { usable } from './group-query'
@@ -29,14 +29,14 @@ const pageSql = `SELECT a.slug, a.title, a.updated_at AS updatedAt, owner.name A
   WHERE a.deleted_at IS NULL AND a.slug > ?1 ORDER BY a.slug LIMIT ?3`
 
 // One page of live documents for a global administrator, with the state of their recorded owners as one
-// description of that page alone tells it (contextual-authority-v2 §8). An answer that cannot be used
+// description of that page alone tells it. An answer that cannot be used
 // refuses the page. It stores and changes nothing: a recovery is a transfer that asks again.
 export async function ownershipRecovery(
   { env: { DB: db } }: Runtime,
   { actor, subjects }: OperationContext,
   cursor = '',
 ) {
-  if (!isContextual(actor) || !subjects) throw new Error('A contextual operation has its subject query')
+  if (!isDelegated(actor) || !subjects) throw new Error('A delegated operation has its subject query')
   requireMember(actor, 'admin')
   const { results } = await db
     .prepare(pageSql)

@@ -19,7 +19,9 @@ export type ArtefactHead = {
   id: string
   title: string
   revision: number
+  updatedAt: number
   deletedAt: number | null
+  archivedAt: number | null
   rank: number
   canTransfer: number
 }
@@ -95,7 +97,7 @@ export function liveAdminSql(memberId: string, facts?: string) {
     AND artefact_admin.status = 'active' AND artefact_admin.affiliation = 'internal' AND artefact_admin.role = 'admin')`
 }
 
-// The active internal owner, under a contextual contract only while attached to the artefact's context, or
+// The active internal owner, delegated only while attached to the artefact's context, or
 // a current admin; never another Manager, nor a group's administrator.
 export function canTransferSql(artefact: string, memberId: string, facts?: string) {
   const owns = ownsSql(artefact, memberId, facts)
@@ -119,7 +121,7 @@ export function guardedActor(actor: Actor, artefact: string, at: number) {
 }
 
 const headColumns =
-  'SELECT id, title, current_revision AS revision, deleted_at AS deletedAt, CASE WHEN a.deleted_at IS NULL THEN '
+  'SELECT id, title, current_revision AS revision, updated_at AS updatedAt, deleted_at AS deletedAt, archived_at AS archivedAt, CASE WHEN a.deleted_at IS NULL THEN '
 const standaloneHead = headColumns.concat(
   accessRankSql('a', '?2'),
   ' ELSE 0 END AS rank, CASE WHEN a.deleted_at IS NOT NULL THEN ',

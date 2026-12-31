@@ -1,7 +1,7 @@
 import { base64url } from 'jose'
 import type { Config } from '../config'
 import type { Description } from './actor-confirmation'
-import type { ArtefactAccess, InternalAccess } from './artefact-access'
+import type { ArtefactAccess } from './artefact-access'
 import { ArtefactError } from './artefact-error'
 import { GroupGrantWriteError, maxGroupGrants } from './artefact-grants'
 import { type DelegatedGrant, prepareDelegatedGrants } from './delegated-grants'
@@ -31,8 +31,8 @@ export type RequestedChange = {
   // The `presentation` of the audience this change was decided on; required to change grants.
   presentation?: string
 }
-// A grant change confirmed on another audience than the current one. Under a contextual contract no read
-// presents an audience to change (§9), so the refusal carries the current one.
+// A grant change confirmed on another audience than the current one. No read presents
+// an audience to change, so the refusal carries the current one.
 export class StaleAudience<T = unknown> extends ArtefactError {
   constructor(
     readonly current?: T,
@@ -65,13 +65,13 @@ export function classify(grants: StoredGrant[], described: Map<string, Descripto
   return { visible, hidden, summary }
 }
 
-// Whether a group may become a new recipient: visible to this actor, active and, under contract version
-// 2, eligible in the context of the description. A group the actor may see is not always one they may
-// add. An existing grant never needs it (contextual-authority-v2 §4, S8).
+// Whether a group may become a new recipient: visible to this actor, active and
+// eligible in the context of the description. A group the actor may see is not always one they may
+// add. An existing grant never needs it.
 export function mayReceive(
   descriptor: Descriptor,
 ): descriptor is Extract<Descriptor, { discoverable: true }> {
-  return descriptor.discoverable && descriptor.active && descriptor.eligible !== false
+  return descriptor.discoverable && descriptor.eligible
 }
 
 // A presentation is a MAC over the grants shown for one artefact to one acting identity, each with what
@@ -132,7 +132,7 @@ export async function plan(
   described: Map<string, Descriptor>,
   { groups: requested, removeHidden, removed: named, presentation: token }: RequestedChange,
   // The caller's own check of the groups not granted yet: after the presentation, before any eligibility.
-  checkAdded: (added: Descriptor[]) => void = () => {},
+  checkAdded: (added: Descriptor[]) => void,
 ): Promise<Plan> {
   const classified = classify(grants, described)
   const { visible, hidden } = classified
@@ -174,7 +174,7 @@ export async function plan(
 // that creates it. It has no grant to present, keep or remove, so every group is a new recipient. The
 // caller checks the shape of the request (`checkRequestedGrants`), describes it once
 // (`describeByReference`), then checks its own powers on that whole description before this call: a
-// missing power is refused before any eligibility (contextual-authority-v2 §6.3).
+// missing power is refused before any eligibility.
 export function planInitialGrants(
   requested: { reference: string; access: ArtefactAccess }[],
   described: Map<string, Descriptor>,
@@ -188,11 +188,9 @@ export function planInitialGrants(
 }
 
 // The audit entry names only visible references and roles; hidden grants appear as counts. A change
-// of grants always makes `before` and `after` differ, which is what the grant version counts.
-export function auditDetail(
-  internalAccess: { before: InternalAccess; after: InternalAccess },
-  { removed, writes, before, hidden }: Plan,
-) {
+// of grants always makes `before` and `after` differ, which is what the grant version counts. The internal
+// access of a delegated document is always `none`: the entry keeps the shape of a standalone one.
+export function auditDetail({ removed, writes, before, hidden }: Plan) {
   const gone = new Set(removed)
   const after = new Map(
     before.flatMap(({ reference, access }) => (gone.has(reference) ? [] : [[reference, access]])),
@@ -202,12 +200,12 @@ export function auditDetail(
     [...entries].sort(([a], [b]) => (a < b ? -1 : 1)).map(([reference, access]) => ({ reference, access }))
   return {
     before: {
-      internalAccess: internalAccess.before,
+      internalAccess: 'none',
       groups: list(before.map(({ reference, access }) => [reference, access])),
       hiddenGroups: hidden.length,
     },
     after: {
-      internalAccess: internalAccess.after,
+      internalAccess: 'none',
       groups: list(after),
       hiddenGroups: hidden.filter(({ reference }) => !gone.has(reference)).length,
     },

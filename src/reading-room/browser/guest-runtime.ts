@@ -198,6 +198,7 @@ export function startGuest(
     const message = event.data as Record<string, unknown>
     if (!message || message.forge !== 1) return
     if (message.type === 'goto') go(room, message)
+    else if (message.type === 'focus') room.frame.contentWindow!.focus()
     else if (message.type === 'highlight') highlight(room, message)
     else if (message.type === 'clear') clearHighlights(room, message)
   })

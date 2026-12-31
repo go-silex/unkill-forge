@@ -109,9 +109,8 @@ for (const theme of themes) {
     await page.goto(room)
     await expect(page.locator('#forge-room-status')).toHaveAttribute('data-state', 'ready')
     const roomTitle = page.getByRole('heading', { name: longTitle, exact: true })
-    await wrapped(roomTitle)
     await contrast(roomTitle.locator('span').last())
-    await focused(page.locator('.forge-content a:visible, .forge-content button:visible').first(), page)
+    await focused(page.locator('.forge-room__bar a:visible').first(), page)
     expect(await artefactPresentation(page)).toEqual(nativeDocument)
     await capture(page, theme, testInfo.project.name, 'room')
 

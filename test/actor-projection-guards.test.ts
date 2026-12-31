@@ -14,11 +14,13 @@ import {
   delegated,
   grantLocal,
   grantReference,
+  inheriting,
   localGroup,
   localMember,
   seedFounder,
+  unit,
 } from './actor-projection-helpers'
-import { attached, contextualActor } from './contextual-documents'
+import { delegatedActor } from './delegated-documents'
 import { configuredEnv, setupStorage } from './http'
 
 setupStorage()
@@ -48,12 +50,17 @@ describe('catalogue from the page facts', () => {
     await seedFounder()
     const member = await localMember('member')
     await localGroup('grp-local', [member.id])
-    const actor = await delegated('user-1', { groups: ['grp-1'] })
+    // Collective access reaches the documents of one other context only.
+    const open = 'ctx-open'
+    const actor = await delegated('user-1', {
+      groups: ['grp-1'],
+      contexts: [inheriting(unit), inheriting(open, { inherited_rank: 'reader' })],
+    })
     const byReference = await artefact({ slug: 'by-reference' })
     await grantReference(byReference, 'grp-1', 'reader')
-    const foreign = await artefact({ slug: 'foreign', internal: 'reader' })
+    const foreign = await artefact({ slug: 'foreign', internal: 'reader', context: open })
     await grantReference(foreign, 'grp-1', 'reader', 'internal', 'forge-other')
-    const local = await artefact({ slug: 'local', internal: 'reader' })
+    const local = await artefact({ slug: 'local', internal: 'reader', context: open })
     await grantLocal(local, 'grp-local', 'reader')
     await grantReference(await artefact({ slug: 'hidden' }), 'grp-1', 'reader', 'internal', 'forge-other')
 
@@ -65,10 +72,10 @@ describe('catalogue from the page facts', () => {
     ])
     expect(await catalogueCounts(core(), actor)).toMatchObject({ all: 3, groups: 1, internal: 2 })
     expect(slugs(await searchArtefacts(core(), member, new URLSearchParams(), 'groups'))).toEqual(['local'])
-    // The group filter follows the same source: references of the instance, or local groups.
+    // A group filter reads local groups for a member, and selects nothing for a delegated actor.
     const filtered = async (reader: Actor, group: string) =>
       slugs(await searchArtefacts(core(), reader, new URLSearchParams({ group })))
-    expect(await filtered(actor, 'grp-1')).toEqual(['by-reference'])
+    expect(await filtered(actor, 'grp-1')).toEqual([])
     expect(await filtered(actor, 'grp-local')).toEqual([])
     expect(await filtered(member, 'grp-local')).toEqual(['local'])
     expect(await filtered(member, 'grp-1')).toEqual([])
@@ -105,29 +112,6 @@ describe('catalogue from the page facts', () => {
 })
 
 describe('publication guards from the operation facts', () => {
-  it('creates with the reference in one batch, and refuses without writing', async () => {
-    await seedFounder()
-    const creator = bound('user-1')
-    const actor = await projectDelegatedActor(db, creator, confirmation(creator))
-    if (!actor) throw new Error('Expected an actor')
-    const id = crypto.randomUUID()
-    expect(await commitRevision(core(), actor, publication(id, 'created', 0))).toMatchObject({ revision: 1 })
-    expect(
-      await db.prepare('SELECT owner_id, created_by FROM artefacts WHERE id = ?').bind(id).first(),
-    ).toEqual({
-      owner_id: actor.id,
-      created_by: actor.id,
-    })
-    const guest = bound('guest-1')
-    const external = await projectDelegatedActor(db, guest, confirmation(guest, { affiliation: 'external' }))
-    if (!external) throw new Error('Expected an actor')
-    await expect(
-      commitRevision(core(), external, publication(crypto.randomUUID(), 'refused', 0)),
-    ).rejects.toThrow()
-    expect(await count("SELECT COUNT(*) AS n FROM members WHERE kind = 'delegated'")).toBe(1)
-    expect(await count('SELECT COUNT(*) AS n FROM artefacts')).toBe(1)
-  })
-
   it('publishes on a current group and refuses once the facts drop it', async () => {
     await seedFounder()
     // A stale local admin row for the same person never stands in for the facts.
@@ -147,7 +131,7 @@ describe('publication guards from the operation facts', () => {
     const audience = { internalAccess: null, groupsJson: '[]', visibility: null }
     await expect(
       commitRevision(core(), editor, { ...publication(id, 'team-doc', 2), audience }),
-    ).rejects.toMatchObject({ code: 'invalid_input' })
+    ).rejects.toThrow('A delegated revision sets no audience')
     expect(await count('SELECT COUNT(*) AS n FROM revisions')).toBe(1)
   })
 
@@ -159,16 +143,17 @@ describe('publication guards from the operation facts', () => {
     const credential = token && (await useApiToken(db, token, now))
     if (!credential) throw new Error('Expected a live token')
     const id = await artefact({ slug: 'kept', internal: 'editor' })
+    const facts = { contexts: [inheriting(unit, { inherited_rank: 'editor' })] }
     await db.prepare("UPDATE members SET status = 'pending' WHERE id = ?").bind(holder.id).run()
     const person = bound('user-1')
     const standalone = mcpDatabase(db, credential)
-    const actor = await projectDelegatedActor(standalone, person, confirmation(person))
+    const actor = await projectDelegatedActor(standalone, person, confirmation(person, facts))
     if (!actor) throw new Error('Expected an actor')
     await expect(commitRevision(core(standalone), actor, publication(id, 'kept', 1))).rejects.toBeInstanceOf(
       McpCredentialRevoked,
     )
     const delegatedDb = mcpDatabase(db, credential, true)
-    const confirmed = await projectDelegatedActor(delegatedDb, person, confirmation(person))
+    const confirmed = await projectDelegatedActor(delegatedDb, person, confirmation(person, facts))
     if (!confirmed) throw new Error('Expected an actor')
     expect(await commitRevision(core(delegatedDb), confirmed, publication(id, 'kept', 1))).toMatchObject({
       revision: 2,
@@ -249,12 +234,12 @@ describe('plans and a bounded sparse catalogue', () => {
     ])
     const actor = await delegated('user-1', { groups: [...groups].reverse() })
     const contexts = Array.from({ length: 100 }, (_, index) =>
-      attached(`ctx-${index}`, { receive_internal: true }),
+      inheriting(`ctx-${index}`, { inherited_rank: 'reader' }),
     )
-    const contextual = await contextualActor('user-2', { groups, contexts }, 'forge-example')
+    const ranked = await delegatedActor('user-2', { groups, contexts }, 'forge-example')
     const timings: number[] = []
     const recorded: Step[][][] = []
-    for (const [index, reader] of ([member, actor, contextual] as Actor[]).entries()) {
+    for (const [index, reader] of ([member, actor, ranked] as Actor[]).entries()) {
       const { database, calls } = recorder()
       const start = performance.now()
       const page = await searchArtefacts(core(database), reader, new URLSearchParams())

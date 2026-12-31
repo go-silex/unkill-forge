@@ -139,7 +139,7 @@ for (const deck of decks) {
     const html = await readFile(`examples/decks/${deck.name}.html`, 'utf8')
     const active = artefact(page).locator('.slide.active')
     await forge.publish(slug, html, 0)
-    await page.goto(room)
+    await page.goto(`${room}?panel=comments`)
     await ready(page)
     await expect(active.locator('h1')).toHaveText(headings.opening)
 
@@ -175,7 +175,7 @@ for (const deck of decks) {
 test('a scrolling page reports section anchors, not slides', async ({ page, forge }, info) => {
   test.skip(info.project.name === 'mobile', 'Covered by the desktop deck comparison.')
   await forge.publish('deck-page', await readFile('examples/decks/page.html', 'utf8'), 0)
-  await page.goto(`${manage}/view/deck-page`)
+  await page.goto(`${manage}/view/deck-page?panel=comments`)
   await ready(page)
   await expect(artefact(page).locator('#method h2')).toHaveText(headings.method)
   await expect(page.locator('#forge-room-position')).toBeHidden()

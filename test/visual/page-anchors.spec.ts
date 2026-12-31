@@ -107,7 +107,7 @@ test('comments anchor to selected text on pages without slides', async ({ page, 
   }
 
   let loaded = artefact(page, '')
-  await page.goto(room)
+  await page.goto(`${room}?panel=comments`)
   await expect(page.locator('#forge-room-status')).toHaveAttribute('data-state', 'ready')
   await loaded
   await expect(target).toHaveValue('artefact')
@@ -155,7 +155,6 @@ test('comments anchor to selected text on pages without slides', async ({ page, 
     await expect(quote).toHaveText('needs two guides', { timeout: 1000 })
   }).toPass()
   await expect(painted(shown(page))).resolves.toEqual([])
-  await panel.locator('select[name="forge-comment-scope"]').selectOption('shared')
   await panel.locator('.forge-comments__composer textarea[name="body"]').fill('Who is the second guide?')
   await panel.locator('.forge-comments__composer button[type="submit"]').click()
   await expect(thread('Who is the second guide?')).toBeVisible()

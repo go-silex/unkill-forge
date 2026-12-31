@@ -5,16 +5,14 @@ import { activeMember, type Member } from '../../core'
 import { setAudience } from '../../core/artefacts'
 import { McpCredentialRevoked } from '../../core/mcp-authority'
 import type { OperationCaller } from '../../core/operation'
-import { delegatedAudienceTools } from './audience'
 import { listArtefactsTool, listGroupsTool } from './catalogue'
 import { commentTools } from './comments'
 import {
-  contextualAudienceTool,
-  contextualDescriptions,
-  contextualGroupsTool,
+  delegatedAudienceTool,
+  delegatedDescriptions,
+  delegatedGroupsTool,
   publicationTools,
-} from './contextual'
-import { inheritedDescriptions } from './inherited'
+} from './delegated'
 import { notesTools } from './notes'
 import { redirectsTool } from './redirects'
 import { revisionTools } from './revisions'
@@ -49,13 +47,7 @@ export async function handleMcp(
   const { tools, allowed } =
     runtime.config.authority.mode !== 'delegated' && member
       ? memberTools(runtime, caller, member, ctx)
-      : {
-          tools:
-            runtime.config.contractVersion === '1'
-              ? operationTools(runtime, caller, ctx)
-              : contextualTools(runtime, caller, ctx),
-          allowed: () => true,
-        }
+      : { tools: delegatedTools(runtime, caller, ctx), allowed: () => true }
   server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: tools.map((tool) => tool.definition) }))
   server.setRequestHandler(CallToolRequestSchema, ({ params }) => {
     const entry = tools.find((tool) => tool.definition.name === params.name)
@@ -67,41 +59,28 @@ export async function handleMcp(
   return serveMcp(request, prepared)
 }
 
-// The tools of delegated mode under contract version 1: every call is one operation. Standalone shares all
-// but the audience tools, whose references and presentations only an application's groups have.
-function operationTools(runtime: Runtime, caller: McpCaller, ctx: ExecutionContext) {
-  return [
+// The tools of delegated mode: every call is one operation. Its own tools replace those that create, or that
+// describe or search groups in the context of a document. Standalone shares the others, which keep their
+// schema, described with what an opening needs and what an inherited rank gives.
+function delegatedTools(runtime: Runtime, caller: McpCaller, ctx: ExecutionContext) {
+  const own = [
+    ...publicationTools(runtime, caller, ctx),
+    delegatedAudienceTool(runtime, caller),
+    delegatedGroupsTool(runtime, caller),
+  ]
+  const replaced = new Set(own.map(({ definition }) => definition.name))
+  const shared = [
     listArtefactsTool(runtime, caller, cursor, tag),
     ...commentTools(runtime, caller),
     ...revisionTools(runtime, caller, ctx),
     ...notesTools(runtime, caller, ctx),
     ...settingsTools(runtime, caller),
     ...shareLinkTools(runtime, caller),
-    ...delegatedAudienceTools(runtime, caller),
     redirectsTool(runtime, caller),
     ...(runtime.config.shortOrigin ? shortLinkTools(runtime, caller) : []),
-  ]
-}
-
-// The same under a contextual version. Its own tools replace those that create, or that describe or search
-// groups in the context of a document. The others keep their schema, with what an opening needs. Version 3
-// describes in its own words what an inherited rank changes.
-function contextualTools(runtime: Runtime, caller: McpCaller, ctx: ExecutionContext) {
-  const own = [
-    ...publicationTools(runtime, caller, ctx),
-    contextualAudienceTool(runtime, caller),
-    contextualGroupsTool(runtime, caller),
-  ]
-  const replaced = new Set(own.map(({ definition }) => definition.name))
-  const shared = operationTools(runtime, caller, ctx).filter(
-    ({ definition }) => !replaced.has(definition.name),
-  )
-  const descriptions =
-    runtime.config.contractVersion === '3'
-      ? { ...contextualDescriptions, ...inheritedDescriptions }
-      : contextualDescriptions
+  ].filter(({ definition }) => !replaced.has(definition.name))
   return [...own, ...shared].map(({ definition, call }) => {
-    const description = descriptions[definition.name] ?? definition.description
+    const description = delegatedDescriptions[definition.name] ?? definition.description
     return { definition: { ...definition, description }, call }
   })
 }
@@ -115,7 +94,6 @@ function memberTools(
   const { config } = runtime
   const comments = commentTools(runtime, caller)
   const commentNames = new Set(comments.map((entry) => entry.definition.name))
-  const [visibilityTool, tagsTool, renameTool, deleteTool] = settingsTools(runtime, caller)
   const tools = [
     tool(
       'whoami',
@@ -138,7 +116,7 @@ function memberTools(
     ...comments,
     ...revisionTools(runtime, caller, ctx),
     ...notesTools(runtime, caller, ctx),
-    visibilityTool,
+    ...settingsTools(runtime, caller),
     tool(
       'set_audience',
       'Change internal access or replace group grants without publishing a revision. Requires Manager access. Omitted values are unchanged. Share links and visibility are unchanged. Returns the resulting internal access and grants.',
@@ -148,10 +126,7 @@ function memberTools(
         return { internalAccess: audience.internalAccess, groups: audience.groups }
       },
     ),
-    tagsTool,
     ...shareLinkTools(runtime, caller),
-    renameTool,
-    deleteTool,
     redirectsTool(runtime, caller),
     ...(config.shortOrigin ? shortLinkTools(runtime, caller) : []),
   ]

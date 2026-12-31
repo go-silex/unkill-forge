@@ -595,7 +595,7 @@ it.each(['en', 'fr'] as const)(
     const page = await (await index(read)).text()
     expect(page).toContain(locale === 'fr' ? '0 document<' : '0 documents<')
     expect(page).toContain(
-      locale === 'fr' ? 'Aucun artefact publié pour le moment.' : 'Nothing has been published yet.',
+      locale === 'fr' ? 'Aucun document publié pour le moment.' : 'Nothing has been published yet.',
     )
     expect(page).not.toContain('<ul class="forge-gallery')
     expect(page.match(/<h1\b/g)).toHaveLength(1)

@@ -13,7 +13,7 @@ const variants = { effective: 'ok', recover: 'warn', undetermined: 'muted' } as 
   string
 >
 
-// Contract version 2 only: the state of the recorded owners of one page of documents, for a global
+// Delegated mode only: the state of the recorded owners of one page of documents, for a global
 // administrator. Each row leads to the document's own transfer page, which decides again.
 const recoveryPage = operationBrowser(
   'manage.ownership_recovery',
@@ -79,5 +79,5 @@ const recoveryPage = operationBrowser(
 
 export function registerOwnershipRecoveryPage(app: Hono<{ Bindings: Runtime }>) {
   // Any other installation keeps the page of its local members at this address.
-  app.get(ownersPath, (c, next) => (c.env.config.contractVersion !== '1' ? recoveryPage(c) : next()))
+  app.get(ownersPath, (c, next) => (c.env.config.authority.mode === 'delegated' ? recoveryPage(c) : next()))
 }

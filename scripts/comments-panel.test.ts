@@ -236,7 +236,6 @@ test('guest readiness before comments load cannot change the first internal audi
       return [targetOptions[this.value]]
     },
   }
-  const scope = { value: 'internal', querySelector: () => ({}) }
   const enabled = Promise.withResolvers<void>()
   const button = {
     value: true,
@@ -249,7 +248,8 @@ test('guest readiness before comments load cannot change the first internal audi
     },
   }
   const form = {
-    elements: { 'forge-comment-target': target, 'forge-comment-scope': scope, body: { value: 'Hello' } },
+    dataset: { scope: 'internal' },
+    elements: { 'forge-comment-target': target, body: { value: 'Hello' } },
     querySelector: () => button,
   }
   const node = () => ({ hidden: false, textContent: '', children: [], replaceChildren() {} })

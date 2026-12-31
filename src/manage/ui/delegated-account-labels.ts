@@ -12,20 +12,13 @@ const en = {
   noAdministration: 'None',
   scoped: 'Administrator of these groups:',
   scopedNote:
-    'You manage these groups in the application. This gives you no access to their artefacts in Forge.',
+    'You manage these groups in the application. This gives you no access to their documents in Forge.',
   groups: 'Your groups',
   noGroups: 'No groups.',
-  archived: 'Inactive',
-  hidden: (count: number) =>
-    `${count} ${count === 1 ? 'group' : 'groups'} the application does not let you see.`,
   more: (count: number) => `${count} more not shown here. The application has the full list.`,
-  sharingHeld: 'Yes. You can open new external access to artefacts you manage.',
-  sharingMissing: 'No. You can’t open new external access.',
-  sharingFree: 'Not restricted on this instance, whatever the application decides for you.',
-  sharingNote: 'The application decides this for each person. No group is chosen for it in Forge.',
   changeTitle: 'To change any of this',
   change: (application: string) =>
-    `Your identity, groups, administration and External sharing are managed in ${application}. Contact its administrators; a change applies from your next action in Forge. Access to an artefact is managed in Forge, on that artefact’s page.`,
+    `Your identity, groups, administration and your role in each context are managed in ${application}. Contact its administrators; a change applies on your next action in Forge. Internal people have on each document the role they currently hold in its context. Groups, visibility and share links are managed in Forge, on the document’s page.`,
   connectionsLead:
     'Authorizations you gave to clients in the browser. A client acts for you with your current rights, checked at each use. Revoking one changes none of your rights.',
   tokensHint: 'API tokens you copied into a client yourself are listed separately:',
@@ -77,22 +70,14 @@ const fr: typeof en = {
   noAdministration: 'Aucune',
   scoped: 'Administrateur de ces groupes :',
   scopedNote:
-    'Vous gérez ces groupes dans l’application. Cela ne vous donne aucun accès à leurs artefacts dans Forge.',
+    'Vous gérez ces groupes dans l’application. Cela ne vous donne aucun accès à leurs documents dans Forge.',
   groups: 'Vos groupes',
   noGroups: 'Aucun groupe.',
-  archived: 'Inactif',
-  hidden: (count) =>
-    `${count} ${count === 1 ? 'groupe' : 'groupes'} que l’application ne vous permet pas de voir.`,
   more: (count) =>
     `${count} de plus, non ${count === 1 ? 'affiché' : 'affichés'} ici. La liste complète est dans l’application.`,
-  sharingHeld: 'Oui. Vous pouvez ouvrir de nouveaux accès externes aux artefacts que vous gérez.',
-  sharingMissing: 'Non. Vous ne pouvez pas ouvrir de nouvel accès externe.',
-  sharingFree: 'Non restreint sur cette instance, quelle que soit la décision de l’application pour vous.',
-  sharingNote:
-    'L’application en décide pour chaque personne. Aucun groupe n’est choisi pour cela dans Forge.',
   changeTitle: 'Pour modifier ces informations',
   change: (application) =>
-    `Votre identité, vos groupes, votre administration et le partage externe se gèrent dans ${application}. Contactez ses administrateurs ; un changement s’applique dès votre prochaine action dans Forge. L’accès à un artefact se gère dans Forge, sur la page de cet artefact.`,
+    `Votre identité, vos groupes, votre administration et votre rôle dans chaque contexte se gèrent dans ${application}. Contactez ses administrateurs ; un changement s’applique dès votre prochaine action dans Forge. Les personnes internes ont sur chaque document le rôle qu’elles détiennent actuellement dans son contexte. Les groupes, la visibilité et les liens de partage se gèrent dans Forge, sur la page du document.`,
   connectionsLead:
     'Autorisations que vous avez données à des clients dans le navigateur. Un client agit pour vous avec vos droits du moment, vérifiés à chaque utilisation. En révoquer une ne change aucun de vos droits.',
   tokensHint: 'Les jetons API que vous avez copiés vous-même dans un client sont listés à part :',

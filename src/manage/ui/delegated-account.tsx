@@ -1,19 +1,14 @@
 import type { Hono } from 'hono'
 import { z } from 'zod'
-import type { Config, Runtime } from '../../config'
-import type { GroupDescriptor } from '../../core/actor-confirmation'
-import { isContextual, isDelegated, opensExternally } from '../../core/actor-projection'
-import { describeGroups } from '../../core/group-query'
+import type { Runtime } from '../../config'
+import { isDelegated } from '../../core/actor-projection'
 import { sessionRuntime } from '../../core/mcp-authority'
-import { maxDescribedGroups } from '../../core/provider-client'
 import { exactTime, time } from '../../dates'
 import { messages } from '../../i18n'
 import { endOwnConnection, listOwnConnections, type OwnConnection } from '../oauth/own-connections'
 import { nextPage, operationBrowser, readAction, sessionOperation } from './admin-browser'
-import { GroupName } from './delegated-access'
 import { delegatedAccountLabels } from './delegated-account-labels'
 import { flash } from './flash'
-import { inheritedLabels } from './inherited-labels'
 import { Action, Badge, Fold, page, pageLink, Table, type UiContext } from './page'
 
 const accessPath = '/account'
@@ -24,53 +19,15 @@ const revocation = z.strictObject({
   id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
 })
 
-function GroupList({
-  config,
-  references,
-  described,
-}: {
-  config: Config
-  references: readonly string[]
-  described: ReadonlyMap<string, GroupDescriptor>
-}) {
-  const labels = delegatedAccountLabels(config)
-  const known = references.flatMap((reference) => described.get(reference) ?? [])
-  const visible = known.filter((group) => group.discoverable)
-  const hidden = known.length - visible.length
-  const more = references.length - known.length
-  return (
-    <>
-      {visible.length > 0 && (
-        <ul class="forge-group-grants">
-          {visible.map((group) => (
-            <li>
-              <GroupName config={config} group={{ ...group, reference: group.ref }} />{' '}
-              {!group.active && <Badge variant="warn">{labels.archived}</Badge>}
-            </li>
-          ))}
-        </ul>
-      )}
-      {hidden > 0 && <p>{labels.hidden(hidden)}</p>}
-      {more > 0 && <p>{labels.more(more)}</p>}
-    </>
-  )
-}
-
 // What the application said about the signed-in person for this one operation, read-only: Forge owns
-// none of it. Groups are described live, and those the person may not see appear as a count.
+// none of it. This page has no context to describe groups in, and each context has its own powers to open
+// access: it counts the groups and says nothing about sharing.
 const accessPage = operationBrowser('manage.account', 'member', async (c, session, context) => {
   const { config } = c.env
-  const { actor, groups: query } = context
+  const { actor } = context
   if (config.authority.mode !== 'delegated' || !isDelegated(actor))
     throw new Error('This page shows delegated facts')
   const { affiliation, admin, scopes, groups } = actor.delegated
-  const externalSharing = opensExternally(actor)
-  // Under contract version 2 this page has no context to describe groups in, and each context has its own
-  // powers to open access: it counts the groups and says nothing about sharing.
-  const contextual = isContextual(actor)
-  const references = [...new Set([...groups, ...scopes])].slice(0, maxDescribedGroups)
-  const descriptors = references.length && !contextual ? await describeGroups(query, references) : []
-  const described = new Map(descriptors.map((group) => [group.ref, group]))
   const t = messages(config)
   const labels = delegatedAccountLabels(config)
   const application = new URL(config.authority.application).host
@@ -97,7 +54,7 @@ const accessPage = operationBrowser('manage.account', 'member', async (c, sessio
             {scopes.length > 0 && (
               <>
                 <p>{labels.scoped}</p>
-                <GroupList config={config} references={scopes} described={described} />
+                <p>{labels.more(scopes.length)}</p>
                 <p class="forge-admin-meta">{labels.scopedNote}</p>
               </>
             )}
@@ -106,37 +63,12 @@ const accessPage = operationBrowser('manage.account', 'member', async (c, sessio
         </div>
         <div>
           <dt>{labels.groups}</dt>
-          <dd>
-            {groups.length ? (
-              <GroupList config={config} references={groups} described={described} />
-            ) : (
-              labels.noGroups
-            )}
-          </dd>
+          <dd>{groups.length ? <p>{labels.more(groups.length)}</p> : labels.noGroups}</dd>
         </div>
-        {!contextual && (
-          <div>
-            <dt>{t.sharing.title}</dt>
-            <dd>
-              {config.externalSharing.restricted ? (
-                <>
-                  {externalSharing ? labels.sharingHeld : labels.sharingMissing}
-                  <p class="forge-admin-meta">{labels.sharingNote}</p>
-                </>
-              ) : (
-                labels.sharingFree
-              )}
-            </dd>
-          </div>
-        )}
       </dl>
       <section class="forge-panel-card" aria-labelledby="access-change">
         <h2 id="access-change">{labels.changeTitle}</h2>
-        <p>
-          {config.contractVersion === '3'
-            ? inheritedLabels(config).accountChange(application)
-            : labels.change(application)}
-        </p>
+        <p>{labels.change(application)}</p>
       </section>
     </>,
     { actor, lead: labels.accessLead(application) },

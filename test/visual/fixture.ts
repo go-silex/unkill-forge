@@ -4,6 +4,7 @@ import { createServer, type ServerResponse } from 'node:http'
 import { createServer as createHttpsServer } from 'node:https'
 import { json, text } from 'node:stream/consumers'
 import { test as base, expect } from '@playwright/test'
+import type { DelegatedSample } from './protocol'
 import { type Agent, type Command, httpsPort, type Mode, type Reply } from './protocol'
 
 export const manage = 'https://manage.forge.example'
@@ -12,29 +13,7 @@ export const read = 'https://read.forge.example'
 type Forge = {
   seed(options?: { longTitle?: boolean }): Promise<void>
   demo(
-    sample:
-      | 'demo'
-      | 'showcase'
-      | 'facets'
-      | 'paginated'
-      | 'bindings'
-      | 'delegated'
-      | 'delegated-admin'
-      | 'delegated-opening'
-      | 'delegated-member'
-      | 'delegated-outage'
-      | 'contextual'
-      | 'contextual-withdrawn'
-      | 'contextual-none'
-      | 'contextual-outage'
-      | 'contextual-owner'
-      | 'contextual-detached'
-      | 'contextual-admin'
-      | 'contextual-sharing'
-      | 'contextual-reduced'
-      | 'inherited'
-      | 'inherited-admin'
-      | 'sharing',
+    sample: 'demo' | 'showcase' | 'facets' | 'paginated' | 'bindings' | DelegatedSample | 'sharing',
   ): Promise<void>
   firstUse(identity: 'publisher' | 'reader'): Promise<void>
   confirmFirstPublish(): Promise<void>

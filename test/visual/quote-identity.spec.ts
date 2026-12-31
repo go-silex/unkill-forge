@@ -24,7 +24,7 @@ function shown(page: Page, slug: string) {
   return frame
 }
 async function open(page: Page, slug: string) {
-  await page.goto(`${manage}/view/${slug}`)
+  await page.goto(`${manage}/view/${slug}?panel=comments`)
   await expect(page.locator('#forge-room-status')).toHaveAttribute('data-state', 'ready')
 }
 // Selects the nth passage holding the phrase and comments on it through the panel.
@@ -261,6 +261,7 @@ test('a reader returns from the catalogue to a passage on a page and on another 
       await activate(page.locator(`a[href$="/view/${slug}"]`).first())
       await page.waitForURL(`**/view/${slug}*`)
       await expect(page.locator('#forge-room-status')).toHaveAttribute('data-state', 'ready')
+      await activate(page.locator('#forge-room-comment'))
       await comment(page, slug, phrase, 'Come back here')
       await page.reload()
       await expect(page.locator('#forge-room-status')).toHaveAttribute('data-state', 'ready')

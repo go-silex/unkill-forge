@@ -5,6 +5,7 @@ import {
   application,
   audits,
   confirm,
+  holding,
   instance,
   lookups,
   mcp,
@@ -43,7 +44,8 @@ it('runs a consented connection as an agent, one lookup per call, until its gran
   const person = await mockProvider().signedIn(send, 'connected-person')
   const connection = await authorize(send, person, false)
   const { access_token: bearer } = await tokens(await connection.exchange())
-  await artefact({ slug: 'shared', internal: 'reader' })
+  await artefact({ slug: 'shared' })
+  application.answer = confirm(holding('reader'))
   const call = async (name: string, args: object = {}) => toolResult(await mcp(bearer, name, args))
 
   const listed = await call('list_artefacts')

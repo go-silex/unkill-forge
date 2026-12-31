@@ -1,6 +1,6 @@
 # ADR-0002: Delegate Actor Facts to the Application, Keep Document Policy in Forge
 
-**Status:** Accepted. Forge implements contract version 1 and starts a complete delegated configuration (go-silex/unkill-forge#312). That is a capability of the engine: it qualifies no application and no installation, each of which first meets §9. Standalone stays the default, and [ADR-0001](0001-directory-sync-and-group-bindings.md) remains the valid design for it. Now that version 1 can be enabled, a change to what it requires of an application needs a new version.
+**Status:** Accepted, and superseded in part by [ADR-0004](0004-single-authority-contract.md): the mode value, the wire contract (§2 to §4 and §9), the audit fields (§7) and internal access levels in delegated mode (§8). The split of responsibilities, identity binding (§1), the operation boundary (§5) and withdrawal (§6) still hold. The [authority contract](../authority-contract/README.md) is the current reference.
 
 ## Context
 
@@ -78,7 +78,7 @@ The application recognises the human and service subjects of its instance, not a
 
 The channel is mutually authenticated: Forge presents its client certificate through a Workers mTLS certificate binding and verifies the application's server certificate under standard TLS. Each call is one attempt with a deadline of 2 s that covers the whole response body: a timer cancels an unfinished exchange, and a response whose body completes more than 2 s after the call started is unavailable even if that timer has not run yet. A Worker's clock advances only at I/O events, so the elapsed time Forge observes is the time the body arrived; CPU time spent after that is not counted. This bound is checked with a controlled clock in tests, not measured in production. Forge follows no redirect (a `3xx` is unavailable), never caches a response, never replays a write and has no fallback. The transport carries no document, artefact or action and, apart from the optional channel below, is the same for every application. The provider answers from committed state only.
 
-Contract version 3, on its own paths, alone has an optional second channel: a Service binding to a named private entrypoint of a Worker in the same Cloudflare account, selected explicitly. It authenticates the installation by the binding's platform-provided props, trusting whoever may deploy the receiving Worker, instead of by certificates. The deadline, single attempt and absence of redirect, cache and fallback are the same. See [Private channel](../delegated-operations.md#private-channel-to-a-worker-of-the-same-account).
+The contract also has an optional second channel: a Service binding to a named private entrypoint of a Worker in the same Cloudflare account, selected explicitly. It authenticates the installation by the binding's platform-provided props, trusting whoever may deploy the receiving Worker, instead of by certificates. The deadline, single attempt and absence of redirect, cache and fallback are the same. See [Private channel](../authority-contract/README.md#private-channel-to-a-worker-of-the-same-account).
 
 **Query 1.** Forge sends one actor-facts query per protected operation:
 
@@ -372,8 +372,8 @@ Mapping existing owners and grants to delegated references is a separate per-pro
 
 Deployment prerequisites, established before delegated mode is enabled and outside any request:
 
-- Mutual authentication material on both sides, and its rotation: Forge's client certificate in a Workers mTLS certificate binding, and the application's server certificate for its HTTPS origin. With the private channel of contract version 3, the Service binding and the entrypoint's checks take their place.
-- The three paths of §2, or those of a later contract version, served on the `application` origin, without redirect.
+- Mutual authentication material on both sides, and its rotation: Forge's client certificate in a Workers mTLS certificate binding, and the application's server certificate for its HTTPS origin. With the private channel, the Service binding and the entrypoint's checks take their place.
+- The three paths of the current [authority contract](../authority-contract/README.md#transport), served on the `application` origin, without redirect.
 - A unique `instance` identifier per installation, known to the provider, and the stable subject references of humans and services. Agent references are minted by Forge and need no registration.
 - An identity source that signs in humans and issues service access tokens for Forge's MCP resource (§1).
 - A `contract_version` supported by both sides and reachable endpoints for the three queries within the deadline.

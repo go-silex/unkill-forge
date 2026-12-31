@@ -23,7 +23,6 @@ export function CatalogueControls({
   facets,
   group,
   options,
-  searchGroups,
   clear,
   sort,
   view,
@@ -43,7 +42,6 @@ export function CatalogueControls({
   facets: string[]
   group: string
   options: CatalogueFacets
-  searchGroups: boolean
   clear: string | undefined
   sort: CatalogueSort
   view: GalleryView
@@ -191,12 +189,6 @@ export function CatalogueControls({
                     )}
                   </select>
                 </label>
-              )}
-              {/* Submitting the form carries every current field to the search and back. */}
-              {searchGroups && (
-                <button class="forge-button" type="submit" formaction="/groups" name="for" value="catalogue">
-                  {controlLabels.findGroup}
-                </button>
               )}
               <label>
                 {t('catalogueSort')}

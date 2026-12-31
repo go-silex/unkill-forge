@@ -2,6 +2,7 @@ import type { Runtime } from '../config'
 import { type Actor, actorFacts, isDelegated } from './actor-projection'
 import { accessRankSql, requireMember } from './artefact-access'
 import { ArtefactError } from './artefact-error'
+import { listedSql } from './catalogue-consistency'
 
 const unreadable = 'forge_favourite_unreadable'
 
@@ -62,7 +63,9 @@ export async function hasReadableFavourites(runtime: Runtime, member: Actor): Pr
   requireMember(member)
   const facts = actorFacts(member)
   const row = await runtime.env.DB.prepare(
-    'SELECT 1 FROM artefact_favourites f JOIN artefacts a ON a.id = f.artefact_id WHERE f.member_id = ?1 AND a.deleted_at IS NULL AND ' +
+    'SELECT 1 FROM artefact_favourites f JOIN artefacts a ON a.id = f.artefact_id WHERE f.member_id = ?1 AND ' +
+      listedSql +
+      ' AND ' +
       accessRankSql('a', '?1', facts === undefined ? undefined : '?2') +
       ' > 0 LIMIT 1',
   )

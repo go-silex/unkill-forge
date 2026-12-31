@@ -4,7 +4,6 @@ import { type DelegatedProjection, projectDelegatedActor } from '../src/core/act
 import { createShareLink, setRedirects } from '../src/core/artefacts'
 import { createShortLink, deleteShortLink, updateShortLink } from '../src/core/short-links'
 import { resolveShortLink } from '../src/core/short-redirect'
-import { mcpInstructions } from '../src/manage/mcp/instructions'
 import { artefact, bound, confirmation, db, delegated, grantReference } from './actor-projection-helpers'
 import {
   application,
@@ -14,6 +13,7 @@ import {
   lookups,
   mcp,
   racing,
+  rpc,
   runtime,
   setupDelegatedOperations,
   shortOrigin,
@@ -236,7 +236,7 @@ describe('delegated short links over MCP', () => {
       ['delete_short_link', { code: 'deck' }],
       ['list_short_links', {}],
       ['set_redirects', { add: [], remove: ['/a/old/'] }],
-      ['list_groups', {}],
+      ['list_groups', { slug: 'doc' }],
     ]
     for (const [index, [name, args]] of calls.entries()) {
       const bearer = await token(`user-revoked-${index}`)
@@ -253,13 +253,6 @@ describe('delegated short links over MCP', () => {
     expect(await call(bearer, 'delete_short_link', { code: 'deck' })).toMatchObject({
       value: { error: 'not_found' },
     })
-  })
-
-  it('keeps both rules in instructions that clients do not cut', () => {
-    const instructions = mcpInstructions(true, true)
-    expect(instructions).toContain('Short links are public')
-    expect(instructions).toContain('hiddenGroups')
-    expect(instructions.length).toBeLessThanOrEqual(4000)
   })
 })
 
@@ -352,9 +345,9 @@ describe('delegated redirects over MCP', () => {
       'unavailable',
       'allowed',
       'allowed',
-      'failed',
-      'failed',
-      'failed',
+      'denied',
+      'denied',
+      'denied',
     ])
     expect(lookups()).toHaveLength(8)
     expect(groupQueries()).toEqual([])
@@ -500,6 +493,28 @@ describe('delegated short links and redirects in Manage', () => {
     expect((await post(session, '/links', { action: 'create', target: external }, closed)).status).toBe(404)
     expect(lookups()).toHaveLength(made)
     expect(await state()).toEqual(before)
+  })
+
+  it('tells agents that short links are public, only where they exist', async () => {
+    application.answer = manager
+    const bearer = await token('user-1')
+    const instructions = async (target: Runtime) => {
+      const hello = {
+        protocolVersion: '2025-11-25',
+        capabilities: {},
+        clientInfo: { name: 'test', version: '1' },
+      }
+      const { result } = await (await rpc(bearer, 'initialize', hello, target)).json<{
+        result: { instructions: string }
+      }>()
+      return result.instructions
+    }
+    const text = await instructions(runtime)
+    expect(text).toMatch(/\n- Short links are public.*explicit approval\.\n\nWorkflow/)
+    // Some clients cut longer instructions.
+    expect(text.length).toBeLessThanOrEqual(4000)
+    const closed = { ...runtime, config: { ...runtime.config, shortOrigin: undefined } }
+    expect(await instructions(closed)).not.toContain('Short links')
   })
 
   it.each(['en', 'fr'] as const)(

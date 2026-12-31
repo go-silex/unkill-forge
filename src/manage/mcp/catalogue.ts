@@ -1,9 +1,8 @@
 import { z } from 'zod'
 import type { Runtime } from '../../config'
 import type { Member } from '../../core'
-import { isDelegated } from '../../core/actor-projection'
 import { listArtefacts } from '../../core/artefacts'
-import { selectableGroup } from '../../core/catalogue-facets'
+import { hidesGroup } from '../../core/catalogue-facets'
 import { catalogueQueryLimit } from '../../core/catalogue-search'
 import { externalGroupTypePattern, groupKindPattern, groupStatusValues } from '../../core/group-metadata'
 import { listGroups } from '../../core/groups'
@@ -34,15 +33,8 @@ export function listArtefactsTool(
       cursor,
     }),
     (input) =>
-      runOperation(runtime, 'mcp.list_artefacts', caller, async (context) =>
-        listArtefacts(
-          runtime,
-          context.actor,
-          input,
-          isDelegated(context.actor) &&
-            input.group !== undefined &&
-            !(await selectableGroup(context, input.group)),
-        ),
+      runOperation(runtime, 'mcp.list_artefacts', caller, async ({ actor }) =>
+        listArtefacts(runtime, actor, input, hidesGroup(actor, input.group)),
       ),
     true,
   )

@@ -1,24 +1,23 @@
 import { type Actor, actorFacts } from './actor-projection'
-import { activeInternalSql, type InternalAccess } from './artefact-access'
+import { activeInternalSql } from './artefact-access'
 import type { Visibility } from './artefact-head'
 import { auditChange } from './audit'
 import { auditDetail } from './delegated-audience-plan'
 import { parseDelegatedGrants, upsertDelegatedGrants } from './delegated-grants'
 
-// The person a contextual operation creates a document for, with the one context it settled
-// (`contextual-creation.ts`). Not an `Actor`: it has no rank on any existing document.
-export type ContextualCreator = {
+// The person a delegated operation creates a document for, with the one context it settled
+// (`delegated-creation.ts`). Not an `Actor`: it has no rank on any existing document.
+export type DelegatedCreator = {
   id: string
   ensure: D1PreparedStatement
   instance: string
   context: string
   // The initial audience the operation decided; `grants` as `planInitialGrants` prepared them.
   visibility: Visibility
-  internalAccess: InternalAccess
   grants: string
 }
 
-export function isCreator(author: Actor | ContextualCreator): author is ContextualCreator {
+export function isCreator(author: Actor | DelegatedCreator): author is DelegatedCreator {
   return 'context' in author
 }
 
@@ -26,11 +25,11 @@ export function isCreator(author: Actor | ContextualCreator): author is Contextu
 // an actor who may not create, gives a NULL slug, which aborts the batch.
 export function insertArtefact(
   db: D1Database,
-  author: Actor | ContextualCreator,
+  author: Actor | DelegatedCreator,
   { id, slug, title, now }: { id: string; slug: string; title: string; now: number },
 ) {
   if (isCreator(author)) {
-    const { id: actorId, instance, context, visibility, internalAccess, grants } = author
+    const { id: actorId, instance, context, visibility, grants } = author
     const statements = [
       db
         .prepare(`INSERT INTO artefacts
@@ -38,19 +37,20 @@ export function insertArtefact(
           internal_access, context_instance, context_ref)
         VALUES (?1, CASE WHEN NOT EXISTS (
           SELECT 1 FROM reserved_lifecycle_slugs WHERE slug = ?2
-        ) THEN ?2 END, ?3, ?6, 0, ?4, ?5, ?5, ?4, ?7, ?8, ?9)`)
-        .bind(id, slug, title, actorId, now, visibility, internalAccess, instance, context),
+        ) THEN ?2 END, ?3, ?6, 0, ?4, ?5, ?5, ?4, 'none', ?7, ?8)`)
+        .bind(id, slug, title, actorId, now, visibility, instance, context),
     ]
-    // Openings are recorded against an empty document: private, no internal access and no group.
+    // Openings are recorded against an empty document: private and without groups.
     if (visibility === 'public')
       statements.push(auditChange(db, now, actorId, 'artefact.visibility', { visibility }, id))
     const writes = parseDelegatedGrants(grants)
-    if (internalAccess !== 'none' || writes.length) {
-      const access = { before: 'none', after: internalAccess } as const
-      const detail = auditDetail(access, { removed: [], writes, before: [], hidden: [] })
-      statements.push(auditChange(db, now, actorId, 'artefact.audience', detail, id))
+    if (writes.length) {
+      const detail = auditDetail({ removed: [], writes, before: [], hidden: [] })
+      statements.push(
+        auditChange(db, now, actorId, 'artefact.audience', detail, id),
+        upsertDelegatedGrants(db, { id, actorId, now }, instance, grants),
+      )
     }
-    if (writes.length) statements.push(upsertDelegatedGrants(db, { id, actorId, now }, instance, grants))
     return statements
   }
   const facts = actorFacts(author)

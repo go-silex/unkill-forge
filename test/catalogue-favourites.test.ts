@@ -167,7 +167,7 @@ it('isolates favourites, combines filters and hides inaccessible saved artefacts
   const openRoom = () => bob.browser.request(`${room}?_forge_room=1`, { headers: navigation })
   const opened = await openRoom()
   expect(opened.status).toBe(200)
-  expect(await opened.text()).toContain('href="/artefacts/group-secret">Details</a>')
+  expect(await opened.text()).toContain('href="/artefacts/group-secret"')
   const preview = () =>
     bob.browser.request('/_forge/preview/group-secret', {
       headers: { 'Sec-Fetch-Site': 'same-origin', 'Sec-Fetch-Dest': 'image' },
