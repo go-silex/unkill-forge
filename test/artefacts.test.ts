@@ -256,11 +256,13 @@ it('corrects a title without publishing, and refuses one changed since it was re
   const input = { slug, mode: 'replace', files: [file('index.html', '<title>Published</title>')] }
   await own('publish', { ...input, title: 'Zulu', audience: { internalAccess: 'reader' } })
   await own('publish', { ...input, slug: 'neighbour', title: 'Mike' })
-  const retitle = { slug, title: 'Alpha', expectedTitle: 'Zulu' }
+  const readAt = async (): Promise<number> => (await own('get_artefact', { slug })).updatedAt
+  const retitle = { slug, title: 'Alpha', expectedUpdatedAt: await readAt() }
   expect(await call('set_artefact_title', retitle)).toMatchObject({ error: 'forbidden' })
   await own('set_audience', { slug, internalAccess: 'editor' })
   await own('create_share_link', { slug })
   const before = await own('get_artefact', { slug })
+  retitle.expectedUpdatedAt = before.updatedAt
   expect(await call('set_artefact_title', { ...retitle, title: 'x'.repeat(201) })).toMatchObject({
     error: 'invalid_input',
   })
@@ -282,23 +284,30 @@ it('corrects a title without publishing, and refuses one changed since it was re
   expect(await call('set_artefact_title', { ...retitle, title: 'Stale' })).toMatchObject({
     error: 'conflict',
   })
+  // A title changed and changed back was still changed.
+  const stale = await readAt()
+  await own('set_artefact_title', { slug, title: 'Review', expectedUpdatedAt: stale })
+  await own('set_artefact_title', { slug, title: 'Alpha', expectedUpdatedAt: await readAt() })
+  expect(await call('set_artefact_title', { slug, title: 'Stale', expectedUpdatedAt: stale })).toMatchObject({
+    error: 'conflict',
+  })
   let raced = false
   const racingDb = watchBatches(async (queries) => {
     if (raced || !queries.some((sql) => sql.includes('title = ?5'))) return
     raced = true
-    await own('set_artefact_title', { slug, title: 'Bravo', expectedTitle: 'Alpha' })
+    await own('set_artefact_title', { slug, title: 'Bravo', expectedUpdatedAt: await readAt() })
   })
   expect(
     await call(
       'set_artefact_title',
-      { slug, title: 'Lost', expectedTitle: 'Alpha' },
+      { slug, title: 'Lost', expectedUpdatedAt: await readAt() },
       runtime({ DB: racingDb }),
     ),
   ).toMatchObject({ error: 'conflict' })
   expect(raced).toBe(true)
 
   // An unchanged title writes nothing, and a publication without a title keeps the corrected one.
-  await call('set_artefact_title', { slug, title: 'Bravo', expectedTitle: 'Bravo' })
+  await call('set_artefact_title', { slug, title: 'Bravo', expectedUpdatedAt: await readAt() })
   await call('publish', input)
   expect(await call('get_artefact', { slug })).toMatchObject({ title: 'Bravo', revision: 2 })
   const { results } = await db
@@ -308,9 +317,28 @@ it('corrects a title without publishing, and refuses one changed since it was re
     .all<{ memberId: string; detail: string }>()
   expect(results.map(({ detail }) => JSON.parse(detail))).toEqual([
     { from: 'Zulu', to: 'Alpha' },
+    { from: 'Alpha', to: 'Review' },
+    { from: 'Review', to: 'Alpha' },
     { from: 'Alpha', to: 'Bravo' },
   ])
   expect(results[0].memberId).toBe(editorId)
+})
+
+it('never gives a title to another document that took the slug since it was read', async () => {
+  const { call } = await bot(runtime())
+  const { member, core } = await coreAdmin()
+  const slug = 'reused'
+  const input = { slug, mode: 'replace', files: [file('index.html')] }
+  await call('publish', input)
+  const { title, updatedAt } = await call('get_artefact', { slug })
+  await call('rename_artefact', { slug, newSlug: 'moved-away' })
+  await setRedirects(core, member, { add: [], remove: [`/a/${slug}/`, `/s/${slug}/`] })
+  await call('publish', input)
+  expect(await call('get_artefact', { slug })).toMatchObject({ title })
+  expect(
+    await call('set_artefact_title', { slug, title: 'Wrong', expectedUpdatedAt: updatedAt }),
+  ).toMatchObject({ error: 'conflict' })
+  expect(await call('get_artefact', { slug })).toMatchObject({ title })
 })
 
 it('takes an archived document out of every list and leaves its access unchanged', async () => {

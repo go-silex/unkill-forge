@@ -3,7 +3,7 @@
 ## Unreleased
 
 - Cards show the whole cover in the same frame, never cropped. An automatic cover of a page to read is now a portrait view of its first page; a slide deck keeps a landscape cover. Forge replaces existing automatic covers in the background, one at a time, without republishing.
-- An Editor can correct a document's title through MCP without publishing a new version. The change is refused if someone else changed the title in the meantime.
+- An Editor can correct a document's title through MCP without publishing a new version. The change is refused if the document changed in the meantime.
 - A Manager can archive a document and bring it back through MCP. An archived document leaves the catalogue, search and the public gallery; its address, readers, links, comments and history keep working.
 - **Upgrade:** apply [D1 migration 0034](docs/self-hosting.md#upgrades-maintenance-and-backups) before activating the new Worker. It prepares archiving; no document is archived.
 - **Upgrade:** apply [D1 migration 0033](docs/self-hosting.md#upgrades-maintenance-and-backups) before activating the new Worker. It marks existing automatic covers for replacement; documents, supplied covers and access are unchanged.

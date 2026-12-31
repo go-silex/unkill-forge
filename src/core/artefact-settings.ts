@@ -15,7 +15,7 @@ type SettingsChange = {
   // Fixed SQL, never request input: `?1` is the time; bound `values` start at `?4`.
   set?: string
   where?: string
-  values?: string[]
+  values?: (string | number)[]
   action: string
   detail: object
   after?: D1PreparedStatement[]
@@ -29,7 +29,7 @@ async function changeSettings(
 ) {
   const now = Date.now()
   const guarded = guardedActor(actor, 'artefacts', 4 + values.length)
-  const assignments = ['updated_at = MAX(?1, updated_at)', ...(set ? [set] : [])].join(', ')
+  const assignments = ['updated_at = MAX(?1, updated_at + 1)', ...(set ? [set] : [])].join(', ')
   const guards = [
     'id = ?2 AND slug = ?3 AND deleted_at IS NULL',
     ...(where ? [where] : []),
@@ -69,26 +69,28 @@ export async function setArtefactTags(
   return { tags: normalised }
 }
 
-// `expectedTitle` is the stored title the caller read; an unchanged title writes nothing.
+// `expectedUpdatedAt` is that of the document the caller read. Every title write moves it, so it also
+// tells a title changed and changed back, or another document at the same slug with the same title.
+// An unchanged title writes nothing.
 export async function setArtefactTitle(
   { env: { DB: db } }: Runtime,
   actor: Actor,
   slug: string,
   title: string,
-  expectedTitle: string,
+  expectedUpdatedAt: number,
   expectedId?: string,
 ) {
-  const { id, title: current } = await liveHead(db, actor, slug, 'editor', expectedId)
-  if (current !== expectedTitle)
-    throw new ArtefactError('conflict', 'The title changed since it was read; read it again')
+  const { id, title: current, updatedAt } = await liveHead(db, actor, slug, 'editor', expectedId)
+  if (updatedAt !== expectedUpdatedAt)
+    throw new ArtefactError('conflict', 'The artefact changed since it was read; read it again')
   if (title !== current)
     await changeSettings(db, actor, slug, id, {
       minimum: 'editor',
       set: 'title = ?4',
-      where: 'title = ?5',
-      values: [title, expectedTitle],
+      where: 'title = ?5 AND updated_at = ?6',
+      values: [title, current, updatedAt],
       action: 'artefact.title',
-      detail: { from: expectedTitle, to: title },
+      detail: { from: current, to: title },
     })
   return { title }
 }

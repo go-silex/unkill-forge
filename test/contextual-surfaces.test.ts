@@ -168,7 +168,7 @@ describe.each(Object.entries(bearers))('MCP with %s', (_, connect) => {
       ['edit_file', { slug: 'doc', path: 'index.html', oldText: 'One', newText: 'X', expectedRevision: 4 }],
       ['restore_revision', { slug: 'doc', revision: 1 }],
       ['reply_comment', { slug: 'doc', id, body: 'Again' }],
-      ['set_artefact_title', { slug: 'doc', title: 'Taken', expectedTitle: 'doc' }],
+      ['set_artefact_title', { slug: 'doc', title: 'Taken', expectedUpdatedAt: 1 }],
       ['set_artefact_tags', { slug: 'doc', tags: ['x'] }],
       ['set_artefact_archived', { slug: 'doc', archived: true }],
       ['rename_artefact', { slug: 'doc', newSlug: 'taken' }],

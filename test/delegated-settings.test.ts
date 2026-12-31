@@ -84,15 +84,16 @@ describe('delegated document settings over MCP', () => {
     expect(
       await toolResult(await mcp(bearer, 'set_artefact_tags', { slug: 'managed', tags: ['alpha'] })),
     ).toEqual({ isError: false, value: { tags: ['alpha'] } })
-    const { title } = (await db.prepare('SELECT title FROM artefacts WHERE id = ?').bind(id).first<{
-      title: string
-    }>()) ?? { title: '' }
+    const updatedAt = await db
+      .prepare('SELECT updated_at FROM artefacts WHERE id = ?')
+      .bind(id)
+      .first<number>('updated_at')
     expect(
       await toolResult(
         await mcp(bearer, 'set_artefact_title', {
           slug: 'managed',
           title: 'Corrected',
-          expectedTitle: title,
+          expectedUpdatedAt: updatedAt,
         }),
       ),
     ).toEqual({ isError: false, value: { title: 'Corrected' } })
