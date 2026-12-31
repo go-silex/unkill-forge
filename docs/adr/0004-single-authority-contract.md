@@ -17,13 +17,20 @@ proposal of version 2 is in git history.
 is its reference. There is one delegated mode, and one configuration value selects it:
 `"mode":"contextual-inherited"` with `"contractVersion":"3"`.
 
+**One document can opt out of inherited access.** Version 3 first let no document switch off the ranks its
+context gives, so an author could not keep a draft to themselves or to one team. A document now stores one
+yes/no choice, on by default. Off, the inherited rank gives nothing on it; ownership, global administration,
+group grants, public visibility and share links are unchanged. It is not a level: `internalAccess` stays
+refused. The exchange with the application does not change. The contract gives the
+[expected results](../authority-contract/README.md#inherited-access-of-one-document).
+
 Forge refuses the values of the earlier versions at deployment and at startup. It never starts them in
 another mode. It does not convert an installation: an installation does not change version in place.
 
 ## Why
 
-- A document has one source for internal access: the application. No stored level can disagree with it, and
-  a changed rank applies at the next operation.
+- A document has one source for internal ranks: the application. No stored level can disagree with it, and
+  a changed rank applies at the next operation. The choice of a document only keeps those ranks or ignores them.
 - One set of rules is enforced, tested and audited.
 - An installation cannot run older rules by mistake.
 
