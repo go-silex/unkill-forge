@@ -33,11 +33,13 @@ export async function cataloguePage(
   const { actor } = operation
   const { config } = c.env
   const { searchParams } = new URL(c.req.url)
-  const visibility = searchParams.get('visibility')
   // No delegated document stores an internal level, so nothing is ever `internal`. Where a level is
   // required, the documents restricted before are for administrators to review, on their own page.
   const absent = isDelegated(actor) ? 'internal' : config.requireInternalAccess ? 'private' : undefined
   const choices = access.options.filter((choice) => choice !== absent)
+  // An address saved before a level was required still opens the catalogue, without that filter.
+  const saved = searchParams.get('visibility')
+  const visibility = config.requireInternalAccess && saved === 'private' ? null : saved
   const { data: selected, success } = z.enum(choices).safeParse(visibility)
   if (visibility && !success) throw new ArtefactError('invalid_input', 'Invalid catalogue access')
   const cursor = searchParams.get('cursor') ?? undefined

@@ -109,8 +109,11 @@ export function registerOwnerAndDeletedPages(app: Hono<{ Bindings: Runtime }>) {
       const actionPath = cursor ? `${deletedPath}?${new URLSearchParams({ cursor })}` : deletedPath
       const { artefacts, nextCursor } = await listDeletedArtefacts(runtime, actor, cursor, now)
       const { adminSheets, confirmation } = messages(c.env.config)
-      // The address tells two documents with one title apart before one is erased for good.
-      const titles = Map.groupBy(artefacts, ({ title }) => title?.trim())
+      // The address tells two documents with one name apart before one is erased for good. Another page
+      // may hold the second one.
+      const nameOf = (entry: (typeof artefacts)[number]) => entry.title?.trim() || entry.slug
+      const names = Map.groupBy(artefacts, nameOf)
+      const paged = !!(cursor || nextCursor)
       return page(
         c,
         session,
@@ -124,7 +127,8 @@ export function registerOwnerAndDeletedPages(app: Hono<{ Bindings: Runtime }>) {
             [t('title'), { folded: t('deletedAt') }, { folded: t('status') }, t('actions')],
             artefacts.map((entry) => {
               const deletedAt = time(c.env.config, entry.deletedAt)
-              const title = entry.title?.trim()
+              const name = nameOf(entry)
+              const ambiguous = name !== entry.slug && (paged || names.get(name)?.length !== 1)
               const deadline = entry.deletedAt === null ? null : entry.deletedAt + deletedRetentionMs
               const remaining = deadline === null ? 0 : deadline - now
               const unit = remaining >= dayMs ? 'day' : 'hour'
@@ -144,11 +148,9 @@ export function registerOwnerAndDeletedPages(app: Hono<{ Bindings: Runtime }>) {
               )
               return (
                 <tr>
-                  <td title={title || entry.slug}>
-                    <strong>{title || entry.slug}</strong>
-                    {title && titles.get(title)?.length !== 1 && (
-                      <code class="forge-admin-meta">{entry.slug}</code>
-                    )}
+                  <td title={name}>
+                    <strong>{name}</strong>
+                    {ambiguous && <code class="forge-admin-meta">{entry.slug}</code>}
                     <Fold label={t('deletedAt')}>{deletedAt}</Fold>
                     <Fold>{status}</Fold>
                     {access && <RestoredRoutes config={c.env.config} t={t} access={access} />}
@@ -179,7 +181,7 @@ export function registerOwnerAndDeletedPages(app: Hono<{ Bindings: Runtime }>) {
                           entry.purging
                             ? undefined
                             : {
-                                title: confirmation.purgeTitle(entry.title?.trim() || entry.slug),
+                                title: confirmation.purgeTitle(ambiguous ? `${name} (${entry.slug})` : name),
                                 body: confirmation.purgeBody,
                                 label: confirmation.purgeLabel,
                                 cancel: confirmation.cancel,

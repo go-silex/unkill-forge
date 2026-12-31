@@ -8,7 +8,7 @@ const en = {
     bots: 'Accounts for assistants and scripts, and the tokens they sign in with.',
     owners: 'Documents whose owner has left. Give them to someone else.',
     recovery: 'See who owns each document, and replace an owner who can no longer have it.',
-    restricted: 'Documents that internal members cannot all open.',
+    restricted: 'Documents without general access for internal members.',
     deleted: 'Bring back a document deleted by mistake, or erase it for good.',
     redirects: 'Send an old address to a new one.',
     links: 'Short addresses that are easy to share.',
@@ -17,7 +17,7 @@ const en = {
   restricted: 'Restricted documents',
   restrictedLead:
     'New documents are always open to internal members. These ones were restricted before that rule and stay so until someone changes them. Open a document to change who can read it.',
-  noRestricted: 'No restricted documents: internal members can open them all.',
+  noRestricted: 'No restricted documents: every document is open to internal members.',
   requests: (count: string) => `Requests waiting: ${count}`,
   documents: (count: string) => `Documents: ${count}`,
 }
@@ -30,7 +30,7 @@ const fr: typeof en = {
     bots: 'Les comptes des assistants et des scripts, et les jetons qui leur servent à se connecter.',
     owners: 'Les documents dont le propriétaire est parti. Confiez-les à quelqu’un d’autre.',
     recovery: 'Voir à qui appartient chaque document et remplacer un propriétaire qui ne peut plus l’être.',
-    restricted: 'Les documents que certains membres internes ne peuvent pas ouvrir.',
+    restricted: 'Les documents sans accès général pour les membres internes.',
     deleted: 'Récupérer un document supprimé par erreur ou l’effacer définitivement.',
     redirects: 'Renvoyer une ancienne adresse vers une nouvelle.',
     links: 'Des adresses courtes, faciles à partager.',
@@ -39,7 +39,7 @@ const fr: typeof en = {
   restricted: 'Documents restreints',
   restrictedLead:
     'Les nouveaux documents sont toujours ouverts aux membres internes. Ceux-ci ont été restreints avant cette règle et le restent tant que personne ne les modifie. Ouvrez un document pour changer qui peut le lire.',
-  noRestricted: 'Aucun document restreint : les membres internes peuvent tous les ouvrir.',
+  noRestricted: 'Aucun document restreint : tous sont ouverts aux membres internes.',
   requests: (count) => `Demandes en attente : ${count}`,
   documents: (count) => `Documents : ${count}`,
 }

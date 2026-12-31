@@ -2692,6 +2692,13 @@ it('localizes share creation metadata and keeps one visible copy of folded table
   const twins = await html(owner, deleted)
   for (const address of [slug, 'twin'])
     expect(twins).toContain(`<strong>${title}</strong><code class="forge-admin-meta">${address}</code>`)
+
+  // An untitled document is shown by its address, which may be the title of another one.
+  await db.prepare("UPDATE artefacts SET title = ' ' WHERE id = ?").bind(artefactIdValue).run()
+  await db.prepare("UPDATE artefacts SET title = ? WHERE slug = 'twin'").bind(slug).run()
+  const named = await html(owner, deleted)
+  expect(named).toContain(`<strong>${slug}</strong><code class="forge-admin-meta">twin</code>`)
+  expect(named).toContain(`${slug} (twin)`)
 })
 
 it.each(['en', 'fr'] as const)(
