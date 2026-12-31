@@ -1,4 +1,15 @@
 export const catalogueStyle = `
+  .forge-folders { margin-block: calc(2 * var(--forge-space)) calc(4 * var(--forge-space)) }
+  .forge-folders__list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, clamp(9.5rem, 15vw, 12rem)), 1fr)); gap: calc(3 * var(--forge-space)) calc(2 * var(--forge-space)); list-style: none; margin: 0; padding: 0 }
+  .forge-folder { position: relative; display: flex; flex-direction: column; height: 100%; padding-block-start: .75rem; border-radius: var(--forge-card-radius); color: var(--forge-ink); text-decoration: none; overflow-wrap: anywhere }
+  .forge-folder::before { content: ""; position: absolute; inset-block-start: 0; inset-inline-start: 0; width: 42%; height: 1.5rem; border-radius: var(--forge-card-radius) var(--forge-card-radius) 0 0; background: var(--forge-folder) }
+  .forge-folder__cover { position: relative; display: block; height: 6rem; overflow: hidden; border-start-end-radius: var(--forge-card-radius); background: var(--forge-folder) }
+  .forge-folder__preview { position: absolute; inset-block-start: .75rem; inset-inline-start: .75rem; width: 62%; aspect-ratio: 16 / 9; object-fit: contain; border-radius: calc(.5 * var(--forge-card-radius)); background: var(--forge-surface); transform: rotate(-3deg) }
+  .forge-folder__preview::after { content: ""; position: absolute; inset: 0; background: inherit }
+  .forge-folder__caption { flex: 1; display: flex; flex-direction: column; padding: calc(1.5 * var(--forge-space)); border: 1px solid var(--forge-hairline); border-block-start: 0; border-radius: 0 0 var(--forge-card-radius) var(--forge-card-radius); background: var(--forge-surface) }
+  .forge-folder__name { font-weight: 600 }
+  .forge-folder:is(:hover, :focus-visible) .forge-folder__name { text-decoration: underline }
+  .forge-folder__count { color: var(--forge-muted); font-size: var(--forge-text-small) }
   .forge-catalogue-table { table-layout: fixed; margin-block: var(--forge-space); }
   .forge-catalogue-table th:first-child { width: auto }
   .forge-catalogue-table th:nth-child(2) { width: 10rem }

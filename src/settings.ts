@@ -52,11 +52,16 @@ const catalogueFacets = z
         en: z.string().trim().min(1).max(40),
         fr: z.string().trim().min(1).max(40),
       }),
+      folders: z.boolean().optional(),
     }),
   )
   .max(10)
   .superRefine((facets, ctx) => {
+    let folders = false
     for (const [index, facet] of facets.entries()) {
+      if (facet.folders && folders)
+        ctx.addIssue({ code: 'custom', path: [index, 'folders'], message: 'Only one family can be folders' })
+      folders ||= !!facet.folders
       for (let previous = 0; previous < index; previous++) {
         const prefix = facets[previous].prefix
         if (prefix.startsWith(facet.prefix) || facet.prefix.startsWith(prefix)) {

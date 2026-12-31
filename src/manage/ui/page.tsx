@@ -6,6 +6,7 @@ import type { BrowserSession, Member } from '../../core'
 import { type Actor, isDelegated } from '../../core/actor-projection'
 import type { CatalogueAccess, CatalogueEntry } from '../../core/catalogue'
 import { canPublish } from '../../core/creation-context'
+import { type Folder, readableFolders } from '../../core/folders'
 import { type AdminTranslate, messages } from '../../i18n'
 import { audienceLabel } from './artefact-labels'
 import { avatarInitials } from './avatar'
@@ -226,6 +227,7 @@ export async function page(
     flashArtefactId,
     flashGroupId,
     actor,
+    folders,
     ...head
   }: PageHead & {
     beforeTitle?: Child
@@ -233,6 +235,8 @@ export async function page(
     flashGroupId?: string
     // The operation's actor, when the page is one.
     actor?: Actor
+    // The folders the page has already read for this actor.
+    folders?: readonly Folder[]
   } = {},
 ) {
   const { config, env } = c.env
@@ -251,14 +255,17 @@ export async function page(
           role: delegated?.admin ? 'admin' : 'member',
         }
       : session.member
-  const [notice, pendingMembers, hasManagedGroups] =
-    delegated || unconfirmed
-      ? [await navigationFlash(c, session, flashArtefactId, undefined, actor), false, false]
-      : await Promise.all([
+  const reader = delegated || unconfirmed ? actor : member.status === 'active' ? member : undefined
+  const [listed, notice, pendingMembers, hasManagedGroups] = await Promise.all([
+    folders ?? (reader ? readableFolders(c.env, reader) : []),
+    ...(delegated || unconfirmed
+      ? ([navigationFlash(c, session, flashArtefactId, undefined, actor), false, false] as const)
+      : ([
           navigationFlash(c, session, flashArtefactId, flashGroupId),
           pendingBadge(env.DB, member),
           managedGroupsLink(env.DB, member),
-        ])
+        ] as const)),
+  ])
   return c.html(
     html`<!doctype html>${(
       <ManageShell
@@ -271,6 +278,7 @@ export async function page(
         hasManagedGroups={hasManagedGroups}
         publisher={canPublish(actor ?? member)}
         beforeTitle={beforeTitle}
+        folders={listed}
         {...head}
       >
         {notice && <FlashNotice notice={notice} config={config} />}

@@ -79,7 +79,7 @@ export function registerArtefactPages(app: Hono<{ Bindings: Runtime }>) {
           cursor: fileCursor,
         })
         const query = ownerQuery(c.req.query('ownerQuery'))
-        const [history, previews, eligible, groupOptions, capable] = await Promise.all([
+        const [history, [preview], eligible, groupOptions, capable] = await Promise.all([
           listRevisions(runtime, actor, currentSlug, revisionCursor, artefact.id),
           pagePreviews(runtime, session, operation, [artefact]),
           !delegated && artefact.canTransfer
@@ -103,7 +103,7 @@ export function registerArtefactPages(app: Hono<{ Bindings: Runtime }>) {
           artefact.title,
           <ArtefactDetail
             {...{ config, artefact, path, t, params, query }}
-            preview={previews.get(artefact.slug)}
+            preview={preview}
             delegated={delegated}
             sharing={sharing}
             revisions={history.revisions}

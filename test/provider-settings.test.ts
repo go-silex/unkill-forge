@@ -261,6 +261,12 @@ describe('catalogue facets', () => {
     JSON.stringify([{ prefix: 'client-', label: { en: 'x'.repeat(41), fr: 'Client' } }]),
     JSON.stringify([{ prefix: 'client-', label: { en: 'Client' } }]),
     JSON.stringify([{ ...facet('client-'), extra: true }]),
+    JSON.stringify([{ ...facet('client-'), folders: 'yes' }]),
+    JSON.stringify([
+      { ...facet('client-'), folders: true },
+      facet('type-'),
+      { ...facet('team-'), folders: true },
+    ]),
   ])('rejects invalid facet configuration %s', (value) => {
     expect(parse(value).success).toBe(false)
   })

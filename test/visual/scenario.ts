@@ -50,6 +50,13 @@ export async function scenario() {
         { prefix: 'type-', label: { en: 'Type', fr: 'Type' } },
       ]),
     }),
+    folders: runtime({
+      ...common,
+      CATALOGUE_FACETS: JSON.stringify([
+        { prefix: 'client-', label: { en: 'Clients', fr: 'Clients' }, folders: true },
+        { prefix: 'type-', label: { en: 'Type', fr: 'Type' } },
+      ]),
+    }),
     off: runtime({ ...common, PUBLIC_INDEX: 'false' }),
     themed: runtime({
       ...common,

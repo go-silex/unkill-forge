@@ -2,6 +2,7 @@ import type { Child } from 'hono/jsx'
 import { BrandBlock } from '../../brand-block'
 import type { Config } from '../../config'
 import type { Member } from '../../core'
+import type { Folder } from '../../core/folders'
 import { DocumentHead } from '../../head'
 import { messages } from '../../i18n'
 import { PageTitle } from '../../page-title'
@@ -24,6 +25,7 @@ export function ManageShell({
   lead,
   actions,
   scope,
+  folders,
   children,
 }: {
   config: Config
@@ -36,6 +38,7 @@ export function ManageShell({
   hasManagedGroups: boolean
   publisher: boolean
   beforeTitle?: Child
+  folders: readonly Folder[]
   children: Child
 } & PageHead) {
   const t = messages(config)
@@ -50,6 +53,7 @@ export function ManageShell({
       unconfirmed={unconfirmed}
       path={path}
       scope={scope}
+      folders={folders}
       publisher={publisher}
       places={places}
       place={place}

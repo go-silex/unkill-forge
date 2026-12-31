@@ -52,7 +52,8 @@ const purgeSql = [
   ')',
 ].join(' ')
 
-// The cover address of every shown head that has one, as decided by the page's operation.
+// The cover address of each shown head, in order, as decided by the page's operation; `undefined`
+// without a cover. A document shown twice gets two addresses, because each one works once.
 // Standalone, the member's browser asks for each cover with its session, as before. Delegated, each
 // address carries a one-use continuation bound to this session, operation, artefact, revision and
 // cover: delivery makes no lookup, and a withdrawal after this decision does not take it back.
@@ -61,18 +62,16 @@ export async function pagePreviews(
   session: BrowserSession,
   { actor, operationId }: OperationContext,
   shown: readonly PreviewHead[],
-): Promise<Map<string, string>> {
-  const addresses = new Map<string, string>()
+): Promise<(string | undefined)[]> {
   const heads = shown.slice(0, maxPreviewSlugs)
-  if (heads.length === 0) return addresses
+  if (heads.length === 0) return []
   if (!isDelegated(actor)) {
     const covered = await galleryPreviewSlugs(
       runtime,
       heads.map(({ slug }) => slug),
       actor,
     )
-    for (const slug of covered) addresses.set(slug, `${previewPrefix}${slug}`)
-    return addresses
+    return heads.map(({ slug }) => (covered.has(slug) ? `${previewPrefix}${slug}` : undefined))
   }
   if (!operationId) throw new Error('A delegated page binds its covers to its operation')
   const tokens = heads.map(() => randomSecret())
@@ -93,12 +92,11 @@ export async function pagePreviews(
       ),
   ])
   const ids = new Set(issued.results.map(({ id }) => id))
-  heads.forEach(({ id, slug }, i) => {
-    if (!ids.has(id)) return
-    const query = new URLSearchParams({ [pagePreviewParam]: tokens[i] })
-    addresses.set(slug, `${previewPrefix}${slug}?${query}`)
-  })
-  return addresses
+  return heads.map(({ id, slug }, i) =>
+    ids.has(id)
+      ? `${previewPrefix}${slug}?${new URLSearchParams({ [pagePreviewParam]: tokens[i] })}`
+      : undefined,
+  )
 }
 
 // One use of a continuation by the session it was issued to, before it expires, whatever happens

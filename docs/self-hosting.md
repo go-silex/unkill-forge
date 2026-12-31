@@ -267,6 +267,7 @@ A document tagged `client-acme` and `type-report` appears under **Client → acm
 
 - Define up to ten prefixes. Each starts with a lowercase ASCII letter or digit and contains 1–31 lowercase ASCII letters, digits or hyphens. One prefix cannot start with another. Provide both labels (1–40 characters each). Only tags with a non-empty suffix supply a choice.
 - Choices and counts come from the member's readable catalogue, regardless of the current search. Above 1,000 readable artefacts the menus remain available without counts.
+- Add `"folders":true` to one family to open the catalogue on its values as folders, for example one per client. That family leaves the filter menus and its label becomes the heading of the folders: use a plural such as `Clients`. `bun run deploy` refuses a second folder family. The home page then shows a card per folder, with the number of documents and the cover of the latest one, above the recent documents. The sidebar lists the same folders. **Unfiled** holds the documents without a tag of that family. Everything comes from the documents the person can read: a folder classifies, never grants access, and never contains another folder.
 - Omit the setting or use `"[]"` to return to the single field. Tags, grants, existing `?tag=` links and the public gallery are unchanged. [MCP filters](mcp.md) work with or without these menus.
 
 ## 5. Cloudflare edge
@@ -462,7 +463,7 @@ Forge decides the layout, which is the same on every instance. **Class names and
 | `--forge-focus`          | Keyboard focus ring                                                          | `#963611`                                  | `#ffbd8e`    |
 | `--forge-nav-current`    | Background of the current sidebar entry                                      | 11% of the accent over the surface         | Same rule    |
 | `--forge-on-nav-current` | Text and icon of the current sidebar entry                                   | `--forge-link`                             | Same rule    |
-| `--forge-folder`         | Folder colour. No page shows folders yet, so it has no visible effect today  | `#e6d3b4`                                  | `#5b4526`    |
+| `--forge-folder`         | Folder colour, on the folder cards and in the sidebar                        | `#e6d3b4`                                  | `#5b4526`    |
 | `--forge-font-title`     | Page title font stack                                                        | `--forge-font-sans`                        | Same         |
 | `--forge-title-weight`   | Page title weight                                                            | `650`                                      | Same         |
 | `--forge-title-case`     | Page title case, a `text-transform` value such as `uppercase`                | `none`                                     | Same         |
