@@ -475,16 +475,50 @@ it('replaces earlier covers one per pass and keeps each until its replacement su
   expect(render.mock.calls.map(([entry]) => entry).sort()).toEqual(slugs.map((slug) => `${slug}.html`))
   for (const slug of slugs) expect(await cover(slug)).toEqual(failed.includes(slug) ? jpeg : newerJpeg)
 
-  // The end of the pass, then a wait of a day before the failed document is tried again.
-  await generate(render, now + 10)
-  await generate(render, now + 60 * 60 * 1000)
+  // The first attempt was at now + 1: the same delays as a missing cover, five minutes then ten.
+  const minute = 60 * 1000
+  await generate(render, now + 5 * minute)
   expect(render).toHaveBeenCalledTimes(3)
-  await generate(render, now + 25 * 60 * 60 * 1000)
+  render.mockRejectedValueOnce(new Error('Test renderer failed'))
+  await generate(render, now + 1 + 5 * minute)
+  await generate(render, now + 15 * minute)
   expect(render).toHaveBeenCalledTimes(4)
+  expect(await cover(failed[0])).toEqual(jpeg)
+  await generate(render, now + 1 + 15 * minute)
+  expect(render).toHaveBeenCalledTimes(5)
   expect(await cover(failed[0])).toEqual(newerJpeg)
-  await generate(render, now + 26 * 60 * 60 * 1000)
-  await generate(render, now + 72 * 60 * 60 * 1000)
-  expect(render).toHaveBeenCalledTimes(4)
+  await generate(render, now + 72 * 60 * minute)
+  expect(render).toHaveBeenCalledTimes(5)
+})
+
+it('does not write a replacement once its document is deleted or has a new head', async () => {
+  const { call, core, generate } = await fixture()
+  await call('publish', {
+    slug,
+    mode: 'replace',
+    files: [{ path: 'index.html', content: '<h1>Report</h1>' }],
+  })
+  const now = Date.now()
+  await generate(async () => jpeg, now)
+  const { DB: db } = core.env
+  const stored = async () =>
+    new Uint8Array((await db.prepare('SELECT jpeg FROM generated_covers').first<number[]>('jpeg')) ?? [])
+  for (const [change, undo] of [
+    ['UPDATE artefacts SET deleted_at = 1', 'UPDATE artefacts SET deleted_at = NULL'],
+    ['UPDATE artefacts SET current_revision = 2', 'UPDATE artefacts SET current_revision = 1'],
+  ]) {
+    await db.prepare('UPDATE generated_covers SET replace_at = 0').run()
+    const render = vi.fn<Renderer>(async () => {
+      await db.prepare(change).run()
+      return newerJpeg
+    })
+    await generate(render, now)
+    expect(render).toHaveBeenCalledTimes(1)
+    expect(await stored()).toEqual(jpeg)
+    await db.prepare(undo).run()
+  }
+  await generate(async () => newerJpeg, now + 5 * 60 * 1000)
+  expect(await stored()).toEqual(newerJpeg)
 })
 
 it('discards a replacement that finishes after a new revision', async () => {
@@ -494,7 +528,7 @@ it('discards a replacement that finishes after a new revision', async () => {
   await publish('<h1>Old head</h1>')
   await call('set_visibility', { slug, visibility: 'public' })
   await generate(async () => jpeg)
-  await core.env.DB.prepare('UPDATE generated_covers SET attempts = 1').run()
+  await core.env.DB.prepare('UPDATE generated_covers SET replace_at = 0').run()
   const now = Date.now()
   await generate(async () => {
     await call('publish', {
