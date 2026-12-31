@@ -120,7 +120,7 @@ function InternalLevel({ config, artefact, place }: DocumentView) {
       </dl>
     )
   // Where every document must keep an internal level, `none` is not a choice. A document restricted before
-  // that shows its state, and the form waits for a level: saving it as it is never opens the document.
+  // that shows its state first, so that the browser asks for a level before it sends the form.
   const levels = internalAccessValues.filter((value) => value !== 'none' || !config.requireInternalAccess)
   return (
     <Action
@@ -133,16 +133,16 @@ function InternalLevel({ config, artefact, place }: DocumentView) {
       <label>
         {copy.internalAccess}{' '}
         <select name="internalAccess" required>
-          {levels.map((value) => (
-            <option value={value} selected={internalAccess === value}>
-              {copy.levels[value]}
-            </option>
-          ))}
           {!levels.includes(internalAccess) && (
             <option value="" selected>
               {copy.keepRestricted}
             </option>
           )}
+          {levels.map((value) => (
+            <option value={value} selected={internalAccess === value}>
+              {copy.levels[value]}
+            </option>
+          ))}
         </select>
       </label>
     </Action>

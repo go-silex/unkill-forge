@@ -123,8 +123,8 @@ it('offers no private choice, and keeps a restricted document restricted when an
     expect(await choices(open, 'internalAccess')).toEqual(levels)
   }
   expect(await choices('/view/plan?_forge_room=1&panel=share', 'internalAccess')).toEqual([
-    ...levels,
     ['', 'Restricted · choose a level to open it'],
+    ...levels,
   ])
   const form = { action: 'access', artefactId: formValue(await html(owner, '/artefacts/plan'), 'artefactId') }
   const stored = () =>
