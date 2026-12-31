@@ -1,5 +1,5 @@
 import type { Runtime } from '../../config'
-import type { Actor } from '../../core/actor-projection'
+import { type Actor, isDelegated } from '../../core/actor-projection'
 import { ArtefactError } from '../../core/artefact-error'
 import { documentReaders } from '../../core/document-readers'
 import { adminMessages } from '../../i18n'
@@ -17,7 +17,8 @@ export async function accessNow({ env, config }: Runtime, actor: Actor, id: stri
   const { levelNow, openOutside, openings } = artefactLabels(config)
   const open = [
     ...(scope === 'public' ? [openings.public] : []),
-    ...(client ? [openings.client] : []),
+    // Delegated, only the application knows whether a stored group is archived.
+    ...(client ? [isDelegated(actor) ? openings.activeClient : openings.client] : []),
     ...(shared ? [openings.shared] : []),
   ]
   const outside = openOutside(new Intl.ListFormat(config.locale).format(open))

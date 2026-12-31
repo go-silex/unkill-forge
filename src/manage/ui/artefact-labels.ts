@@ -78,7 +78,12 @@ const en = {
   ownershipTransferred: 'Ownership transferred.',
   levelNow: (level: string) => `Access level: ${level}.`,
   openOutside: (ways: string) => (ways ? `Still open outside through ${ways}.` : 'Nothing is open outside.'),
-  openings: { public: 'public access', client: 'client groups', shared: 'share links' },
+  openings: {
+    public: 'public access',
+    client: 'client groups',
+    activeClient: 'any client group still active',
+    shared: 'share links',
+  },
   visibilityHelp:
     'Anyone can read public documents. For internal members, groups can add to internal access.',
   revokeAll: 'Disable all links',
@@ -169,7 +174,12 @@ const fr: typeof en = {
   levelNow: (level) => `Niveau d’accès : ${level}.`,
   openOutside: (ways) =>
     ways ? `Encore ouvert à l’extérieur par ${ways}.` : 'Rien n’est ouvert à l’extérieur.',
-  openings: { public: 'l’accès public', client: 'des groupes clients', shared: 'des liens de partage' },
+  openings: {
+    public: 'l’accès public',
+    client: 'des groupes clients',
+    activeClient: 'tout groupe client encore actif',
+    shared: 'des liens de partage',
+  },
   visibilityHelp:
     'Tout le monde peut lire un document public. Pour les membres internes, les groupes peuvent donner plus de droits que l’accès interne seul.',
   revokeAll: 'Désactiver tous les liens',

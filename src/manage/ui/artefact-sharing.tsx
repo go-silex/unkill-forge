@@ -197,7 +197,8 @@ export function DocumentAccess(view: DocumentView) {
   const { detail } = labels
   const manager = artefact.access === 'manager'
   return (
-    <div class="forge-detail" id="access">
+    // A delegated Manager's access card has this anchor itself.
+    <div class="forge-detail" id={sharing && manager ? undefined : 'access'}>
       <p class="forge-detail__readers">{readersSentence(view)}</p>
       <dl class="forge-detail__audience">
         <dt>{copy.accessLevel}</dt>

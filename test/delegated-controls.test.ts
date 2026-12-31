@@ -302,7 +302,7 @@ describe('changing groups in Manage', () => {
     ])
     expect(saved.location).toMatch(/^\/view\/doc\?_forge_room=1&panel=share&flash-id=/)
     expect(text((await get(saved.location ?? '')).html)).toContain(
-      'Access level: Internal. Still open outside through client groups and share links.',
+      'Access level: Internal. Still open outside through any client group still active and share links.',
     )
     expect(await granted()).toEqual(['grp-hidden reader', 'grp-others reader'])
     const { results } = await db.prepare('SELECT id FROM share_links WHERE revoked_at IS NULL').all()
@@ -507,7 +507,7 @@ describe('changing groups in Manage', () => {
     expect(await inherits()).toBe(0)
     const after = (await get(saved.location ?? '')).html
     expect(text(after)).toContain(
-      'Access saved. Access level: Private. Still open outside through client groups and share links.',
+      'Access saved. Access level: Private. Still open outside through any client group still active and share links.',
     )
     expect(option(after, 'inheritsAccess', chosen)).toContain('value="" selected')
     // Another choice leaves this one alone.
@@ -691,7 +691,7 @@ describe('changing groups in Manage', () => {
   })
 
   it('tells groups apart by affiliation, and an archived grant from access', async () => {
-    const { app, post, submit } = await browser()
+    const { app, post, submit, get } = await browser()
     directory['grp-partners'].archived = true
     directory['grp-hidden'].archived = true
     try {
@@ -716,6 +716,13 @@ describe('changing groups in Manage', () => {
       expect(effects).toMatch(/grp-partners · External Reader, unchanged · archived, gives no access/)
       expect(effects).toMatch(/grp-team · Internal Reader → Editor (?!·)/)
       expect(effects).toContain('1 group kept · 1 archived, giving no access')
+      // The stored grants do not say which group is archived, so the notice does not claim that one reads.
+      const saved = await get((await submit(review.html, 'access')).location ?? '')
+      expect(text(saved.html)).toContain(
+        'Access saved. Access level: Internal. Still open outside through any client group still active.',
+      )
+      expect(saved.html.match(/id="access"/g)).toHaveLength(1)
+      expect(saved.html).toContain('<section class="forge-panel-card forge-detail__access" id="access">')
     } finally {
       directory['grp-partners'].archived = undefined
       directory['grp-hidden'].archived = undefined
