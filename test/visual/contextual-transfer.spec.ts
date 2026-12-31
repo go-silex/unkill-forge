@@ -49,8 +49,8 @@ test('an administrator recovers a document with the keyboard, without taking it 
   await page.keyboard.press('Enter')
   await expect(notice).toHaveText(
     french
-      ? 'Cette personne ne peut pas recevoir l’artefact. Son propriétaire n’a pas changé.'
-      : 'This person cannot receive the artefact. Its owner has not changed.',
+      ? 'Cette personne ne peut pas recevoir le document. Son propriétaire n’a pas changé.'
+      : 'This person cannot receive the document. Its owner has not changed.',
   )
   await shot('refused')
 

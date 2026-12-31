@@ -107,7 +107,7 @@ function expectRefused(outcome: string, reason: string, operation: string, answe
   if (refusal.page) expect(plain(answer.page)).toMatch(refusal.page)
 }
 const ownership: Record<string, RegExp> = {
-  target_not_eligible: /This person cannot receive the artefact/,
+  target_not_eligible: /This person cannot receive the document/,
   owner_changed: /conflicts with the current state/,
 }
 

@@ -20,8 +20,8 @@ test('a Manager reads the inherited access, changes the rest and prepares a crea
     await page.keyboard.press(key)
   }
   const rule = say(
-    'Internal people have the rank they currently hold',
-    'Les personnes internes ont le rang qu’elles détiennent actuellement',
+    'Internal people have the role they currently hold',
+    'Les personnes internes ont le rôle qu’elles détiennent actuellement',
   )
   const levelSelect = page.locator('[name="internalAccess"], [name="fromInternalAccess"]')
   const main = page.locator('main')
@@ -29,7 +29,7 @@ test('a Manager reads the inherited access, changes the rest and prepares a crea
   await page.goto(`${manage}/artefacts/river-atlas`)
   await expect(main).toContainText(rule)
   await expect(main).not.toContainText(say('Internal access', 'Accès interne :'))
-  await expect(page.locator('dt', { hasText: say('Your inherited rank', 'Votre rang hérité') })).toBeVisible()
+  await expect(page.locator('dt', { hasText: say('Your role', 'Votre rôle') })).toBeVisible()
   const access = page.locator('.forge-detail__access')
   await focused(access.locator('summary'), page)
   await page.keyboard.press('Enter')
@@ -116,8 +116,8 @@ test('an administrator sees what a restore brings back and why one is refused', 
   await page.goto(`${manage}/admin/deleted`)
   await expect(main).toContainText(
     say(
-      'Internal people have the rank they currently hold',
-      'Les personnes internes ont le rang qu’elles détiennent actuellement',
+      'Internal people have the role they currently hold',
+      'Les personnes internes ont le rôle qu’elles détiennent actuellement',
     ),
   )
   await expect(main).toContainText(say('Access inherited from its context', 'Accès hérité de son contexte'))

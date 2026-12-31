@@ -174,7 +174,7 @@ describe('a document page', () => {
     expect(mine).not.toContain(b)
     const labels = [
       'You receive its internal documents',
-      'You can open documents to its internal audience',
+      'You can open documents to its internal people',
       'You can open documents to external groups',
       'You can open documents to anyone, publicly or by link',
     ]
@@ -254,7 +254,7 @@ describe('changing groups in Manage', () => {
     expect(edit.status).toBe(200)
     expect(exchanges()).toEqual(['actor', 'groups'])
     expect(edit.html).not.toContain('grp-hidden')
-    expect(text(edit.html)).toContain('1 grant to groups you cannot see')
+    expect(text(edit.html)).toContain('1 group you cannot see has access')
     // Nothing is chosen for the new group until the person chooses.
     expect(edit.html).toMatch(/<option value="">Choose an access level/)
 
@@ -269,8 +269,8 @@ describe('changing groups in Manage', () => {
       'Visibility Private, unchanged',
       /Label grp-partners .{0,40}Access removed/,
       /Label grp-others .{0,40}Added as Reader/,
-      'Groups you cannot see 1 grant kept',
-      '1 active link keeps working One new link',
+      'Groups you cannot see Access kept for 1 group',
+      '1 active link keeps working One new share link',
     ])
       expect(effects).toMatch(effect)
     expect(await stored()).toEqual(before)
@@ -412,7 +412,7 @@ describe('changing groups in Manage', () => {
     const saved = await submit(review.html, 'access')
     expect(saved.location).toMatch(/^\/artefacts\?/)
     const next = await get(saved.location ?? '')
-    expect(text(next.html)).toContain('Access updated. You no longer have access to this document.')
+    expect(text(next.html)).toContain('Access saved. You no longer have access to this document.')
     expect((await get('/artefacts/doc')).status).toBe(404)
   })
 
@@ -549,7 +549,7 @@ describe('changing groups in Manage', () => {
       const effects = text(review.html)
       expect(effects).toMatch(/grp-partners · External Reader, unchanged · archived, gives no access/)
       expect(effects).toMatch(/grp-team · Internal Reader → Editor (?!·)/)
-      expect(effects).toContain('1 grant kept · 1 archived, giving no access')
+      expect(effects).toContain('Access kept for 1 group · 1 archived, giving no access')
     } finally {
       directory['grp-partners'].archived = undefined
       directory['grp-hidden'].archived = undefined

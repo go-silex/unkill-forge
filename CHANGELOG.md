@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Manage and the reading room say **document** instead of artefact, and name access and sharing in plain words, in English and French: **Who can access this document?**, **Manage access**, **Team link**, **Create a share link**, **Disable link** and **Your role**. URLs, MCP tools and error codes are unchanged.
+- The Manage catalogue shows **Apply** only when its filters cannot apply by themselves, for example without JavaScript.
+
 ## v2.30.0 — 2026-12-30
 
 - `GET /health` on the read origin lets a monitor confirm that a hostname is served by a live Forge engine. It does not check storage or sign-in: the [spec](docs/spec.md#7-read-host) describes the response and its limits.

@@ -30,7 +30,7 @@ const en = {
   reviewLead: 'Nothing is saved or published. Forge checks the choice again when the document is created.',
   context: 'Context',
   contextHelp: 'The document will belong to it for good. It does not say who can open the document.',
-  audience: 'Initial audience',
+  audience: 'Access at the start',
   private: 'Private: no public access, group or share link.',
   internal: {
     editor:
@@ -38,7 +38,7 @@ const en = {
     none: 'Internal access: none. It opens the document to no one else.',
   },
   audienceHelp:
-    'This is a separate decision. To start with another audience, tell your assistant; Forge refuses what this context does not allow.',
+    'This is a separate decision. To start with different access, tell your assistant; Forge refuses what this context does not allow.',
   handOff: 'Pass the choice to your assistant',
   handOffHelp:
     'Copy this message into the conversation. It gives no right. If the context is no longer available, the creation is refused and never moves to another one.',
@@ -71,7 +71,7 @@ const fr: typeof en = {
   reviewLead: 'Rien n’est enregistré ni publié. Forge vérifie de nouveau le choix à la création du document.',
   context: 'Contexte',
   contextHelp: 'Le document y restera définitivement. Il ne dit pas qui peut ouvrir le document.',
-  audience: 'Audience initiale',
+  audience: 'Accès au départ',
   private: 'Privé : ni accès public, ni groupe, ni lien de partage.',
   internal: {
     editor:
@@ -79,7 +79,7 @@ const fr: typeof en = {
     none: 'Accès interne : aucun. Il n’ouvre le document à personne d’autre.',
   },
   audienceHelp:
-    'C’est une décision distincte. Pour une autre audience de départ, dites-le à votre assistant ; Forge refuse ce que ce contexte ne permet pas.',
+    'C’est une décision distincte. Pour d’autres accès au départ, dites-le à votre assistant ; Forge refuse ce que ce contexte ne permet pas.',
   handOff: 'Transmettre le choix à votre assistant',
   handOffHelp:
     'Copiez ce message dans la conversation. Il ne donne aucun droit. Si le contexte n’est plus disponible, la création est refusée et ne passe jamais à un autre.',

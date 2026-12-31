@@ -303,7 +303,7 @@ describe('delegated document settings in Manage', () => {
       undefined,
       french,
     )
-    expect(await renamedNotice.text()).toContain('Artefact renommé.')
+    expect(await renamedNotice.text()).toContain('Document renommé.')
     const deleted = await post(session, '/artefacts/page-new', { action: 'delete', artefactId: id })
     expect(location(deleted).pathname).toBe('/artefacts')
 

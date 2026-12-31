@@ -169,7 +169,7 @@ test('visitor journeys across Manage and Read', async ({ page, forge }, testInfo
       .frameLocator('#forge-guest-artefact')
       .getByRole('heading', { name: 'Une année sur le terrain' }),
   ).toBeVisible()
-  await page.getByRole('link', { name: mobile ? 'Retour aux artefacts' : 'Back to artefacts' }).click()
+  await page.getByRole('link', { name: mobile ? 'Retour aux documents' : 'Back to documents' }).click()
   await expect(page).toHaveURL(catalogue)
   await details.click()
   await expect(page).toHaveURL(detail)

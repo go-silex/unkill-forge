@@ -11,11 +11,11 @@ const en = {
   findHelp:
     'Choose a group before you edit this form: finding one opens another page. Add one group per save.',
   hidden: (count: number, active: number, inactive: number) =>
-    `${count} ${count === 1 ? 'grant' : 'grants'} to groups you cannot see (${active} active, ${inactive} inactive).`,
+    `${count} ${count === 1 ? 'group you cannot see has' : 'groups you cannot see have'} access (${active} active, ${inactive} inactive).`,
   removeHidden: (count: number) =>
     count === 1
-      ? 'Remove the 1 grant to a group I cannot see'
-      : `Remove all ${count} grants to groups I cannot see`,
+      ? 'Remove access for the 1 group I cannot see'
+      : `Remove access for all ${count} groups I cannot see`,
   hiddenHelp: 'Leave this unchecked to keep them. You cannot remove them one by one or undo it here.',
   lead: 'Groups the application lets you see. Their members are managed there.',
   search: 'Search groups',

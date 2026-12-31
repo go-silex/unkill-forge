@@ -19,7 +19,7 @@ export const frRead: typeof enRead = {
   openRoom: 'Ouvrir la salle de lecture',
   incomplete: 'La connexion n’a pas abouti',
   retry: 'Réessayer de se connecter',
-  noArtefacts: 'Aucun artefact publié pour le moment.',
+  noArtefacts: 'Aucun document publié pour le moment.',
   landingLead: 'Documents publiés',
   readDocument: 'Lire le document',
   searchLabel: 'Rechercher des documents',
