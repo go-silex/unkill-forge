@@ -280,8 +280,8 @@ A **description** names each reference once, at most 100:
 - `eligible` says whether the group may become a **new** recipient of a document in this context. An
   inactive group is never eligible. It does not say that the actor is a member.
 
-A **search** sends `"search": { "text": "design", "limit": 20 }` and, for a later page, your opaque
-`"cursor"`. `text` may be empty. Answer `groups` and `next_cursor`, a non-empty string or `null`:
+A **search** sends `"search": { "text": "design", "limit": 20 }`. `text` may be empty. For a later page,
+your opaque cursor comes inside it: `"search": { "text": "design", "limit": 20, "cursor": "..." }`. Answer `groups` and `next_cursor`, a non-empty string or `null`:
 
 ```json
 {
@@ -373,8 +373,8 @@ A **description** names 1 to 50 distinct pairs:
 - `label` is a display name, present exactly when `known` is true. Forge shows it as you send it and never
   stores it. Any other field makes the answer unusable.
 
-A **search** sends `context`, `"search": { "text": "...", "limit": 20 }` and an optional `cursor`. The
-answer echoes `context` and lists at most `limit` distinct people who are visible, known and eligible in
+A **search** sends `context` and `"search": { "text": "...", "limit": 20 }`, with `cursor` inside `search`
+for a later page. The answer echoes `context` and lists at most `limit` distinct people who are visible, known and eligible in
 that context, with `next_cursor`:
 
 ```json
@@ -424,7 +424,8 @@ not a mismatch: answer their facts with `status` `inactive`. The error carries n
 | Inactive           | `status` is `inactive`                          | Refuses                                    | `confirmed`, `denied`           |
 | Ceiling violation  | Facts above the [ceilings](#actor-facts)        | Refuses                                    | `confirmed`, `denied`           |
 | Denied by facts    | Valid facts that do not allow the operation     | Refuses, with a [reason](#refusal-reasons) | `confirmed`, `denied`           |
-| Unavailable        | Everything else                                 | Refuses for now; writes nothing            | `unavailable`, `unavailable`    |
+| Unavailable        | Everything else, on the actor lookup            | Refuses for now; writes nothing            | `unavailable`, `unavailable`    |
+| Unavailable        | Everything else, on a group or people query     | Refuses for now; writes nothing            | `confirmed`, `unavailable`      |
 
 The first four answer "This identity has no access", without a reason, and revoke nothing. **Unavailable**
 includes:
@@ -521,7 +522,9 @@ trash and restore.
 
 - An explicit choice must have `create`. Without a choice, Forge takes the only `unit` with `create`. An
   `aggregate` is never chosen automatically, even alone.
-- A new document is private, with no group and no link, and open to its context.
+- A new document is open to its context, at the ranks of its people. By default it is private, with no
+  group. The request may also make it public, with `open_anonymous`, or name eligible groups, with
+  `open_identified` for external ones. It never has a share link at first.
 - An agent creates for its person, who becomes the owner.
 
 ### Ownership
@@ -644,4 +647,5 @@ answer now makes it unusable.
 - In each context, replace the boolean `receive_internal` with `inherited_rank`: the rank the person holds
   in that context.
 - Internal access levels stored on documents no longer count, and requests that name one are refused.
-- Creating a document now needs `target_internal` as well as `create`, and so does restoring one.
+- Creating a document now needs `target_internal` as well as `create`.
+- Restoring a document from trash now always needs `target_internal`. It does not need `create`.
