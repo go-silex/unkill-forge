@@ -10,6 +10,7 @@ type Settings = {
   sort: 'recent' | 'title'
   filter?: string
   favourites?: boolean
+  mine?: boolean
 }
 
 const payload = z.object({
@@ -36,13 +37,15 @@ function key(config: Config) {
 
 function parameters(
   iv: Uint8Array<ArrayBuffer>,
-  { member, query, access, sort, filter, favourites }: Settings,
+  { member, query, access, sort, filter, favourites, mine }: Settings,
 ) {
-  const values = [member, query, access, sort, filter]
+  const values: unknown[] = [member, query, access, sort, filter]
+  if (favourites || mine) values.push(!!favourites)
+  if (mine) values.push(true)
   return {
     name: 'AES-GCM',
     iv,
-    additionalData: encoder.encode(JSON.stringify(favourites ? [...values, true] : values)),
+    additionalData: encoder.encode(JSON.stringify(values)),
   }
 }
 

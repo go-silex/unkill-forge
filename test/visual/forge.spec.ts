@@ -9,7 +9,8 @@ async function onScreen(locator: Locator) {
 
 async function screenshot(page: Page, name: string) {
   await readyForCapture(page)
-  await expect(page).toHaveScreenshot(name)
+  // Every differing image is reported in one run; the test still fails.
+  await expect.soft(page).toHaveScreenshot(name)
 }
 
 test('first publication from an empty catalogue', async ({ page, forge }, testInfo) => {

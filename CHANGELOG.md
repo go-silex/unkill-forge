@@ -9,6 +9,7 @@
 - Cards show the whole cover in the same frame, never cropped. An automatic cover of a page to read is now a portrait view of its first page; a slide deck keeps a landscape cover. Forge replaces existing automatic covers in the background, one at a time, without republishing.
 - An Editor can correct a document's title through MCP without publishing a new version. The change is refused if the document changed in the meantime.
 - A Manager can archive a document and bring it back through MCP. An archived document leaves the catalogue, search and the public gallery; its address, readers, links, comments and history keep working.
+- **Upgrade:** apply [D1 migration 0036](docs/self-hosting.md#upgrades-maintenance-and-backups) before activating the new Worker. It adds two indexes for **My documents**; no data changes.
 - **Upgrade:** apply [D1 migration 0035](docs/self-hosting.md#upgrades-maintenance-and-backups) before activating the new Worker. It prepares documents that do not follow the access of their context, in delegated mode; every document keeps its readers.
 - In delegated mode, `get_artefact` and `set_audience` say with `inheritsAccess` whether internal people have, on a document, the rank they hold in its context.
 - **Upgrade:** apply [D1 migration 0034](docs/self-hosting.md#upgrades-maintenance-and-backups) before activating the new Worker. It prepares archiving; no document is archived.
@@ -17,6 +18,9 @@
 - The Manage catalogue shows **Apply** only when its filters cannot apply by themselves, for example without JavaScript.
 - A document now opens over the whole window under one bar: home, back, title, who has access, Comment, Share, Details and Full screen. No panel is open at first, the keyboard goes straight to the document, and Back returns to the same filters and place in the list.
 - The comment form says in one sentence who will see a comment. Showing it outside the team is a checkbox, offered only when someone outside can read the document; it names those groups and starts unchecked for every comment.
+- The Manage sidebar now follows documents: **New**, all documents, **My documents**, **Favourites**, then one **Administration** entry and your account. Administration pages link to one another. If you are not an administrator, **Groups** and **Short links** are in your account menu. Document search is at the top of each page.
+- **My documents** lists the documents you own, and combines with search, filters, sort and Favourites.
+- The catalogue uses the whole width of the window: a wide screen shows more columns. **Grid** and **List** are next to the sort menu.
 
 ## v2.30.0 — 2026-12-30
 
