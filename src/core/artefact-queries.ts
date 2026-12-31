@@ -145,8 +145,7 @@ export async function currentAccess(
   const row = await head(db, slug, actor)
   return row?.id === expectedId ? accessLevel(row.rank) : null
 }
-export const canReadArtefact = async (...document: Parameters<typeof currentAccess>) =>
-  (await currentAccess(...document)) !== null
+
 export async function getArtefactDetails(
   { env: { DB: db }, config }: Runtime,
   actor: Actor,

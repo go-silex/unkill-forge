@@ -7,7 +7,6 @@ import { type Actor, isDelegated } from '../../core/actor-projection'
 
 import type { AudienceFilter, AudienceLevel } from '../../core/audience-level'
 
-import type { CatalogueEntry } from '../../core/catalogue'
 import { canPublish } from '../../core/creation-context'
 
 import { type AdminTranslate, messages } from '../../i18n'
@@ -222,13 +221,11 @@ export async function page(
   children: Child,
   {
     beforeTitle,
-    flashArtefactId,
     flashGroupId,
     actor,
     ...head
   }: PageHead & {
     beforeTitle?: Child
-    flashArtefactId?: string
     flashGroupId?: string
     // The operation's actor, when the page is one.
     actor?: Actor
@@ -252,9 +249,9 @@ export async function page(
       : session.member
   const [notice, pendingMembers, hasManagedGroups] =
     delegated || unconfirmed
-      ? [await navigationFlash(c, session, flashArtefactId, undefined, actor), false, false]
+      ? [await navigationFlash(c, session), false, false]
       : await Promise.all([
-          navigationFlash(c, session, flashArtefactId, flashGroupId),
+          navigationFlash(c, session, undefined, flashGroupId),
           pendingBadge(env.DB, member),
           managedGroupsLink(env.DB, member),
         ])

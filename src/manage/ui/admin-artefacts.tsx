@@ -2,7 +2,6 @@ import type { Hono } from 'hono'
 import type { Runtime } from '../../config'
 import { type Actor, isDelegated } from '../../core/actor-projection'
 import {
-  canReadArtefact,
   createShareLink,
   deleteArtefact,
   getShareLink,
@@ -18,35 +17,19 @@ import type { Member } from '../../core/index'
 import { readForm } from '../../http'
 import { roomPanel } from '../../reading-room/room-marker'
 import { manageError } from '../access'
+import { accessNow } from './access-notice'
 import { type ActionResult, readAction, sessionOperation, settleAction } from './admin-browser'
 import { artefactAction, delegatedAction, id, shareCopyFields, slug } from './artefact-actions'
 import { artefactLabels } from './artefact-labels'
 import { cataloguePath } from './catalogue-page'
 import { accessFormLimit, grantField } from './delegated-access-form'
 import { saveDelegatedAccess } from './delegated-access-page'
-import { type DocumentPlace, documentPlace, roomPanelPath } from './document-place'
+import { documentPlace, roomPanelPath } from './document-place'
 
 // The local member for actions that delegated mode does not serve yet.
 function localMember(actor: Actor): Member {
   if (isDelegated(actor)) throw new Error('Delegated mode does not serve this action')
   return actor
-}
-
-// Where the actor lands after changing who has access, on the facts of the operation that changed it.
-async function afterAccessChange(
-  runtime: Runtime,
-  actor: Actor,
-  slug: string,
-  artefactId: string,
-  place: DocumentPlace,
-) {
-  try {
-    return (await canReadArtefact(runtime, actor, slug, artefactId)) ? place.view : cataloguePath
-  } catch (error) {
-    // The change is already recorded; a failed redirect lookup must not invite a second submission.
-    console.error('Forge redirect access check unavailable', error instanceof Error ? error.name : 'unknown')
-    return cataloguePath
-  }
 }
 
 export function registerArtefactPages(app: Hono<{ Bindings: Runtime }>) {
@@ -110,6 +93,7 @@ export function registerArtefactPages(app: Hono<{ Bindings: Runtime }>) {
         place.view,
         () =>
           run('manage.artefact_action', async ({ actor: operationActor }, runtime): Promise<ActionResult> => {
+            const access = () => accessNow(runtime, operationActor, input.artefactId)
             switch (input.action) {
               case 'tags':
                 await setArtefactTags(
@@ -141,14 +125,15 @@ export function registerArtefactPages(app: Hono<{ Bindings: Runtime }>) {
                 return isDelegated(operationActor)
                   ? {
                       message: 'shareCreated',
+                      access: await access(),
                       link: { id, identity: operationActor.delegated.identity },
                       actor: operationActor,
                     }
-                  : { message: 'shareCreated', secret: url, artefactId }
+                  : { message: 'shareCreated', access: await access(), secret: url, artefactId }
               }
               case 'revoke-share':
                 await revokeShareLink(runtime, operationActor, input.id, currentSlug, input.artefactId)
-                return { message: 'shareRevoked', actor: operationActor }
+                return { message: 'shareRevoked', access: await access(), actor: operationActor }
               case 'revoke-all':
                 await revokeAllShareLinks(
                   runtime,
@@ -157,7 +142,7 @@ export function registerArtefactPages(app: Hono<{ Bindings: Runtime }>) {
                   input.artefactId,
                   input.confirmedCount,
                 )
-                return { notice: copy.revokedAll, actor: operationActor }
+                return { notice: copy.revokedAll, access: await access(), actor: operationActor }
             }
             const actor = localMember(operationActor)
             switch (input.action) {
@@ -165,7 +150,7 @@ export function registerArtefactPages(app: Hono<{ Bindings: Runtime }>) {
                 const groups = input.removeGroup
                   ? input.groups?.filter(({ group }) => group !== input.removeGroup)
                   : input.groups
-                await setAudience(
+                const { changed } = await setAudience(
                   c.env,
                   actor,
                   currentSlug,
@@ -180,11 +165,12 @@ export function registerArtefactPages(app: Hono<{ Bindings: Runtime }>) {
                   },
                   input.artefactId,
                 )
-                const path =
-                  actor.role === 'admin'
-                    ? undefined
-                    : await afterAccessChange(c.env, actor, currentSlug, input.artefactId, place)
-                return { message: 'accessSaved', path }
+                const level = await access()
+                return {
+                  message: changed ? 'accessSaved' : 'accessUnchanged',
+                  access: level,
+                  path: level ? undefined : cataloguePath,
+                }
               }
               case 'transfer':
                 await transferArtefact(
@@ -197,11 +183,11 @@ export function registerArtefactPages(app: Hono<{ Bindings: Runtime }>) {
                 )
                 return {
                   notice: copy.ownershipTransferred,
-                  path: await afterAccessChange(c.env, actor, currentSlug, input.artefactId, place),
+                  path: (await access()) ? undefined : cataloguePath,
                 }
               case 'restore-revision':
                 await restoreRevision(c.env, actor, currentSlug, input.revision, undefined, input.artefactId)
-                return { message: 'revisionRestored' }
+                return { message: 'revisionRestored', access: await access() }
             }
           }),
         true,

@@ -176,6 +176,7 @@ async function decide(
 // What still opens a document whose inherited access was just turned off, beside its owner and administrators.
 export type RemainingAccess = 'public' | 'groups' | 'share_links'
 type Written = DelegatedAudience & {
+  changed: boolean
   shareLink?: { id: string; url: string }
   remaining?: RemainingAccess[]
 }
@@ -285,6 +286,7 @@ async function write(
     const result = state(updated)
     return {
       ...(await present(runtime, actor, result, described)),
+      changed: audits.length > 0 || !!link,
       ...(link && { shareLink: { id: link.id, url: link.url } }),
       ...(inheritsAccess === false && { remaining: remainingAccess(result) }),
     }

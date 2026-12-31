@@ -2,10 +2,10 @@ import type { Hono } from 'hono'
 import { z } from 'zod'
 import type { Runtime } from '../../config'
 import { isDelegated } from '../../core/actor-projection'
-import { canReadArtefact } from '../../core/artefacts'
 import { IneligibleRecipient, transferRecipients, transferToRecipient } from '../../core/delegated-transfer'
 import { messages } from '../../i18n'
 import { manageError } from '../access'
+import { accessNow } from './access-notice'
 import { type ActionResult, nextPage, readAction, sessionOperation, settleAction } from './admin-browser'
 import { id, slug } from './artefact-actions'
 import { artefactLabels } from './artefact-labels'
@@ -171,19 +171,12 @@ export function registerDelegatedOwnerPage(app: Hono<{ Bindings: Runtime }>) {
               expectedOwnerId,
               artefactId,
             })
-            let path =
-              !panel && isDelegated(context.actor) && context.actor.delegated.admin
-                ? ownersPath
-                : cataloguePath
-            try {
-              // A former owner may keep no access.
-              if (panel && (await canReadArtefact(runtime, context.actor, currentSlug, artefactId)))
-                path = documentPlace(currentSlug, panel).view
-            } catch (error) {
-              // The transfer is already recorded; a failed lookup must not invite a second submission.
-              console.error('Forge redirect unavailable', error instanceof Error ? error.name : 'unknown')
-            }
-            return { notice: artefactLabels(c.env.config).ownershipTransferred, path, actor: context.actor }
+            const { actor } = context
+            let path = !panel && isDelegated(actor) && actor.delegated.admin ? ownersPath : cataloguePath
+            // A former owner may keep no access.
+            if (panel && (await accessNow(runtime, actor, artefactId)))
+              path = documentPlace(currentSlug, panel).view
+            return { notice: artefactLabels(c.env.config).ownershipTransferred, path, actor }
           }).catch((error: unknown): ActionResult => {
             if (!(error instanceof IneligibleRecipient)) throw error
             return { notice: delegatedOwnerLabels(c.env.config).ineligible, recorded: false }

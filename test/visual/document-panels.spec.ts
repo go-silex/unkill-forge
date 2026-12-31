@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises'
-import { expect, type Page } from '@playwright/test'
+import { expect } from '@playwright/test'
 import { manage, read, test } from './fixture'
 import { focused, noOverflow } from './theme-checks'
 

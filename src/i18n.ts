@@ -260,6 +260,7 @@ const en = {
     size: 'Size (bytes)',
     type: 'Content type',
     accessSaved: 'Access saved.',
+    accessUnchanged: 'Nothing changed.',
     shareLinks: 'Share links',
     shareWarning:
       'Anyone who has a share link can read the document, including future updates, until that link is disabled. It does not show comments or details.',
@@ -624,6 +625,7 @@ const fr: typeof en = {
     size: 'Taille (octets)',
     type: 'Type de contenu',
     accessSaved: 'Accès enregistrés.',
+    accessUnchanged: 'Rien n’a changé.',
     shareLinks: 'Liens de partage',
     shareWarning:
       'Toute personne qui a un lien de partage peut lire le document et ses mises à jour, jusqu’à ce que ce lien soit désactivé. Il ne montre ni les commentaires ni les détails.',

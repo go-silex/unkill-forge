@@ -1,6 +1,7 @@
 import { env } from 'cloudflare:test'
-import { beforeEach, expect, it } from 'vitest'
+import { beforeEach, expect, it, vi } from 'vitest'
 import type { Env } from '../src/config'
+import * as documentReaders from '../src/core/document-readers'
 import { apiAccess, forgeTools } from './audience-fixtures'
 import {
   addMember,
@@ -165,4 +166,61 @@ it('says who reads and which link lasts from the facts of the document', async (
   const html = await text(fixture.owner, '/view/single?_forge_room=1&panel=details')
   expect(html).toContain('as long as the document opens on start.html.')
   expect(html).toMatch(new RegExp(`<noscript><a [^>]*href="${read}/a/single/start.html"`))
+})
+
+it('says after each change the level now stored and what stays open outside', async () => {
+  const notice = async (response: Response) => {
+    const html = await text(fixture.owner, response.headers.get('location') ?? '')
+    return /data-secret-flash[^>]*><p>([^<]*)|role="status"[^>]*><p>([^<]*)/.exec(html)?.slice(1).join('')
+  }
+  const share = async (fields: Record<string, string>) => notice(await post(fixture.owner, 'share', fields))
+  const access = async (fields: Record<string, string>) =>
+    share({
+      action: 'access',
+      grantSnapshot: field(await room(fixture.owner, 'share'), 'grantSnapshot').replaceAll('&quot;', '"'),
+      ...fields,
+    })
+  const partners = await createGroup(fixture.owner, 'partners', 'Partners')
+  const guest = await addMember(fixture, 'notice-guest')
+  await groupChange(fixture.owner, partners, 'add-member', { memberId: guest.id })
+
+  // The same values again: nothing is written, and the notice says so.
+  expect(await access({ internalAccess: 'reader' })).toBe(
+    'Nothing changed. Access level: Internal. Nothing is open outside.',
+  )
+  expect(await access({ internalAccess: 'editor' })).toMatch(
+    /^Access saved\. Access level: Internal\. Nothing/,
+  )
+  const groupChoice = `partners ${partners.groupId}`
+  expect(await access({ groups: '', groupChoice, groupAccess: 'reader' })).toBe(
+    'Access saved. Access level: Internal. Still open outside through client groups.',
+  )
+  expect(await share({ action: 'create-share', key, label: 'Press' })).toContain(
+    'Access level: Internal. Still open outside through client groups and share links.',
+  )
+  expect(await access({ visibility: 'public' })).toMatch(
+    /^Access saved\. Access level: Public\. Still open outside through public access.* and share links\.$/,
+  )
+  await tools('publish', { slug, mode: 'merge', files: [{ path: 'b.html', content: 'b' }] })
+  expect(
+    await notice(await post(fixture.owner, 'details', { action: 'restore-revision', revision: '1' })),
+  ).toMatch(/Access level: Public\. Still open outside through public access/)
+  expect(await share({ action: 'revoke-all', confirmedCount: '1' })).toMatch(
+    /Access level: Public\. Still open outside through public access(?!.*share links)/,
+  )
+  await post(fixture.owner, 'details', { action: 'delete' })
+  const restored = await fixture.owner.post('/admin/deleted', { action: 'restore', slug, artefactId: id })
+  expect(await notice(restored)).toMatch(/^Document restored\. Access level: /)
+})
+
+it('keeps a recorded change and says no level when the stored one cannot be read', async () => {
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const readers = vi.spyOn(documentReaders, 'documentReaders').mockRejectedValue(new Error('synthetic'))
+  const saved = await post(fixture.owner, 'share', { action: 'access', internalAccess: 'none' })
+  readers.mockRestore()
+  expect(saved.status).toBe(303)
+  expect(await stored()).toEqual({ visibility: 'private', internal: 'none' })
+  expect(logged).toHaveBeenCalledWith('Forge access notice unavailable', 'Error')
+  const next = await text(fixture.owner, saved.headers.get('location') ?? '')
+  expect(next).toContain('<p>Access saved.</p>')
 })

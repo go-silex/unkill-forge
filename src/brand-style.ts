@@ -208,6 +208,8 @@ const style = `
   :where([data-catalogue-results] .forge-empty) a[href="/connect"] { display: inline-flex; align-items: center; min-height: var(--forge-control-height); padding-inline: calc(2 * var(--forge-space)); border-radius: var(--forge-radius); font-size: var(--forge-text-base); color: var(--forge-on-accent); background: var(--forge-accent); text-decoration: none }
   .forge-link-list { display: grid; gap: var(--forge-space) }
   :where(.forge-panel--sign-in .forge-link-list, .forge-panel--invite .forge-link-list) { padding: 0; list-style: none }
+  .forge-breadcrumb { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--forge-space); margin-block-end: var(--forge-space); color: var(--forge-muted); font-size: var(--forge-text-small) }
+  :where(.forge-breadcrumb) > a { display: inline-flex; align-items: center; min-block-size: var(--forge-control-height) }
   .forge-detail { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: calc(2 * var(--forge-space)); overflow-wrap: anywhere }
   .forge-detail__audience { display: grid; grid-template-columns: 1fr auto; gap: calc(.5 * var(--forge-space)) var(--forge-space); margin-block: var(--forge-space) }
   .forge-detail__audience dd { margin: 0; font-weight: 600 }

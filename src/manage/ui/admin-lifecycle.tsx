@@ -14,6 +14,7 @@ import { purgeArtefact } from '../../core/purge'
 import { artefactPath } from '../../core/read-path'
 import { absoluteTime, time } from '../../dates'
 import { type AdminTranslate, messages } from '../../i18n'
+import { accessNow } from './access-notice'
 import {
   type ActionResult,
   browser,
@@ -216,7 +217,11 @@ export function registerOwnerAndDeletedPages(app: Hono<{ Bindings: Runtime }>) {
                 groups,
                 'deletedAt' in input ? input.deletedAt : undefined,
               )
-              return { message: 'artefactRestored', actor }
+              return {
+                message: 'artefactRestored',
+                access: await accessNow(runtime, actor, input.artefactId),
+                actor,
+              }
             }
             const { done } = await purgeArtefact(runtime, actor, input.id, input.slug)
             // A purge step resumes safely, so a failed notice keeps the 503.

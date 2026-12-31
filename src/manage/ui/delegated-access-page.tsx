@@ -15,6 +15,7 @@ import type { OperationContext } from '../../core/operation'
 import { accessChanged } from '../../core/reviewed-links'
 import { type AdminTranslate, messages } from '../../i18n'
 import { manageError } from '../access'
+import { accessNow } from './access-notice'
 import {
   type ActionResult,
   type OperationRunner,
@@ -240,7 +241,7 @@ export async function saveDelegatedAccess(request: Request, { artefactId, change
     actor: DelegatedProjection,
     query: GroupDescriber | null,
   ): Promise<ActionResult> => {
-    const { shareLink, remaining } = await setDelegatedAudience(
+    const { changed, shareLink, remaining } = await setDelegatedAudience(
       runtime,
       actor,
       query,
@@ -248,8 +249,9 @@ export async function saveDelegatedAccess(request: Request, { artefactId, change
       change,
       artefactId,
     )
-    // Turned off, inherited access may leave the document open in other ways.
-    const still = remaining?.length ? ` ${labels.remaining(remaining)}` : ''
+    // Someone who can no longer read it only learns what turning off inherited access leaves open.
+    const now =
+      (await accessNow(runtime, actor, artefactId)) || (remaining?.length ? labels.remaining(remaining) : '')
     let lost = labels.savedWithoutAccess
     let target = cataloguePath
     try {
@@ -257,9 +259,10 @@ export async function saveDelegatedAccess(request: Request, { artefactId, change
       if (access === 'manager') {
         // The Share panel alone can show the new link, to whoever still manages it.
         const link = shareLink && { id: shareLink.id, identity: actor.delegated.identity }
-        const { accessSaved, shareCreated } = messages(c.env.config).admin
+        const { accessSaved, accessUnchanged, shareCreated } = messages(c.env.config).admin
         return {
-          notice: `${accessSaved}${link ? ` ${shareCreated}` : ''}${still}`,
+          notice: `${changed ? accessSaved : accessUnchanged}${link ? ` ${shareCreated}` : ''}`,
+          access: now,
           path: place.view,
           link,
           actor,
@@ -277,7 +280,12 @@ export async function saveDelegatedAccess(request: Request, { artefactId, change
       )
       lost = labels.savedUnconfirmed
     }
-    return { notice: `${lost}${shareLink ? ` ${labels.savedLink}` : ''}${still}`, path: target, actor }
+    return {
+      notice: `${lost}${shareLink ? ` ${labels.savedLink}` : ''}`,
+      access: now,
+      path: target,
+      actor,
+    }
   }
   let saved: Settled<ActionResult>
   try {

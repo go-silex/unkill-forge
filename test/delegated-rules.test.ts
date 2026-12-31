@@ -207,7 +207,7 @@ describe('the delegated access form', () => {
       for (const row of rows) lossy.append(grantField, row)
       const next = await shownNext(session, await submit(session, lossy))
       // No row names no group: the change is empty, and every grant stays.
-      expect(next.html).toContain(rows.length ? 'invalid values' : 'Access saved.')
+      expect(next.html).toContain(rows.length ? 'invalid values' : 'Nothing changed. Access level: ')
       expect(await stored(id)).toEqual(before)
     }
     expect(await changes(id)).toEqual(recorded)

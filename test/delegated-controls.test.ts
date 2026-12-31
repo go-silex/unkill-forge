@@ -286,7 +286,9 @@ describe('changing groups in Manage', () => {
       [grantField, grantValue('grp-partners', 'remove')],
     ])
     expect(saved.location).toMatch(/^\/view\/doc\?_forge_room=1&panel=share&flash-id=/)
-    expect(text((await get(saved.location ?? '')).html)).toContain('Access saved. Share link created.')
+    expect(text((await get(saved.location ?? '')).html)).toContain(
+      'Access level: Internal. Still open outside through client groups and share links.',
+    )
     expect(await granted()).toEqual(['grp-hidden reader', 'grp-others reader'])
     const { results } = await db.prepare('SELECT id FROM share_links WHERE revoked_at IS NULL').all()
     expect(results).toHaveLength(2)
@@ -466,7 +468,7 @@ describe('changing groups in Manage', () => {
     const id = await delegatedDocument({ slug: 'doc', context: a, owner: 'user-1', grants: [partners] })
     await seedLink(id)
     app.facts = { contexts: [inheriting(a, powers)] }
-    const page = (await get('/artefacts/doc')).html
+    const page = (await get(documentPage('doc', 'share'))).html
     expect(option(page, 'inheritsAccess', everyone)).toContain('value="" selected')
     // Its own card, between inside and outside, which still says that a client group reads.
     const cards = ['In the team', 'Manage access', 'Outside the team'].map((title) =>
@@ -489,7 +491,9 @@ describe('changing groups in Manage', () => {
     const saved = await submit(review.html, 'access')
     expect(await inherits()).toBe(0)
     const after = (await get(saved.location ?? '')).html
-    expect(text(after)).toContain('The document is still open through groups and share links.')
+    expect(text(after)).toContain(
+      'Access saved. Access level: Private. Still open outside through client groups and share links.',
+    )
     expect(option(after, 'inheritsAccess', chosen)).toContain('value="" selected')
     // Another choice leaves this one alone.
     const other = await submit(after, 'review-access', [['visibility', 'public']])
@@ -503,13 +507,13 @@ describe('changing groups in Manage', () => {
     await delegatedDocument({ slug: 'doc', context: a, owner: 'user-1' })
     await db.prepare('UPDATE artefacts SET inherits_access = 0').run()
     app.facts = { contexts: [inheriting(a, { ...powers, target_internal: false })] }
-    const page = (await get('/artefacts/doc')).html
+    const page = (await get(documentPage('doc', 'share'))).html
     expect(option(page, 'inheritsAccess', everyone)).toContain('disabled')
     expect(text(page)).toContain('You cannot open this document to everyone inside')
     const refused = await submit(page, 'review-access', [['inheritsAccess', 'on']])
     expect(refused.html).not.toContain('value="access"')
     app.facts = { contexts: [inheriting(a, powers)] }
-    const open = (await get('/artefacts/doc')).html
+    const open = (await get(documentPage('doc', 'share'))).html
     expect(option(open, 'inheritsAccess', everyone)).toBe(`<option value="on">${everyone}`)
     const review = await submit(open, 'review-access', [['inheritsAccess', 'on']])
     expect(text(review.html)).toContain(`Access inside ${chosen} → ${everyone}`)
@@ -519,7 +523,7 @@ describe('changing groups in Manage', () => {
     const { app, get, post, submit } = await browser()
     const id = await delegatedDocument({ slug: 'doc', context: a, owner: 'user-1', grants: [partners] })
     app.facts = { contexts: [inheriting(a, powers)] }
-    const page = async () => (await get('/artefacts/doc')).html
+    const page = async () => (await get(documentPage('doc', 'share'))).html
     const off = async () => submit(await page(), 'review-access', [['inheritsAccess', 'off']])
     const inherits = () => db.prepare('SELECT inherits_access FROM artefacts').first('inherits_access')
     // A colleague changes groups through the same form.
@@ -556,7 +560,7 @@ describe('changing groups in Manage', () => {
     const { app, get, submit } = await browser()
     await delegatedDocument({ slug: 'doc', context: a, owner: 'user-1' })
     app.facts = { contexts: [inheriting(a, powers)] }
-    const review = await submit((await get('/artefacts/doc')).html, 'review-access', [
+    const review = await submit((await get(documentPage('doc', 'share'))).html, 'review-access', [
       ['visibility', 'public'],
     ])
     await db.prepare('UPDATE artefacts SET inherits_access = 0').run()
