@@ -26,6 +26,7 @@ test('configured catalogue filters update without Apply', async ({ page, forge }
   const results = page.locator('[data-catalogue-results]')
   const titles = results.locator('.forge-catalogue-title')
   await expect(families).toHaveCount(2)
+  await expect(controls.locator('button[type="submit"]')).toBeHidden()
   await expect(client.locator('option[value="client-acme"]')).toBeAttached()
   await expect(type.locator('option[value="type-brief"]')).toBeAttached()
   await expect(group.locator('option[value="review-team"]')).toContainText('Review team')
@@ -220,6 +221,23 @@ test('unconfigured catalogue filters update automatically', async ({ page, forge
     'Field notes',
     'Horizons 2027',
   ])
+})
+
+test('Apply stays and submits the filters when the catalogue script fails', async ({ page, forge }) => {
+  await forge.seed()
+  await page.addInitScript(() => {
+    window.matchMedia = () => {
+      throw new Error('Unavailable')
+    }
+  })
+  await page.goto(`${catalogue}?view=list`)
+  const controls = page.locator('.forge-catalogue-controls')
+  await controls.locator('input[name="q"]').fill('Horizons')
+  await expect(page.locator('.forge-catalogue-title')).not.toHaveCount(1)
+  await controls.getByRole('button', { name: /^(Apply|Appliquer)$/ }).click()
+  await expect(page.locator('.forge-catalogue-title')).toHaveText(['Horizons 2027'])
+  await page.waitForLoadState()
+  await page.clearPageErrors()
 })
 
 test.describe('native form without JavaScript', () => {

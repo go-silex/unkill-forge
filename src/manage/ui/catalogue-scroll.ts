@@ -1,4 +1,4 @@
-export const catalogueScrollScriptSource = "'sha256-2aHyq7QnbuJv9Xb0d9aoiltMXkEUEbk1F63GP6Qh32M='"
+export const catalogueScrollScriptSource = "'sha256-yxaVLsDUC2DsaCyV/ubWnnVR1WmAoQdRpoMH9ZodcE4='"
 
 // The Manage CSP test hashes the exact script emitted in a catalogue response.
 export const catalogueScrollScript = `(() => {
@@ -204,4 +204,6 @@ export const catalogueScrollScript = `(() => {
   });
   window.addEventListener('popstate', () => { cancel(); location.reload(); });
   watch();
+  // Filters now apply on change. The hidden button still submits the form on Enter.
+  form.querySelector(':scope > button').hidden = true;
 })();`

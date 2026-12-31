@@ -253,7 +253,7 @@ Publication does not wait for capture. The scheduled pass also discovers existin
 
 Select the star next to a document to save it, or select it again to remove it. Choose **Favourites** to search just your saved documents. The selection is private to your account on this instance and follows you across devices. A document disappears from your favourites when you lose access and reappears if you regain it.
 
-Manage filters the catalogue as you select an option or pause typing. **Apply** also works without JavaScript. By default you can search, choose an audience and type one exact tag. On a phone, open **Filters** for the secondary controls. The heading keeps your selections visible when folded. **Clear filters** keeps your sort order and view; it does not delete favourites.
+Manage filters the catalogue as you select an option or pause typing. Without JavaScript, or if the script cannot run, choose **Apply**. By default you can search, choose an audience and type one exact tag. On a phone, open **Filters** for the secondary controls. The heading keeps your selections visible when folded. **Clear filters** keeps your sort order and view; it does not delete favourites.
 
 To offer menus for your own tag families, set `CATALOGUE_FACETS` in the private configuration's `vars` as a JSON **string**:
 
