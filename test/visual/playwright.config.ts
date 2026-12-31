@@ -9,6 +9,7 @@ const visualSpec =
       ? 'themes.spec.ts'
       : [
           'forge.spec.ts',
+          'document-bar.spec.ts',
           'facets.spec.ts',
           'favourites.spec.ts',
           'layouts.spec.ts',

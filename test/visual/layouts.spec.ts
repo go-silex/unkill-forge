@@ -138,8 +138,7 @@ for (const { name, topbar, featured } of modes) {
     await results.locator('.forge-catalogue-title').first().click()
     await expect(page).toHaveURL(`${manage}/view/horizons-2027`)
     await expect(page.locator('#forge-room-status')).toHaveAttribute('data-state', 'ready')
-    await expect(page.locator('.forge-shell')).not.toHaveClass(/forge-shell--topbar/)
-    await expect(page.locator('.forge-tray__sections')).toHaveCount(1)
+    await expect(page.locator('.forge-shell')).toHaveCount(0)
     await expect(
       page.frameLocator('.forge-room__frame').frameLocator('#forge-guest-artefact').getByRole('heading', {
         name: 'Une année sur le terrain',

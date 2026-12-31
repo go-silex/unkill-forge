@@ -62,7 +62,7 @@ export function ManageShell({
   children: Child
 } & PageHead) {
   const t = messages(config)
-  const topbar = config.manageNavigation === 'topbar' && !path.startsWith('/view/')
+  const topbar = config.manageNavigation === 'topbar'
   const navigation = member.status === 'active' && (
     <>
       {path !== '/artefacts' && <TraySearch label={t.tray.search} placeholder={t.tray.searchPlaceholder} />}

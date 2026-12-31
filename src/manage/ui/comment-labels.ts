@@ -1,3 +1,4 @@
+import type { OutsideReaders } from '../../core/document-readers'
 import type { Locale } from '../../i18n'
 
 const en = {
@@ -15,10 +16,14 @@ const en = {
   selection: 'Selected text',
   slide: 'Slide',
   artefact: 'Whole document',
-  scope: 'Visible to',
-  internal: 'Internal members',
-  shared: 'Every reader',
-  sharedNote: 'Every reader of this artefact can see your comment.',
+  teamReads: 'Only your team can see this comment.',
+  everyoneReads: 'Everyone with an account who can open this document can see this comment.',
+  showOutside: (who: string) => `Also show it outside the team: ${who}`,
+  outsideReads: (who: string) =>
+    `Your team and ${who} can see this comment, as can anyone given access later.`,
+  anyone: 'anyone with an account',
+  groups: 'the outside groups that can open this document',
+  noScript: 'Turn on JavaScript to read and write comments.',
   body: 'Comment',
   post: 'Post',
   client: {
@@ -37,6 +42,8 @@ const en = {
     deleted: 'Comment deleted',
     resolvedBy: 'Resolved by {name}',
     reply: 'Reply',
+    replyInternal: 'Only your team can see this reply.',
+    replyShared: 'Everyone with an account who can open this document can see this reply.',
     send: 'Send',
     edit: 'Edit',
     save: 'Save',
@@ -73,10 +80,14 @@ const fr: typeof en = {
   selection: 'Le texte sélectionné',
   slide: 'Diapositive',
   artefact: 'Tout le document',
-  scope: 'Visible par',
-  internal: 'Les membres internes',
-  shared: 'Tous les lecteurs',
-  sharedNote: 'Tous les lecteurs de cet artefact pourront voir votre commentaire.',
+  teamReads: 'Seule votre équipe peut voir ce commentaire.',
+  everyoneReads: 'Toute personne qui a un compte et peut ouvrir ce document peut voir ce commentaire.',
+  showOutside: (who) => `Le montrer aussi hors de l’équipe : ${who}`,
+  outsideReads: (who) =>
+    `Votre équipe et ${who} peuvent voir ce commentaire, comme toute personne qui recevra l’accès plus tard.`,
+  anyone: 'toute personne qui a un compte',
+  groups: 'les groupes extérieurs qui peuvent ouvrir ce document',
+  noScript: 'Activez JavaScript pour lire et écrire des commentaires.',
   body: 'Commentaire',
   post: 'Publier',
   client: {
@@ -95,6 +106,8 @@ const fr: typeof en = {
     deleted: 'Commentaire supprimé',
     resolvedBy: 'Résolu par {name}',
     reply: 'Répondre',
+    replyInternal: 'Seule votre équipe peut voir cette réponse.',
+    replyShared: 'Toute personne qui a un compte et peut ouvrir ce document peut voir cette réponse.',
     send: 'Envoyer',
     edit: 'Modifier',
     save: 'Enregistrer',
@@ -118,4 +131,10 @@ const fr: typeof en = {
 
 export function commentLabels({ locale }: { locale: Locale }) {
   return locale === 'fr' ? fr : en
+}
+
+export function outsideReaders({ locale }: { locale: Locale }, outside: OutsideReaders) {
+  const labels = commentLabels({ locale })
+  if (typeof outside === 'string') return labels[outside]
+  return new Intl.ListFormat(locale, { type: 'conjunction' }).format(outside)
 }

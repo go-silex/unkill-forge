@@ -30,23 +30,45 @@ export const shellStyle = `
   @media (hover: none) { .forge-search__key { display: none } }
 `
 export const roomStyle = `
-  .forge-content:where(:has(.forge-room)) { max-width: none; padding: calc(2 * var(--forge-space)) clamp(1rem, 2vw, 2rem) }
-  :where(.forge-content:has(.forge-room)) > p:first-child { margin: 0; font-size: var(--forge-text-small) }
-  :where(.forge-content:has(.forge-room)) > p:first-child a { display: inline-flex; align-items: center; min-height: var(--forge-control-height) }
-  .forge-room { display: grid; grid-template-columns: minmax(0, 1fr) clamp(17rem, 27%, 22rem); gap: calc(2.5 * var(--forge-space)); align-items: start }
-  .forge-room__document { min-inline-size: 0 }
-  .forge-room__frame { display: block; width: 100%; height: 70vh; height: 70dvh; min-height: 20rem; border: 1px solid var(--forge-hairline); border-radius: var(--forge-radius); background: white }
-  .forge-room__status { display: block; color: var(--forge-muted); margin-block: var(--forge-space) }
+  .forge-room { display: flex; flex-direction: column; height: 100vh; height: 100dvh; overflow: hidden }
+  .forge-room [hidden] { display: none }
+  .forge-room__bar { flex: none; display: flex; align-items: center; gap: calc(.25 * var(--forge-space)); height: 2.875rem; padding-inline: calc(.5 * var(--forge-space)); border-block-end: 1px solid var(--forge-hairline); background: var(--forge-surface); font-size: var(--forge-text-small) }
+  .forge-room__button { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: calc(.75 * var(--forge-space)); min-width: 2.25rem; height: 2.25rem; padding: 0 var(--forge-space); border: 0; border-radius: var(--forge-radius); background: none; color: var(--forge-ink); font: inherit; text-decoration: none; white-space: nowrap; cursor: pointer }
+  .forge-room__button:where(:hover, [aria-expanded="true"]) { background: color-mix(in srgb, var(--forge-ink) 8%, transparent) }
+  .forge-room__button:where(:disabled) { color: var(--forge-muted); background: none; cursor: default }
+  .forge-room__home { display: block; width: 1.25rem; height: 1.25rem; object-fit: contain }
+  .forge-room__heading { flex: 1; min-inline-size: 0; display: flex; align-items: center; gap: var(--forge-space); padding-inline: var(--forge-space) }
+  .forge-room__title { margin: 0; overflow: hidden; font-size: var(--forge-text-base); font-weight: 600; line-height: 1.4; text-overflow: ellipsis; white-space: nowrap }
+  .forge-room__access { flex: none; display: flex; gap: calc(.5 * var(--forge-space)); white-space: nowrap }
+  .forge-room__navigation { display: flex; align-items: center; gap: calc(.25 * var(--forge-space)); white-space: nowrap }
+  .forge-room > .forge-notice { flex: none; margin: var(--forge-space) }
+  .forge-room__body { flex: 1; display: flex; min-height: 0 }
+  .forge-room__document { position: relative; flex: 1; min-width: 0; min-height: 0; background: var(--forge-page) }
+  .forge-room__frame { display: block; width: 100%; height: 100%; border: 0; background: white }
+  .forge-room__loading { position: absolute; inset-block-start: var(--forge-space); inset-inline: var(--forge-space); display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--forge-space); pointer-events: none }
+  .forge-room__loading > * { pointer-events: auto }
+  .forge-room__status { padding: calc(.5 * var(--forge-space)) var(--forge-space); border-radius: var(--forge-radius); background: var(--forge-surface); color: var(--forge-muted) }
+  .forge-room__status:empty { display: none }
   .forge-room__status[data-state="ready"] { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0 }
-  .forge-room__comments-link { display: none }
-  .forge-room__navigation { display: flex; align-items: center; gap: var(--forge-space); margin-block-start: var(--forge-space) }
-  .forge-room__navigation[hidden], #forge-room-present[hidden], #forge-room-retry[hidden] { display: none }
-  .forge-room__panel { min-inline-size: 0; padding: calc(2 * var(--forge-space)); border: 1px solid var(--forge-hairline); border-radius: var(--forge-radius); background: var(--forge-surface) }
-  .forge-room__panel summary { cursor: pointer; font-size: var(--forge-text-heading); font-weight: 600; letter-spacing: -.025em; padding-block-end: calc(1.5 * var(--forge-space)); border-block-end: 1px solid var(--forge-hairline); margin-block-end: calc(1.5 * var(--forge-space)) }
-  @media (min-width: 66.001rem) { .forge-room[data-deck] .forge-room__frame { height: auto; min-height: 0; aspect-ratio: 16 / 9; box-sizing: border-box } }
-  @media (max-width: 66rem) {
-    .forge-room { grid-template-columns: minmax(0, 1fr) }
-    .forge-room__comments-link { display: block; margin-block: var(--forge-space) }
+  .forge-room__panel { flex: none; width: clamp(18rem, 27%, 24rem); overflow-y: auto; padding: calc(2 * var(--forge-space)); border-inline-start: 1px solid var(--forge-hairline); background: var(--forge-surface) }
+  .forge-room__panel-head { display: flex; align-items: center; justify-content: space-between; gap: var(--forge-space); margin-block-end: calc(1.5 * var(--forge-space)) }
+  .forge-room__panel-head h2 { margin: 0; font-size: var(--forge-text-heading) }
+  .forge-room__button [data-count]:empty { display: none }
+  @media (scripting: none) { .forge-room__frame, .forge-comments > :not(noscript) { display: none } }
+  @media (max-width: 75rem) {
+    .forge-room__label { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap }
+  }
+  @media (max-width: 45rem) {
+    .forge-room__bar { gap: 0; padding-inline: 0 }
+    .forge-room__bar .forge-room__button { padding-inline: calc(.5 * var(--forge-space)) }
+    .forge-room__heading { flex-direction: column; align-items: start; gap: 0; padding-inline: calc(.5 * var(--forge-space)) }
+    .forge-room__title { max-width: 100%; font-size: var(--forge-text-small) }
+    .forge-room__access { max-width: 100%; overflow: hidden; font-size: .6875rem; line-height: 1.3 }
+    .forge-room__access .forge-badge { padding-block: 0 }
+    .forge-room__navigation { position: fixed; inset: auto 0 0; justify-content: center; height: 2.875rem; border-block-start: 1px solid var(--forge-hairline); background: var(--forge-surface) }
+    .forge-room:has(.forge-room__navigation:not([hidden])) { padding-block-end: 2.875rem }
+    .forge-room__body { flex-direction: column }
+    .forge-room__panel { width: auto; height: 60%; border-inline-start: 0; border-block-start: 1px solid var(--forge-hairline) }
   }
 `
 

@@ -1,4 +1,6 @@
-export const catalogueScrollScriptSource = "'sha256-2aHyq7QnbuJv9Xb0d9aoiltMXkEUEbk1F63GP6Qh32M='"
+import { cataloguePlace } from '../../reading-room/catalogue-place'
+
+export const catalogueScrollScriptSource = "'sha256-/P9y3nlshaFv2Ji88CjQgV/ZFqdpoLCvLL02tdi1jaU='"
 
 // The Manage CSP test hashes the exact script emitted in a catalogue response.
 export const catalogueScrollScript = `(() => {
@@ -21,10 +23,29 @@ export const catalogueScrollScript = `(() => {
   let request;
   let timer;
   let generation = 0;
+  // Coming back from a document returns to the same place, loading again the rows appended before.
+  const here = () => location.pathname + location.search;
+  const place = JSON.parse(sessionStorage.getItem('${cataloguePlace}') || 'null');
+  let wanted = 0;
+  if (place && place.url === here() && (place.returning || performance.getEntriesByType('navigation')[0]?.type === 'back_forward')) {
+    wanted = place.scroll;
+    sessionStorage.setItem('${cataloguePlace}', JSON.stringify({ url: place.url, scroll: place.scroll }));
+  }
+  const restore = () => {
+    if (!wanted) return;
+    scrollTo(0, wanted);
+    if (scrollY > wanted - 2) wanted = 0;
+  };
+  for (const type of ['wheel', 'pointerdown', 'keydown']) addEventListener(type, () => { wanted = 0; }, { passive: true });
+  document.addEventListener('click', (event) => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || !event.target.closest('a[href]')) return;
+    sessionStorage.setItem('${cataloguePlace}', JSON.stringify({ url: here(), scroll: scrollY }));
+  });
   const number = new Intl.NumberFormat(document.documentElement.lang || undefined);
   const itemLink = (item) => item?.querySelector('a[href]');
   const cancel = () => {
     generation++;
+    wanted = 0;
     clearTimeout(timer);
     request?.abort();
     observer?.disconnect();
@@ -80,6 +101,7 @@ export const catalogueScrollScript = `(() => {
             shown.set(id, item);
           }
         }
+        restore();
         const count = document.querySelector('[data-catalogue-count]');
         if (count) count.textContent = number.format(shown.size);
         if (document.activeElement === link) {
@@ -203,5 +225,6 @@ export const catalogueScrollScript = `(() => {
     }
   });
   window.addEventListener('popstate', () => { cancel(); location.reload(); });
+  restore();
   watch();
 })();`

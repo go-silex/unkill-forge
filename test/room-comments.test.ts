@@ -378,10 +378,6 @@ it('serves the panel in the reading room with a script the room policy allows by
   const room = await fixture.owner.request(`/view/${slug}?_forge_room=1`, { headers: navigation })
   expect(room.status).toBe(200)
   const html = await room.text()
-  expect(html).toContain('<h1 class="forge-title">Quarterly review</h1>')
-  expect(html).toContain('href="/artefacts">Back to artefacts</a>')
-  expect(html).toContain(`href="/artefacts/${slug}">Details</a>`)
-  expect(html).toContain('id="forge-comments" open=""')
   const policy = room.headers.get('Content-Security-Policy') ?? ''
   const scripts = html
     .split('<script>')

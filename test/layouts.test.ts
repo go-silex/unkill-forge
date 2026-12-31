@@ -92,7 +92,6 @@ it('renders independent layouts without changing navigation or public results', 
   expect(roomResponse.status).toBe(200)
   const room = await roomResponse.text()
   expect(room).not.toContain('forge-shell--topbar')
-  expect(room).toContain('forge-tray__sections')
   expect(room).toContain('forge-room__panel')
   expect(room).toContain(`${read}/_forge/guest/layout-two/`)
 

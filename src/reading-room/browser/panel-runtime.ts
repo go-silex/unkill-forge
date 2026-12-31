@@ -83,7 +83,7 @@ export function startPanel(document: Document, window: Window, fetch: typeof glo
   const option = (name: string, value: string) =>
     root.querySelector<HTMLInputElement>('input[name="' + name + '"][value="' + value + '"]')!
   const targetControl = ui.composer.elements['forge-comment-target']
-  const scopeControl = ui.composer.elements['forge-comment-scope']
+  const outside = ui.composer.elements['forge-comment-outside']
   function handleOf(id: string) {
     let handle = state.handles.get(id)
     if (!handle) {
@@ -138,7 +138,7 @@ export function startPanel(document: Document, window: Window, fetch: typeof glo
     ])
       root.querySelector<HTMLElement>('[data-count="' + name + '"]')!.textContent = String(count)
     for (const node of document.querySelectorAll<HTMLElement>('[data-count="comments-total"]'))
-      node.textContent = String(view.all)
+      node.textContent = view.all ? String(view.all) : ''
   }
   function syncComposer() {
     if (state.busy) return
@@ -152,10 +152,7 @@ export function startPanel(document: Document, window: Window, fetch: typeof glo
       targetControl.value = !selection.disabled ? 'selection' : !slide.disabled ? 'slide' : 'artefact'
     ui.quote.textContent = state.selection ? state.selection.exact : ''
     ui.quote.hidden = targetControl.value !== 'selection'
-    const internal = Boolean(state.viewer && state.viewer.affiliation === 'internal')
-    scopeControl.querySelector<HTMLOptionElement>('option[value="internal"]')!.hidden = !internal
     targetControl.disabled = false
-    scopeControl.disabled = !internal
     ui.composer.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled = !state.viewer
   }
   function adopt() {
@@ -191,13 +188,6 @@ export function startPanel(document: Document, window: Window, fetch: typeof glo
     const gone = state.threads.filter((thread) => !kept.has(thread.id) && state.handles.has(thread.id))
     if (gone.length && state.doc)
       post({ type: 'clear', handles: gone.map((thread) => state.handles.get(thread.id)) })
-    if (
-      page.viewer &&
-      (!state.viewer ||
-        state.viewer.id !== page.viewer.id ||
-        state.viewer.affiliation !== page.viewer.affiliation)
-    )
-      scopeControl.value = page.viewer.affiliation === 'internal' ? 'internal' : 'shared'
     state.viewer = page.viewer
     state.missing = missing
     state.origins = origins
@@ -212,7 +202,7 @@ export function startPanel(document: Document, window: Window, fetch: typeof glo
     state.busy = true
     root.setAttribute('aria-busy', 'true')
     targetControl.disabled = true
-    scopeControl.disabled = true
+    if (outside) outside.disabled = true
     ui.composer.elements.body.readOnly = true
     ui.composer.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled = true
     showError('')
@@ -220,7 +210,8 @@ export function startPanel(document: Document, window: Window, fetch: typeof glo
       await call('POST', input)
       if (form === ui.composer) {
         form.elements.body.value = ''
-        scopeControl.value = state.viewer!.affiliation === 'internal' ? 'internal' : 'shared'
+        // The choice is made for one comment.
+        if (outside) outside.checked = false
       } else if (form) closeForm(form)
       await refresh()
     } catch (error) {
@@ -228,6 +219,7 @@ export function startPanel(document: Document, window: Window, fetch: typeof glo
     } finally {
       state.busy = false
       targetControl.disabled = false
+      if (outside) outside.disabled = false
       ui.composer.elements.body.readOnly = false
       syncComposer()
       root.removeAttribute('aria-busy')
@@ -280,7 +272,7 @@ export function startPanel(document: Document, window: Window, fetch: typeof glo
       if (target === 'selection' && state.selection) input.target = state.selection
       else if (target === 'slide' && state.doc && state.current)
         input.target = slideTarget(state.doc, state.current)
-      input.scope = scopeControl.value
+      input.scope = outside?.checked ? 'shared' : ui.composer.dataset.scope
       void act(input, form)
     } else void act({ action: form.dataset.form, id: form.dataset.id, body }, form)
   })

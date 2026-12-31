@@ -582,9 +582,9 @@ In the default grid, Éditions gives the first result a full row and a `.forge-g
 | `.forge-detail__document`, `.forge-detail__current`, `.forge-detail__preview`                            | Document column, current revision card and optional cover. The cover links to the reading room.                                         |
 | `.forge-detail__disclosure`, `.forge-detail__aside`                                                      | Expandable sections (`[open]` when expanded) and advanced settings for editors and managers. Readers still see history and files.       |
 | `.forge-versions`, `.forge-version`, `.forge-badge--entry`                                               | History list and entries when earlier revisions exist; entry-page marker in the files table.                                            |
-| `.forge-room`, `.forge-room__document`, `.forge-room__frame`                                             | Reading room, document area and outer frame. The document inside has its own styles.                                                    |
-| `.forge-room__status`, `.forge-room__navigation`, `.forge-room__comments-link`                           | Load status, slide controls and jump to comments. Preserve `[hidden]` when controls are unavailable.                                    |
-| `.forge-room__panel`, `.forge-comments__filter`, `.forge-comments__composer`, `.forge-comments__threads` | Comments side panel, filter groups, writing area and thread list.                                                                       |
+| `.forge-room`, `.forge-room__bar`, `.forge-room__document`, `.forge-room__frame`                         | Reading room, its bar, document area and outer frame. The document inside has its own styles.                                           |
+| `.forge-room__status`, `.forge-room__navigation`                                                         | Load status and slide controls. Preserve `[hidden]` when controls are unavailable.                                                      |
+| `.forge-room__panel`, `.forge-comments__filter`, `.forge-comments__composer`, `.forge-comments__threads` | Side panel, filter groups, writing area and thread list.                                                                                |
 
 #### Shared controls and other pages
 

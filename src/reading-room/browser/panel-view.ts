@@ -4,7 +4,8 @@ export type PanelForm = HTMLFormElement & {
   elements: HTMLFormControlsCollection & {
     body: HTMLTextAreaElement
     'forge-comment-target': HTMLSelectElement
-    'forge-comment-scope': HTMLSelectElement
+    // Rendered only when someone outside the team can read the document.
+    'forge-comment-outside'?: HTMLInputElement
   }
 }
 export type Labels = Record<string, string> & { errors: Record<string, string> }
@@ -50,7 +51,7 @@ export function createPanelView(
       return new Intl.DateTimeFormat(root.dataset.locale, options)
     }
   })()
-  function textForm(kind: string, id: string, value: string) {
+  function textForm(kind: string, id: string, value: string, readers?: string) {
     const label = kind === 'reply' ? labels.reply : labels.edit
     const body = el('textarea', {
       name: 'body',
@@ -64,6 +65,7 @@ export function createPanelView(
       'form',
       { class: 'forge-comments__form', 'data-form': kind, 'data-id': id },
       body,
+      readers ? el('p', { class: 'forge-comments__readers', text: readers }) : null,
       el(
         'div',
         { class: 'forge-comments__buttons' },
@@ -154,7 +156,8 @@ export function createPanelView(
           })
         : null,
     )
-    const reply = to ? textForm('reply', to, '') : null
+    const readers = thread.scope === 'internal' ? labels.replyInternal : labels.replyShared
+    const reply = to ? textForm('reply', to, '', readers) : null
     if (reply) reply.hidden = true
     return el(
       'li',
