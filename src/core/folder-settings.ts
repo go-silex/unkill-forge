@@ -13,7 +13,7 @@ export const maxGroupReference = 256
 // `group`: the external group the folder is meant for, a local ID or the application's reference. It is
 // only recorded: sharing checks it again, and it opens nothing by itself.
 export type FolderSettings = { name: string; group: string | null }
-export type RecipientGroup = { id: string; name: string; active: boolean }
+export type RecipientGroup = { id: string; name: string; slug: string; active: boolean }
 
 const applicationInstance = ({ config: { authority } }: Runtime) =>
   authority.mode === 'delegated' ? authority.instance : null
@@ -34,10 +34,10 @@ export async function listFolderSettings(runtime: Runtime, actor: Actor) {
     // An archived group stays shown where a folder already names it.
     instance === null
       ? db
-          .prepare(`SELECT g.id, g.name, g.status = 'active' AS active FROM groups g
+          .prepare(`SELECT g.id, g.name, g.slug, g.status = 'active' AS active FROM groups g
           WHERE g.affiliation = 'external' AND (g.status = 'active'
             OR EXISTS (SELECT 1 FROM catalogue_folders f WHERE f.group_id = g.id)) ORDER BY g.name, g.slug`)
-          .all<{ id: string; name: string; active: number }>()
+          .all<{ id: string; name: string; slug: string; active: number }>()
       : { results: [] },
   ])
   return {
@@ -45,7 +45,7 @@ export async function listFolderSettings(runtime: Runtime, actor: Actor) {
       folders.results.map(({ tag, name, group }): [string, FolderSettings] => [tag, { name, group }]),
     ),
     groups: groups.results.map(
-      ({ id, name, active }): RecipientGroup => ({ id, name, active: active === 1 }),
+      ({ active, ...group }): RecipientGroup => ({ ...group, active: active === 1 }),
     ),
   }
 }

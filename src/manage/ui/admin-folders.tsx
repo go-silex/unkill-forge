@@ -64,9 +64,9 @@ function FolderFields({
               <option value="">{labels.noGroup}</option>
               {groups
                 .filter(({ id, active }) => active || id === current?.group)
-                .map(({ id, name, active }) => (
+                .map(({ id, name, slug, active }) => (
                   <option value={id} selected={id === current?.group}>
-                    {active ? name : labels.archived(name)}
+                    {labels.groupName(name, slug, active)}
                   </option>
                 ))}
             </select>
@@ -88,10 +88,10 @@ export function registerFolderPages(app: Hono<{ Bindings: Runtime }>) {
     const labels = folderSettingsLabels(config)
     const { cancel } = messages(config).confirmation
     const groupNames = new Map(
-      groups.map(({ id, name, active }) => [id, active ? name : labels.archived(name)]),
+      groups.map(({ id, name, slug, active }) => [id, labels.groupName(name, slug, active)]),
     )
     const prefix = folderFamily(config.catalogueFacets)?.prefix ?? ''
-    const rows = folders.flatMap(({ tag, name }) => (tag && name ? [{ tag, name }] : []))
+    const tags = folders.flatMap(({ tag }) => tag ?? [])
     return page(
       c,
       session,
@@ -125,9 +125,10 @@ export function registerFolderPages(app: Hono<{ Bindings: Runtime }>) {
           </Action>
         </aside>
         <section aria-label={labels.title}>
-          {rows.length ? (
+          {tags.length ? (
             <Table columns={[labels.folder, { folded: labels.group }, t('actions')]}>
-              {rows.map(({ tag, name }) => {
+              {tags.map((tag) => {
+                // The names shown and the ones a form expects come from the same read.
                 const current = settings.get(tag)
                 const fields = {
                   tag,
@@ -140,7 +141,7 @@ export function registerFolderPages(app: Hono<{ Bindings: Runtime }>) {
                 return (
                   <tr key={tag}>
                     <td>
-                      <strong>{current ? name : labels.unnamed}</strong>
+                      <strong>{current?.name ?? labels.unnamed}</strong>
                       <code class="forge-admin-meta">{tag}</code>
                       <Fold label={labels.group}>{recipient}</Fold>
                     </td>
@@ -151,7 +152,7 @@ export function registerFolderPages(app: Hono<{ Bindings: Runtime }>) {
                           action="save"
                           label={labels.edit}
                           fields={fields}
-                          sheet={{ title: current ? name : tag, label: labels.save, cancel }}
+                          sheet={{ title: current?.name ?? tag, label: labels.save, cancel }}
                         >
                           <FolderFields config={config} current={current} groups={groups} />
                         </Action>
@@ -162,7 +163,7 @@ export function registerFolderPages(app: Hono<{ Bindings: Runtime }>) {
                             label={labels.remove}
                             fields={fields}
                             confirm={{
-                              title: labels.removeTitle(name),
+                              title: labels.removeTitle(current.name),
                               body: labels.removeBody,
                               label: labels.remove,
                               cancel,

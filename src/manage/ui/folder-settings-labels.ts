@@ -15,12 +15,14 @@ const en = {
   referenceHint:
     'The reference your application gives this group. It is not checked here, and nothing is shared.',
   noGroup: 'No group',
-  archived: (name: string) => `${name} (archived)`,
+  groupName: (name: string, slug: string, active: boolean) =>
+    `${name} · ${slug}${active ? '' : ' (archived)'}`,
   edit: 'Edit',
   save: 'Save',
   remove: 'Remove the name',
   removeTitle: (name: string) => `Remove the name “${name}”?`,
-  removeBody: 'The folder shows its tag again and forgets its client group. Documents keep their tag.',
+  removeBody:
+    'The folder shows its tag again, or disappears if it is empty, and forgets its client group. Documents keep their tag.',
   none: 'No folder yet.',
   saved: 'Folder saved.',
   removed: 'Name removed.',
@@ -41,13 +43,13 @@ const fr: typeof en = {
   referenceHint:
     'La référence que votre application donne à ce groupe. Elle n’est pas vérifiée ici, et rien n’est partagé.',
   noGroup: 'Aucun groupe',
-  archived: (name) => `${name} (archivé)`,
+  groupName: (name, slug, active) => `${name} · ${slug}${active ? '' : ' (archivé)'}`,
   edit: 'Modifier',
   save: 'Enregistrer',
   remove: 'Retirer le nom',
   removeTitle: (name) => `Retirer le nom « ${name} » ?`,
   removeBody:
-    'Le dossier affiche de nouveau son étiquette et oublie son groupe. Les documents gardent leur étiquette.',
+    'Le dossier affiche de nouveau son étiquette, ou disparaît s’il est vide, et oublie son groupe. Les documents gardent leur étiquette.',
   none: 'Aucun dossier pour le moment.',
   saved: 'Dossier enregistré.',
   removed: 'Nom retiré.',

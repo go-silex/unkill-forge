@@ -1,8 +1,8 @@
 import { env } from 'cloudflare:test'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import type { Env } from '../src/config'
 import { cards, heading, library, sidebar, slugs } from './folders-helpers'
-import { groupFixture, page } from './groups-helpers'
+import { createGroup, groupFixture, page } from './groups-helpers'
 import { type Browser, location, setupStorage } from './http'
 import { setupOidc } from './oidc'
 
@@ -108,7 +108,7 @@ it('keeps a folder whose group is archived or deleted, and accepts only active e
   const { owner, colleague, partners } = await library()
   await save(owner, 'client-acme', 'Acme', { group: partners.groupId })
   await db.prepare("UPDATE groups SET status = 'archived' WHERE id = ?").bind(partners.groupId).run()
-  expect(await page(owner, path)).toContain('Partner team (archived)')
+  expect(await page(owner, path)).toContain('Partner team · partners (archived)')
   const seen = { expectedName: 'Acme', expectedGroup: partners.groupId }
   await save(owner, 'client-acme', 'Acme Europe', { ...seen, group: partners.groupId })
   for (const group of [partners.groupId, crypto.randomUUID()])
@@ -120,6 +120,49 @@ it('keeps a folder whose group is archived or deleted, and accepts only active e
   ])
   await db.prepare('DELETE FROM groups WHERE id = ?').bind(partners.groupId).run()
   expect(cards(await page(colleague, '/artefacts'))).toMatchObject([{ text: 'Acme Europe Empty' }])
+})
+
+it('tells apart two groups that have the same name', async () => {
+  const { owner, partners } = await library()
+  const twin = await createGroup(owner, 'other-partners', 'Partner team')
+  await save(owner, 'client-acme', 'Acme', { group: twin.groupId })
+  const html = await page(owner, path)
+  const options = Array.from(
+    html.matchAll(/<option value="([^"]+)"[^>]*>([^<]+)/g),
+    ([, id, text]) => `${id} ${text}`,
+  )
+  expect(new Set(options)).toEqual(
+    new Set([`${partners.groupId} Partner team · partners`, `${twin.groupId} Partner team · other-partners`]),
+  )
+  expect(html).toContain('<td class="forge-col--folded">Partner team · other-partners</td>')
+})
+
+it('names in a removal the same folder name that it sends', async () => {
+  const { owner, publish } = await library()
+  await publish('acme-one', ['client-acme'])
+  await save(owner, 'client-acme', 'Acme')
+  // A rename lands between the two reads of the page: after the folders, before their settings.
+  const prepare = db.prepare.bind(db)
+  const spy = vi.spyOn(Object.getPrototypeOf(db), 'prepare').mockImplementation((sql) => {
+    const statement = prepare(sql as string)
+    if (!(sql as string).startsWith('SELECT f.tag, f.name')) return statement
+    const bind = statement.bind.bind(statement)
+    statement.bind = (...values) => {
+      const bound = bind(...values)
+      const all = bound.all.bind(bound)
+      bound.all = (async () => {
+        await prepare("UPDATE catalogue_folders SET name = 'Acme Europe'").run()
+        return all()
+      }) as typeof bound.all
+      return bound
+    }
+    return statement
+  })
+  const html = await page(owner, path).finally(() => spy.mockRestore())
+  const removal = /role="alertdialog".*?<\/form>/s.exec(html)?.[0]
+  const sent = /name="expectedName" value="([^"]*)"/.exec(removal ?? '')?.[1]
+  expect(sent).toBe('Acme Europe')
+  expect(removal).toContain(`Remove the name “${sent}”?`)
 })
 
 it('belongs to administrators and to instances with folders', async () => {
