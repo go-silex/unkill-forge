@@ -64,6 +64,7 @@ const en = {
   accessLevel: 'Your access',
   levels: { none: 'None', reader: 'Reader', editor: 'Editor', manager: 'Manager' },
   owner: 'Owner',
+  unnamed: 'Name not available',
   inactive: 'Inactive',
   inactiveOwners: 'Inactive owners',
   inactiveOwnersHelp:
@@ -146,6 +147,7 @@ const fr: typeof en = {
   accessLevel: 'Votre accès',
   levels: { none: 'Aucun', reader: 'Lecteur', editor: 'Éditeur', manager: 'Gestionnaire' },
   owner: 'Propriétaire',
+  unnamed: 'Nom non disponible',
   inactive: 'Inactif',
   inactiveOwners: 'Propriétaires inactifs',
   inactiveOwnersHelp:

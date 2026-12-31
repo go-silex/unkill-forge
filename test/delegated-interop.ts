@@ -3,7 +3,7 @@ import type { Env, Runtime } from '../src/config'
 import { db } from './actor-projection-helpers'
 import { createToken, state } from './conformance-fixture'
 import { audits, environment, mcp, runtime, sha256, toolResult, visit } from './delegated-operation-harness'
-import { type Browser, navigation, read, setupStorage, runtime as start } from './http'
+import { type Browser, documentPage, navigation, read, setupStorage, runtime as start } from './http'
 import { authorize, tokens as issued } from './oauth-flow'
 import { mockProvider, setupOidc } from './oidc'
 
@@ -164,7 +164,7 @@ async function open(connect: () => DelegatedApplication | Promise<DelegatedAppli
     const file = await call(subject, 'read_file', { slug, path: 'index.html' })
     const page = await visit(
       { cookie: (await browser(subject)).cookieHeader() },
-      `/artefacts/${slug}`,
+      documentPage(slug),
       {},
       target,
     )

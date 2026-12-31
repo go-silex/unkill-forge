@@ -3,6 +3,7 @@ import type { EligibleOwner, InactiveOwnerArtefact } from '../../core/artefacts'
 import { time } from '../../dates'
 import { type AdminTranslate, messages } from '../../i18n'
 import { artefactLabels } from './artefact-labels'
+import { roomPanelPath } from './document-place'
 import { Action, Badge, Table } from './page'
 
 export const ownersPath = '/admin/owners'
@@ -118,7 +119,9 @@ export function InactiveOwners({
             return (
               <tr>
                 <td>
-                  <a href={`/artefacts/${artefact.slug}`}>{artefact.title.trim() || artefact.slug}</a>
+                  <a href={roomPanelPath(artefact.slug, 'details')}>
+                    {artefact.title.trim() || artefact.slug}
+                  </a>
                 </td>
                 <td>
                   {artefact.owner.name} <Badge variant="warn">{labels.inactive}</Badge>

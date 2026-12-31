@@ -6,6 +6,7 @@ import { nextPage, operationBrowser } from './admin-browser'
 import { ownersPath } from './artefact-owners'
 import { cataloguePath } from './catalogue-page'
 import { delegatedOwnerLabels } from './delegated-owner-labels'
+import { roomPanelPath } from './document-place'
 import { Badge, Fold, page, Table } from './page'
 
 const variants = { effective: 'ok', recover: 'warn', undetermined: 'muted' } as const satisfies Record<
@@ -45,7 +46,7 @@ const recoveryPage = operationBrowser(
               return (
                 <tr>
                   <td>
-                    <a href={`${cataloguePath}/${slug}`}>{name}</a>
+                    <a href={roomPanelPath(slug, 'details')}>{name}</a>
                     <small class="forge-admin-meta">
                       {t('updated')} {time(config, updatedAt)}
                     </small>

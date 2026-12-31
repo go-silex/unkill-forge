@@ -4,7 +4,7 @@ import { contrast, focused, noOverflow, pick } from './theme-checks'
 
 // Sharing, where internal access follows the context, with the keyboard: English on
 // desktop, French on a narrow screen. No page asks for a collective level; each says what the context gives.
-const document = `${manage}/artefacts/river-atlas`
+const document = `${manage}/view/river-atlas?panel=share`
 
 test('a Manager finds a group, reviews the effect and confirms it, or is told why not', async ({
   page,
@@ -30,15 +30,14 @@ test('a Manager finds a group, reviews the effect and confirms it, or is told wh
     'Internal people have the role they currently hold',
     'Les personnes internes ont le rôle qu’elles détiennent actuellement',
   )
-  const main = page.locator('main')
+  const panel = page.locator('#forge-room-panel-share')
   const levels = page.locator('[name="internalAccess"], [name="fromInternalAccess"]')
 
   // Without a power, the page says what is closed; what is open can still be reduced.
   await page.goto(document)
   await expect(page.locator('html')).toHaveAttribute('lang', french ? 'fr' : 'en')
-  await expect(main).toContainText(rule)
-  await expect(main).not.toContainText(say('Internal access', 'Accès interne :'))
-  await expect(page.locator('dt', { hasText: say('Your role', 'Votre rôle') })).toBeVisible()
+  await expect(panel).toContainText(rule)
+  await expect(panel).not.toContainText(say('Internal access', 'Accès interne :'))
   const access = page.locator('.forge-detail__access')
   await focused(access.locator('summary'), page)
   await page.keyboard.press('Enter')
@@ -52,7 +51,7 @@ test('a Manager finds a group, reviews the effect and confirms it, or is told wh
   await forge.demo('delegated-sharing')
   await page.goto(document)
   await press('Enter', access.locator('summary'))
-  await expect(main).not.toContainText('Harbour partners')
+  await expect(panel).not.toContainText('Harbour partners')
   await noOverflow(page)
   await shot('document')
   await press('Enter', access.locator('a[href^="/groups?artefact=river-atlas&"]'))
@@ -69,8 +68,8 @@ test('a Manager finds a group, reviews the effect and confirms it, or is told wh
   await page.keyboard.press('Enter')
   const rows = page.locator('select[name="grant"]')
   await expect(rows).toHaveCount(3)
-  await expect(main).not.toContainText('grp-hidden')
-  await expect(main).toContainText(rule)
+  await expect(panel).not.toContainText('grp-hidden')
+  await expect(panel).toContainText(rule)
   await expect(levels).toHaveCount(0)
   // A second tab keeps this page, to submit it once the audience has changed.
   const late = await page.context().newPage()
@@ -95,11 +94,11 @@ test('a Manager finds a group, reviews the effect and confirms it, or is told wh
   await noOverflow(page)
   await shot('change')
   await press('Enter', review)
-  const effect = page.locator('.forge-table')
+  const effect = page.locator('#forge-room-panel-share .forge-table')
   await expect(effect).toContainText(say('Access removed', 'Accès retiré'))
   await expect(effect).toContainText(say('1 group removed', '1 groupe retiré'))
   await expect(effect).not.toContainText(say('Internal access', 'Accès interne'))
-  await expect(main).toContainText(rule)
+  await expect(panel).toContainText(rule)
   await expect(levels).toHaveCount(0)
   await noOverflow(page)
   await shot('review')
@@ -120,7 +119,7 @@ test('a Manager finds a group, reviews the effect and confirms it, or is told wh
 
   await forge.demo('delegated-sharing')
   await page.reload()
-  await expect(page).toHaveURL((url) => url.pathname === '/artefacts/river-atlas')
+  await expect(page).toHaveURL((url) => url.pathname === '/view/river-atlas')
   await expect(page.locator('.forge-notice[role="status"]').first()).toBeVisible()
   await noOverflow(page)
   await shot('saved')
@@ -129,7 +128,7 @@ test('a Manager finds a group, reviews the effect and confirms it, or is told wh
   await expect(late.locator('.forge-notice').first()).toContainText(
     say('Nothing was saved', 'Rien n’a été enregistré'),
   )
-  await expect(late.locator('main')).toContainText('Coastal reviewers')
+  await expect(late.locator('#forge-room-panel-share')).toContainText('Coastal reviewers')
   await expect(late.locator('input[name="removeHidden"]')).toHaveCount(0)
   // Removed meanwhile, this group is offered again with no level chosen.
   await expect(late.locator('label', { hasText: 'Harbour partners' }).locator('select')).toHaveValue('')
@@ -155,15 +154,15 @@ test('a form left open restores no value, and removing one’s own last grant la
   await page.locator('.forge-detail__access summary').click()
   await forge.tool('set_visibility', { slug: 'river-atlas', visibility: 'public' })
   await press(page.locator('.forge-detail__access button[value="review-access"]'))
-  await expect(page.locator('.forge-table tbody tr').first()).toContainText(
+  await expect(page.locator('#forge-room-panel-share .forge-table tbody tr').first()).toContainText(
     say('Public, unchanged', 'Public, inchangé'),
   )
-  await expect(page.getByRole('status')).toContainText(
+  await expect(page.locator('#forge-room-panel-share').getByRole('status')).toContainText(
     say('These choices change nothing.', 'Ces choix ne changent rien.'),
   )
   await expect(page.locator('button[value="access"]')).toHaveCount(0)
 
-  await page.goto(`${manage}/artefacts/shore-survey`)
+  await page.goto(`${manage}/view/shore-survey?panel=share`)
   await press(page.locator('.forge-detail__access summary'))
   await press(page.locator('button[value="review-groups"]'))
   await pick(

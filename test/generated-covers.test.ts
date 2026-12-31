@@ -6,6 +6,7 @@ import {
   botTokenContext,
   configuredEnv,
   createdBotId,
+  documentPage,
   expectEntryBody,
   flashNavigation,
   formValue,
@@ -351,7 +352,7 @@ it('retries when a delete and restore temporarily hide the claimed revision’s 
   const html = '<h1>Restored report</h1>'
   await call('publish', { slug, mode: 'replace', files: [{ path: 'index.html', content: html }] })
   await call('set_visibility', { slug, visibility: 'public' })
-  const detail = await owner.request(`/artefacts/${slug}`)
+  const detail = await owner.request(documentPage(slug))
   expect(detail.status).toBe(200)
   const artefactId = formValue(await detail.text(), 'artefactId')
   const { DB: db } = core.env

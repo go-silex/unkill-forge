@@ -16,7 +16,7 @@ import {
   toolResult,
   visit,
 } from './delegated-operation-harness'
-import { manage, navigation, setupStorage } from './http'
+import { documentPage, manage, navigation, setupStorage } from './http'
 
 setupStorage()
 setupDelegatedOperations()
@@ -118,7 +118,7 @@ describe('delegated document reads', () => {
     await grantReference(await document('session-doc'), 'grp-7', 'manager')
     const session = await signedIn('ada', 'user-ada')
     application.answer = confirm({ groups: ['grp-7'] })
-    const page = await visit(session, '/artefacts/session-doc')
+    const page = await visit(session, documentPage('session-doc'))
     expect(page.status).toBe(200)
     const html = await page.text()
     expect(html).toContain(title)
@@ -129,22 +129,21 @@ describe('delegated document reads', () => {
     expect(html).not.toContain('grantSnapshot')
     expect(html).not.toContain('Restore revision')
     expect(html).toContain('Create a share link')
-    expect(html).not.toContain('forge-detail__preview')
     const spoken = await notes(session, 'session-doc')
     expect(spoken.status).toBe(200)
     expect(await spoken.json()).toMatchObject({ revision: 1 })
 
     application.answer = confirm({ groups: [] })
-    expect((await visit(session, '/artefacts/session-doc')).status).toBe(404)
+    expect((await visit(session, documentPage('session-doc'))).status).toBe(404)
     const refused = await notes(session, 'session-doc')
     expect(refused.status).toBe(404)
     expect(await refused.json()).toEqual({ error: 'not_found' })
     expect(lookups()).toHaveLength(4)
     expect(new Set(lookups().map(({ body }) => body.operation_id)).size).toBe(4)
     expect(await outcomes()).toEqual([
-      ['manage.artefact', 'allowed'],
+      ['manage.room', 'allowed'],
       ['room.notes', 'allowed'],
-      ['manage.artefact', 'denied'],
+      ['manage.room', 'denied'],
       ['room.notes', 'denied'],
     ])
   })
@@ -154,7 +153,7 @@ describe('delegated document reads', () => {
     application.answer = confirm()
     const bearer = await token('user-open')
     const session = await signedIn('bea', 'user-bea')
-    expect((await visit(session, '/artefacts/open')).status).toBe(200)
+    expect((await visit(session, documentPage('open'))).status).toBe(200)
     const internal = await toolResult(await mcp(bearer, 'get_artefact', { slug: 'open' }))
     expect(internal.value).toMatchObject({ access: 'reader', hasNotes: true })
     expect(internal.value.audience).toBeUndefined()
@@ -169,7 +168,7 @@ describe('delegated document reads', () => {
     })
     expect((await notes(session, 'open')).status).toBe(404)
     expect(await outcomes()).toEqual([
-      ['manage.artefact', 'allowed'],
+      ['manage.room', 'allowed'],
       ['mcp.get_artefact', 'allowed'],
       ['mcp.get_artefact', 'allowed'],
       ['mcp.get_notes', 'denied'],
@@ -184,7 +183,7 @@ describe('delegated document reads', () => {
     const session = await signedIn('cy', 'user-cy')
     const tool = await toolResult(await mcp(bearer, 'get_artefact', { slug: 'held' }))
     expect(tool).toMatchObject({ isError: true, value: { error: 'unavailable', retryable: true } })
-    const page = await visit(session, '/artefacts/held')
+    const page = await visit(session, documentPage('held'))
     expect(page.status).toBe(503)
     expect(page.headers.get('Retry-After')).toBe('5')
     expect(await page.text()).not.toContain(title)
@@ -195,7 +194,7 @@ describe('delegated document reads', () => {
     expect(lookups()).toHaveLength(3)
     expect(await outcomes()).toEqual([
       ['mcp.get_artefact', 'unavailable'],
-      ['manage.artefact', 'unavailable'],
+      ['manage.room', 'unavailable'],
       ['room.notes', 'unavailable'],
     ])
   })

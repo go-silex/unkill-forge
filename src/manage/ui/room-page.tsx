@@ -17,7 +17,7 @@ import { cataloguePath } from './catalogue-page'
 import { CommentsPanel } from './comments-panel'
 import { copyScript } from './copy'
 import { documentPlace } from './document-place'
-import type { DocumentView } from './document-view'
+import type { DocumentFacts } from './document-view'
 import { FlashNotice } from './flash-notice'
 import { NavIcon, type NavIconName } from './nav-icons'
 import { AudienceBadges, type UiContext } from './page'
@@ -43,7 +43,7 @@ export async function roomPage(
   c: UiContext,
   session: BrowserSession,
   actor: Actor,
-  view: DocumentView,
+  view: DocumentFacts,
   { open, share }: { open: RoomPanel | null; share?: Child },
 ) {
   const { artefact, readers, internal } = view

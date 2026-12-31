@@ -105,11 +105,11 @@ this channel between parties that do not trust the same account. The application
 Forge sends `POST` requests with `Content-Type: application/json` to three paths on the `application`
 origin:
 
-| Path                           | Question                    | When                                                     |
-| ------------------------------ | --------------------------- | -------------------------------------------------------- |
-| `/forge-authority/v3/actor`    | What is true of this actor? | Once for each [protected operation](#one-operation)      |
-| `/forge-authority/v3/groups`   | Which groups are these?     | At most once, after the actor, when groups must be named |
-| `/forge-authority/v3/subjects` | Who may own a document?     | At most once, after the actor, for transfer and recovery |
+| Path                           | Question                                   | When                                                                         |
+| ------------------------------ | ------------------------------------------ | ---------------------------------------------------------------------------- |
+| `/forge-authority/v3/actor`    | What is true of this actor?                | Once for each [protected operation](#one-operation)                          |
+| `/forge-authority/v3/groups`   | Which groups are these?                    | At most once, after the actor, when groups must be named                     |
+| `/forge-authority/v3/subjects` | Who are these people, and may they own it? | At most once, after the actor, for transfer, recovery and reading a document |
 
 The channel is mutually authenticated: Forge presents its client certificate through the mTLS binding
 and verifies the application's server certificate, or uses the
@@ -636,6 +636,9 @@ scenarios. Each scenario has:
 | `engine.before`, `engine.operation`     | Forge's documents and the requested operation. Not wire messages                                      |
 | `wire[]`: `path`, `request`, `response` | The exact bodies, in order. A `response` has `status`, `headers` and `body`, or a `transport` failure |
 | `expected`                              | The outcome, reason, resulting state and audit entry                                                  |
+
+An `artefact.read` example records the decision only. The page of a document that is read also asks
+`/subjects` for the names of its owner and authors; no answer to that query changes the decision.
 
 To replay them in an application:
 

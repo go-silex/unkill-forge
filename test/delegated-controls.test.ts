@@ -14,7 +14,7 @@ import {
   visit,
 } from './delegated-operation-harness'
 import { observed, owned, withdrawnAtEachRead } from './delegated-release-harness'
-import { setupStorage, runtime as standalone } from './http'
+import { documentPage, setupStorage, runtime as standalone } from './http'
 import { authorize, tokens } from './oauth-flow'
 import { mockProvider, setupOidc } from './oidc'
 
@@ -171,13 +171,13 @@ describe('a document page', () => {
         inheriting(b, { ...powers, inherited_rank: 'reader' }),
       ],
     }
-    const mine = (await get('/artefacts/mine')).html
+    const mine = (await get(documentPage('mine'))).html
     expect(mine).toContain(`<code dir="ltr">${a}</code>`)
     expect(mine).not.toContain(b)
     expect(mine).toContain('the people with a role in its context')
     expect(mine).toContain('its owner while attached to its context')
     await db.prepare("UPDATE artefacts SET inherits_access = 0 WHERE slug = 'mine'").run()
-    const apart = (await get('/artefacts/mine')).html
+    const apart = (await get(documentPage('mine'))).html
     expect(apart).not.toContain('the people with a role in its context')
     expect(apart).toContain('its owner while attached to its context')
     const labels = [
@@ -189,17 +189,17 @@ describe('a document page', () => {
     expect(labels.map((label) => fact(mine, label))).toEqual(['None', 'Yes', 'No', 'No'])
     expect(option(mine, 'visibility', 'Public')).toContain('disabled')
     for (const absent of ['create-share"', 'name="shareLink"']) expect(mine).not.toContain(absent)
-    expect((await get('/artefacts/theirs')).status).toBe(404)
+    expect((await get(documentPage('theirs'))).status).toBe(404)
 
     // A rank, with every power, opens nothing on a document of someone else.
     app.facts = { contexts: [inheriting(a, { ...powers, inherited_rank: 'reader' })] }
-    const theirs = await get('/artefacts/theirs')
+    const theirs = await get(documentPage('theirs'))
     expect(labels.map((label) => fact(theirs.html, label))).toEqual(['Reader', 'Yes', 'Yes', 'Yes'])
     expect(theirs.html).toContain('Only a Manager of this document can change who has access.')
     expect(theirs.html).toContain('It does not show comments or details.')
     expect(theirs.html).not.toMatch(/value="(review-access|review-groups|create-share)"/)
     // No page asked the application about groups.
-    expect(new Set(exchanges())).toEqual(new Set(['actor']))
+    expect(new Set(exchanges())).toEqual(new Set(['actor', 'subjects']))
   })
 
   it('offers no change of groups without a context, and hides a context from a detached Manager', async () => {
@@ -214,7 +214,7 @@ describe('a document page', () => {
     await delegatedDocument({ slug: 'far', context: b, owner: 'user-9', grants: [team] })
     // Global administration reaches both documents, with no attachment to B.
     app.facts = { administration: { global: true, scopes: [] }, contexts: [inheriting(a, powers)] }
-    const page = (await get('/artefacts/old')).html
+    const page = (await get(documentPage('old'))).html
     expect(page).toContain('This document has no context.')
     expect(page).not.toMatch(/value="review-groups"|href="\/groups/)
     const before = await stored()
@@ -227,7 +227,7 @@ describe('a document page', () => {
     expect(await stored()).toEqual(before)
     const less = await submit(page, 'review-access', [['visibility', 'private']])
     expect((await submit(less.html, 'access')).status).toBe(303)
-    const far = (await get('/artefacts/far')).html
+    const far = (await get(documentPage('far'))).html
     expect(far).toContain('You can still give access to an internal group')
     expect(far).not.toContain(b)
   })
@@ -245,7 +245,7 @@ describe('changing groups in Manage', () => {
     await seedLink(id)
     app.facts = { contexts: [inheriting(a, powers)] }
     const before = await stored()
-    const found = await get('/groups?artefact=doc&query=grp&panel=share')
+    const found = await get('/groups?artefact=doc&query=grp')
     expect(text(found.html)).toMatch(/Label grp-elsewhere .{0,80}Unavailable for this document/)
     expect(found.html).not.toContain('grp-hidden')
     expect(found.html.match(/value="review-groups"/g)).toHaveLength(3)
@@ -301,8 +301,7 @@ describe('changing groups in Manage', () => {
       const id = await delegatedDocument({ slug: 'doc', context: a, owner: 'user-1' })
       await delegatedDocument({ slug: 'successor', context: a, owner: 'user-1' })
       app.facts = { contexts: [inheriting(a, powers)] }
-      const ask = () =>
-        post('/artefacts/doc/access?panel=share', [['action', action], ['artefactId', id], ...change])
+      const ask = () => post('/artefacts/doc/access', [['action', action], ['artefactId', id], ...change])
       expect((await ask()).html).toContain('forge-room')
       // The slug names another document once the step is decided, before the room loads.
       const [prepare, batch] = [db.prepare.bind(db), db.batch.bind(db)]
@@ -334,8 +333,6 @@ describe('changing groups in Manage', () => {
         ['add', JSON.stringify(reference)],
       ])
       expect([status, html.includes(reference)]).toEqual([200, false])
-      // Coming from the separate page, whose session may never have read the document, it stays there.
-      expect(html).not.toContain('forge-room')
       return text(html)
     }
     app.facts = { contexts: [inheriting(a, powers)] }
@@ -436,13 +433,13 @@ describe('changing groups in Manage', () => {
     await delegatedDocument({ slug: 'doc', context: a, owner: 'user-9', grants: [team] })
     const groups = ['grp-team']
     app.facts = { groups, contexts: [inheriting(a, { ...powers, inherited_rank: 'reader' })] }
-    const edit = async () => submit((await get('/artefacts/doc')).html, 'review-groups')
+    const edit = async () => submit((await get(documentPage('doc'))).html, 'review-groups')
     const lower = await submit((await edit()).html, 'review-access', [
       [grantField, grantValue('grp-team', 'reader')],
       ['shareLink', 'create'],
     ])
     const kept = await submit(lower.html, 'access')
-    expect(kept.location).toMatch(/^\/artefacts\/doc\?/)
+    expect(kept.location).toMatch(/^\/view\/doc\?_forge_room=1&panel=share&flash-id=/)
     const reader = await get(kept.location ?? '')
     expect(text(reader.html)).toContain('no longer manage it. A share link was also created')
     expect(reader.html).not.toContain('/s/doc/')
@@ -457,14 +454,14 @@ describe('changing groups in Manage', () => {
     expect(saved.location).toMatch(/^\/artefacts\?/)
     const next = await get(saved.location ?? '')
     expect(text(next.html)).toContain('Access saved. You no longer have access to this document.')
-    expect((await get('/artefacts/doc')).status).toBe(404)
+    expect((await get(documentPage('doc'))).status).toBe(404)
   })
 
   it('writes a change only against the visibility that was reviewed', async () => {
     const { app, get, submit } = await browser()
     await delegatedDocument({ slug: 'doc', context: a, owner: 'user-1', visibility: 'public' })
     app.facts = { contexts: [inheriting(a, powers)] }
-    const page = (await get('/artefacts/doc')).html
+    const page = (await get(documentPage('doc'))).html
     const review = await submit(page, 'review-access', [
       ['visibility', 'private'],
       ['shareLink', 'create'],
@@ -474,7 +471,7 @@ describe('changing groups in Manage', () => {
     await db.prepare("UPDATE artefacts SET visibility = 'private'").run()
     const before = await stored()
     const late = await submit(review.html, 'access')
-    expect(late.location).toMatch(/^\/artefacts\/doc\?/)
+    expect(late.location).toMatch(/^\/view\/doc\?_forge_room=1&panel=share&flash-id=/)
     expect(text((await get(late.location ?? '')).html)).toContain(
       'Access changed since you last saw it. Nothing was saved.',
     )
@@ -486,7 +483,7 @@ describe('changing groups in Manage', () => {
     await delegatedDocument({ slug: 'doc', context: a, owner: 'user-1' })
     app.facts = { contexts: [inheriting(a, powers)] }
     const count = () => db.prepare('SELECT count(*) AS links FROM share_links').first('links')
-    const page = (await get('/artefacts/doc')).html
+    const page = (await get(documentPage('doc'))).html
     const review = await submit(page, 'review-access', [['shareLink', 'create']])
     await Promise.all([1, 2, 3].map(() => submit(review.html, 'access')))
     expect(await count()).toBe(1)
@@ -503,7 +500,7 @@ describe('changing groups in Manage', () => {
     app.facts = { contexts: [inheriting(a, powers)] }
     await seedLink(id)
     const close = async () =>
-      submit((await get('/artefacts/doc')).html, 'review-access', [['visibility', 'private']])
+      submit((await get(documentPage('doc'))).html, 'review-access', [['visibility', 'private']])
     const review = await close()
     expect(text(review.html)).toContain('1 active link keeps working')
     expect(review.html).not.toContain('sealed')
@@ -557,9 +554,9 @@ describe('changing groups in Manage', () => {
       [grantField, grantValue('grp-others', 'editor')],
     ])
     expect([editor.status, editor.html]).toEqual([303, ''])
-    expect(editor.location).toMatch(/^\/artefacts\/doc\?/)
+    expect(editor.location).toMatch(/^\/view\/doc\?_forge_room=1&panel=share&flash-id=/)
     for (let link = 0; link < 100; link++) await seedLink(id)
-    const page = (await get('/artefacts/doc')).html
+    const page = (await get(documentPage('doc'))).html
     const full = await submit(page, 'review-access', [['shareLink', 'create']])
     expect(text((await get(full.location ?? '')).html)).toContain('maximum number of active share links')
     expect(await granted()).toEqual([])
@@ -601,7 +598,7 @@ describe('changing groups in Manage', () => {
     const { app, get } = await browser()
     const id = await delegatedDocument({ slug: 'doc', context: a, owner: 'user-1' })
     app.facts = { contexts: [inheriting(a, powers)] }
-    const page = (await get('/artefacts/doc')).html
+    const page = (await get(documentPage('doc'))).html
     const link = /href="(\/groups\?[^"]*)"/.exec(page)?.[1].replaceAll('&amp;', '&') ?? ''
     expect(link).toContain(id)
     const listing = (await get(link)).html

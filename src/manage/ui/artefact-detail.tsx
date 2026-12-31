@@ -1,17 +1,38 @@
+import type { Config } from '../../config'
 import { deletedRetentionMs } from '../../core/artefacts'
+import type { DocumentSharing } from '../../core/document-sharing'
 import { time } from '../../dates'
 import { messages } from '../../i18n'
-import { roomPath } from '../../reading-room/paths'
 import { TagChips } from '../../tag-chips'
 import { nextPage } from './admin-browser'
 import { artefactLabels } from './artefact-labels'
 import { OwnerTransfer } from './artefact-owners'
 import { RevisionFiles, RevisionMessage } from './artefact-revisions'
 import { DocumentAccess } from './artefact-sharing'
+import { contextRankLabels } from './context-rank-labels'
+import { creationLabels } from './creation-labels'
+import { delegatedAccessLabels } from './delegated-access-labels'
 import type { DocumentView } from './document-view'
-import { Action, AudienceBadges, Badge, pageLink } from './page'
+import { Action, Badge, pageLink } from './page'
 
-function RevisionHistory({ config, t, place, artefact, delegated, history }: DocumentView) {
+// A person the application names is shown by that name; without one, their reference stays to tell them apart.
+function Person({ config, people, name }: Pick<DocumentView, 'config' | 'people'> & { name: string }) {
+  const label = people.get(name)
+  if (label === undefined) return <>{name}</>
+  if (label === null)
+    return (
+      <>
+        {artefactLabels(config).unnamed} (<code>{name}</code>)
+      </>
+    )
+  return (
+    <span dir="auto" title={name}>
+      {label}
+    </span>
+  )
+}
+
+function RevisionHistory({ config, t, place, artefact, people, delegated, history }: DocumentView) {
   const { confirmation, detail: labels } = messages(config)
   const copy = artefactLabels(config)
   const revisions = history.revisions.filter(({ number }) => number < artefact.revision)
@@ -24,7 +45,7 @@ function RevisionHistory({ config, t, place, artefact, delegated, history }: Doc
             <strong>{labels.version(entry.number)}</strong>
             {entry.message && <RevisionMessage message={entry.message} label={labels.fullMessage} />}
             <p class="forge-detail__meta">
-              {time(config, entry.createdAt)} · {entry.author}
+              {time(config, entry.createdAt)} · <Person {...{ config, people }} name={entry.author} />
             </p>
           </div>
           {!delegated && artefact.access !== 'reader' && (
@@ -110,13 +131,51 @@ function ManagerSettings({ config, artefact, place, t }: DocumentView) {
   )
 }
 
+// Delegated: the context of a document, and each fact about a person attached to it.
+function DocumentContext({
+  config,
+  sharing: { inheritedRank, openings },
+  context,
+}: {
+  config: Config
+  sharing: DocumentSharing
+  context: NonNullable<DocumentSharing['context']>
+}) {
+  const labels = delegatedAccessLabels(config)
+  const answer = (held: boolean) => (held ? labels.yes : labels.no)
+  const facts: [string, string][] = [
+    [contextRankLabels(config).rank, artefactLabels(config).levels[inheritedRank]],
+    [labels.internal, answer(openings.internal)],
+    [labels.identified, answer(openings.identified)],
+    [labels.anonymous, answer(openings.anonymous)],
+  ]
+  return (
+    <section class="forge-panel-card">
+      <h3>{labels.context}</h3>
+      <p>
+        <strong>{creationLabels(config).kinds[context.kind]}</strong> <code dir="ltr">{context.ref}</code>
+      </p>
+      <dl class="forge-detail__audience">
+        {facts.map(([label, value]) => (
+          <>
+            <dt>{label}</dt>
+            <dd>{value}</dd>
+          </>
+        ))}
+      </dl>
+      <p>{labels.independent}</p>
+    </section>
+  )
+}
+
 function fileCount(count: number, label: (count: number | '200+') => string) {
   return label(count === 201 ? '200+' : count)
 }
 
 // The facts of a document, its versions and files and, for an Editor, its advanced settings.
 export function DocumentDetails(view: DocumentView) {
-  const { config, t, place, artefact, delegated, history, eligibleOwners, query, cursors } = view
+  const { config, t, place, artefact, people, sharing, delegated, history, eligibleOwners, query, cursors } =
+    view
   const { detail: labels } = messages(config)
   const audience = artefactLabels(config)
   const { revisionMeta } = artefact
@@ -131,7 +190,7 @@ export function DocumentDetails(view: DocumentView) {
       <dl class="forge-detail__audience">
         <dt>{audience.owner}</dt>
         <dd>
-          {artefact.owner.name}{' '}
+          <Person {...{ config, people }} name={artefact.owner.name} />{' '}
           {artefact.owner.active === false && <Badge variant="warn">{audience.inactive}</Badge>}
         </dd>
         <dt>{t('created')}</dt>
@@ -152,16 +211,14 @@ export function DocumentDetails(view: DocumentView) {
         )}
         {revisionMeta && (
           <p class="forge-detail__meta">
-            {time(config, revisionMeta.createdAt)} · {revisionMeta.author} · {files}
+            {time(config, revisionMeta.createdAt)} ·{' '}
+            <Person {...{ config, people }} name={revisionMeta.author} /> · {files}
           </p>
         )}
         <p>
           {artefact.entryPath === 'index.html'
             ? audience.linkStays
             : audience.linkStaysWithEntry(artefact.entryPath)}
-        </p>
-        <p>
-          <a href={artefact.url}>{labels.openWithoutComments}</a>
         </p>
       </section>
       <details class="forge-detail__disclosure" open={!!cursors.revisions}>
@@ -174,7 +231,7 @@ export function DocumentDetails(view: DocumentView) {
         <RevisionFiles {...{ artefact, readBase: `${config.readOrigin}/a/${artefact.slug}/`, labels, t }} />
         {nextPage(place.path, artefact.nextCursor, t('nextFiles'), paged, 'files')}
       </details>
-      {artefact.access !== 'reader' && (
+      {(artefact.access !== 'reader' || sharing?.context) && (
         <details class="forge-detail__disclosure" open={!!query}>
           <summary>{labels.settings}</summary>
           <div class="forge-detail__aside">
@@ -188,56 +245,12 @@ export function DocumentDetails(view: DocumentView) {
                 />
               </section>
             )}
-            <TagSettings {...view} />
+            {artefact.access !== 'reader' && <TagSettings {...view} />}
             {artefact.access === 'manager' && <ManagerSettings {...view} />}
+            {sharing?.context && <DocumentContext {...{ config, sharing }} context={sharing.context} />}
           </div>
         </details>
       )}
-    </div>
-  )
-}
-
-// The separate page of a document, with the content of both panels, until #450 retires it.
-export function ArtefactDetail({ preview, ...view }: DocumentView & { preview?: string }) {
-  const { config, artefact, t } = view
-  const { detail: labels } = messages(config)
-  const copy = artefactLabels(config)
-  return (
-    <div class="forge-detail-page">
-      <div class="forge-detail__meta">
-        <AudienceBadges
-          config={config}
-          scope={artefact.scope}
-          shared={artefact.activeShareLinks > 0}
-          t={t}
-          groupsKnown={artefact.access === 'manager'}
-        />
-      </div>
-      <div class="forge-detail__actions">
-        <a class="forge-button forge-button--primary" href={roomPath(artefact.slug)}>
-          {labels.readAndComment}
-        </a>
-      </div>
-      <section class="forge-detail">
-        {preview && (
-          <a class="forge-detail__cover" href={roomPath(artefact.slug)} aria-label={labels.readAndComment}>
-            <img
-              class="forge-detail__preview"
-              src={preview}
-              alt=""
-              width="1600"
-              height="900"
-              decoding="async"
-            />
-          </a>
-        )}
-        <h2>{copy.roomDetails}</h2>
-        <DocumentDetails {...view} />
-      </section>
-      <section>
-        <h2>{labels.effectiveAudience}</h2>
-        <DocumentAccess {...view} />
-      </section>
     </div>
   )
 }

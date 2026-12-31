@@ -47,6 +47,11 @@ export function startBar(
     close.addEventListener('click', toggle)
   }
 
+  // The former page of a document kept its anchors: open the panel that now holds the part one names.
+  const named = document.getElementById(window.location.hash.slice(1))?.closest('.forge-room__panel')
+  const holder = panels.find(({ panel }) => panel.hidden && panel === named)
+  if (holder) show(holder.name, holder.close.href)
+
   // A browser that shows only video full screen, as on iPhone, gets no button.
   fullscreen.hidden = !document.fullscreenEnabled
   fullscreen.addEventListener('click', () => {

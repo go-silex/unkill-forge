@@ -21,7 +21,7 @@ import {
   toolResult,
   visit,
 } from './delegated-operation-harness'
-import { type Browser, manage, provider, runtime as worker } from './http'
+import { type Browser, documentPage, manage, provider, runtime as worker } from './http'
 import { authorize, tokens } from './oauth-flow'
 import { mockProvider } from './oidc'
 
@@ -213,17 +213,16 @@ function browserClient(session: Session): Client {
       const links = (await response.text()).matchAll(/href="\/view\/([a-z0-9-]+)"/g)
       return [...new Set(Array.from(links, ([, slug]) => slug))]
     },
-    read: async ({ slug }, target) =>
-      pageOutcome(await visit(session, `/artefacts/${slug}`, {}, target), 200),
+    read: async ({ slug }, target) => pageOutcome(await visit(session, documentPage(slug), {}, target), 200),
     tag: async ({ id, slug }, tags, target) =>
       pageOutcome(
         await post(session, `/artefacts/${slug}`, { action: 'tags', tags, artefactId: id }, target),
         303,
       ),
     async manages({ slug }) {
-      const response = await visit(session, `/artefacts/${slug}`)
+      const response = await visit(session, documentPage(slug))
       const outcome = await pageOutcome(response, 200)
-      const offered = (await response.text()).includes(`href="/artefacts/${slug}/owner"`)
+      const offered = (await response.text()).includes(`href="/artefacts/${slug}/owner?panel=details"`)
       return outcome === 'done' && !offered ? 'refused' : outcome
     },
   }
@@ -351,9 +350,15 @@ export async function expectAgreedAudit() {
       operation: expect.stringMatching(/^(?:manage|mcp)\./),
       confirmation: expect.stringMatching(/^(?:confirmed|refused|unavailable)$/),
       outcome: expect.stringMatching(/^(?:allowed|denied|unavailable|failed)$/),
-      // The document's context, and the exchange about groups or people: only a change of audience has one.
+      // The document's context, and the exchange about groups or people: only a change of audience and the
+      // page of a document that was read have one.
       context: expect.toBeOneOf([unit, null]),
-      directory: detail.operation === 'mcp.set_audience' ? 'groups.describe' : null,
+      directory:
+        detail.operation === 'mcp.set_audience'
+          ? 'groups.describe'
+          : detail.operation === 'manage.room' && detail.outcome === 'allowed'
+            ? 'subjects.describe'
+            : null,
       contract_version: '3',
     })
   }

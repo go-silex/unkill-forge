@@ -18,6 +18,7 @@ test('an administrator manages the sharing group and reads each decision with th
   }
   const policy = page.locator('.forge-notice')
   const main = page.locator('main')
+  const share = page.locator('#forge-room-panel-share')
   const missing = french
     ? 'Sans l’autorisation de partage externe'
     : 'Without the External sharing capability'
@@ -33,8 +34,8 @@ test('an administrator manages the sharing group and reads each decision with th
   forge.mode('default')
   await forge.demo('sharing')
   forge.mode('sharing')
-  await page.goto(`${manage}/artefacts/plan`)
-  await expect(main).toContainText(missing)
+  await page.goto(`${manage}/view/plan?panel=share`)
+  await expect(share).toContainText(missing)
   await shot('artefact-without-capability')
   await expect(page.locator('button[value="create-share"]')).toHaveCount(0)
   await expect(page.locator('option[value="public"]')).toBeDisabled()
@@ -55,8 +56,8 @@ test('an administrator manages the sharing group and reads each decision with th
   await page.goto(`${manage}/groups`)
   await expect(policy).toContainText(french ? '1 personne peut' : '1 person can')
   await shot('groups-enabled')
-  await page.goto(`${manage}/artefacts/plan`)
-  await expect(main).not.toContainText(missing)
+  await page.goto(`${manage}/view/plan?panel=share`)
+  await expect(share).not.toContainText(missing)
   await shot('artefact-with-capability')
   await press(page.locator('details:has(button[value="create-share"]) > summary'))
   await press(page.locator('button[value="create-share"]'))

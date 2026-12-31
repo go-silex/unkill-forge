@@ -27,7 +27,7 @@ import {
   toolResult,
   visit,
 } from './delegated-operation-harness'
-import { flashNavigation, location, manage, navigation, read, setupStorage } from './http'
+import { documentPage, flashNavigation, location, manage, navigation, read, setupStorage } from './http'
 
 setupStorage()
 setupDelegatedOperations()
@@ -427,12 +427,12 @@ describe('delegated share links in Manage', () => {
     expect((await open(session, `${detail}/share-links/${link}`, on)).status).toBe(404)
     expect(await outcomes()).toEqual([
       ['manage.artefact_action', 'allowed'],
-      ['manage.artefact', 'allowed'],
-      ['manage.artefact', 'allowed'],
+      ['manage.room', 'allowed'],
+      ['manage.room', 'allowed'],
       ['manage.copy_share_link', 'allowed'],
       ['manage.share_link_stats', 'allowed'],
       ['manage.artefact_action', 'allowed'],
-      ['manage.artefact', 'allowed'],
+      ['manage.room', 'allowed'],
       ['manage.share_link_stats', 'denied'],
     ])
   })
@@ -517,7 +517,7 @@ describe('delegated share links in Manage', () => {
     const id = await document()
     const { id: link } = await seedLink(id)
     for (const [name, path] of [
-      ['gia', detail],
+      ['gia', documentPage('doc')],
       ['hal', `${detail}/share-links/${link}`],
     ]) {
       const session = await signedIn(name, `user-${name}`)

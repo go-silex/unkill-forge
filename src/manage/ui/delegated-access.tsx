@@ -18,8 +18,8 @@ import { Action, Table } from './page'
 
 type Common = { config: Config; t: AdminTranslate; place: DocumentPlace }
 // The ID keeps the search on this document if its slug names another one by then.
-const findPath = (slug: string, id: string, { panel }: DocumentPlace) =>
-  `/groups?${new URLSearchParams({ artefact: slug, artefactId: id, ...(panel && { panel }) })}`
+const findPath = (slug: string, id: string) =>
+  `/groups?${new URLSearchParams({ artefact: slug, artefactId: id })}`
 
 // Visibility and a new link; with an `audience`, the groups it shows too.
 function AccessForm({
@@ -62,7 +62,7 @@ function AccessForm({
   )
 }
 
-// On the document's page, whose read names no group: seeing them is a step of its own.
+// In the Share panel, whose read names no group: seeing them is a step of its own.
 export function DelegatedAccess({
   config,
   t,
@@ -74,8 +74,9 @@ export function DelegatedAccess({
   return (
     <>
       <p>{artefact.audience?.hasGroups ? labels.hasGroups : labels.noGroups}</p>
-      <details class="forge-detail__disclosure forge-detail__access" id="access">
+      <details class="forge-detail__disclosure forge-detail__access">
         <summary>{messages(config).detail.manageAudience}</summary>
+        {sharing.attachment !== 'attached' && <p>{labels[sharing.attachment]}</p>}
         {sharing.attachment !== 'none' && (
           <>
             <p>{labels.groupsSeparate}</p>
@@ -88,7 +89,7 @@ export function DelegatedAccess({
                   fields={{ artefactId: artefact.id }}
                 />
               )}
-              <a class="forge-button" href={findPath(artefact.slug, artefact.id, place)}>
+              <a class="forge-button" href={findPath(artefact.slug, artefact.id)}>
                 {labels.findGroup}
               </a>
             </div>
@@ -122,7 +123,7 @@ export function AccessEditor({
         <AccessForm {...form} artefact={{ id: artefactId, visibility }} audience={audience} />
       </section>
       <div class="forge-choice__actions">
-        <a class="forge-button" href={findPath(slug, artefactId, form.place)}>
+        <a class="forge-button" href={findPath(slug, artefactId)}>
           {offered || choiceLost ? labels.otherGroup : labels.findGroup}
         </a>
       </div>

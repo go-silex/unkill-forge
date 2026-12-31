@@ -65,14 +65,11 @@ test('an administrator recovers a document with the keyboard, without taking it 
   await shot('confirmation')
   await dialog.locator('button[value="transfer"]').focus()
   await page.keyboard.press('Enter')
-  await expect(page).toHaveURL((url) => url.pathname === '/artefacts/coastal-survey')
+  await expect(page).toHaveURL((url) => url.pathname === '/admin/owners')
   await expect(notice).toHaveText(french ? 'Propriété transférée.' : 'Ownership transferred.')
   await noOverflow(page)
   await shot('transferred')
-
-  await page.goto(`${manage}/admin/owners`)
   await expect(row('coastal-survey')).not.toContainText(needed)
-  await shot('recovered')
 
   // An outage says nothing about any owner.
   await forge.demo('delegated-outage')

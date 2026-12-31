@@ -32,14 +32,14 @@ test('a browser, a connection and a token share one authority, one document and 
     expect(learned(byConnection)).toEqual(learned(byToken))
     return byConnection
   }
-  const document = `${manage}/artefacts/${slug}`
+  const document = `${manage}/view/${slug}?_forge_room=1&panel=share`
   const unit = 'ctx-unit-a'
 
   // The person opens the document to the public with the keyboard; their agents read the result.
   await forge.demo('delegated-sharing')
   forge.mode('delegated')
   expect((await read()).value).toMatchObject({ access: 'manager', visibility: 'private' })
-  await page.goto(document)
+  await page.goto(`${manage}/view/${slug}?panel=share`)
   const access = page.locator('.forge-detail__access')
   await focused(access.locator('summary'), page)
   await page.keyboard.press('Enter')
@@ -47,7 +47,7 @@ test('a browser, a connection and a token share one authority, one document and 
   await shot('before')
   await access.locator('button[value="review-access"]').focus()
   await page.keyboard.press('Enter')
-  const effect = page.locator('.forge-table')
+  const effect = page.locator('#forge-room-panel-share .forge-table')
   await expect(effect).toContainText('→ Public')
   await expect(effect).not.toContainText(french ? 'Accès interne' : 'Internal access')
   await shot('review')
@@ -63,7 +63,7 @@ test('a browser, a connection and a token share one authority, one document and 
   const closed = await tool('set_visibility', { visibility: 'private' }, 'connection')
   expect(closed.decisions.at(-1)).toEqual(['mcp.set_visibility', 'allowed', unit, 'agent'])
   await page.reload()
-  await expect(page.locator('.forge-detail__meta').first()).not.toContainText('Public')
+  await expect(page.locator('.forge-room__access')).not.toContainText('Public')
   await shot('private')
 
   // Without its power, neither opens it again.

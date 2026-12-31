@@ -20,7 +20,7 @@ import {
   toolResult,
   visit,
 } from './delegated-operation-harness'
-import { location, manage, setupStorage } from './http'
+import { documentPage, location, manage, setupStorage } from './http'
 
 // Rules of the delegated Manage pages and tools that no contract example plays.
 setupStorage()
@@ -116,7 +116,7 @@ function choose(fields: URLSearchParams, reference: string, access: 'reader' | '
 }
 
 type Session = { cookie: string }
-const open = async (session: Session, path = '/artefacts/doc') => (await visit(session, path)).text()
+const open = async (session: Session, path = documentPage('doc')) => (await visit(session, path)).text()
 // The steps before a write post to the access page; the confirmation, to the document.
 function submit(session: Session, fields: URLSearchParams, target = runtime) {
   const path = fields.get('action') === 'access' ? '/artefacts/doc' : '/artefacts/doc/access'
@@ -282,7 +282,7 @@ describe('removing one’s own last grant', () => {
     expect(next.html).not.toContain('/artefacts/doc')
     // One lookup for the save and one for the next page; none to choose where to land.
     expect(lookups()).toHaveLength(2)
-    expect((await visit(session, '/artefacts/doc')).status).toBe(404)
+    expect((await visit(session, documentPage('doc'))).status).toBe(404)
     expect((await stored(id)).grants).toEqual(hidden)
   })
 

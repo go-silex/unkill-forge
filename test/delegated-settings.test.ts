@@ -316,7 +316,7 @@ describe('writes decided during a lookup', () => {
 })
 
 describe('delegated document settings in Manage', () => {
-  it('saves tags, renames and deletes from the detail page, one lookup per form', async () => {
+  it('saves tags, renames and deletes from the Details panel, one lookup per form', async () => {
     const id = await document('page-doc')
     await grantReference(id, 'grp-7', 'manager')
     application.answer = confirm({ groups: ['grp-7'] })
@@ -328,7 +328,7 @@ describe('delegated document settings in Manage', () => {
       artefactId: id,
     })
     expect(tagged.status).toBe(303)
-    expect(location(tagged).pathname).toBe('/artefacts/page-doc')
+    expect(location(tagged).pathname).toBe('/view/page-doc')
     // The notice belongs to the session, not to a local status: the next page, its own operation, shows it.
     const shown = await visit(session, `${location(tagged).pathname}${location(tagged).search}`, {
       headers: { 'Sec-Fetch-Site': 'same-origin' },
@@ -349,12 +349,11 @@ describe('delegated document settings in Manage', () => {
       undefined,
       french,
     )
-    expect(location(renamed).pathname).toBe('/artefacts/page-new')
-    const renamedNotice = await adminPages.request(
-      new Request(new URL(`${location(renamed).pathname}${location(renamed).search}`, manage), {
-        headers: { ...navigation, ...session, 'Sec-Fetch-Site': 'same-origin' },
-      }),
-      undefined,
+    expect(location(renamed).pathname).toBe('/view/page-new')
+    const renamedNotice = await visit(
+      session,
+      `${location(renamed).pathname}${location(renamed).search}`,
+      { headers: { 'Sec-Fetch-Site': 'same-origin' } },
       french,
     )
     expect(await renamedNotice.text()).toContain('Document renommé.')
@@ -365,9 +364,9 @@ describe('delegated document settings in Manage', () => {
     expect((await state(id))?.deletedAt).not.toBeNull()
     expect(await outcomes()).toEqual([
       ['manage.artefact_action', 'allowed'],
-      ['manage.artefact', 'allowed'],
+      ['manage.room', 'allowed'],
       ['manage.artefact_action', 'allowed'],
-      ['manage.artefact', 'allowed'],
+      ['manage.room', 'allowed'],
       ['manage.artefact_action', 'allowed'],
     ])
   })

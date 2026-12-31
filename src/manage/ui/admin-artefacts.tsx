@@ -15,27 +15,16 @@ import {
   transferArtefact,
 } from '../../core/artefacts'
 import type { Member } from '../../core/index'
-import { pagePreviews } from '../../core/page-previews'
 import { readForm } from '../../http'
-import { messages } from '../../i18n'
 import { roomPanel } from '../../reading-room/room-marker'
 import { manageError } from '../access'
-import {
-  type ActionResult,
-  operationBrowser,
-  readAction,
-  sessionOperation,
-  settleAction,
-} from './admin-browser'
+import { type ActionResult, readAction, sessionOperation, settleAction } from './admin-browser'
 import { artefactAction, delegatedAction, id, shareCopyFields, slug } from './artefact-actions'
-import { ArtefactDetail } from './artefact-detail'
 import { artefactLabels } from './artefact-labels'
 import { cataloguePath } from './catalogue-page'
 import { accessFormLimit, grantField } from './delegated-access-form'
 import { saveDelegatedAccess } from './delegated-access-page'
-import { type DocumentPlace, documentPlace } from './document-place'
-import { documentView } from './document-view'
-import { page } from './page'
+import { type DocumentPlace, documentPlace, roomPanelPath } from './document-place'
 
 // The local member for actions that delegated mode does not serve yet.
 function localMember(actor: Actor): Member {
@@ -61,48 +50,11 @@ async function afterAccessChange(
 }
 
 export function registerArtefactPages(app: Hono<{ Bindings: Runtime }>) {
-  app.get(
-    '/artefacts/:slug',
-    operationBrowser(
-      'manage.artefact',
-      'member',
-      async (c, session, operation, t, runtime) => {
-        const { actor } = operation
-        const slugValue = slug.safeParse(c.req.param('slug'))
-        if (!slugValue.success) return manageError(c.env.config, 404, t('not_found'), { home: '/artefacts' })
-        const currentSlug = slugValue.data
-        const view = await documentView(
-          c,
-          operation,
-          t,
-          runtime,
-          currentSlug,
-          documentPlace(currentSlug, null),
-        )
-        const { artefact, config } = view
-        const previews = await pagePreviews(runtime, session, operation, [artefact])
-        const { detail: labels } = messages(config)
-        return page(
-          c,
-          session,
-          artefact.title,
-          <ArtefactDetail {...view} preview={previews.get(artefact.slug)} />,
-          {
-            flashArtefactId: artefact.id,
-            actor,
-            beforeTitle: (
-              <nav class="forge-breadcrumb" aria-label={labels.breadcrumb}>
-                <a href={cataloguePath}>{t('artefacts')}</a>
-                <span aria-hidden="true"> › </span>
-                <span aria-current="page">{currentSlug}</span>
-              </nav>
-            ),
-          },
-        )
-      },
-      true,
-    ),
-  )
+  // The former page of a document; the panel it opens decides who may see it.
+  app.get('/artefacts/:slug', (c) => {
+    const target = slug.safeParse(c.req.param('slug'))
+    return target.success ? c.redirect(roomPanelPath(target.data, 'details'), 303) : c.notFound()
+  })
 
   app.post(
     '/artefacts/:slug/share-links/:id/copy',
@@ -143,7 +95,8 @@ export function registerArtefactPages(app: Hono<{ Bindings: Runtime }>) {
       const slugValue = slug.safeParse(c.req.param('slug'))
       if (!slugValue.success) return manageError(c.env.config, 404, t('not_found'), { home: cataloguePath })
       const currentSlug = slugValue.data
-      const place = documentPlace(currentSlug, roomPanel(c.req.query('panel')))
+      const panel = roomPanel(c.req.query('panel')) ?? 'details'
+      const place = documentPlace(currentSlug, panel)
       const copy = artefactLabels(c.env.config)
       const input = await (c.env.config.authority.mode === 'delegated'
         ? readAction(c, t, delegatedAction, grantField, accessFormLimit)
@@ -171,7 +124,7 @@ export function registerArtefactPages(app: Hono<{ Bindings: Runtime }>) {
                 await renameArtefact(runtime, operationActor, currentSlug, input.slug, input.artefactId)
                 return {
                   message: 'artefactRenamed',
-                  path: documentPlace(input.slug, place.panel).view,
+                  path: documentPlace(input.slug, panel).view,
                   actor: operationActor,
                 }
               case 'delete':

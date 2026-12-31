@@ -62,9 +62,26 @@ it('returns an action to the panel it came from, with its result and nothing on 
   // A renamed document opens on the same panel at its new address.
   const renamed = await post(fixture.owner, 'details', { action: 'rename', slug: 'renamed' })
   expect(renamed.headers.get('location')).toMatch(/^\/view\/renamed\?_forge_room=1&panel=details&/)
-  // The separate page keeps its own way back.
+  // Without a panel, an action returns to Details.
   const plain = await fixture.owner.post('/artefacts/renamed', { action: 'tags', tags: 'a', artefactId: id })
-  expect(plain.headers.get('location')).toMatch(/^\/artefacts\/renamed\?/)
+  expect(plain.headers.get('location')).toMatch(/^\/view\/renamed\?_forge_room=1&panel=details&/)
+})
+
+it('sends the former page to the Details panel, saying nothing about a document one cannot open', async () => {
+  const visit = (browser: Browser, path: string) => browser.request(path, { headers: navigation })
+  const former = await visit(fixture.owner, `/artefacts/${slug}?panel=share`)
+  expect([former.status, former.headers.get('location')]).toEqual([303, `/view/${slug}?panel=details`])
+  await tools('set_audience', { slug, internalAccess: 'none' })
+  const reader = await addMember(fixture, 'panel-stranger', 'internal')
+  for (const name of [slug, 'missing']) {
+    const target = (await visit(reader.browser, `/artefacts/${name}`)).headers.get('location')
+    expect(target).toBe(`/view/${name}?panel=details`)
+    expect((await visit(reader.browser, `${target}&_forge_room=1`)).status).toBe(404)
+  }
+  // The anchor of the former access section still names a part of the Share panel only.
+  const html = await room(fixture.owner, 'details')
+  expect(aside(html, 'share')).toContain('id="access"')
+  expect(html.match(/id="access"/g)).toHaveLength(1)
 })
 
 it('gives a reader the facts and who has access, without any control', async () => {

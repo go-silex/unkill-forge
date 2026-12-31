@@ -38,10 +38,6 @@ const en = {
     purgeLabel: 'Purge permanently',
   },
   detail: {
-    breadcrumb: 'Breadcrumb',
-    readAndComment: 'Read and comment',
-    openWithoutComments: 'Open without comments',
-    effectiveAudience: 'Who can access this document?',
     manageAudience: 'Manage access',
     groupCount: (count: number) => `Group access (${count})`,
     canonicalAddress: 'Team link',
@@ -395,10 +391,6 @@ const fr: typeof en = {
     purgeLabel: 'Purger définitivement',
   },
   detail: {
-    breadcrumb: 'Fil d’Ariane',
-    readAndComment: 'Lire et commenter',
-    openWithoutComments: 'Ouvrir sans commentaires',
-    effectiveAudience: 'Qui a accès à ce document ?',
     manageAudience: 'Gérer les accès',
     groupCount: (count) => `Accès par groupe (${count})`,
     canonicalAddress: 'Lien pour l’équipe',

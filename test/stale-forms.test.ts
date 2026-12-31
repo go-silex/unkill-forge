@@ -15,6 +15,7 @@ import {
   admin,
   type Browser,
   configuredEnv,
+  documentPage,
   formValue,
   location,
   navigation,
@@ -57,11 +58,11 @@ function actionForm(page: string, action: string) {
   return form
 }
 
-async function expectConflict(owner: Browser, path: string, values: Record<string, string>) {
+async function expectConflict(owner: Browser, path: string, values: Record<string, string>, landing = path) {
   const response = await owner.post(path, values)
   expect(response.status, values.action).toBe(303)
   const destination = location(response)
-  expect(destination.pathname).toBe(path)
+  expect(destination.pathname).toBe(landing)
   expect(await html(owner, destination), values.action).toContain(
     'The change conflicts with the current state.',
   )
@@ -77,7 +78,7 @@ it('refuses cached audience, revision restore, share management, rename and dele
   await publish(core, member, edition('Original first edition'))
   await publish(core, member, edition('Original second edition'))
   await createShareLink(core, member, { slug })
-  const original = await html(owner, detail)
+  const original = await html(owner, documentPage(slug))
   const revisionForm = actionForm(original, 'restore-revision')
   const artefactId = formValue(revisionForm, 'artefactId')
 
@@ -107,7 +108,7 @@ it('refuses cached audience, revision restore, share management, rename and dele
   for (const [action, values] of actions) {
     const formId = formValue(actionForm(original, action), 'artefactId')
     expect(formId).toBe(artefactId)
-    await expectConflict(owner, detail, { action, ...values, artefactId: formId })
+    await expectConflict(owner, detail, { action, ...values, artefactId: formId }, `/view/${slug}`)
   }
   expect(await getArtefact(core, { actor: member, groups: null }, slug)).toMatchObject({
     title: 'Replacement second edition',

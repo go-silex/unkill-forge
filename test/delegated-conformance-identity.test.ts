@@ -31,7 +31,7 @@ import {
   setupDelegatedOperations,
   visit,
 } from './delegated-operation-harness'
-import { setupStorage } from './http'
+import { documentPage, setupStorage } from './http'
 import { tokens } from './oauth-flow'
 import { setupOidc } from './oidc'
 
@@ -234,7 +234,7 @@ describe('administration', () => {
       mcp(bearer, 'set_redirects', { add: [{ fromPrefix: from, toPrefix: '/a/orphan/' }], remove: [] })
     const pages = async () => [
       (await visit(session, '/admin/deleted')).status,
-      (await visit(session, '/artefacts/orphan')).status,
+      (await visit(session, documentPage('orphan'))).status,
     ]
     expect(await pages()).toEqual([200, 200])
 

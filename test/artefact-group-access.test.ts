@@ -2,7 +2,7 @@ import { env } from 'cloudflare:test'
 import { expect, it } from 'vitest'
 import { apiAccess, forgeTools, oauthAccess, signInToRead } from './audience-fixtures'
 import { addMember, createGroup, groupChange, groupFixture, page } from './groups-helpers'
-import { expectEntryBody, formValue, location, navigation, read, setupStorage } from './http'
+import { documentPage, expectEntryBody, formValue, location, navigation, read, setupStorage } from './http'
 import { setupOidc } from './oidc'
 
 setupStorage()
@@ -67,11 +67,10 @@ it('gives an external group reader precisely its private artefact and keeps exis
   expect(share).toMatchObject({ url: expect.stringContaining(`/s/${slug}/`) })
   expect(await own('create_share_link', { slug: hidden })).toMatchObject({ id: expect.any(String) })
 
-  const ownerPage = await page(owner, detail(slug))
-  expect(ownerPage).toContain('Who can access this document?')
+  const ownerPage = await page(owner, documentPage(slug))
   expect(ownerPage).toMatch(/<summary>Change group access<\/summary>[\s\S]*?partner-review reader/)
   expect(ownerPage).toContain('Secret link label')
-  const guestPage = await page(guest.browser, detail(slug))
+  const guestPage = await page(guest.browser, documentPage(slug))
   expect(guestPage).toContain(`href="${canonical(slug)}"`)
   expect(guestPage).toContain('<code>partner-review</code> · Uncategorized · Reader')
   expect(guestPage).toContain('1 active share link')
@@ -101,7 +100,7 @@ it('gives an external group reader precisely its private artefact and keeps exis
     [guest.browser, hidden],
     [ordinary.browser, slug],
   ] as const) {
-    for (const route of [detail, canonical]) {
+    for (const route of [documentPage, canonical]) {
       const missing = await browser.request(route('no-such-brief'), { headers: navigation })
       const refused = await browser.request(route(denied), { headers: navigation })
       expect(refused.status).toBe(404)
@@ -147,7 +146,7 @@ it('gives an external group reader precisely its private artefact and keeps exis
     const file = await guest.browser.request(canonical(slug))
     expect(file.status).toBe(status)
     if (allowed) expect(await file.text()).toBe(content)
-    expect((await guest.browser.request(detail(slug))).status).toBe(status)
+    expect((await guest.browser.request(documentPage(slug))).status).toBe(status)
     expect(await external('list_artefacts')).toMatchObject({ artefacts: allowed ? [{ slug }] : [] })
     expect(await external('get_artefact', { slug })).toMatchObject(
       allowed ? { access: 'reader' } : { error: 'not_found' },
@@ -165,7 +164,7 @@ it('gives an external group reader precisely its private artefact and keeps exis
   }
   const setAccess = (values: Record<string, string>) =>
     owner.post(detail(slug), { ...accessForm, internalAccess: 'none', ...values })
-  const grantSnapshot = async () => formValue(await page(owner, detail(slug)), 'grantSnapshot')
+  const grantSnapshot = async () => formValue(await page(owner, documentPage(slug)), 'grantSnapshot')
   const invalid = await setAccess({
     visibility: 'public',
     internalAccess: 'manager',
@@ -253,10 +252,10 @@ it('copies a share only while the existing session has live manager access', asy
     }),
   ).toMatchObject({ revision: 1 })
   const share = await own('create_share_link', { slug, label: 'Manager copy link' })
-  const ownerPage = await page(owner, detail(slug))
+  const ownerPage = await page(owner, documentPage(slug))
   const artefactId = formValue(ownerPage, 'artefactId')
   const copy = `${detail(slug)}/share-links/${share.id}/copy`
-  const managerPage = await page(manager.browser, detail(slug))
+  const managerPage = await page(manager.browser, documentPage(slug))
   expect(managerPage).toContain(`data-copy-share="${copy}"`)
   expect(managerPage).not.toContain(share.url)
   const allowed = await manager.browser.post(copy, { artefactId })
@@ -264,7 +263,7 @@ it('copies a share only while the existing session has live manager access', asy
   expect(await allowed.json()).toEqual({ url: share.url })
 
   await groupChange(owner, managers, 'remove-member', { memberId: manager.id })
-  const readerPage = await page(manager.browser, detail(slug))
+  const readerPage = await page(manager.browser, documentPage(slug))
   expect(readerPage).not.toContain('Manager copy link')
   expect(readerPage).not.toContain('data-copy-share="')
   expect(readerPage).not.toContain(share.url)
@@ -306,7 +305,7 @@ it('uses the highest live access and reserves transfer to the owner and admins',
     }),
   ).toMatchObject({ revision: 1 })
 
-  const artefactId = formValue(await page(owner.browser, detail(slug)), 'artefactId')
+  const artefactId = formValue(await page(owner.browser, documentPage(slug)), 'artefactId')
   const transfer = (expectedOwnerId: string, newOwnerId: string) => ({
     action: 'transfer',
     artefactId,

@@ -1,6 +1,16 @@
 import { expect, it } from 'vitest'
 import { apiAccess, forgeTools, oauthAccess, signInToRead } from './audience-fixtures'
-import { admin, expectEntryBody, formValue, listedId, navigation, read, runtime, setupStorage } from './http'
+import {
+  admin,
+  documentPage,
+  expectEntryBody,
+  formValue,
+  listedId,
+  navigation,
+  read,
+  runtime,
+  setupStorage,
+} from './http'
 import { mockProvider, setupOidc } from './oidc'
 
 setupStorage()
@@ -81,7 +91,7 @@ it('enforces live audience changes on the read origin, Manage, and existing MCP 
   )
   expect(await (await colleague.request(canonical(slug))).text()).toBe('<h1>Edited release notes</h1>')
 
-  const artefactId = formValue(await (await owner.request(path)).text(), 'artefactId')
+  const artefactId = formValue(await (await owner.request(documentPage(slug))).text(), 'artefactId')
   const access = (visibility: string, internalAccess: string) => ({
     action: 'access',
     artefactId,
@@ -102,7 +112,7 @@ it('enforces live audience changes on the read origin, Manage, and existing MCP 
   })
   expect(await edit('publish', original)).toMatchObject({ error: 'forbidden' })
   expect(await edit('set_artefact_tags', { slug, tags: [] })).toMatchObject({ error: 'forbidden' })
-  const readerPage = await colleague.request(path)
+  const readerPage = await colleague.request(documentPage(slug))
   expect(readerPage.status).toBe(200)
   expect(await readerPage.text()).not.toMatch(
     /value="(?:tags|restore-revision|access|transfer|create-share)"/,
@@ -123,7 +133,7 @@ it('enforces live audience changes on the read origin, Manage, and existing MCP 
   expect((await colleague.post(path, access('public', 'none'))).status).toBe(303)
   expectEntryBody(await (await send(canonical(slug))).text(), '<h1>Edited release notes</h1>')
   expect(await (await send(`${read}/?q=release`)).text()).toContain(`href="${canonical(slug)}"`)
-  expect((await guest.request(path)).status).toBe(200)
+  expect((await guest.request(documentPage(slug))).status).toBe(200)
   const publicMetadata = await external('get_artefact', { slug })
   expect(publicMetadata).toMatchObject({ owner: ownership, visibility: 'public', access: 'reader' })
   expect(publicMetadata).not.toHaveProperty('audience')
@@ -195,9 +205,9 @@ it('enforces live audience changes on the read origin, Manage, and existing MCP 
       expect([...denied.headers]).toEqual([...missing.headers])
       expect(await denied.text()).toBe(body)
     }
-    const notFound = await browser.request('/artefacts/nonexistent')
+    const notFound = await browser.request(documentPage('nonexistent'))
     expect(notFound.status).toBe(404)
-    const hidden = await browser.request('/artefacts/renamed-release')
+    const hidden = await browser.request(documentPage('renamed-release'))
     expect(hidden.status).toBe(404)
     expect(await hidden.text()).toBe(await notFound.text())
     const hiddenWrite = await browser.post('/artefacts/renamed-release', {
@@ -234,7 +244,6 @@ it('lets admins recover an inactive owner without broadening the artefact audien
   const formerId = await listedId(administrator, members, 'former-owner@example.test')
   const successorId = await listedId(administrator, members, 'successor@example.test')
   const slug = 'recoverable'
-  const path = `/artefacts/${slug}`
   const owners = '/admin/owners'
   expect(
     await before('publish', {
@@ -250,8 +259,8 @@ it('lets admins recover an inactive owner without broadening the artefact audien
     (await administrator.post(members, { action: 'affiliation', id: formerId, affiliation: 'external' }))
       .status,
   ).toBe(303)
-  expect((await former.request(path)).status).toBe(404)
-  expect((await successor.request(path)).status).toBe(404)
+  expect((await former.request(documentPage(slug))).status).toBe(404)
+  expect((await successor.request(documentPage(slug))).status).toBe(404)
   expect((await ordinary.request(owners)).status).toBe(403)
   expect(await inspect('get_artefact', { slug })).toMatchObject({ owner: { id: formerId, active: false } })
   const selected = await administrator.request(`${owners}?ownerFor=${slug}`)
@@ -269,8 +278,8 @@ it('lets admins recover an inactive owner without broadening the artefact audien
     newOwnerId: successorId,
   })
   expect(response.status).toBe(303)
-  expect((await successor.request(path)).status).toBe(200)
-  expect((await ordinary.request(path)).status).toBe(404)
+  expect((await successor.request(documentPage(slug))).status).toBe(200)
+  expect((await ordinary.request(documentPage(slug))).status).toBe(404)
   expect(await (await administrator.request(owners)).text()).not.toContain('Recovery fixture')
   expect(await inspect('get_artefact', { slug })).toMatchObject({
     owner: { id: successorId, active: true },
