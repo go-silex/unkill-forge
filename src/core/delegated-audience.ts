@@ -164,7 +164,7 @@ async function decide(
 }
 
 // What still opens a document whose inherited access was just turned off, beside its owner and administrators.
-export type RemainingAccess = 'public' | 'groups' | 'share_links'
+type RemainingAccess = 'public' | 'groups' | 'share_links'
 type Written = DelegatedAudience & {
   shareLink?: { id: string; url: string }
   remaining?: RemainingAccess[]

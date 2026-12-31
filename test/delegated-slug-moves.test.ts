@@ -96,7 +96,7 @@ describe.each([
   ['a caller whose credential ends meanwhile', {}, true],
 ])('a hidden document whose slug moves during the lookup, for %s', (_caller, facts, ends) => {
   // The caller sees neither document: whatever happens to the slug, the request answers the same.
-  it.each(journeys)('answers %s as if it had stayed', async (journey, send) => {
+  it.each(journeys)('answers %s as if it had stayed', async (_journey, send) => {
     await artefact({ slug })
     await artefact({ slug: 'other' })
     const bearer = await token('user-outside')
