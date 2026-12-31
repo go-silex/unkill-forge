@@ -196,6 +196,8 @@ describe('a document page', () => {
     const theirs = await get('/artefacts/theirs')
     expect(labels.map((label) => fact(theirs.html, label))).toEqual(['Reader', 'Yes', 'Yes', 'Yes'])
     expect(theirs.html).toContain('Only a Manager of this document can change who has access.')
+    expect(theirs.html).toMatch(/(At least one|No) external group has access\./)
+    expect(theirs.html).not.toContain('Manage access')
     expect(theirs.html).toContain('It does not show comments or details.')
     expect(theirs.html).not.toMatch(/value="(review-access|review-groups|create-share)"/)
     // No page asked the application about groups.
@@ -469,6 +471,13 @@ describe('changing groups in Manage', () => {
     app.facts = { contexts: [inheriting(a, powers)] }
     const page = (await get('/artefacts/doc')).html
     expect(option(page, 'inheritsAccess', everyone)).toContain('value="" selected')
+    // Its own card, between inside and outside, which still says that a client group reads.
+    const cards = ['In the team', 'Manage access', 'Outside the team'].map((title) =>
+      page.indexOf(`<h3>${title}</h3>`),
+    )
+    expect(cards[0]).toBeGreaterThan(-1)
+    expect(cards).toEqual(cards.toSorted((left, right) => left - right))
+    expect(text(page.slice(cards[2]))).toContain('At least one external group has access. Manage access')
     expect(text(page)).toContain('the owner, while attached to the context, can still read the document')
     const review = await submit(page, 'review-access', [['inheritsAccess', 'off']])
     for (const shown of [

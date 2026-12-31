@@ -40,8 +40,6 @@ test('a Manager finds a group, reviews the effect and confirms it, or is told wh
   await expect(main).not.toContainText(say('Internal access', 'Accès interne :'))
   await expect(page.locator('dt', { hasText: say('Your role', 'Votre rôle') })).toBeVisible()
   const access = page.locator('.forge-detail__access')
-  await focused(access.locator('summary'), page)
-  await page.keyboard.press('Enter')
   await expect(access.locator('select[name="visibility"]')).toBeVisible()
   await expect(access.locator('option[value="public"]')).toBeDisabled()
   await expect(access.locator('input[name="shareLink"]')).toHaveCount(0)
@@ -51,7 +49,6 @@ test('a Manager finds a group, reviews the effect and confirms it, or is told wh
 
   await forge.demo('delegated-sharing')
   await page.goto(document)
-  await press('Enter', access.locator('summary'))
   await expect(main).not.toContainText('Harbour partners')
   await noOverflow(page)
   await shot('document')
@@ -75,7 +72,6 @@ test('a Manager finds a group, reviews the effect and confirms it, or is told wh
   // A second tab keeps this page, to submit it once the audience has changed.
   const late = await page.context().newPage()
   await late.goto(document)
-  await late.locator('.forge-detail__access summary').click()
   await late.locator('button[value="review-groups"]').click()
   await expect(late.locator('select[name="grant"]')).toHaveCount(2)
 
@@ -152,7 +148,6 @@ test('a form left open restores no value, and removing one’s own last grant la
   }
 
   await page.goto(document)
-  await page.locator('.forge-detail__access summary').click()
   await forge.tool('set_visibility', { slug: 'river-atlas', visibility: 'public' })
   await press(page.locator('.forge-detail__access button[value="review-access"]'))
   await expect(page.locator('.forge-table tbody tr').nth(1)).toContainText(
@@ -164,7 +159,6 @@ test('a form left open restores no value, and removing one’s own last grant la
   await expect(page.locator('button[value="access"]')).toHaveCount(0)
 
   await page.goto(`${manage}/artefacts/shore-survey`)
-  await press(page.locator('.forge-detail__access summary'))
   await press(page.locator('button[value="review-groups"]'))
   await pick(
     page,

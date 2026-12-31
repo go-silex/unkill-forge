@@ -219,7 +219,7 @@ function PublicAccess({ config, artefact, capable, place, t }: DocumentView) {
 
 // Who has access and, for a Manager, every control that changes it.
 export function DocumentAccess(view: DocumentView) {
-  const { config, artefact, sharing, delegated, capable, place, t } = view
+  const { config, artefact, sharing, delegated, capable, place, readers, t } = view
   const copy = artefactLabels(config)
   const labels = messages(config)
   const { detail } = labels
@@ -241,11 +241,19 @@ export function DocumentAccess(view: DocumentView) {
         <p>{artefact.visibility === 'public' ? detail.canonicalPublic : detail.canonicalRestricted}</p>
         <CopyField value={artefact.url} labels={{ ...labels, copy: detail.copyAddress }} />
       </section>
+      {sharing && manager && <DelegatedAccess {...{ config, t, place, artefact, sharing }} />}
       <section class="forge-panel-card">
         <h3>{copy.outside}</h3>
         <SharingNote config={config} capable={capable} />
         {delegated ? (
-          sharing && manager && <DelegatedAccess {...{ config, t, place, artefact, sharing }} />
+          <p>
+            {readers.outside === 'anyone'
+              ? copy.readers.public
+              : readers.outside
+                ? copy.outsideGroups
+                : copy.noOutsideGroup}{' '}
+            {manager && <a href="#access">{detail.manageAudience}</a>}
+          </p>
         ) : (
           <section>
             <h4>{copy.groups}</h4>

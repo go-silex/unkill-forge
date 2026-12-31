@@ -90,7 +90,8 @@ function AccessForm({
   )
 }
 
-// On the document's page, whose read names no group: seeing them is a step of its own.
+// The card between access inside and outside, which one form changes together. The read behind the page
+// names no group: seeing them is a step of its own.
 export function DelegatedAccess({
   config,
   t,
@@ -100,31 +101,29 @@ export function DelegatedAccess({
 }: Common & { artefact: ArtefactDetails; sharing: DocumentSharing }) {
   const labels = delegatedAccessLabels(config)
   return (
-    <>
+    <section class="forge-panel-card forge-detail__access" id="access">
+      <h3>{messages(config).detail.manageAudience}</h3>
       <p>{artefact.audience?.hasGroups ? labels.hasGroups : labels.noGroups}</p>
-      <details class="forge-detail__disclosure forge-detail__access" id="access">
-        <summary>{messages(config).detail.manageAudience}</summary>
-        {sharing.attachment !== 'none' && (
-          <>
-            <p>{labels.groupsSeparate}</p>
-            <div class="forge-detail__actions">
-              {artefact.audience?.hasGroups && (
-                <Action
-                  action="review-groups"
-                  label={labels.changeGroups}
-                  path={place.access}
-                  fields={{ artefactId: artefact.id }}
-                />
-              )}
-              <a class="forge-button" href={findPath(artefact.slug, artefact.id, place)}>
-                {labels.findGroup}
-              </a>
-            </div>
-          </>
-        )}
-        <AccessForm {...{ config, t, place, artefact, sharing }} />
-      </details>
-    </>
+      {sharing.attachment !== 'none' && (
+        <>
+          <p>{labels.groupsSeparate}</p>
+          <div class="forge-detail__actions">
+            {artefact.audience?.hasGroups && (
+              <Action
+                action="review-groups"
+                label={labels.changeGroups}
+                path={place.access}
+                fields={{ artefactId: artefact.id }}
+              />
+            )}
+            <a class="forge-button" href={findPath(artefact.slug, artefact.id, place)}>
+              {labels.findGroup}
+            </a>
+          </div>
+        </>
+      )}
+      <AccessForm {...{ config, t, place, artefact, sharing }} />
+    </section>
   )
 }
 
