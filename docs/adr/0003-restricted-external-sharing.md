@@ -1,6 +1,6 @@
 # ADR-0003: Restrict Who Can Open External Access, Not Who Can Change Exposed Content
 
-**Status:** Accepted. Implemented by the `EXTERNAL_SHARING` setting ([go-silex/unkill-forge#302](https://github.com/go-silex/unkill-forge/issues/302)).
+**Status:** Accepted for standalone installations, through the `EXTERNAL_SHARING` setting ([go-silex/unkill-forge#302](https://github.com/go-silex/unkill-forge/issues/302)). Its delegated mode part is superseded by [ADR-0004](0004-single-authority-contract.md): a delegated installation refuses the setting.
 
 ## Context
 
@@ -10,7 +10,7 @@ Any Manager of an artefact can make it public, grant it to an external group or 
 
 Add a deployment setting, off by default, that only narrows actions the [access model](../spec.md#6-access-model) already permits. When it is on, an operation that opens a new external route also needs one binary capability, `can_open_external(actor)`. The four channels are public visibility, a grant to an external group, a share link and a short link to a share link. Each is checked on its own, by comparing the artefact before and after the operation. An operation that would open any new route without the capability is refused as a whole. The normative rules, the action table and the counterexamples are in [the access model](../spec.md#6-access-model).
 
-The capability source depends on the mode. A standalone instance uses one designated internal group; a missing or archived group enables nobody. A delegated instance does not use this restriction: since contract version 1 was removed, the application gives separate powers to open access in each context, and `EXTERNAL_SHARING` is refused. The actor contract itself belongs to the [delegated authorization decision](https://github.com/go-silex/unkill-forge/issues/295). Owners, admins and robots get no bypass. Withdrawal applies from the next operation and never revokes routes already open.
+The capability source depends on the mode. A standalone instance uses one designated internal group; a missing or archived group enables nobody. A delegated instance does not use this restriction: the [authority contract](../authority-contract/README.md#powers) gives a separate power for each new route, and `EXTERNAL_SHARING` is refused. The actor contract itself belongs to the [delegated authorization decision](https://github.com/go-silex/unkill-forge/issues/295). Owners, admins and robots get no bypass. Withdrawal applies from the next operation and never revokes routes already open.
 
 ## Considered options
 

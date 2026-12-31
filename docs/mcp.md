@@ -41,6 +41,10 @@ After saving the OMP entry, run `/mcp reload` and `/mcp reauth forge` (replace `
 
 ## Tools
 
+This page describes the tools of a standalone installation. In delegated mode, publication, sharing and group
+tools work by context: see [creating a document](delegated-operations.md#creating-a-document) and the
+[authority contract](authority-contract/README.md).
+
 `?` marks optional inputs. `tools/list` has the live schemas. Active members can read public artefacts and artefacts within their access; only internal members can create artefacts. On an existing artefact, Editor access is required for file, revision, speaker-note and tag writes, and Manager access for audience, visibility, share links, rename and deletion. Only an admin can add aliases or supply a share key. External members can call `whoami`, `list_artefacts`, `get_artefact`, `read_file`, `list_revisions` and the comment tools.
 
 On `initialize`, the server also returns `instructions`: the publishing rules and workflow condensed for agents (explicit approval for every access change and for the audience of an update, `expectedRevision` on every `publish` and `edit_file` call, local source validation, recheck before writing, verification after writing). Server instructions are optional client guidance: OMP and Claude Code pass them to the agent, with the rules first. Some clients omit or truncate them. If your client does so, configure the workflow separately or raise the client limit enough to receive it in full.
@@ -95,7 +99,7 @@ The artefact must be readable by you, carry **every** requested tag and have a d
 
 ### Refused external sharing
 
-When the instance restricts external sharing, a call that would open new external access without the External sharing capability returns `forbidden` with `"reason": "external_sharing"` and changes no artefact, access or link. If the capability is withdrawn while a `publish` is running, file bytes already sent can stay in storage without being part of any revision ([known limit](security.md#storage-and-purge)). A `forbidden` without this reason is about other access rules. `unavailable` with `"retryable": true` is not a refusal: the access could not be confirmed. Both carry an `explanation` in English (`en`) and French (`fr`) to show the user.
+When a standalone instance restricts external sharing, a call that would open new external access without the External sharing capability returns `forbidden` with `"reason": "external_sharing"` and changes no artefact, access or link. If the capability is withdrawn while a `publish` is running, file bytes already sent can stay in storage without being part of any revision ([known limit](security.md#storage-and-purge)). A `forbidden` without this reason is about other access rules. `unavailable` with `"retryable": true` is not a refusal: the access could not be confirmed. Both carry an `explanation` in English (`en`) and French (`fr`) to show the user.
 
 Without the capability, Editors can still publish to the existing audience, and Managers can change internal access, reduce or revoke external access and retrieve an active link with `get_share_link`. A new revision reaches existing readers, and a Manager may forward an active link.
 

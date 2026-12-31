@@ -7,114 +7,45 @@ defines the boundary. Standalone behaviour is unchanged on every row.
 ## Starting delegated mode
 
 Forge starts in delegated mode when its configuration is complete; it needs no other switch. Standalone
-stays the default. This is a capability of the engine: it qualifies neither an application nor an
-installation. First establish the [prerequisites](#provider-prerequisites-and-recovery).
+stays the default. The [authority contract](authority-contract/README.md#configuration) gives the one
+configuration, what it refuses and how to deploy it. This is a capability of the engine: it qualifies
+neither an application nor an installation. First establish the
+[prerequisites](#provider-prerequisites-and-recovery).
 
-```jsonc
-{
-  "vars": {
-    "ADMIN_EMAILS": "",
-    "AUTH_PROVIDERS": "[{\"id\":\"app\",\"type\":\"oidc\",\"label\":\"App\",\"issuer\":\"https://id.example\",\"clientId\":\"forge\"}]",
-    "AUTHORITY": "{\"mode\":\"contextual-inherited\",\"contractVersion\":\"3\",\"instance\":\"forge-example\",\"application\":\"https://app.example\",\"identitySource\":\"app\"}"
-  },
-  "mtls_certificates": [{ "binding": "AUTHORITY_CHANNEL", "certificate_id": "<certificate ID>" }]
-}
-```
-
-- **Admission.** `validateConfiguration` in [`config.ts`](../src/config.ts) is the only admission. A
-  missing, ambiguous or contradictory input, such as a key written twice, a missing channel or a local source of rights makes every
-  request answer 503, and the log lists the errors. Nothing falls back to standalone.
-- **Deploy check.** `bun run deploy` refuses the same settings before any remote change, and two things the
-  Worker cannot see: a channel that is not a mutual TLS binding, or not the
-  [private binding](#private-channel-to-a-worker-of-the-same-account) that a version 3 configuration names,
-  and a key written twice anywhere in a
-  Wrangler file that declares `AUTHORITY`. Wrangler itself would keep the last one: deploy with this command.
-- **Outage.** If the application cannot confirm an actor, operations answer a temporary refusal. The
-  Worker keeps running, and public and share-link delivery continue.
-
-What this release supports:
-
-- **One contract version**, fixed by `mode`: `contextual-inherited` speaks [version 3](#contract-version-3)
-  and `contextual` [version 2](#starting-contract-version-2). Forge sends that version only and treats an
-  answer in another one as unavailable.
-- **Not version 1.** Its mode, `"delegated"`, is refused by the Worker and by `bun run deploy`, with a message
-  that names `contextual-inherited` and `contractVersion` `"3"`. Nothing starts until the operator chooses.
 - **A new, empty installation.** Forge has no tool to map the owners, grants, members or robots of a
   standalone installation to the application, and does not detect them. Do not add `AUTHORITY` to an
   installation in use.
 - **One direction.** Forge does not record that an installation was delegated. Removing `AUTHORITY`, or
   setting it to standalone, starts standalone with its local rules: never do it to work around an outage.
-- **External sharing** depends on powers the application gives in each context. `EXTERNAL_SHARING` is a
-  standalone setting and must be omitted.
+- **Outage.** If the application cannot confirm an actor, operations answer a temporary refusal. The
+  Worker keeps running, and public and share-link delivery continue.
 - **Audience history.** Reading or changing a document's audience as a Manager counts that document's past
   audience changes, so its cost grows with the document's audit entries
   ([measures](#cost-of-the-audience-history)).
-
-### Starting contract version 2
-
-Forge can also start the [contextual contract](proposals/contextual-authority-v2/README.md), adopted in
-[go-silex/unkill-forge#340](https://github.com/go-silex/unkill-forge/issues/340#issuecomment-7944288732)
-with two amendments, [1](https://github.com/go-silex/unkill-forge/issues/340#issuecomment-7969605021) and
-[2](https://github.com/go-silex/unkill-forge/issues/340#issuecomment-7983185101). Only `AUTHORITY` changes;
-the provider and the mutual TLS binding are those above:
-
-```json
-{
-  "mode": "contextual",
-  "contractVersion": "2",
-  "instance": "forge-example-v2",
-  "application": "https://app.example",
-  "identitySource": "app"
-}
-```
-
-- **Both keys are required.** Without `contractVersion`, or with another value, nothing starts.
-- **`EXTERNAL_SHARING` must be omitted**, even `{"restricted":false}`. One switch cannot stand for
-  `open_identified` and `open_anonymous`, which the application gives separately for each context and which
-  no setting turns off. Every other local source of rights is refused too.
-- **On the wire**, Forge calls only the paths `actor`, `groups` and `subjects` under `/forge-authority/v2/`,
-  with `contract_version: "2"`. An application that serves only another version leaves every
-  operation unavailable.
-- **The Worker starts without asking the application**, so a start does not show that it speaks version 2.
-  The first protected operation does: its audit entry has `contract_version` `"2"` and `confirmation`
-  `confirmed`.
-- **Prerequisites.** A new, empty installation with every D1 migration applied and an `instance` of its own.
-  Do not switch an installation in use between versions: Forge neither converts it nor detects it, and its
-  existing documents have no context. Removing `AUTHORITY` altogether starts standalone.
-
-This describes what the engine accepts. It qualifies no build, application or installation:
-go-silex/unkill-forge#341 owns that evidence.
 
 ## The operation context
 
 [`runOperation`](../src/core/operation.ts) runs one protected operation:
 
 1. Binds the caller from the credential Forge authenticated (`bindIdentity`).
-2. Makes one fresh actor lookup through the `AUTHORITY_CHANNEL` binding (`lookupContextualOperation`).
-3. Projects the confirmed facts (`projectContextualActor`).
+2. Makes one fresh actor lookup through the `AUTHORITY_CHANNEL` binding (`lookupOperation`).
+3. Projects the confirmed facts (`projectDelegatedActor`).
 4. Records one `authority.lookup` audit entry.
 
+`runOperation` sends every delegated operation to `runDelegatedOperation`, which keeps this lifecycle.
 Every document decision of the operation uses that one `Actor`; it can make at most one
 second query, of groups (`OperationContext.groups`) or of people
-(`OperationContext.subjects`). The context caches, replays and falls back to nothing. An unavailable
-lookup is a temporary refusal: HTTP 503 with `Retry-After`, or MCP `unavailable` with
-`retryable: true`.
+(`OperationContext.subjects`). The context caches, replays and falls back to nothing. An operation concerns
+one context at most: the one it was opened with, or the one it resolves from the facts and binds with
+`bindContext`. Only the recovery page describes owners of several contexts.
 
-Each audit entry is an `audit_log` row with `member_id` and `artefact_id` NULL. Its detail holds
-`operation_id`, `subject` (`instance`, `subject` and, for an agent, `represents`), `kind`,
-`operation`, `confirmation`, `outcome`, `contract_version`, `context` and `directory`; the row's `at` is the time of the
-lookup. Entries never contain credentials, grant or token IDs, groups, scopes, labels or other facts.
-
-The confirmation is what the application said about the identity: `unbound` (Forge could not bind
-the credential), `refused` (identity mismatch), `unavailable`, or `confirmed`, even when the facts
-then deny, such as an inactive status. The outcome is the operation's own result: `allowed`,
-`denied` (the facts, the document policy or the request itself refused it, including a slug answered as
-unavailable because the caller cannot see its artefact), `unavailable`, or `failed` (it ended after the
-decision for another reason, such as a failed write). If the entry of a completed
-operation cannot be stored, Forge logs its operation ID and still returns the result: a committed write
-is never reported as a failure to repeat. The entry bypasses the MCP
-credential guard: a credential revoked after the operation's writes committed neither loses the
-entry nor turns the committed write into a refusal.
+The contract gives the [audit entry](authority-contract/README.md#what-forge-stores-and-audits) and the
+[refusals](authority-contract/README.md#refusals-and-failures). Each entry is an `audit_log` row with
+`member_id` and `artefact_id` NULL. Its outcome is `denied` also for a slug answered as unavailable
+because the caller cannot see its artefact. If the entry of a completed operation cannot be stored, Forge
+logs its operation ID and still returns the result: a committed write is never reported as a failure to
+repeat. The entry bypasses the MCP credential guard: a credential revoked after the operation's writes
+committed neither loses the entry nor turns the committed write into a refusal.
 
 After each answer of the application, the lookup and the second query alike, `runOperation` checks the
 credential again, on every page and tool: a session, personal token, grant or access token that expired
@@ -161,9 +92,9 @@ in the context of one document, from its access section or with `list_groups`.
   Its facts decide in the single revision batch, beside the credential guard and the head
   compare-and-set. A refusal writes nothing: no revision, consumed upload, attribution reference,
   audience change or success entry. Only a lost compare-and-set, which wrote nothing, is retried.
-- Delegated, a publication may change internal access as a Manager, but not group grants: those go
-  through the delegated audience operation and its guarded grant version. A local group list never
-  becomes delegated grants.
+- Delegated, a revision keeps the visibility and groups of its artefact: they change through the
+  delegated audience operation and its guarded grant version. A local group list never becomes delegated
+  grants.
 - Reads, notes, the Manage document detail and comments decide with the request's or call's facts.
   The reading room's comment and notes endpoints make one lookup per request. Public and share-link
   delivery stay independent.
@@ -172,152 +103,30 @@ in the context of one document, from its access section or with `list_groups`.
   local grants or revision restore. The owner or a global administrator also gets a link to the
   [ownership transfer](#ownership-transfer) page.
 
-## Contract version 3
+## Contexts
 
-Version 3 is version 2 with one difference: internal people have the rank they currently hold in the
-context of a document, and no document stores a collective level. The
-[text](https://github.com/go-silex/unkill-forge/issues/384#issuecomment-7993922856) and its nine examples,
-`IR-01` to `IR-09`, were [adopted](https://github.com/go-silex/unkill-forge/issues/384#issuecomment-7997842714)
-as a change to version 2; everything they do not replace is [as below](#contract-version-2). It starts only
-on a new, empty installation:
+Every document belongs to one context. The contract gives the
+[rank, power, creation and ownership rules](authority-contract/README.md#what-the-facts-give). These
+modules apply them:
 
-```json
-{
-  "mode": "contextual-inherited",
-  "contractVersion": "3",
-  "instance": "forge-example",
-  "application": "https://app.example",
-  "identitySource": "team"
-}
-```
-
-Never change the version of an installation in use: Forge neither converts its documents nor detects the
-change.
-
-- **Wire.** Forge calls `/forge-authority/v3/actor`, `/groups` and `/subjects` only, with
-  `contract_version` `"3"`. Each context carries `inherited_rank`, exactly `none`, `reader`, `editor` or
-  `manager`, in place of `receive_internal`. A missing, unknown or repeated rank, or both fields, makes the
-  whole answer unavailable. An external actor has `none` only; a service may inherit a rank.
-- **Rank.** The facts list the contexts of each rank, and `accessRankSql` reads the actor's own rank where
-  version 2 reads the document's internal access. It then takes the highest source, as always: `none`
-  removes nothing that a grant, ownership, administration or public visibility gives. A changed rank applies
-  from the next operation, and writes nothing to any document.
-- **No level.** `publish`, `set_audience` and `set_visibility` do not offer `internalAccess`, and no answer or
-  page shows one. A request that names it, even as `none`, is refused whole as `inherited_access_fixed`, once
-  the caller's rank is known. Private means not public: it does not take the inherited ranks away.
-- **Creation and restore from trash** always open the document to its context, so both need
-  `target_internal` there, at preparation and again at publication. Without it they are refused as
-  `power_missing`, even for someone who may create, and even for an administrator.
-
-[`inherited-interop.ts`](../test/inherited-interop.ts) runs the nine examples on the Worker against any
-application that answers through `fetch`; [`inherited-conformance.test.ts`](../test/inherited-conformance.test.ts)
-runs them against a synthetic one:
-
-```sh
-node node_modules/.bin/vitest run test/inherited-conformance.test.ts
-```
-
-### Private channel to a Worker of the same account
-
-A Workers mTLS binding cannot present its certificate to an origin proxied by Cloudflare. When the
-application has a Worker in the same Cloudflare account, a new version 3 installation can instead reach it
-through a [Service binding](https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/http/),
-with no public authority endpoint. The
-[text](https://github.com/go-silex/unkill-forge/issues/384#issuecomment-8000301109) and its five cases, `SB-01` to
-`SB-05`, were [adopted](https://github.com/go-silex/unkill-forge/issues/384#issuecomment-8000302407) as a
-supplement. Only the channel changes: requests, answers, ranks and refusals are those above.
-
-```json
-{
-  "vars": {
-    "AUTHORITY": "{\"mode\":\"contextual-inherited\",\"contractVersion\":\"3\",\"instance\":\"example-forge\",\"identitySource\":\"team\",\"service\":\"example-authority\",\"application\":\"https://example-authority.invalid\"}"
-  },
-  "services": [
-    {
-      "binding": "AUTHORITY_CHANNEL",
-      "service": "example-authority",
-      "entrypoint": "ForgeAuthority",
-      "props": { "instance": "example-forge" }
-    }
-  ]
-}
-```
-
-- **Selection.** `service` alone selects this channel. Without it, `AUTHORITY_CHANNEL` must be the mTLS
-  binding, whatever the origin looks like. Versions 1 and 2 and standalone refuse the key.
-- **Origin.** `application` must be exactly `https://<service>.invalid`. It names the application in each
-  request; it is not a DNS record or a public address, and does not replace the issuer of the identity source.
-- **Deploy check.** `bun run deploy` requires the binding above in the selected environment, which inherits
-  none from the root: that service and entrypoint, `instance` as the only prop, equal to the one in
-  `AUTHORITY`, and no `environment`, other account or active `remote`. A second binding of the same name,
-  of any type, is refused. The Worker only sees that a channel is bound, not its type or target: deploy
-  with this command.
-- **Failure.** One attempt within two seconds, body included. Forge never tries mTLS, a public request or
-  another version instead.
-
-**What the application trusts.** Cloudflare gives the binding's props to the entrypoint as `ctx.props`
-([reference](https://developers.cloudflare.com/workers/runtime-apis/context/#props)). They are a capability for one
-installation, vouched for by whoever may deploy the receiving Worker. They do not prove the name of the
-calling script. Do not use this channel between parties that do not trust the same account. The application:
-
-1. Exports a named entrypoint `ForgeAuthority`, and never routes or forwards a public request to it.
-2. Before any lookup, requires the origin above, props with `instance` alone, equal to an installation it
-   knows, and the same `instance` in the request body. Anything else gets no facts. A body, URL or header
-   never stands in for the props.
-3. Is deployed before Forge, since the binding needs an existing Worker and entrypoint.
-
-[`private-authority.test.ts`](../test/private-authority.test.ts) runs the nine examples and the refusals
-through real Service bindings to a second, synthetic Worker, all local. It qualifies no application:
-
-```sh
-node node_modules/.bin/vitest run test/private-authority.test.ts
-bun test ./scripts/deploy.test.ts
-```
-
-## Contract version 2
-
-Every operation of this document also has a decision under the
-[contextual contract](proposals/contextual-authority-v2/README.md), which a
-[contextual configuration](#starting-contract-version-2) starts. `runOperation` in
-[`operation.ts`](../src/core/operation.ts) then sends each one to
-`runContextualOperation`, which keeps its lifecycle: the same credential checks, one lookup and one audit entry. It sends
-version 2 only and treats an answer in version 1 as unavailable.
-
-- The [recovery page](#transfer-and-recovery-under-contract-version-2) may describe owners in several
-  contexts at once. Any other operation concerns one context at most: the one it was opened with, or the
-  one it resolves from the facts and binds with `bindContext`. The group query asks about that context
-  only, and an answer about another one is unavailable. The audit entry names the context and the kind of
-  directory exchange, if any, never the groups, the people or their eligibility.
-- A visible group can be active and still not `eligible` in that context. `discoverTargets`
-  ([`group-query.ts`](../src/core/group-query.ts)) lists it as such; a group hidden from the actor is
-  not listed. Neither can become a new recipient, and both get the same refusal, decided on
-  the description made by the writing operation. An existing grant needs no eligibility.
-- The [audience plan](../src/core/delegated-audience-plan.ts) applies that rule to both versions.
-  `planInitialGrants` prepares the explicit grants of a new artefact with it, from a description the
-  caller already made: the caller checks its powers on that description first. A change of audience gives
-  the plan its power check, made between the confirmation and any eligibility.
-
-- The callback receives every context the actor is attached to. `contextFacts` returns the facts of one
-  context, or nothing when the actor is not attached to it.
-- The contextual actor is a separate variant of `Actor`. The document
-  rules are described [below](#existing-documents).
-- [`creation-context.ts`](../src/core/creation-context.ts) alone chooses the context of a new document:
-  the explicit choice if it may be used, otherwise the sole unit where the person may create. Several
-  units, or an aggregate, need an explicit choice.
-- [`contextual-creation.ts`](../src/core/contextual-creation.ts) prepares the uploads of a new document and
+- [`creation-context.ts`](../src/core/creation-context.ts) alone chooses the context of a new document.
+- [`delegated-creation.ts`](../src/core/delegated-creation.ts) prepares the uploads of a new document and
   publishes its first revision; both only create. The uploads keep the context chosen at preparation.
   Publication checks it against new facts and refuses if it can no longer be used, even when another
   unit remains. Every file is sent again, since saying that Forge holds one could reveal a document;
   the limit on inline files counts every distinct file for the same reason.
 - A creation with both uploads and inline files follows the [rule of every publication](spec.md#9-mcp-server):
   uploads are checked before anything is stored, and their one hour is judged at that instant.
-- The document, its context, first revision and initial audience are written in one batch. The default is
-  private, with internal Editor only when the person has both `receive_internal` and `target_internal`.
-  Each explicit opening needs its own power in that context: `target_internal` for internal access,
-  `open_anonymous` for public visibility and `open_identified` for an external group. Groups are described
-  once; the power is checked on every visible external group before any eligibility.
+- The document, its context, first revision and initial audience are written in one batch. Groups are
+  described once; the power is checked on every visible external group before any eligibility.
 - The stored context names its instance and cannot change: the database refuses any later write to it.
-  Documents created outside this contract have none and never receive one.
+- `discoverTargets` ([`group-query.ts`](../src/core/group-query.ts)) lists a visible group that is not
+  eligible; a hidden group is not listed. Neither can become a new recipient, and both get the same
+  refusal, decided on the description made by the writing operation.
+- The [audience plan](../src/core/delegated-audience-plan.ts) applies that rule. `planInitialGrants`
+  prepares the explicit grants of a new artefact with it, from a description the caller already made: the
+  caller checks its powers on that description first. A change of audience gives the plan its power check,
+  made between the confirmation and any eligibility.
 
 ### Creating a document
 
@@ -327,11 +136,9 @@ An agent can create a document from the conversation alone. All channels get the
 - **MCP**, with an OAuth connection or a personal API token, has two tools, `publish`
   and `create_uploads`, that can create. `context` is optional and takes one reference. Both return the
   context used; `publish` also returns the initial audience.
-- A refusal about the context names its `reason`. `context_required` and `context_not_allowed` also list
-  `contexts`: the reference and kind (`unit` or `aggregate`) of each context the person may create in,
-  and nothing about the others. `preparedContext` marks a choice made at preparation that can no longer be used.
-  `no_creation_context` means there is no choice at all. An outage is not a refusal: its `error` is
-  `unavailable`, and it is temporary.
+- A refusal about the context names its [`reason`](authority-contract/README.md#refusal-reasons). Its
+  `contexts` lists only the contexts the person may create in, and nothing about the others. An outage is
+  not a refusal.
 - References are not names. An agent that only has a name asks for the reference.
 - **Manage** has an optional form at `/create`, in English and French. It shows the same choices, selects
   only a sole unit, then shows the context and the default audience separately, with a message to copy to
@@ -340,24 +147,16 @@ An agent can create a document from the conversation alone. All channels get the
   meant a new document and get a conflict. A revision asks for no context, and naming another one is
   refused as `context_change_refused`. For anyone who cannot read the document, the slug counts as new
   until their own choice is settled, so the answer does not reveal it
-  ([`contextual-publication.ts`](../src/core/contextual-publication.ts)).
+  ([`delegated-publication.ts`](../src/core/delegated-publication.ts)).
 
 ### Existing documents
 
 The rank keeps one definition, `accessRankSql` in [`artefact-access.ts`](../src/core/artefact-access.ts):
 the head, details, lists, counts, facets, previews, openings, comments and every guarded write bind the
-facts of their one lookup to it. Under version 2 those facts also list the contexts the actor is attached
-to and those whose internal audience they receive.
+facts of their one lookup to it. Those facts list the contexts the actor is attached to and the rank they
+inherit in each. A group reference never matches a context of the same name. A document **without a
+stored context** has no effective owner and no inherited rank.
 
-- **Owner.** The recorded owner is effective only while an active internal person attached to the context
-  stored with the document; an agent follows its person. The power to create, a scope or a role elsewhere
-  never stands for that attachment. A detached owner keeps every other source of access, and gets the
-  owner's back when attached again, unless ownership was transferred since.
-- **Internal access** goes only to internal people who receive the internal audience of that same context.
-- **Group grants, public visibility and global administration** depend on no context. A group reference
-  never matches a context of the same name. An external person is at most a Reader: shared threads only,
-  no notes, no edits.
-- A document **without a stored context** has no effective owner and no internal audience.
 - **Audit.** The entry names the stored context of the document, also when the actor may not know the
   document exists, and `null` for a catalogue page. `publish` and `create_uploads` on a slug whose document
   the actor cannot read are judged as creations: their entry names the context a creation settled, or `null`.
@@ -366,8 +165,7 @@ to and those whose internal audience they receive.
   at its slug and in that context. A document of another instance takes inline files only. Storage and D1
   share no transaction: a document lost while files are stored publishes nothing but may leave a blob.
   As for a creation, the limit on inline files counts every distinct file.
-- **Ownership** is transferred and recovered as described under
-  [Ownership transfer](#transfer-and-recovery-under-contract-version-2).
+- **Ownership** is transferred and recovered as described under [Ownership transfer](#ownership-transfer).
 - **No directory exchange on a read.** Details, rooms and catalogue pages make one lookup only. A Manager sees that
   groups have access (`audience.hasGroups`), not which; no catalogue filter by group selects anything, and
   the account page only counts the groups.
@@ -377,40 +175,29 @@ to and those whose internal audience they receive.
 
 ### Opening an existing document
 
-[`contextual-opening.ts`](../src/core/contextual-opening.ts) holds the power each new route needs in the
-context stored with the document, and `external-sharing.ts` applies it to every write, before the operation
-and again in its batch. Manage, MCP and the API add no rule.
+The contract gives the [power each new route needs](authority-contract/README.md#powers).
+[`context-powers.ts`](../src/core/context-powers.ts) holds it for the context stored with the document,
+and [`external-sharing.ts`](../src/core/external-sharing.ts) applies it to every write that may open a
+route: visibility, audience, publication, share and short links and restore from trash. It runs before the
+operation and again in its batch, and a refusal aborts the whole batch. Manage, MCP and the API add no
+rule. A document without a context is never opened: its visibility and links can be reduced, and its groups
+cannot be described, so they cannot change.
 
-- **New routes.** A higher internal access needs `target_internal`, but not the right to receive that
-  audience. Public visibility, a share link and a short link created on, or moved to, a share link need
-  `open_anonymous`. Each external group not granted yet needs `open_identified`, then its own eligibility in
-  the context; replacing one group with another is new, even at the same count. A new internal group needs
-  eligibility only.
-- **Nothing stands in for a power**: not ownership, a Manager grant, administration
-  or the same power in another context. An agent has those of its person. A service opens no route, not even
-  to an internal group. A document without a context is never opened. Its visibility, internal access and
-  links can be reduced; its groups cannot be described, so they cannot change.
-- **What opens nothing** needs no power: an edit, a restored revision, a kept or lowered audience, a
-  revocation, an existing link read again. Access already given survives the loss of the power.
 - **Order.** Rank; service; the powers known without asking the application, internal and anonymous; the one
   description of the groups; the confirmation; `open_identified`; eligibility. The first refusal decides the
   whole operation, and nothing is written.
-- **Trash.** A restore needs the power of every route it brings back: internal access, public visibility,
-  active links and external groups. It describes the external groups only, and counts one as active unless
-  the application says otherwise. The refusal names no group.
-- **Revisions.** `publish` with a revision accepts `internalAccess` alone. Any other audience field is
-  refused before anything is stored.
+- **Trash.** A restore describes the external groups only, and counts one as active unless the application
+  says otherwise. The refusal names no group.
 
-A refusal names its `reason`: `power_missing`, `ceiling_route` for a service, `unbound_context` without a
-context. An ineligible, hidden, archived or unknown group gets one same refusal, which does
-not say which one it was; MCP adds the `reason` `target_not_eligible` to all of them alike. A service that names any of them gets `ceiling_route`, whether or not the group
-already holds a hidden grant. During an outage of the group directory, a service that names any group, even a
+An ineligible, hidden, archived or unknown group gets one same refusal, which does not say which one it
+was; MCP adds the `reason` `target_not_eligible` to all of them alike on `set_audience`. A service that
+names any of them gets `ceiling_route`, whether or not the group already holds a hidden grant. During an outage of the group directory, a service that names any group, even a
 visible one it only keeps, gets that same refusal: `unavailable` would tell that the group holds a grant. This is
 only what the service is told, no decision of the application: the operation's audit still records `unavailable`,
 nothing is written, and the same request can succeed after the outage. A person, or a service that names no
 group, is told of the outage.
 
-**One write for everything.** `setDelegatedAudience` changes visibility, internal access and groups, and with
+**One write for everything.** `setDelegatedAudience` changes visibility and groups, and with
 `shareLink` also creates one share link, in a single batch: a missing power for any of them leaves none. The
 Manage access form asks for it with the field `shareLink=create`. The
 document's page then gives the URL as after a link created alone, unless the change ended the person's Manager access: only its creation is then reported. MCP keeps
@@ -438,8 +225,8 @@ document, whatever became of it. An outage stays `unavailable`, except for the s
 ### What a Manager sees
 
 - **Context and powers.** `documentSharing` ([`document-sharing.ts`](../src/core/document-sharing.ts)) gives
-  the stored context and four independent facts about the actor in it: receiving its internal documents, and
-  opening documents to its internal audience, to external groups and to anyone. The document's page and the
+  the stored context and four independent facts about the actor in it: their rank on all its documents, and
+  opening documents to it, to external groups and to anyone. The document's page and the
   `sharing` field of MCP `get_artefact` show them apart from the owner, visibility and audience. A reader
   sees them too, without a control: only a Manager can use an opening. The context is named to people attached to it
   only; a Manager who is not learns that, and nothing else.
@@ -447,8 +234,8 @@ document, whatever became of it. An outage stays `unavailable`, except for the s
   `/artefacts/<slug>/access` and shows the current audience. **Review** shows the effect of the whole change:
   what is kept, added or removed, archived grants apart, hidden grants as a count, and existing links. It
   applies the limits of the write. Neither step writes. **Confirm**
-  sends the change to the document's page, which decides everything again. It names the visibility and internal
-  access that the review showed, and an opaque mark of its share links
+  sends the change to the document's page, which decides everything again. It names the visibility that the
+  review showed, and an opaque mark of its share links
   ([`reviewed-links.ts`](../src/core/reviewed-links.ts)): once any of them has changed, nothing is written and the
   person reviews again. So a reviewed reduction never opens, a link opened meanwhile is never kept unseen, and a
   review confirmed twice creates one link, since the batch checks the links too. Each step describes groups in the
@@ -698,64 +485,30 @@ signed, `HttpOnly` cookie limited to that address. Forge stores nothing for an o
 
 Standalone, the read origin and retention are unchanged.
 
-## External sharing
-
-With `EXTERNAL_SHARING` restricted ([spec §6](spec.md#6-access-model), go-silex/unkill-forge#302),
-[`external-sharing.ts`](../src/core/external-sharing.ts) alone decides whether a standalone operation
-opens a new external route. Delegated, the same guard applies the powers of the document's context
-instead, always and for internal access too ([opening a document](#opening-an-existing-document)).
-
-- **Where.** The guard is one statement of the operation's own batch, so it reads the live artefact
-  and the live designated group. It covers `set_visibility`, `set_audience` and the
-  Manage access form, `publish` with an audience, share-link creation, short-link creation or a
-  move to another share link, and restoring from trash.
-- **Order.** The ordinary checks of the operation keep their answers: a lost rank answers
-  `not_found` or `forbidden`, and a revision or link that changed answers as a conflict, before the
-  capability is reported.
-- **Refusal.** Without the capability, the whole batch aborts: no revision, grant, visibility,
-  link or audit entry. The operation answers `forbidden`. The guard writes no entry of its own; an allowed operation keeps the
-  entries it already writes.
-
 ## Ownership transfer
 
 [`delegated-transfer.ts`](../src/core/delegated-transfer.ts) alone transfers a document in delegated
 mode, from `/artefacts/:slug/owner` (go-silex/unkill-forge#311). The page is separate because the
-document page already uses its one second query to describe groups.
+document page already uses its one second query to describe groups. The one second query of these pages
+asks about people in the document's own context
+([`subject-confirmation.ts`](../src/core/subject-confirmation.ts),
+[contract](authority-contract/README.md#people)).
 
-- **Who.** The active internal owner or a current global administrator (`canTransferSql`, on the
-  operation's facts). Anyone else gets the answer of a missing page, before any recipient query.
-- **Search.** Each page is one operation with one recipient query
-  ([ADR-0002 §3.1](adr/0002-delegated-authorization-contract.md#31-query-3-recipients-of-an-ownership-transfer)).
-  It leaves the current owner out and stores no one.
-- **Transfer.** The submitted form is a new operation. The application confirms the chosen person
-  again, then one batch stores their attribution reference, changes the owner and writes the audit
-  entry, provided that the document, its slug, its expected owner and the actor's right still hold.
-- **Taking a document over** is a separate, explicit action of a global administrator, on the fresh
-  facts of that form alone.
-- **Refusals** change nothing. An ineligible person is refused without a reason. An unavailable or
-  mismatched confirmation answers 503. An owner or document that changed is a conflict.
-
-Limits: Forge does not show whether an owner is active and lists no inactive owners, because it cannot
-know. A global administrator transfers such a document from its own page. An owner's name is
-the opaque subject.
-
-### Transfer and recovery under contract version 2
-
-The same page, module and guarded batch serve
-[contract version 2](proposals/contextual-authority-v2/README.md#8-transfer-and-recovery). The one second
-query asks about people in the document's own context
-([`subject-confirmation.ts`](../src/core/subject-confirmation.ts)).
-
-- **Who.** The effective owner, attached to that context, or a global administrator. A detached owner, a
-  Manager through the audience or the holder of a scope gets the answer of a missing page, before any
-  query about people.
-- **Recipient.** The search lists only people the application says may own a document there. The
-  transfer describes the chosen person again: an account active elsewhere is not enough. An ineligible,
-  hidden or unknown person, or a service, gets the same refusal. The document ID guarded by the write
-  binds the context as well, since a stored context never changes. Any other transfer completed during the
-  confirmation refuses the write, even when the document is back with the same owner.
-- **Taking a document over** describes the administrator too. Administration alone does not make them
-  eligible: outside the document's context they choose someone attached to it.
+- **Who.** The effective owner or a global administrator (`canTransferSql`, on the operation's facts). A
+  detached owner, a Manager through their rank or the holder of a scope gets the answer of a missing page,
+  before any query about people.
+- **Search.** Each page is one operation with one query. It lists only people the application says may own
+  a document there, leaves the current owner out and stores no one.
+- **Transfer.** The submitted form is a new operation. The application describes the chosen person again,
+  then one batch stores their attribution reference, changes the owner and writes the audit entry,
+  provided that the document, its slug, its expected owner and the actor's right still hold. The document
+  ID guarded by the write binds the context too, since a stored context never changes. Any other transfer
+  completed during the confirmation refuses the write, even when the document is back with the same owner.
+- **Recipient refusals.** An ineligible, hidden or unknown person, or a service, gets the same refusal. An
+  owner or document that changed is a conflict.
+- **Taking a document over** is a separate, explicit action of a global administrator, and describes them
+  too. Administration alone does not make them eligible: outside the document's context they choose someone
+  attached to it.
 - **Recovery page.** `/admin/owners` shows a global administrator up to 50 live documents, in slug order,
   with one description of their recorded owners
   ([`ownership-recovery.ts`](../src/core/ownership-recovery.ts)). An owner needs replacing only when the
@@ -765,8 +518,7 @@ query asks about people in the document's own context
   nothing written. An answer that hides someone from an administrator is one of these.
 - **A document without a context** cannot be transferred. When a context is retired, its documents stay
   there: they are never moved to another context to find an owner.
-- **Names** are shown as the application supplies them, without interpretation, and never stored. An
-  extra field beside the name makes the answer unusable.
+- **Names** are shown as the application supplies them, without interpretation, and never stored.
 - A former owner who is attached again does not displace a successor. A transfer never changes the
   audience and needs no power to open access.
 - Forge cannot appoint an administrator. If the last one is withdrawn, the application
@@ -875,18 +627,8 @@ Three separate mechanisms meet around sign-in. Do not use one for another:
 | Directory Sync          | Which members and groups should Forge store? | Refused by the configuration             | Optional: the directory owns the members and groups it provisions |
 
 Before an application can serve delegated mode, its operator establishes
-([ADR-0002 §9](adr/0002-delegated-authorization-contract.md#9-deployment-prerequisites-and-runtime-guarantees)):
-
-1. **A contract version** that both sides support, with the three queries answering within the deadline.
-2. **An assigned instance identifier** for each Forge installation, known to the application and never
-   shared or reused.
-3. **Mutual authentication** on the application origin, with a rotation procedure for both certificates;
-   or, under version 3 only, the
-   [private entrypoint](#private-channel-to-a-worker-of-the-same-account) and its checks.
-4. **Stable subjects** for people and services, equal to those the identity source signs in, and never
-   reassigned to someone else.
-5. **Stable group references** that survive a rename and never change affiliation.
-6. **A tested administrator recovery**, described below.
+[what the contract requires](authority-contract/README.md#what-the-application-establishes), including a
+tested administrator recovery, described below.
 
 **Recovering administrative access.** Forge has no local administrator, bootstrap or last-administrator
 veto in delegated mode. The application may withdraw its last global administrator, and Forge then
@@ -907,7 +649,7 @@ delivery, and revoking one's own connections and tokens, still work.
 ## Inventory
 
 Every ordinary document and link operation is served through the operation context, including the
-external sharing rule (go-silex/unkill-forge#302), and so are revision-bound openings
+guard on new routes (go-silex/unkill-forge#302), and so are revision-bound openings
 (go-silex/unkill-forge#310).
 Browser routes of local administration go through `requireBrowserSession`, which answers 404 in
 delegated mode; MCP offers only operation tools.
@@ -926,19 +668,21 @@ delegated mode; MCP offers only operation tools.
 | Revision notes: MCP `get_notes`, `edit_notes`, presenter notes `GET /view/:slug/notes`                                                                  | Read and write speaker notes                                                          | Grant, token, service, session             | One per call or request                                                | `revision-notes.ts`                                               | **#336, served**                                                                      |
 | Ordinary reads: MCP `get_artefact`, `read_file`, `list_revisions`; Manage `GET /artefacts/:slug`                                                        | Head, files, revisions, detail                                                        | Grant, token, service, session             | One per call or page                                                   | `artefact-queries.ts`, `artefact-head.ts`, `artefacts.ts`         | **#336, served**                                                                      |
 | Comments: MCP comment tools, reading-room comment endpoint                                                                                              | List, add, reply, edit, set status, delete                                            | Grant, token, service, session             | One per call or request; long-lived rooms check again on every request | `comments.ts`, `comment-writes.ts`, `comment-rows.ts`             | **#336, served**                                                                      |
-| Audience: MCP `set_audience`; Manage `POST /artefacts/:slug` combined access form                                                                       | Visibility with internal access and grants, as one write                              | Grant, token, service, session             | One per call or saved form                                             | `artefact-audience.ts`, `delegated-audience.ts`                   | **#354, served** (external sharing rule: #302)                                        |
-| Share links: MCP share-link tools; Manage `POST /artefacts/:slug` create, revoke, revoke all; share-link copy and visits                                | Create, list, reveal, revoke one or all, statistics                                   | Grant, token, service, session             | One per call, form, copy or page                                       | `share-management.ts`, `share-link-stats.ts`                      | **#355, served** (external sharing rule: #302)                                        |
-| Short links: MCP short-link tools; Manage `/links`                                                                                                      | Create, update, delete, list, statistics, visits                                      | Grant, token, service, session             | One per call or page                                                   | `short-links.ts`, `short-targets.ts`, `short-link-access.ts`      | **#356, served** (external opening policy: #302)                                      |
+| Audience: MCP `set_audience`; Manage `POST /artefacts/:slug` combined access form                                                                       | Visibility and grants, as one write                                                   | Grant, token, service, session             | One per call or saved form                                             | `artefact-audience.ts`, `delegated-audience.ts`                   | **#354, served** (guard on new routes: #302)                                          |
+| Share links: MCP share-link tools; Manage `POST /artefacts/:slug` create, revoke, revoke all; share-link copy and visits                                | Create, list, reveal, revoke one or all, statistics                                   | Grant, token, service, session             | One per call, form, copy or page                                       | `share-management.ts`, `share-link-stats.ts`                      | **#355, served** (guard on new routes: #302)                                          |
+| Short links: MCP short-link tools; Manage `/links`                                                                                                      | Create, update, delete, list, statistics, visits                                      | Grant, token, service, session             | One per call or page                                                   | `short-links.ts`, `short-targets.ts`, `short-link-access.ts`      | **#356, served** (guard on new routes: #302)                                          |
 | Redirects: MCP `set_redirects`; Manage `/admin/redirects`                                                                                               | Administrator redirects                                                               | Grant, token, session (never a service)    | One per call or page                                                   | `artefacts.ts`                                                    | **#356, served**                                                                      |
 | MCP `list_groups`, Manage `/groups`                                                                                                                     | Group discovery and management                                                        | Grant, token, service, session             | One per call or page; discovery through the group query                | `group-query.ts`; standalone `groups.ts`                          | **#354, served**: read-only discovery (no local group administration)                 |
 | Opening: reading room `GET /view/:slug`, private read-origin documents, framed resources, read handoff                                                  | Open a private artefact and its resources at one revision                             | Session (read cookie)                      | One per opening, bound to the revision                                 | `artefact-delivery.ts`, `read/`                                   | **#310, served**: up to 300 seconds at one revision, see [above](#protected-openings) |
-| Ownership transfer `/artefacts/:slug/owner`                                                                                                             | Search recipients, transfer, take over                                                | Session                                    | One per page or form, with one recipient query                         | `delegated-transfer.ts`                                           | **#311, served**                                                                      |
+| Ownership transfer `/artefacts/:slug/owner`                                                                                                             | Search recipients, transfer, take over                                                | Session                                    | One per page or form, with one people query                            | `delegated-transfer.ts`                                           | **#311, served**                                                                      |
+| Ownership recovery `/admin/owners`                                                                                                                      | List recorded owners and whether each needs replacing                                 | Session                                    | One per page, with one people description                              | `ownership-recovery.ts`                                           | **Served**                                                                            |
+| Creation choice `/create`                                                                                                                               | Choose a context and see the default audience; stores nothing                         | Session                                    | One per page or form                                                   | `creation-context.ts`                                             | **Served**                                                                            |
 | Trash `/admin/deleted`                                                                                                                                  | List, restore, purge                                                                  | Session                                    | One per page or form                                                   | `artefacts.ts`, `purge.ts`                                        | **#311, served**                                                                      |
 | Own API tokens `/tokens`; connection help `/connect`                                                                                                    | List, create, revoke; show the address                                                | Session                                    | None to list or revoke; one to create or show help                     | `own-tokens.ts`                                                   | **#311, served**                                                                      |
 | Access reset `/admin/access-reset`                                                                                                                      | Select one person, end all their credentials                                          | Session (a person)                         | One per page or form                                                   | `access-reset.ts`, `member-credentials.ts`                        | **#398, served**                                                                      |
-| Your access `/account`                                                                                                                                  | Show one's own facts, read-only                                                       | Session                                    | One per page, with one group description                               | `delegated-account.tsx`                                           | **#300, served**                                                                      |
+| Your access `/account`                                                                                                                                  | Show one's own facts, read-only                                                       | Session                                    | One per page                                                           | `delegated-account.tsx`                                           | **#300, served**                                                                      |
 | Own connections `/connections`                                                                                                                          | List, revoke                                                                          | Session                                    | None                                                                   | `manage/oauth/own-connections.ts`                                 | **#300, served**                                                                      |
-| Local administration: approvals, `/admin/members`, `/admin/bots`, `/admin/owners`, group changes, invitations, MCP `whoami`                             | Admission, roles, robots, groups, inactive owners                                     | Session, grant, token                      | None                                                                   | `local-authority.ts` refuses                                      | **#311, removed** from delegated mode                                                 |
+| Local administration: approvals, `/admin/members`, `/admin/bots`, group changes, invitations, MCP `whoami`                                              | Admission, roles, robots, groups                                                      | Session, grant, token                      | None                                                                   | `local-authority.ts` refuses                                      | **#311, removed** from delegated mode                                                 |
 | OAuth consent `/authorize`, token `/token`                                                                                                              | Grant a connection, refresh                                                           | Session, client                            | Credential lifecycle, no lookup                                        | `manage/oauth/`                                                   | **#311, served**; refresh keeps credential checks only                                |
 | OAuth client registration `/register`, discovery `/.well-known/oauth-*`                                                                                 | Register a client, publish metadata                                                   | Anonymous client                           | No lookup; no document                                                 | `manage/oauth/`                                                   | Exempt                                                                                |
 | Sign-in `/login/…`, `/logout`, back-channel logout, Manage home `/`                                                                                     | Prove identity, route to the catalogue                                                | Identity source, session                   | No lookup                                                              | `manage/login/`, `manage/ui/index.tsx`                            | Retained without local admission                                                      |
