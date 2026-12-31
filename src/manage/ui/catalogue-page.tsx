@@ -34,8 +34,10 @@ export async function cataloguePage(
   const { config } = c.env
   const { searchParams } = new URL(c.req.url)
   const visibility = searchParams.get('visibility')
-  // No delegated document stores an internal level, so nothing is ever `internal`.
-  const choices = access.options.filter((choice) => !isDelegated(actor) || choice !== 'internal')
+  // No delegated document stores an internal level, so nothing is ever `internal`. Where a level is
+  // required, the documents restricted before are for administrators to review, on their own page.
+  const absent = isDelegated(actor) ? 'internal' : config.requireInternalAccess ? 'private' : undefined
+  const choices = access.options.filter((choice) => choice !== absent)
   const { data: selected, success } = z.enum(choices).safeParse(visibility)
   if (visibility && !success) throw new ArtefactError('invalid_input', 'Invalid catalogue access')
   const cursor = searchParams.get('cursor') ?? undefined

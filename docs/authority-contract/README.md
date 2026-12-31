@@ -48,6 +48,7 @@ Forge takes business rights from the application only. It refuses each local sou
 
 - a non-empty `ADMIN_EMAILS`;
 - `EXTERNAL_SHARING`, even `{"restricted":false}`: it is a standalone setting;
+- `REQUIRE_INTERNAL_ACCESS`, even `"false"`: it is a standalone setting;
 - `ALLOW_MANUAL_GROUPS` set to true;
 - on the sign-in provider: `bootstrapAdmin`, `workspaceAdmins`, `directorySync`, `autoJoin`, `internal` or an
   explicit `accessRequests: true`.

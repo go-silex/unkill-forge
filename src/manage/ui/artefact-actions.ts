@@ -56,7 +56,7 @@ export const artefactAction = z.discriminatedUnion('action', [
     .strictObject({
       action: z.literal('access'),
       visibility,
-      internalAccess: z.enum(internalAccessValues),
+      internalAccess: z.union([z.literal('').transform(() => undefined), z.enum(internalAccessValues)]),
       groups: groupGrants.optional(),
       groupChoice: z.union([z.literal(''), groupChoice]).optional(),
       removeGroup: z.union([z.literal(''), z.string().regex(groupSlug)]).optional(),

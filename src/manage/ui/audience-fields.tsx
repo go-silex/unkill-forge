@@ -1,9 +1,36 @@
 import type { Config } from '../../config'
-import { internalAccessValues } from '../../core/artefact-access'
+import { type InternalAccess, internalAccessValues } from '../../core/artefact-access'
 import type { ArtefactDetails } from '../../core/artefacts'
 import type { AdminTranslate } from '../../i18n'
 import { artefactLabels } from './artefact-labels'
 import { contextRankLabels } from './context-rank-labels'
+
+// Where every document must keep an internal level, `none` is not a choice. A document restricted before
+// that submits an empty value instead: nothing to change, so another edit never opens it.
+function InternalLevelField({ config, level }: { config: Config; level: InternalAccess }) {
+  const copy = artefactLabels(config)
+  const required = config.requireInternalAccess
+  return (
+    <label>
+      {copy.internalAccess}{' '}
+      <select name="internalAccess">
+        {required && level === 'none' && (
+          <option value="" selected>
+            {copy.keepRestricted}
+          </option>
+        )}
+        {internalAccessValues.map(
+          (value) =>
+            !(required && value === 'none') && (
+              <option value={value} selected={level === value}>
+                {copy.levels[value]}
+              </option>
+            ),
+        )}
+      </select>
+    </label>
+  )
+}
 
 // Visibility and internal access, shared by the local and the delegated access forms. With `changesOnly`, the
 // current visibility submits as empty: nothing to change. A delegated document has no internal access of
@@ -34,7 +61,7 @@ export function AudienceFields({
             value={submitted('private', artefact.visibility)}
             selected={artefact.visibility === 'private'}
           >
-            {t('private')}
+            {t(config.requireInternalAccess ? 'notPublic' : 'private')}
           </option>
           <option
             value={submitted('public', artefact.visibility)}
@@ -45,18 +72,7 @@ export function AudienceFields({
           </option>
         </select>
       </label>
-      {level !== undefined && (
-        <label>
-          {copy.internalAccess}{' '}
-          <select name="internalAccess">
-            {internalAccessValues.map((value) => (
-              <option value={value} selected={level === value}>
-                {copy.levels[value]}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
+      {level !== undefined && <InternalLevelField config={config} level={level} />}
       <p id="forge-visibility-help">
         {level === undefined ? contextRankLabels(config).visibilityHelp : copy.visibilityHelp}
         {publicClosed && ` ${publicClosed}`}

@@ -194,6 +194,9 @@ export const settings = z.object({
   AUTH_PROVIDERS: providerJson.pipe(providersSchema),
   AUTHORITY: authorityJson.pipe(authority).default({ mode: 'standalone' }),
   EXTERNAL_SHARING: parseJson.pipe(externalSharing).default({ restricted: false }),
+  // Standalone only: every document keeps an internal level. The core refuses `none` (`artefact-grants.ts`);
+  // documents already restricted stay so until someone changes them.
+  REQUIRE_INTERNAL_ACCESS: booleanVar,
   ALLOW_DCR: booleanVar,
   ALLOW_MANUAL_GROUPS: z
     .enum(['true', 'false'])
