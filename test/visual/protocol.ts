@@ -6,8 +6,18 @@ export const longTitle =
 
 export const showcaseThemes = ['editions', 'atlas', 'press', 'relay'] as const
 export type Theme = Exclude<(typeof showcaseThemes)[number], 'editions'>
+// An example theme, or the same one on an instance with folders.
 export type Mode =
-  'default' | 'off' | 'themed' | 'facets' | 'folders' | 'bindings' | 'delegated' | 'sharing' | Theme
+  | 'default'
+  | 'off'
+  | 'themed'
+  | 'facets'
+  | 'folders'
+  | 'bindings'
+  | 'delegated'
+  | 'sharing'
+  | Theme
+  | `${Theme}-folders`
 // What the application answers about the signed-in person (`delegated-journey.ts`).
 export type DelegatedSample =
   | 'delegated-choices'
@@ -24,6 +34,8 @@ export type DelegatedSample =
   | 'delegated-admin'
 // The agent that calls a tool: the person's API token, or a connection they consented to.
 export type Agent = 'token' | 'connection'
+// `reader` is the external one, as an instance first sees them; `colleague` reads from inside.
+export type Identity = 'admin' | 'publisher' | 'colleague' | 'reader'
 export type Command =
   | {
       op: 'seed'
@@ -35,10 +47,11 @@ export type Command =
         | 'facets'
         | 'paginated'
         | 'bindings'
+        | 'roles'
         | DelegatedSample
         | 'sharing'
     }
-  | { op: 'first-use'; identity: 'publisher' | 'reader' }
+  | { op: 'first-use'; identity: Identity }
   | { op: 'confirm-first-publish' }
   | { op: 'tool'; name: string; args: object; agent?: Agent }
   | { op: 'withdraw'; slug: string }
