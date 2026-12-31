@@ -1,3 +1,4 @@
+import { base64url } from 'jose'
 import { beforeEach, expect, it } from 'vitest'
 import { prepareDelegatedGrants, upsertDelegatedGrants } from '../src/core/delegated-grants'
 import { createOwnToken } from '../src/core/own-tokens'
@@ -154,10 +155,10 @@ const lists = (html: string) => html.includes(`href="/view/${slug}`)
 const found = ({ artefacts }: Answer) => artefacts.some((artefact) => artefact.slug === slug)
 const shown = (html: string) => Number(/data-catalogue-count="">(\d+)</.exec(html)?.[1])
 
-// Every way to reach the document. Each answers what the person gets, or `null` for nothing at all: never an
-// error of another kind, which would fail the comparison.
+// Every way to reach the document. Each answers what the person gets: `null` is a 404 or `not_found` and nothing
+// else, `absent` a page or list that answers without the document. Any other answer fails the comparison.
 type Surface = (person: Person, id: string) => Promise<unknown>
-const yes = (found: boolean) => (found ? 'yes' : null)
+const yes = (found: boolean) => (found ? 'yes' : 'absent')
 const status = (code: number) => (code === 404 ? null : code)
 const contents = async (response: Response) =>
   response.status === 200 ? yes((await response.text()).includes(text)) : status(response.status)
@@ -173,14 +174,14 @@ const surfaces: Record<string, Surface> = {
       Number(n),
     ),
   'tag filter and its count': async ({ page }) =>
-    /<option value="type-plan"[^>]*>plan([^<]*)</.exec(await page('/artefacts'))?.[1].trim() ?? null,
+    /<option value="type-plan"[^>]*>plan([^<]*)</.exec(await page('/artefacts'))?.[1].trim() ?? 'absent',
   'folder page': async ({ page }) => yes(lists(await page('/artefacts?facet=client-acme'))),
   // The Details of a neighbour suggest the values in use, to who may change its tags.
   'suggested values': async ({ visit }) => {
     const response = await visit(`/view/${neighbour}?${roomSessionMarker}=1&panel=details`)
     if (response.status !== 200) return status(response.status)
     const html = await response.text()
-    return /<option value="plan"[^>]*>/.test(html) || /<option value="acme"[^>]*>/.test(html) ? 'yes' : null
+    return yes(/<option value="(?:plan|acme)"[^>]*>/.test(html))
   },
   'folder and its count': async ({ page }) => {
     const html = await page('/artefacts')
@@ -189,11 +190,11 @@ const surfaces: Record<string, Surface> = {
     )?.[1]
     // The name of a folder comes from documents, so a hidden one must not show its name either.
     expect(html.includes('client-acme')).toBe(count !== undefined)
-    return count ?? null
+    return count ?? 'absent'
   },
   cover: async ({ page, visit }) => {
     const src = /src="(\/_forge\/preview\/[^"]+)"/.exec(await page('/artefacts?q=quarterly'))?.[1]
-    if (!src) return null
+    if (!src) return 'absent'
     const headers = {
       'Sec-Fetch-Site': 'same-origin',
       'Sec-Fetch-Dest': 'image',
@@ -249,7 +250,7 @@ const surfaces: Record<string, Surface> = {
   },
   'MCP comments': async ({ call }) => {
     const value = await call('list_comments', { slug })
-    return tool(value, value.threads?.find(({ body }) => body === kept)?.body)
+    return tool(value, value.threads?.find(({ body }) => body === kept)?.body ?? 'absent')
   },
   'MCP new comment': async ({ call }) => {
     const value = await call('add_comment', { slug, body: 'More', scope: 'shared' })
@@ -292,11 +293,21 @@ const inherited: Record<string, unknown[]> = {
   'MCP comments': same(kept),
   'MCP new comment': same('yes'),
 }
-// The counts that stay for the colleague are those of the neighbour alone.
+// Lists and pages still answer the colleague, with the neighbour alone; all the rest is not found.
 const left: Record<string, unknown> = {
+  catalogue: 'absent',
+  search: 'absent',
   'number of results': 1,
   'number of search results': 0,
   'access filter counts': [1],
+  'tag filter and its count': 'absent',
+  'folder and its count': 'absent',
+  'folder page': 'absent',
+  'suggested values': 'absent',
+  cover: 'absent',
+  favourites: 'absent',
+  'MCP list': 'absent',
+  'MCP search': 'absent',
 }
 const optedOut = Object.fromEntries(
   Object.entries(inherited).map(([surface, row]) => [surface, [...row.slice(0, 4), left[surface] ?? null]]),
@@ -385,7 +396,7 @@ it('is closed on every surface to who only had the access of the context, and to
   await all.owner.call('set_artefact_archived', { slug, archived: true })
   const archived: unknown[] = []
   for (const name of names) archived.push(yes(lists(await all[name].page('/artefacts?archived=1'))))
-  expect(archived).toEqual(['yes', 'yes', 'yes', 'yes', null])
+  expect(archived).toEqual(['yes', 'yes', 'yes', 'yes', 'absent'])
 }, 60_000)
 
 it('stays open by its public address and share links until each one is removed', async () => {
@@ -439,7 +450,7 @@ it('answers a refused document as a missing one, and tells a visitor only to sig
     body: (await response.text()).replaceAll(name, '{slug}'),
   })
   // Signed in without access: status, headers and body are the same for both.
-  await colleague.open(`/a/${neighbour}/`)
+  expect((await colleague.open(`/a/${neighbour}/`)).status).toBe(200)
   for (const path of ['', 'data.txt', 'nothing.css'])
     expect(await told(await colleague.open(`/a/${slug}/${path}`), slug), path).toEqual(
       await told(await colleague.open(`/a/${missing}/${path}`), missing),
@@ -476,6 +487,7 @@ it('answers a refused document as a missing one, and tells a visitor only to sig
       manage,
       ['nonce', 'return', 'state'],
     ])
+    expect(target.searchParams.get('return')).toBe(base64url.encode(`/a/${slug}/${path}`))
     const said = JSON.stringify(await told(response, slug)).toLowerCase()
     for (const secret of ['quarterly plan', 'text/plain', 'owner', 'acme', text.toLowerCase()])
       expect(said, `${path} ${secret}`).not.toContain(secret)

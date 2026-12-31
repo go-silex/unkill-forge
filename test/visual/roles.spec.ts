@@ -25,8 +25,8 @@ const people: {
   { who: 'external', identity: 'reader', actions: reading, inside: false, administers: false },
 ]
 
-// Reaches a control with Tab alone, checks that its focus shows, then activates it.
-async function press(page: Page, target: Locator) {
+// Reaches a control with Tab alone and checks that its focus shows.
+async function tabTo(page: Page, target: Locator) {
   await expect(target).toBeVisible()
   for (let step = 0; step < 60; step++) {
     if (await target.evaluate((element) => element.matches(':focus-visible'))) break
@@ -34,21 +34,43 @@ async function press(page: Page, target: Locator) {
   }
   await expect(target).toBeFocused()
   await expect(target).not.toHaveCSS('outline-style', 'none')
+}
+
+async function press(page: Page, target: Locator) {
+  await tabTo(page, target)
   await page.keyboard.press('Enter')
 }
 
-// The actions a person can reach: the button itself shows, or what opens its popover or closed section does.
+// The actions a person can take: the browser gives focus to what opens the section or the confirmation of an
+// action, opens it, then gives focus to its button. Hidden, disabled or inert, one of them refuses it.
 const offered = (panel: Locator) =>
   panel.locator('button[name="action"]').evaluateAll((buttons) => {
-    const reachable = buttons.filter((button) => {
-      const popover = button.closest('[popover]')
-      const control = popover ? document.querySelector(`[popovertarget="${popover.id}"]`) : button
-      const closed = control?.closest('details:not([open])')
-      return (closed ? closed.querySelector('summary') : control)?.checkVisibility({
-        visibilityProperty: true,
-      })
-    })
-    return [...new Set(reachable.map((button) => (button as HTMLButtonElement).value))].sort()
+    const takesFocus = (element: HTMLElement | null) => {
+      element?.focus()
+      return element !== null && element.tabIndex >= 0 && document.activeElement === element
+    }
+    const reach = (element: HTMLElement | null): boolean => {
+      const section = element?.parentElement
+      const holder = section?.closest<HTMLElement>('details:not([open]), [popover]:not(:popover-open)')
+      if (holder && !(holder === section && element?.matches('summary'))) {
+        const opener = holder.matches('details')
+          ? holder.querySelector<HTMLElement>(':scope > summary')
+          : document.querySelector<HTMLElement>(
+              `[popovertarget="${holder.id}"]:not([popovertargetaction="hide"])`,
+            )
+        if (!reach(opener)) return false
+        opener?.click()
+      }
+      return takesFocus(element)
+    }
+    const sections = [...document.querySelectorAll('details')].map(
+      (section) => [section, section.open] as const,
+    )
+    const reached = (buttons as HTMLButtonElement[]).filter(reach).map(({ value }) => value)
+    // The next step starts from the panel as the person found it.
+    for (const popover of document.querySelectorAll<HTMLElement>(':popover-open')) popover.hidePopover()
+    for (const [section, open] of sections) section.open = open
+    return [...new Set(reached)].sort()
   })
 
 for (const javaScriptEnabled of [true, false])
@@ -153,3 +175,32 @@ for (const javaScriptEnabled of [true, false])
           }
       })
   })
+
+// The same actions with the real keys, to their result.
+test('atlas · an owner renames a document and posts a comment with Tab and Enter', async ({
+  page,
+  forge,
+}) => {
+  forge.mode('atlas-folders')
+  await forge.demo('roles')
+  await forge.firstUse('publisher')
+  await page.goto(`${manage}/view/acme-plan`)
+  await expect(page.locator('#forge-room-status')).toHaveAttribute('data-state', 'ready')
+
+  await press(page, page.locator('#forge-room-comments'))
+  const comments = page.locator('#forge-room-panel-comments')
+  await tabTo(page, comments.locator('textarea[name="body"]').first())
+  await page.keyboard.type('Ready to send')
+  await press(page, comments.locator('.forge-comments__composer button[type="submit"]'))
+  await expect(comments.locator('.forge-comments__threads')).toContainText('Ready to send')
+
+  await press(page, page.locator('#forge-room-details'))
+  const rename = page.locator('button[name="action"][value="rename"]')
+  const sheet = page.locator('.forge-sheet').filter({ has: rename })
+  await press(page, page.locator('details:not([open])').filter({ has: rename }).locator('> summary'))
+  await press(page, page.locator(`[popovertarget="${await sheet.getAttribute('id')}"]`).first())
+  await tabTo(page, sheet.locator('input[name="slug"]'))
+  await page.keyboard.type('acme-plan-2')
+  await press(page, rename)
+  await expect(page).toHaveURL(/\/view\/acme-plan-2/)
+})
