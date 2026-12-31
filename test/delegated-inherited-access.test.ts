@@ -135,6 +135,19 @@ describe('on an existing document', () => {
     expect(await inherits()).toEqual({ inherits_access: 0 })
   })
 
+  it('is refused once a share link opened or stopped opening the document meanwhile', async () => {
+    const id = await document()
+    const owner = await delegatedActor('user-owner', at({ open_anonymous: true }))
+    const off = (on = runtime, change = {}) =>
+      setDelegatedAudience(on, owner, null, 'doc', { inheritsAccess: false, ...change })
+    expect(await verdict(off(racing(() => link(id))))).toBe('conflict')
+    const revoke = () => db.prepare('UPDATE share_links SET revoked_at = 1').run()
+    expect(await verdict(off(racing(revoke)))).toBe('conflict')
+    expect([await inherits(), await choices()]).toEqual([{ inherits_access: 1 }, []])
+    // The link the same change creates is no surprise.
+    expect(await off(runtime, { shareLink: true })).toMatchObject({ remaining: ['share_links'] })
+  })
+
   it('is a Manager’s choice, refused whole once the audience changed', async () => {
     await document()
     const editor = await delegatedActor('user-2', at({ inherited_rank: 'editor', target_internal: true }))

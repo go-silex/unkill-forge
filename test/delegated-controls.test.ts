@@ -745,7 +745,7 @@ it('says what a restore brings back, and when a power is missing', async () => {
   app.facts = { administration, contexts: [inheriting(a, powers)] }
   const allowed = text((await get('/admin/deleted')).html)
   expect(allowed).toContain(
-    'Restoring brings back: Access inherited from its context, Group access, Share links (1), Short links to them (1).',
+    'Restoring brings back: Access inherited from its context, Access of its active groups, Share links (1), Short links to them (1).',
   )
   expect(allowed).not.toContain('the restore will be refused')
   app.facts = {
@@ -753,7 +753,9 @@ it('says what a restore brings back, and when a power is missing', async () => {
     contexts: [inheriting(a, { ...powers, open_anonymous: false }), inheriting(b, powers)],
   }
   const refused = (await get('/admin/deleted')).html
-  expect(text(refused)).toContain('You lack one of them: the restore will be refused.')
+  expect(text(refused)).toContain(
+    'You do not have the power to open all of this access in this context: the restore will be refused.',
+  )
   expect(refused).not.toContain('grp-')
 })
 
@@ -864,7 +866,7 @@ it('gives one same warning whatever hidden group appears while the page is read'
 it('predicts in the trash what the restore answers', async () => {
   const { app, get, submit } = await browser()
   const administration = { global: true, scopes: [] }
-  const power = 'You lack one of them'
+  const power = 'You do not have the power to open all'
   for (const [seed, held, warning] of [
     [{}, { ...powers, target_internal: false }, power],
     [{ visibility: 'public' }, { ...powers, open_anonymous: false }, power],
@@ -926,7 +928,7 @@ it('never tells in the trash whether a group is external', async () => {
     await deleteArtefact(runtime, admin, 'gone', id)
     const page = text((await get('/admin/deleted')).html)
     expect(page).toContain('if one of its groups is external and active, the restore will be refused')
-    expect(page).not.toContain('You lack one of them')
+    expect(page).not.toContain('You do not have the power to open all')
     pages.add(page.slice(page.indexOf('Restoring brings back')))
     await db.batch([db.prepare('DELETE FROM artefact_grants'), db.prepare('DELETE FROM artefacts')])
   }

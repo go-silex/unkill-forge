@@ -280,7 +280,7 @@ it('says what a restore brings back, and refuses it without the power to open in
   app.facts = { administration, contexts: [inheriting(a, { ...powers, target_internal: false })] }
   const trash = (await get('/admin/deleted')).html
   expect(trash).toContain('Restoring brings back: Access inherited from its context.')
-  expect(trash).toContain('Restoring needs the power to open documents to the internal people')
+  expect(trash).toContain('You do not have the power to open all of this access in this context')
   expect(trash).not.toContain('Internal access')
   const deleted = await deletion(id)
   expect((await submit(trash, 'restore')).status).toBe(403)

@@ -4,6 +4,7 @@ import { accessRankSql } from './artefact-access'
 import { ArtefactError } from './artefact-error'
 import { prepareAudience } from './artefact-grants'
 import { diagnostic, type Visibility } from './artefact-head'
+import { hasActiveShareLinksSql } from './catalogue-consistency'
 import { recipientRefusal, refuseInternalLevel, requireIdentifiedPower } from './context-powers'
 import { ContextRefusal } from './creation-context'
 import {
@@ -73,10 +74,12 @@ export type DelegatedAudienceChange = RequestedChange & {
 
 // Writes only when the artefact, the Manager rank under these facts, the audience and every grant
 // of the instance are still those the decision read; otherwise the NOT NULL failure aborts the batch.
+// A change of inherited access also holds to whether share links open the document.
 const guardSql = `UPDATE artefacts AS a
   SET internal_access = CASE WHEN a.slug = ?4 AND a.deleted_at IS NULL AND `.concat(
   accessRankSql('a', '?5', '?6'),
-  ` = 3 AND a.visibility = ?7 AND a.inherits_access = ?11 AND `,
+  ` = 3 AND a.visibility = ?7 AND a.inherits_access = ?11
+    AND (?10 IS NULL OR ${hasActiveShareLinksSql('a')} = ?12) AND `,
   snapshotSql('?6'),
   ` = ?8 THEN a.internal_access END,
     visibility = COALESCE(?1, a.visibility), inherits_access = COALESCE(?10, a.inherits_access),
@@ -230,21 +233,21 @@ async function write(
   // Under the rank held before the change, which may lower the actor's own.
   if (link) statements.push(...link.insert)
   statements.push(
-    db
-      .prepare(guardSql)
-      .bind(
-        visibility,
-        now,
-        id,
-        slug,
-        actor.id,
-        facts,
-        current.visibility,
-        current.grants,
-        audits.length ? 1 : 0,
-        inheritsAccess === undefined ? null : Number(inheritsAccess),
-        current.inheritsAccess,
-      ),
+    db.prepare(guardSql).bind(
+      visibility,
+      now,
+      id,
+      slug,
+      actor.id,
+      facts,
+      current.visibility,
+      current.grants,
+      audits.length ? 1 : 0,
+      inheritsAccess === undefined ? null : Number(inheritsAccess),
+      current.inheritsAccess,
+      // The link of this same change is already inserted.
+      link ? 1 : current.shared,
+    ),
     // Each entry follows the guard or the previous entry; one that follows no change (the artefact is
     // gone) has no detail and aborts the batch, `ensure` included.
     ...audits.map(([action, detail]) =>
