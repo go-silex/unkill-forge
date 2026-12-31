@@ -24,6 +24,8 @@ setupDelegatedOperations()
 
 const unit = 'ctx-unit-a'
 const slug = 'quarterly-plan'
+// Another document of the same context, which keeps its inherited access: its page must not tell about the first.
+const neighbour = 'team-notes'
 const text = 'Synthetic plan'
 const people = {
   owner: { contexts: [inheriting(unit, allPowers)] },
@@ -56,16 +58,22 @@ const send = worker({
   PUBLIC_INDEX: 'true',
   CATALOGUE_FACETS: JSON.stringify([
     { prefix: 'client-', label: { en: 'Clients', fr: 'Clients' }, folders: true },
+    { prefix: 'type-', label: { en: 'Type', fr: 'Type' } },
   ]),
 })
 
 // One person with a browser on both origins and an assistant, kept from one operation to the next.
-type Answer = Record<string, string | undefined> & { artefacts: unknown[] }
+type Answer = Record<string, string | undefined> & {
+  artefacts: { slug: string }[]
+  revisions: { number: number }[]
+  threads: { body: string }[]
+}
 type Person = {
   visit: (path: string, init?: RequestInit) => Promise<Response>
   page: (path: string) => Promise<string>
   call: (tool: string, args?: object) => Promise<Answer>
-  open: (path: string) => Promise<number>
+  open: (path: string) => Promise<Response>
+  frame: (path: string) => Promise<Response>
 }
 async function person(name: Name): Promise<Person> {
   const id = crypto.randomUUID()
@@ -106,12 +114,12 @@ async function person(name: Name): Promise<Person> {
     return JSON.parse(result.content[0].text)
   }
   const reader = new Browser((path, init) => send(path, { redirect: 'manual', ...init }))
-  // The status of a page or file of the read origin, signing in there the first time.
+  // A page or file of the read origin, signing in there the first time.
   const open = async (path: string) => {
     let url = new URL(path, read)
     for (let step = 0; step < 6; step++) {
       const response = await reader.request(url, { headers: navigation })
-      if (response.status !== 302) return response.status
+      if (response.status !== 302) return response
       url = new URL(response.headers.get('location') ?? '', url)
       if (url.origin !== manage) continue
       const form = await (await visit(url.href)).text()
@@ -121,7 +129,20 @@ async function person(name: Name): Promise<Person> {
     }
     throw new Error(`Too many redirects for ${path}`)
   }
-  return { visit, page, call, open }
+  // What a frame of the reading room loads, through the redirect that names its revision.
+  const frame = async (path: string) => {
+    let url = new URL(path, read)
+    for (let step = 0; step < 4; step++) {
+      const response = await reader.request(url, {
+        headers: { ...navigation, 'Sec-Fetch-Dest': 'iframe', 'Sec-Fetch-Site': 'same-origin' },
+      })
+      if (response.status !== 302) return response
+      url = new URL(response.headers.get('location') ?? '', url)
+      if (url.origin !== read) throw new Error(`The frame left the read origin for ${path}`)
+    }
+    throw new Error(`Too many redirects for ${path}`)
+  }
+  return { visit, page, call, open, frame }
 }
 
 const comment = (action: object) => ({
@@ -130,21 +151,45 @@ const comment = (action: object) => ({
   body: JSON.stringify(action),
 })
 const lists = (html: string) => html.includes(`href="/view/${slug}`)
+const found = ({ artefacts }: Answer) => artefacts.some((artefact) => artefact.slug === slug)
+const shown = (html: string) => Number(/data-catalogue-count="">(\d+)</.exec(html)?.[1])
 
 // Every way to reach the document. Each answers what the person gets, or `null` for nothing at all: never an
 // error of another kind, which would fail the comparison.
 type Surface = (person: Person, id: string) => Promise<unknown>
 const yes = (found: boolean) => (found ? 'yes' : null)
 const status = (code: number) => (code === 404 ? null : code)
+const contents = async (response: Response) =>
+  response.status === 200 ? yes((await response.text()).includes(text)) : status(response.status)
+const kept = 'Kept from the first day'
 const tool = (value: Answer, shown: unknown) => (value.error === 'not_found' ? null : (value.error ?? shown))
 const surfaces: Record<string, Surface> = {
   catalogue: async ({ page }) => yes(lists(await page('/artefacts'))),
   search: async ({ page }) => yes(lists(await page('/artefacts?q=quarterly'))),
+  'number of results': async ({ page }) => shown(await page('/artefacts')),
+  'number of search results': async ({ page }) => shown(await page('/artefacts?q=quarterly')),
+  'access filter counts': async ({ page }) =>
+    [...(await page('/artefacts')).matchAll(/<option value="[^"]*"[^>]*>All[^<(]*\((\d+)\)/g)].map(([, n]) =>
+      Number(n),
+    ),
+  'tag filter and its count': async ({ page }) =>
+    /<option value="type-plan"[^>]*>plan([^<]*)</.exec(await page('/artefacts'))?.[1].trim() ?? null,
+  'folder page': async ({ page }) => yes(lists(await page('/artefacts?facet=client-acme'))),
+  // The Details of a neighbour suggest the values in use, to who may change its tags.
+  'suggested values': async ({ visit }) => {
+    const response = await visit(`/view/${neighbour}?${roomSessionMarker}=1&panel=details`)
+    if (response.status !== 200) return status(response.status)
+    const html = await response.text()
+    return /<option value="plan"[^>]*>/.test(html) || /<option value="acme"[^>]*>/.test(html) ? 'yes' : null
+  },
   'folder and its count': async ({ page }) => {
     const html = await page('/artefacts')
+    const count = /forge-folder__name">acme<\/span>\s*<span class="forge-folder__count">([^<]+)</.exec(
+      html,
+    )?.[1]
     // The name of a folder comes from documents, so a hidden one must not show its name either.
-    expect(html.includes('client-acme')).toBe(/forge-folder__count">1 document</.test(html))
-    return yes(html.includes('client-acme'))
+    expect(html.includes('client-acme')).toBe(count !== undefined)
+    return count ?? null
   },
   cover: async ({ page, visit }) => {
     const src = /src="(\/_forge\/preview\/[^"]+)"/.exec(await page('/artefacts?q=quarterly'))?.[1]
@@ -164,10 +209,17 @@ const surfaces: Record<string, Surface> = {
     }
     return status((await visit(`/_forge/preview/${slug}`, { headers })).status)
   },
-  'canonical address': async ({ open }) => status(await open(`/a/${slug}/`)),
-  file: async ({ open }) => status(await open(`/a/${slug}/data.txt`)),
+  'canonical address': async ({ open }) => contents(await open(`/a/${slug}/`)),
+  file: async ({ open }) => contents(await open(`/a/${slug}/data.txt`)),
   'reading room': async ({ visit }) =>
     status((await visit(`/view/${slug}?${roomSessionMarker}=1&panel=details`)).status),
+  // What the room frames, with the read session the canonical address opened.
+  'reading room frame': async ({ frame }) => {
+    const guest = await frame(`/_forge/guest/${slug}/`)
+    if (guest.status !== 200) return status(guest.status)
+    const src = /<iframe[^>]* src="([^"]+)"/.exec(await guest.text())?.[1]
+    return src ? contents(await frame(src.replaceAll('&amp;', '&'))) : 'no document'
+  },
   comments: async ({ visit }) => status((await visit(`/view/${slug}/comments`)).status),
   notes: async ({ visit }) => status((await visit(`/view/${slug}/notes?revision=1`)).status),
   'new comment': async ({ visit }) =>
@@ -178,9 +230,8 @@ const surfaces: Record<string, Surface> = {
   'save as favourite': async ({ visit }, id) =>
     status((await visit('/artefacts', { method: 'POST', body: new URLSearchParams({ save: id }) })).status),
   favourites: async ({ page }) => yes(lists(await page('/artefacts?favourites=1'))),
-  'MCP list': async ({ call }) => yes((await call('list_artefacts')).artefacts.length === 1),
-  'MCP search': async ({ call }) =>
-    yes((await call('list_artefacts', { query: 'quarterly' })).artefacts.length === 1),
+  'MCP list': async ({ call }) => yes(found(await call('list_artefacts'))),
+  'MCP search': async ({ call }) => yes(found(await call('list_artefacts', { query: 'quarterly' }))),
   'MCP document': async ({ call }) => {
     const value = await call('get_artefact', { slug })
     return tool(value, value.access)
@@ -191,11 +242,14 @@ const surfaces: Record<string, Surface> = {
   },
   'MCP history': async ({ call }) => {
     const value = await call('list_revisions', { slug })
-    return tool(value, 'yes')
+    return tool(
+      value,
+      value.revisions?.map(({ number }) => number),
+    )
   },
   'MCP comments': async ({ call }) => {
     const value = await call('list_comments', { slug })
-    return tool(value, 'yes')
+    return tool(value, value.threads?.find(({ body }) => body === kept)?.body)
   },
   'MCP new comment': async ({ call }) => {
     const value = await call('add_comment', { slug, body: 'More', scope: 'shared' })
@@ -209,13 +263,21 @@ const same = (value: unknown) => [value, value, value, value, value]
 const inherited: Record<string, unknown[]> = {
   catalogue: same('yes'),
   search: same('yes'),
-  'folder and its count': same('yes'),
+  'number of results': [2, 2, 1, 1, 2],
+  'number of search results': same(1),
+  'access filter counts': [[2], [2], [1], [1], [2]],
+  'tag filter and its count': same('(1)'),
+  'folder page': same('yes'),
+  // Only who manages the neighbour sees its fields.
+  'suggested values': ['yes', 'yes', null, null, 'yes'],
+  'folder and its count': same('1 document'),
   cover: same(200),
   // Delegated, only the page that shows a cover gives its address.
   'cover by address': same(null),
-  'canonical address': same(200),
-  file: same(200),
+  'canonical address': same('yes'),
+  file: same('yes'),
   'reading room': same(200),
+  'reading room frame': same('yes'),
   comments: same(200),
   // Speaker notes are never for someone outside.
   notes: [200, 200, 200, null, 200],
@@ -226,12 +288,18 @@ const inherited: Record<string, unknown[]> = {
   'MCP search': same('yes'),
   'MCP document': ['manager', 'manager', 'reader', 'reader', 'manager'],
   'MCP file': same(text),
-  'MCP history': same('yes'),
-  'MCP comments': same('yes'),
+  'MCP history': same([1]),
+  'MCP comments': same(kept),
   'MCP new comment': same('yes'),
 }
+// The counts that stay for the colleague are those of the neighbour alone.
+const left: Record<string, unknown> = {
+  'number of results': 1,
+  'number of search results': 0,
+  'access filter counts': [1],
+}
 const optedOut = Object.fromEntries(
-  Object.entries(inherited).map(([surface, row]) => [surface, [...row.slice(0, 4), null]]),
+  Object.entries(inherited).map(([surface, row]) => [surface, [...row.slice(0, 4), left[surface] ?? null]]),
 )
 
 let all: Record<Name, Person>
@@ -252,14 +320,25 @@ beforeEach(async () => {
   const published = await all.owner.call('publish', {
     slug,
     context: unit,
-    tags: ['client-acme'],
+    tags: ['client-acme', 'type-plan'],
     files: [
       { path: 'index.html', content: `<title>Quarterly plan</title><p>${text}</p>` },
       { path: 'data.txt', content: text },
     ],
   })
   expect(published).toMatchObject({ revision: 1 })
-  const row = await db.prepare('SELECT id, owner_id FROM artefacts').first<{ id: string; owner_id: string }>()
+  expect(
+    await all.owner.call('publish', {
+      slug: neighbour,
+      context: unit,
+      files: [{ path: 'index.html', content: '<title>Team notes</title>' }],
+    }),
+  ).toMatchObject({ revision: 1 })
+  expect(await all.owner.call('add_comment', { slug, body: kept, scope: 'shared' })).toHaveProperty('id')
+  const row = await db
+    .prepare('SELECT id, owner_id FROM artefacts WHERE slug = ?')
+    .bind(slug)
+    .first<{ id: string; owner_id: string }>()
   if (!row) throw new Error('Expected a document')
   id = row.id
   const grants = prepareDelegatedGrants([
@@ -309,31 +388,104 @@ it('is closed on every surface to who only had the access of the context, and to
   expect(archived).toEqual(['yes', 'yes', 'yes', 'yes', null])
 }, 60_000)
 
-it('stays open by its public address and share link until each one is removed', async () => {
+it('stays open by its public address and share links until each one is removed', async () => {
   const { owner, colleague } = all
-  const visitor = async (url: string) => (await send(url, { redirect: 'manual', headers: navigation })).status
+  const visitor = async (url: string) =>
+    contents(await send(url, { redirect: 'manual', headers: navigation }))
   const canonical = `${read}/a/${slug}/`
   const gallery = async () =>
     (await (await send(`${read}/?q=quarterly`, { headers: navigation })).text()).includes(slug)
-  const linked = await owner.call('create_share_link', { slug, label: 'Synthetic' })
+  const first = await owner.call('create_share_link', { slug, label: 'First' })
+  const second = await owner.call('create_share_link', { slug, label: 'Second' })
+  const links = async () => [await visitor(`${first.url}`), await visitor(`${second.url}`)]
+  expect(await links()).toEqual(['yes', 'yes'])
   const opened = { slug, inheritsAccess: false, visibility: 'public' }
   expect(await owner.call('set_audience', opened)).toMatchObject({
     remaining: ['public', 'groups', 'share_links'],
   })
 
-  const rank = async () => (await colleague.call('get_artefact', { slug })).access ?? null
+  const rank = async () => {
+    const value = await colleague.call('get_artefact', { slug })
+    return tool(value, value.access)
+  }
   // Public, it is read by all, and the rank of the context still counts for nothing.
-  expect([await visitor(canonical), await gallery(), await rank()]).toEqual([200, true, 'reader'])
+  expect([await visitor(canonical), await gallery(), await rank()]).toEqual(['yes', true, 'reader'])
+  expect(await links()).toEqual(['yes', 'yes'])
+  // A link goes alone: the public address and the other link stay.
+  await owner.call('revoke_share_link', { id: first.id })
+  expect([await visitor(canonical), await gallery(), ...(await links())]).toEqual(['yes', true, null, 'yes'])
   expect(await owner.call('set_audience', { slug, visibility: 'private' })).toMatchObject({
     visibility: 'private',
     inheritsAccess: false,
   })
   expect([await visitor(canonical), await gallery(), await rank()]).toEqual([302, false, null])
-  expect(await colleague.open(`/a/${slug}/`)).toBe(404)
+  expect(await contents(await colleague.open(`/a/${slug}/`))).toBeNull()
 
-  expect(await visitor(`${linked.url}`)).toBe(200)
   // The link opens the document to who holds it, not Manage or MCP.
-  expect(await rank()).toBeNull()
-  await owner.call('revoke_share_link', { id: linked.id })
-  expect(await visitor(`${linked.url}`)).toBe(404)
+  expect([...(await links()), await rank()]).toEqual([null, 'yes', null])
+  await owner.call('revoke_share_link', { id: second.id })
+  expect(await links()).toEqual([null, null])
+}, 60_000)
+
+it('answers a refused document as a missing one, and tells a visitor only to sign in', async () => {
+  const { owner, colleague } = all
+  await owner.call('set_audience', { slug, inheritsAccess: false })
+  const missing = 'quarterly-gone'
+  const told = async (response: Response, name: string) => ({
+    status: response.status,
+    headers: [...response.headers]
+      .filter(([header]) => !['set-cookie', 'date'].includes(header))
+      .map(([header, value]) => [header, value.replaceAll(name, '{slug}')]),
+    body: (await response.text()).replaceAll(name, '{slug}'),
+  })
+  // Signed in without access: status, headers and body are the same for both.
+  await colleague.open(`/a/${neighbour}/`)
+  for (const path of ['', 'data.txt', 'nothing.css'])
+    expect(await told(await colleague.open(`/a/${slug}/${path}`), slug), path).toEqual(
+      await told(await colleague.open(`/a/${missing}/${path}`), missing),
+    )
+  for (const path of [`?${roomSessionMarker}=1`, '/comments', '/notes?revision=1'])
+    expect(await told(await colleague.visit(`/view/${slug}${path}`), slug), path).toEqual(
+      await told(await colleague.visit(`/view/${missing}${path}`), missing),
+    )
+  expect(await told(await colleague.frame(`/_forge/guest/${slug}/`), slug)).toEqual(
+    await told(await colleague.frame(`/_forge/guest/${missing}/`), missing),
+  )
+  for (const [name, args] of [
+    ['get_artefact', {}],
+    ['read_file', { path: 'data.txt' }],
+    ['list_revisions', {}],
+    ['list_comments', {}],
+  ] as const) {
+    const answers = [slug, missing].map(async (target) =>
+      JSON.stringify(await colleague.call(name, { slug: target, ...args })).replaceAll(target, '{slug}'),
+    )
+    expect(await answers[0], name).toBe(await answers[1])
+  }
+
+  // Without a session, a private document starts the sign-in, as C4 of docs/spec.md says, and a missing one is
+  // not found. The redirect names the requested address and nothing of the document, for any of its files.
+  const visitor = (path: string, headers: HeadersInit = navigation) =>
+    send(`${read}${path}`, { redirect: 'manual', headers })
+  expect((await visitor(`/a/${missing}/`)).status).toBe(404)
+  for (const path of ['', 'data.txt', 'nothing.css']) {
+    const response = await visitor(`/a/${slug}/${path}`)
+    expect([path, response.status]).toEqual([path, 302])
+    const target = new URL(response.headers.get('location') ?? '')
+    expect([target.origin, [...target.searchParams.keys()].sort()]).toEqual([
+      manage,
+      ['nonce', 'return', 'state'],
+    ])
+    const said = JSON.stringify(await told(response, slug)).toLowerCase()
+    for (const secret of ['quarterly plan', 'text/plain', 'owner', 'acme', text.toLowerCase()])
+      expect(said, `${path} ${secret}`).not.toContain(secret)
+  }
+  const image = {
+    'Sec-Fetch-Site': 'same-origin',
+    'Sec-Fetch-Dest': 'image',
+    'Sec-Fetch-Mode': 'no-cors',
+  }
+  expect(await told(await visitor(`/_forge/preview/${slug}`, image), slug)).toEqual(
+    await told(await visitor(`/_forge/preview/${missing}`, image), missing),
+  )
 }, 60_000)

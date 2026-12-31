@@ -12,11 +12,17 @@ const managing = {
 }
 const reading = { share: [], details: [] }
 // What each person may do on the same document, and whether they administer the instance.
-const people: { who: string; identity: Identity; actions: typeof managing; administers: boolean }[] = [
-  { who: 'owner', identity: 'publisher', actions: managing, administers: false },
-  { who: 'administrator', identity: 'admin', actions: managing, administers: true },
-  { who: 'reader', identity: 'colleague', actions: reading, administers: false },
-  { who: 'external', identity: 'reader', actions: reading, administers: false },
+const people: {
+  who: string
+  identity: Identity
+  actions: typeof managing
+  inside: boolean
+  administers: boolean
+}[] = [
+  { who: 'owner', identity: 'publisher', actions: managing, inside: true, administers: false },
+  { who: 'administrator', identity: 'admin', actions: managing, inside: true, administers: true },
+  { who: 'reader', identity: 'colleague', actions: reading, inside: true, administers: false },
+  { who: 'external', identity: 'reader', actions: reading, inside: false, administers: false },
 ]
 
 // Reaches a control with Tab alone, checks that its focus shows, then activates it.
@@ -31,12 +37,19 @@ async function press(page: Page, target: Locator) {
   await page.keyboard.press('Enter')
 }
 
+// The actions a person can reach: the button itself shows, or what opens its popover or closed section does.
 const offered = (panel: Locator) =>
-  panel
-    .locator('button[name="action"]')
-    .evaluateAll((buttons) =>
-      [...new Set(buttons.map((button) => (button as HTMLButtonElement).value))].sort(),
-    )
+  panel.locator('button[name="action"]').evaluateAll((buttons) => {
+    const reachable = buttons.filter((button) => {
+      const popover = button.closest('[popover]')
+      const control = popover ? document.querySelector(`[popovertarget="${popover.id}"]`) : button
+      const closed = control?.closest('details:not([open])')
+      return (closed ? closed.querySelector('summary') : control)?.checkVisibility({
+        visibilityProperty: true,
+      })
+    })
+    return [...new Set(reachable.map((button) => (button as HTMLButtonElement).value))].sort()
+  })
 
 for (const javaScriptEnabled of [true, false])
   test.describe(javaScriptEnabled ? 'with JavaScript' : 'without JavaScript', () => {
@@ -50,7 +63,7 @@ for (const javaScriptEnabled of [true, false])
         forge.mode(`${theme}-folders`)
         await forge.demo('roles')
         for (const colorScheme of ['light', 'dark'] as const)
-          for (const { who, identity, actions, administers } of people) {
+          for (const { who, identity, actions, inside, administers } of people) {
             await page.emulateMedia({ colorScheme })
             await forge.firstUse(identity)
             const shot = (surface: string) =>
@@ -69,6 +82,9 @@ for (const javaScriptEnabled of [true, false])
             await press(page, page.locator('.forge-folder').first())
             await expect(heading).toHaveText('acme')
             await contrast(heading.locator('span').last())
+            // The folder holds its own document and not the other one.
+            await expect(page.locator('a[href="/view/acme-plan"]:visible').first()).toBeVisible()
+            await expect(page.locator('a[href="/view/beta-brief"]')).toHaveCount(0)
             await shot('folder')
 
             // From the home page, one activation opens a recent document.
@@ -82,6 +98,15 @@ for (const javaScriptEnabled of [true, false])
             await expect(bar).toBeVisible()
             await expect(page.locator('.forge-room__panel:visible')).toHaveCount(0)
             await shot('document')
+            const opened = { name: 'Acme plan', level: 1 }
+            if (javaScriptEnabled)
+              await expect(
+                page
+                  .frameLocator('#forge-room-guest')
+                  .frameLocator('iframe')
+                  .first()
+                  .getByRole('heading', opened),
+              ).toBeVisible()
 
             for (const name of ['comments', 'share', 'details'] as const) {
               await press(page, page.locator(`#forge-room-${name}`))
@@ -89,8 +114,27 @@ for (const javaScriptEnabled of [true, false])
               await expect(panel).toBeVisible()
               await expect(page.locator('.forge-room__panel:visible')).toHaveCount(1)
               await contrast(panel.getByRole('heading').first())
-              if (name !== 'comments') expect(await offered(panel), `${who} ${name}`).toEqual(actions[name])
+              if (name === 'comments') {
+                // Someone inside writes to the team and may choose to show it outside; someone outside may not.
+                await expect(panel.locator('.forge-comments__composer')).toHaveAttribute(
+                  'data-scope',
+                  inside ? 'internal' : 'shared',
+                )
+                const outside = panel.getByRole('checkbox', { includeHidden: true })
+                await expect(outside).toHaveCount(inside ? 1 : 0)
+                if (javaScriptEnabled) {
+                  await expect(panel.locator('textarea[name="body"]').first()).toBeVisible()
+                  if (inside) await expect(outside).toBeVisible()
+                } else await expect(panel.locator('noscript p')).toBeVisible()
+              } else expect(await offered(panel), `${who} ${name}`).toEqual(actions[name])
               await shot(name)
+            }
+
+            // Without JavaScript the bar links to the document itself.
+            if (!javaScriptEnabled) {
+              await press(page, page.locator('.forge-room__bar noscript a'))
+              await expect(page.getByRole('heading', opened)).toBeVisible()
+              await shot('document-direct')
             }
 
             // The entry shows to an administrator alone, and the page refuses everyone else.
