@@ -21,6 +21,7 @@ const catalogueFields: Record<string, true> = {
   unfiled: true,
   favourites: true,
   mine: true,
+  archived: true,
   cursor: true,
   sort: true,
   view: true,

@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { artefactAccessValues, internalAccessValues } from '../../core/artefact-access'
 import { maxGroupGrants } from '../../core/artefact-grants'
+import { artefactTitleMaxLength } from '../../core/artefact-head'
 import { externalGroupTypePattern } from '../../core/group-metadata'
 import { unlisted } from './tool'
 
@@ -8,7 +9,7 @@ import { unlisted } from './tool'
 export const slug = z.string().describe('1–64 lowercase letters, digits or internal hyphens')
 export const tag = z.string().describe('1–32 lowercase letters, digits or internal hyphens')
 export const tags = z.array(tag).describe('Up to 10 distinct tags; duplicates are ignored and [] clears them')
-export const title = z.string().max(200)
+export const title = z.string().max(artefactTitleMaxLength)
 const groupAccess = z.enum(artefactAccessValues)
 const externalGroup = z.strictObject({
   source: z.string().min(1).max(64),

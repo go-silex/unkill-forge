@@ -1,7 +1,6 @@
 import type { Runtime } from '../config'
 import type { DelegatedProjection } from './actor-projection'
 import type { ArtefactAccess } from './artefact-access'
-import { type AudiencePreset, audiencePreset } from './artefact-grants'
 import type { Visibility } from './artefact-head'
 import type { RecipientRefusal } from './context-powers'
 import { classify, type Descriptor, mayReceive, presentation } from './delegated-audience-plan'
@@ -17,8 +16,6 @@ export type DelegatedAudience = {
   visibility: Visibility
   // Whether the ranks people hold in the document's context apply to it.
   inheritsAccess: boolean
-  // Counts every grant of the instance, so hidden grants alone still make a Groups audience.
-  preset: AudiencePreset
   groups: VisibleGrant[]
   hidden: { active: number; inactive: number }
   // Pass it back with a change of grants; it confirms what this view showed, hidden grants included.
@@ -50,7 +47,6 @@ export async function present(
   return {
     visibility,
     inheritsAccess: !!current.inheritsAccess,
-    preset: audiencePreset({ visibility, hasGroups: current.stored.length > 0 }),
     groups: visible.map(([{ reference, affiliation, access }, { label, kind, active }]) => ({
       reference,
       label,

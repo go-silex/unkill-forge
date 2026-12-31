@@ -4,10 +4,6 @@ import type { AdminTranslate } from '../../i18n'
 import { artefactLabels } from './artefact-labels'
 import { contextRankLabels } from './context-rank-labels'
 
-// Where every document stays open to internal members, none is private: it is public or it is not.
-export const visibilityLabel = (config: Config, visibility: ArtefactDetails['visibility']) =>
-  visibility === 'private' && config.requireInternalAccess ? 'notPublic' : visibility
-
 // Whether anyone can read the document, for the local and the delegated access forms. With `changesOnly`, the
 // current choice submits as empty: nothing to change.
 export function VisibilityField({
@@ -35,7 +31,7 @@ export function VisibilityField({
         {t('visibility')}{' '}
         <select name="visibility" aria-describedby="forge-visibility-help">
           <option value={submitted('private')} selected={current === 'private'}>
-            {t(visibilityLabel(config, 'private'))}
+            {t('notPublic')}
           </option>
           <option
             value={submitted('public')}

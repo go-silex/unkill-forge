@@ -10,7 +10,9 @@ import {
   restoreRevision,
   revokeAllShareLinks,
   revokeShareLink,
-  setArtefactTags,
+  setArtefactArchived,
+  setArtefactTagGroup,
+  setArtefactTitle,
   setAudience,
   transferArtefact,
 } from '../../core/artefacts'
@@ -33,6 +35,7 @@ import { artefactLabels } from './artefact-labels'
 import { cataloguePath } from './catalogue-page'
 import { accessFormLimit, grantField } from './delegated-access-form'
 import { saveDelegatedAccess } from './delegated-access-page'
+import { lifecycleLabels } from './document-lifecycle-labels'
 import { type DocumentPlace, documentPlace } from './document-place'
 import { documentView } from './document-view'
 import { page } from './page'
@@ -139,6 +142,7 @@ export function registerArtefactPages(app: Hono<{ Bindings: Runtime }>) {
       const currentSlug = slugValue.data
       const place = documentPlace(currentSlug, roomPanel(c.req.query('panel')))
       const copy = artefactLabels(c.env.config)
+      const lifecycle = lifecycleLabels(c.env.config)
       const input = await (c.env.config.authority.mode === 'delegated'
         ? readAction(c, t, delegatedAction, grantField, accessFormLimit)
         : readAction(c, t, artefactAction))
@@ -153,14 +157,34 @@ export function registerArtefactPages(app: Hono<{ Bindings: Runtime }>) {
           run('manage.artefact_action', async ({ actor: operationActor }, runtime): Promise<ActionResult> => {
             switch (input.action) {
               case 'tags':
-                await setArtefactTags(
+                await setArtefactTagGroup(
                   runtime,
                   operationActor,
                   currentSlug,
+                  null,
                   input.tags.trim() ? input.tags.split(',').map((tag) => tag.trim()) : [],
                   input.artefactId,
                 )
                 return { message: 'tagsSaved', actor: operationActor }
+              case 'title': {
+                const { artefactId, title, updatedAt } = input
+                const read = { id: artefactId, updatedAt }
+                await setArtefactTitle(runtime, operationActor, currentSlug, title, read, artefactId)
+                return { notice: lifecycle.saved, actor: operationActor }
+              }
+              case 'family': {
+                const { family, artefactId } = input
+                const value = input.added || input.value
+                const tags = value ? [family + value] : []
+                await setArtefactTagGroup(runtime, operationActor, currentSlug, family, tags, artefactId)
+                return { notice: lifecycle.saved, actor: operationActor }
+              }
+              case 'archive':
+              case 'unarchive': {
+                const archived = input.action === 'archive'
+                await setArtefactArchived(runtime, operationActor, currentSlug, archived, input.artefactId)
+                return { notice: lifecycle.saved, actor: operationActor }
+              }
               case 'rename':
                 await renameArtefact(runtime, operationActor, currentSlug, input.slug, input.artefactId)
                 return {

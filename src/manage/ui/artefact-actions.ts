@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { artefactAccessValues, internalAccessValues } from '../../core/artefact-access'
 import { maxGroupGrants } from '../../core/artefact-grants'
+import { artefactTitleMaxLength } from '../../core/artefact-head'
 import { groupSlug } from '../../core/groups'
 import { artefactPath } from '../../core/read-path'
 import { delegatedAccess } from './delegated-access-form'
@@ -43,6 +44,20 @@ const transferFields = { artefactId: id, expectedOwnerId: id, newOwnerId: id }
 const tagsForm = z.strictObject({ action: z.literal('tags'), tags: z.string(), artefactId: id })
 const renameForm = z.strictObject({ action: z.literal('rename'), slug, artefactId: id })
 const deleteForm = z.strictObject({ action: z.literal('delete'), artefactId: id })
+const titleForm = z.strictObject({
+  action: z.literal('title'),
+  title: z.string().trim().min(1).max(artefactTitleMaxLength),
+  updatedAt: z.coerce.number().int().nonnegative(),
+  artefactId: id,
+})
+const familyForm = z.strictObject({
+  action: z.literal('family'),
+  family: z.string().min(1),
+  value: z.string(),
+  added: z.string().trim(),
+  artefactId: id,
+})
+const archiveForm = z.strictObject({ action: z.enum(['archive', 'unarchive']), artefactId: id })
 const createShareForm = z.strictObject({
   action: z.literal('create-share'),
   artefactId: id,
@@ -78,6 +93,9 @@ export const artefactAction = z.discriminatedUnion('action', [
   revokeShareForm,
   renameForm,
   deleteForm,
+  titleForm,
+  familyForm,
+  archiveForm,
 ])
 // The forms delegated mode serves, each on its operation's facts (#353, #354, #355). Any other form, such as
 // one saved from a standalone page, is malformed and refused before a lookup.
@@ -85,6 +103,9 @@ const delegatedForms = [
   tagsForm,
   renameForm,
   deleteForm,
+  titleForm,
+  familyForm,
+  archiveForm,
   createShareForm,
   revokeShareForm,
   revokeAllForm,

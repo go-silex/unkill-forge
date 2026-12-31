@@ -121,6 +121,10 @@ it('offers no private choice, and keeps a restricted document restricted when an
       ['public', 'Public'],
     ])
     expect(await choices(open, 'internalAccess')).toEqual(levels)
+    // Beside the title too, a document open inside is Internal, never Private.
+    const shown = await html(owner, open)
+    expect(shown).toContain('forge-badge--internal">Internal')
+    expect(shown).not.toContain('forge-badge--private')
   }
   expect(await choices('/view/plan?_forge_room=1&panel=share', 'internalAccess')).toEqual([
     ['', 'Restricted · choose a level to open it'],

@@ -2,12 +2,15 @@ import { deletedRetentionMs } from '../../core/artefacts'
 import { time } from '../../dates'
 import { messages } from '../../i18n'
 import { roomPath } from '../../reading-room/paths'
-import { TagChips } from '../../tag-chips'
 import { nextPage } from './admin-browser'
 import { artefactLabels } from './artefact-labels'
 import { OwnerTransfer } from './artefact-owners'
 import { RevisionFiles, RevisionMessage } from './artefact-revisions'
 import { DocumentAccess } from './artefact-sharing'
+import { ArchivedNotice, ArchiveSettings } from './document-archive'
+import { DocumentFields, otherTags } from './document-fields'
+import { OutsideHistory } from './document-history'
+import { lifecycleLabels } from './document-lifecycle-labels'
 import type { DocumentView } from './document-view'
 import { Action, AudienceBadges, Badge, pageLink } from './page'
 
@@ -49,22 +52,24 @@ function RevisionHistory({ config, t, place, artefact, delegated, history }: Doc
   )
 }
 
-function TagSettings({ artefact, place, t }: DocumentView) {
+function TagSettings(view: DocumentView) {
+  const { config, artefact, place, t } = view
+  const label = config.catalogueFacets.length ? lifecycleLabels(config).otherTags : t('tags')
   return (
     <section class="forge-panel-card">
-      <h3>{t('tags')}</h3>
+      <h3>{label}</h3>
       <p id="forge-tags-help">{t('tagsHelp')}</p>
       <Action action="tags" label={t('saveTags')} fields={{ artefactId: artefact.id }} path={place.action}>
         <label>
-          {t('tags')}{' '}
-          <input name="tags" value={artefact.tags.join(', ')} aria-describedby="forge-tags-help" />
+          {label} <input name="tags" value={otherTags(view).join(', ')} aria-describedby="forge-tags-help" />
         </label>
       </Action>
     </section>
   )
 }
 
-function ManagerSettings({ config, artefact, place, t }: DocumentView) {
+function ManagerSettings(view: DocumentView) {
+  const { config, artefact, place, t } = view
   const { confirmation, detail: labels } = messages(config)
   const fields = { artefactId: artefact.id }
   return (
@@ -89,6 +94,7 @@ function ManagerSettings({ config, artefact, place, t }: DocumentView) {
           </label>
         </Action>
       </section>
+      <ArchiveSettings {...view} />
       <section class="forge-panel-card">
         <h3>{t('delete')}</h3>
         <p>{t('deleteHelp')}</p>
@@ -124,6 +130,7 @@ export function DocumentDetails(view: DocumentView) {
   const params = new URLSearchParams(place.params)
   if (cursors.files) params.set('files', cursors.files)
   if (cursors.revisions) params.set('revisions', cursors.revisions)
+  if (cursors.sharing) params.set('sharing', cursors.sharing)
   const paged = new URLSearchParams(params)
   if (query && artefact.canTransfer) paged.set('ownerQuery', query)
   return (
@@ -143,7 +150,7 @@ export function DocumentDetails(view: DocumentView) {
           <code>{artefact.slug}</code>
         </dd>
       </dl>
-      <TagChips tags={artefact.tags} />
+      <DocumentFields {...view} />
       <section class="forge-panel-card forge-detail__current">
         <h3>{t('currentRevision')}</h3>
         <strong>{labels.version(artefact.revision)}</strong>
@@ -174,6 +181,7 @@ export function DocumentDetails(view: DocumentView) {
         <RevisionFiles {...{ artefact, readBase: `${config.readOrigin}/a/${artefact.slug}/`, labels, t }} />
         {nextPage(place.path, artefact.nextCursor, t('nextFiles'), paged, 'files')}
       </details>
+      <OutsideHistory view={view} params={paged} />
       {artefact.access !== 'reader' && (
         <details class="forge-detail__disclosure" open={!!query}>
           <summary>{labels.settings}</summary>
@@ -204,14 +212,9 @@ export function ArtefactDetail({ preview, ...view }: DocumentView & { preview?: 
   const copy = artefactLabels(config)
   return (
     <div class="forge-detail-page">
+      <ArchivedNotice view={view} place={view.place} />
       <div class="forge-detail__meta">
-        <AudienceBadges
-          config={config}
-          scope={artefact.scope}
-          shared={artefact.activeShareLinks > 0}
-          t={t}
-          groupsKnown={artefact.access === 'manager'}
-        />
+        <AudienceBadges level={artefact.level} t={t} />
       </div>
       <div class="forge-detail__actions">
         <a class="forge-button forge-button--primary" href={roomPath(artefact.slug)}>

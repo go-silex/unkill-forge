@@ -23,7 +23,7 @@ async function library(forge: Forge) {
       tags,
       mode: 'replace',
       expectedRevision: 0,
-      audience: { internalAccess: 'reader' },
+      audience: { internalAccess: 'reader', groups: [{ group: 'review-team', access: 'reader' }] },
       files: [
         { path: 'index.html', content: `<!doctype html><h1>${title}</h1>` },
         ...(slug === 'acme-plan' ? [{ path: 'og.jpg', content: cover, encoding: 'base64' }] : []),
@@ -86,9 +86,29 @@ test('the home page opens on folders, and a folder keeps its place while filters
   if (mobile) await page.screenshot({ path: testInfo.outputPath('folder-menu.png') })
   await nav.getByRole('link', { name: /^(Unfiled|Non classés)$/ }).click()
   await expect(titles).toHaveText(['Loose notes'])
-  await page.getByRole('link', { name: /^(All folders|Tous les dossiers)$/ }).click()
+  const back = page.getByRole('link', { name: /^(All folders|Tous les dossiers)$/ })
+  await back.click()
   await expect(page).toHaveURL(catalogue)
   await expect(cards).toHaveCount(3)
+
+  // Both lists have the same menus, so the status changes in place, and the way back follows it.
+  await page.goto(`${manage}/view/loose-notes?panel=details`)
+  const archive = page.getByRole('button', { name: /^Archive[r]?$/ })
+  const settings = page.locator('#forge-room-panel-details details', { has: page.locator('[name="tags"]') })
+  await settings.locator('summary').first().click()
+  await settings.locator(archive).click()
+  await page.locator('.forge-sheet:visible').locator(archive).click()
+  await expect(page.locator('.forge-notice button[value="unarchive"]')).toBeVisible()
+  await page.goto(`${catalogue}?unfiled=1`)
+  await expect(titles).toHaveCount(0)
+  await search.evaluate((input) => input.setAttribute('data-same-page', ''))
+  if (mobile) await page.locator('.forge-catalogue-filters > summary').click()
+  await page.locator('select[name="archived"]').selectOption('1')
+  await expect(titles).toHaveText(['Loose notes'])
+  await expect(search).toHaveAttribute('data-same-page')
+  await back.click()
+  await expect(page).toHaveURL(`${catalogue}?archived=1`)
+  await expect(cards.locator('.forge-folder__name')).toHaveText([/^(Unfiled|Non classés)$/])
 })
 
 test.describe('without JavaScript', () => {

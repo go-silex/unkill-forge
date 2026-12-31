@@ -5,7 +5,7 @@ import type { DocumentSharing } from '../../core/document-sharing'
 import { messages } from '../../i18n'
 import { ArtefactGroupPicker } from './artefact-group-picker'
 import { artefactLabels } from './artefact-labels'
-import { VisibilityField, visibilityLabel } from './audience-fields'
+import { VisibilityField } from './audience-fields'
 import { contextRankLabels } from './context-rank-labels'
 import { CopyField } from './copy'
 import { creationLabels } from './creation-labels'
@@ -23,23 +23,25 @@ const maxNamedGroups = 3
 // Who can read the document now, in one sentence, from the facts the rest of the panel shows.
 function readersSentence({ config, artefact, sharing, delegated, internal, readers }: DocumentView) {
   const copy = artefactLabels(config).readers
-  if (readers.scope === 'public') return copy.public
+  if (readers.level.scope === 'public') return copy.public
   const active = artefact.groups.filter(({ status }) => status === 'active')
-  const groups = delegated ? readers.scope === 'groups' : active.length > 0
   const named = internal && !delegated && active.length <= maxNamedGroups
   const who = [
     ...(delegated
       ? [
           copy.admins,
-          ...(sharing?.attachment === 'none'
-            ? []
-            : [...(artefact.inheritsAccess ? [copy.context] : []), copy.attachedOwner]),
+          // Without `sharing`, the reader is not told whether the document has a context: neither are they here.
+          ...(!sharing
+            ? [...(artefact.inheritsAccess ? [copy.possibleContext] : []), copy.possibleOwner]
+            : sharing.attachment === 'none'
+              ? []
+              : [...(artefact.inheritsAccess ? [copy.context] : []), copy.attachedOwner]),
         ]
       : artefact.internalAccess === 'none'
         ? [...(artefact.owner.active ? [copy.owner] : []), copy.admins]
         : [copy.team]),
-    ...(named ? active.map(({ name }) => name) : groups ? [copy.groups] : []),
-    ...(readers.shared ? [copy.links] : []),
+    ...(named ? active.map(({ name }) => name) : readers.grouped ? [copy.groups] : []),
+    ...(readers.level.shared ? [copy.links] : []),
   ]
   return copy.sentence(new Intl.ListFormat(config.locale, { type: 'conjunction' }).format(who))
 }
@@ -205,7 +207,7 @@ function PublicAccess({ config, artefact, capable, place, t }: DocumentView) {
     <section>
       <h4>{copy.publicAccess}</h4>
       {grantSnapshot === null ? (
-        <p>{t(visibilityLabel(config, visibility))}</p>
+        <p>{t(visibility === 'public' ? 'public' : 'notPublic')}</p>
       ) : (
         <Action
           action="access"
@@ -228,7 +230,7 @@ function PublicAccess({ config, artefact, capable, place, t }: DocumentView) {
 
 // Who has access and, for a Manager, every control that changes it.
 export function DocumentAccess(view: DocumentView) {
-  const { config, artefact, sharing, delegated, capable, place, t } = view
+  const { config, artefact, sharing, delegated, capable, place, readers, t } = view
   const copy = artefactLabels(config)
   const labels = messages(config)
   const { detail } = labels
@@ -250,11 +252,19 @@ export function DocumentAccess(view: DocumentView) {
         <p>{artefact.visibility === 'public' ? detail.canonicalPublic : detail.canonicalRestricted}</p>
         <CopyField value={artefact.url} labels={{ ...labels, copy: detail.copyAddress }} />
       </section>
+      {sharing && manager && <DelegatedAccess {...{ config, t, place, artefact, sharing }} />}
       <section class="forge-panel-card">
         <h3>{copy.outside}</h3>
         <SharingNote config={config} capable={capable} />
         {delegated ? (
-          sharing && manager && <DelegatedAccess {...{ config, t, place, artefact, sharing }} />
+          <p>
+            {readers.outside === 'anyone'
+              ? copy.readers.public
+              : readers.outside
+                ? copy.outsideGroups
+                : copy.noOutsideGroup}{' '}
+            {manager && <a href="#access">{detail.manageAudience}</a>}
+          </p>
         ) : (
           <section>
             <h4>{copy.groups}</h4>

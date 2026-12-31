@@ -23,14 +23,14 @@ const administration = { global: true, scopes: [] }
 
 const copy = {
   en: {
-    rule: 'Internal people have the role they currently hold in the document’s context.',
+    rule: 'Internal people have the role they currently hold in the document’s context, unless',
     rank: 'Your role',
     reader: 'Reader',
     level: 'Internal access',
     refused: 'Internal access cannot be set on a document here',
   },
   fr: {
-    rule: 'Les personnes internes ont le rôle qu’elles détiennent actuellement dans le contexte du document.',
+    rule: 'Les personnes internes ont le rôle qu’elles détiennent actuellement dans le contexte du document, sauf',
     rank: 'Votre rôle',
     reader: 'Lecteur',
     level: 'Accès interne',
@@ -125,28 +125,24 @@ const shared = () => mine([{ reference: 'grp-team', affiliation: 'internal', acc
 const reading = inheriting(a, { inherited_rank: 'reader', create: true, ...powers })
 
 it.each([
-  ['en', 'Not public', 'no groups', 'one of the powers needed to create or restore one'],
-  ['fr', 'Non public', 'sans groupe', 'l’un des pouvoirs exigés pour en créer ou en restaurer un'],
-] as const)(
-  'claims only what it checked or what the person holds (%s)',
-  async (locale, label, none, power) => {
-    const team = [{ reference: 'grp-team', affiliation: 'internal', access: 'reader' }] as const
-    await delegatedDocument({ slug: 'field-notes', context: a, owner: 'user-2', grants: [...team] })
-    const { app, get } = await browser(locale)
-    // A Reader through a group, who may open the context internally but may not create in it.
-    app.facts = {
-      groups: ['grp-team'],
-      contexts: [inheriting(a, { inherited_rank: 'none', create: false, ...powers })],
-    }
-    const detail = (await get('/artefacts/field-notes')).html
-    expect(detail).toContain(`>${label}</span>`)
-    expect(detail).not.toContain(none)
-    expect(detail).toContain(power)
-    const connect = (await get('/connect')).html
-    expect(connect).toContain('list_artefacts')
-    expect(connect).not.toContain('whoami')
-  },
-)
+  ['en', 'Internal', 'one of the powers needed to create or restore one'],
+  ['fr', 'Interne', 'l’un des pouvoirs exigés pour en créer ou en restaurer un'],
+] as const)('claims only what it checked or what the person holds (%s)', async (locale, label, power) => {
+  const team = [{ reference: 'grp-team', affiliation: 'internal', access: 'reader' }] as const
+  await delegatedDocument({ slug: 'field-notes', context: a, owner: 'user-2', grants: [...team] })
+  const { app, get } = await browser(locale)
+  // A Reader through a group, who may open the context internally but may not create in it.
+  app.facts = {
+    groups: ['grp-team'],
+    contexts: [inheriting(a, { inherited_rank: 'none', create: false, ...powers })],
+  }
+  const detail = (await get('/artefacts/field-notes')).html
+  expect(detail).toContain(`>${label}</span>`)
+  expect(detail).toContain(power)
+  const connect = (await get('/connect')).html
+  expect(connect).toContain('list_artefacts')
+  expect(connect).not.toContain('whoami')
+})
 
 it.each(['en', 'fr'] as const)('asks for and shows no collective level (%s)', async (locale) => {
   await shared()
@@ -303,15 +299,14 @@ it('says what a restore brings back, and refuses it without the power to open in
   expect(await deletion(id)).toBeNull()
 })
 
-it('never calls a document internal or private where its context still opens it', async () => {
+it('calls a document internal, never private, where its context still opens it', async () => {
   await mine()
   const { app, get } = await browser()
   app.facts = { contexts: [reading] }
   const catalogue = (await get('/artefacts')).html
-  expect(catalogue).toContain('Not public, no groups')
-  expect(catalogue).not.toContain('value="internal"')
-  expect((await get('/artefacts?visibility=internal')).status).toBe(400)
-  expect((await get('/artefacts?visibility=private')).html).toContain('field-notes')
+  expect(catalogue).toContain('>Internal</span>')
+  expect((await get('/artefacts?visibility=internal')).html).toContain('field-notes')
+  expect((await get('/artefacts?visibility=private')).html).not.toContain('field-notes')
   // The first page an assistant is told to publish names no level, which would be refused.
   const connect = (await get('/connect')).html
   expect(connect).toContain('Do not set an internal access level')

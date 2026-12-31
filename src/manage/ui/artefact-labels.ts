@@ -1,7 +1,4 @@
-import type { Config } from '../../config'
-import type { CatalogueAccess } from '../../core/catalogue'
-import type { AdminTranslate, Locale } from '../../i18n'
-import { contextRankLabels } from './context-rank-labels'
+import type { Locale } from '../../i18n'
 
 const en = {
   readingRoom: 'Reading room',
@@ -20,6 +17,8 @@ const en = {
   roomRetry: 'Try again',
   inside: 'In the team',
   outside: 'Outside the team',
+  outsideGroups: 'At least one external group has access.',
+  noOutsideGroup: 'No external group has access.',
   changeGroups: 'Change group access',
   saveLevel: 'Save team access',
   saveGroups: 'Save group access',
@@ -43,10 +42,11 @@ const en = {
     admins: 'the administrators',
     context: 'the people with a role in its context',
     attachedOwner: 'its owner while attached to its context',
+    possibleContext: 'the people with a role in its context, if it has one',
+    possibleOwner: 'its owner if they still have access',
     groups: 'the groups on its access list',
     links: 'anyone who has a share link',
   },
-  internal: 'Internal',
   groups: 'Groups',
   groupGrants: 'Group access',
   noGroupGrants: 'No group has access.',
@@ -103,6 +103,8 @@ const fr: typeof en = {
   roomRetry: 'Réessayer',
   inside: 'Dans l’équipe',
   outside: 'À l’extérieur',
+  outsideGroups: 'Au moins un groupe externe a accès.',
+  noOutsideGroup: 'Aucun groupe externe n’a accès.',
   changeGroups: 'Modifier l’accès des groupes',
   saveLevel: 'Enregistrer l’accès de l’équipe',
   saveGroups: 'Enregistrer l’accès des groupes',
@@ -126,10 +128,11 @@ const fr: typeof en = {
     admins: 'les administrateurs',
     context: 'les personnes qui ont un rôle dans son contexte',
     attachedOwner: 'son propriétaire tant qu’il est rattaché à son contexte',
+    possibleContext: 'les personnes qui ont un rôle dans son contexte, s’il en a un',
+    possibleOwner: 'son propriétaire s’il y a encore accès',
     groups: 'les groupes de sa liste d’accès',
     links: 'toute personne qui a un lien de partage',
   },
-  internal: 'Interne',
   groups: 'Groupes',
   groupGrants: 'Accès par groupe',
   noGroupGrants: 'Aucun groupe n’a accès.',
@@ -171,18 +174,4 @@ const fr: typeof en = {
 
 export function artefactLabels({ locale }: { locale: Locale }) {
   return locale === 'fr' ? fr : en
-}
-
-export function audienceLabel(
-  config: Config,
-  t: AdminTranslate,
-  scope: CatalogueAccess | 'all',
-  // Whether the scope was decided with the document's grants: its page checks them for a Manager only.
-  groupsKnown = true,
-) {
-  // This category holds documents neither public nor granted to a group. In delegated mode they are
-  // still open to their context, so the label says only that.
-  if (scope === 'private' && config.authority.mode === 'delegated')
-    return contextRankLabels(config)[groupsKnown ? 'notPublicNoGroups' : 'notPublic']
-  return scope === 'internal' || scope === 'groups' ? artefactLabels(config)[scope] : t(scope)
 }
