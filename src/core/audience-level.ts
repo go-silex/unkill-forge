@@ -4,7 +4,7 @@ import { accessRankSql } from './artefact-access'
 import type { Affiliation } from './index'
 
 // Everyone, everyone inside, only the chosen people and groups inside, or nobody else inside.
-export type AudienceScope = 'private' | 'team' | 'internal' | 'public'
+type AudienceScope = 'private' | 'team' | 'internal' | 'public'
 export type AudienceLevel = {
   // Null when the reader may not know: an external person sees that a document left its context's
   // access, never whether a group inside still reads it.
