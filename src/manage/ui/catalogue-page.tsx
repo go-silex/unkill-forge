@@ -87,7 +87,7 @@ export async function cataloguePage(
   if (!changed && !artefacts.length) {
     if (nextCursor) empty = t('noNewMatches')
     else if (continued) empty = t('noMoreResults')
-    else if (favourites && ((!mine && !narrowed) || !(await hasReadableFavourites(runtime, actor))))
+    else if (favourites && !mine && (!narrowed || !(await hasReadableFavourites(runtime, actor))))
       empty = labels.noFavourites
     else if (mine && !favourites && !narrowed) empty = labels.noMine
     else if (filtered) empty = t('noResults')

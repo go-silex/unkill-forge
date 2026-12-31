@@ -166,50 +166,72 @@ it.each(['recent', 'title'])(
 )
 
 it.each(['recent', 'title'])(
-  'examines a bounded part of the owned documents under a rare filter, by %s',
+  'reads what one owner has under a rare filter, never the documents of others, by %s',
   async (sort) => {
     const fixture = await groupFixture()
     const alice = await addMember(fixture, 'mine-rare', 'internal')
     const other = await addMember(fixture, 'mine-other', 'internal')
-    const reads: Record<string, number[]> = { tag: [], favourites: [] }
-    const filters = { tag: { tag: 'rare' }, favourites: { favourites: '1' } }
-    const query = (name: keyof typeof filters) => new URLSearchParams({ mine: '1', sort, ...filters[name] })
-    for (const owned of [1_500, 3_000]) {
-      await db.prepare('DELETE FROM artefacts').run()
-      await seed(fixture, alice.id, owned)
-      const actor = await member(alice.id)
-      for (const name of ['tag', 'favourites'] as const) {
-        const { count, measured } = counting()
-        const page = await searchArtefacts(core(measured), actor, query(name))
-        expect(page.artefacts).toEqual([])
-        expect(page.nextCursor).toBeDefined()
-        reads[name].push(count.read)
-      }
-    }
-    for (const [small, large] of Object.values(reads)) expect(large).toBe(small)
-
-    // Following Next reaches the last match; an owned document someone else took over never appears.
-    const last = '10000000-0000-4000-8000-000000003000'
-    const taken = '10000000-0000-4000-8000-000000002999'
-    await db.batch([
-      db
-        .prepare("INSERT INTO artefact_tags (artefact_id, tag) VALUES (?1, 'rare'), (?2, 'rare')")
-        .bind(last, taken),
-      db
-        .prepare('INSERT INTO artefact_favourites (member_id, artefact_id) VALUES (?1, ?2), (?1, ?3)')
-        .bind(alice.id, last, taken),
-      db.prepare('UPDATE artefacts SET owner_id = ? WHERE id = ?').bind(other.id, taken),
-    ])
+    await seed(fixture, alice.id, 1_500)
     const actor = await member(alice.id)
-    for (const name of ['tag', 'favourites'] as const) {
-      const found: string[] = []
-      let cursor: string | undefined
-      do {
-        const page = await searchArtefacts(core(), actor, query(name), undefined, cursor)
-        found.push(...page.artefacts.map(({ slug }) => slug))
-        cursor = page.nextCursor
-      } while (cursor)
-      expect(found).toEqual(['item-3000'])
+    const read = async (filters: Record<string, string>) => {
+      const { count, measured } = counting()
+      const page = await searchArtefacts(core(measured), actor, new URLSearchParams({ sort, ...filters }))
+      expect(page.artefacts).toEqual([])
+      expect(page.nextCursor).toBeUndefined()
+      return count.read
     }
+    const alone = await read({ mine: '1', tag: 'rare' })
+    await db
+      .prepare(`INSERT INTO artefacts (id, slug, title, visibility, internal_access, current_revision, created_by, created_at, updated_at, owner_id)
+        SELECT '2' || substr(id, 2), 'other-' || slug, title, visibility, internal_access, current_revision, created_by, created_at, updated_at, ?
+        FROM artefacts WHERE slug LIKE 'item-%'`)
+      .bind(other.id)
+      .run()
+    expect(await read({ mine: '1', tag: 'rare' })).toBe(alone)
+    expect(alone).toBeGreaterThan(0)
+    expect(alone).toBeLessThan(await read({ tag: 'rare' }))
   },
 )
+
+it('never tells an owner how many of their documents they can no longer read', async () => {
+  const prepared: string[] = []
+  const recording = new Proxy(db, {
+    get(target, key) {
+      if (key !== 'prepare') return Reflect.get(target, key).bind(target)
+      return (sql: string) => {
+        prepared.push(sql)
+        return target.prepare(sql)
+      }
+    },
+  })
+  const fixture = await groupFixture({ DB: recording })
+  const alice = await addMember(fixture, 'mine-lost', 'internal')
+  await seed(fixture, alice.id, 1_001)
+  await db
+    .prepare('INSERT INTO artefact_favourites SELECT ?1, id FROM artefacts WHERE owner_id = ?1')
+    .bind(alice.id)
+    .run()
+  await db
+    .prepare("UPDATE members SET affiliation = 'external', role = 'viewer' WHERE id = ?")
+    .bind(alice.id)
+    .run()
+  const actor = await member(alice.id)
+  for (const sort of ['recent', 'title'])
+    for (const filters of ['', '&tag=rare', '&favourites=1', '&q=report'])
+      expect(
+        await searchArtefacts(core(), actor, new URLSearchParams(`mine=1&sort=${sort}${filters}`)),
+      ).toMatchObject({
+        artefacts: [],
+        nextCursor: undefined,
+      })
+
+  // The empty page answers from the search alone: it does not walk every saved document again for its text.
+  const saved = () => prepared.filter((sql) => sql.includes('FROM artefact_favourites f JOIN artefacts'))
+  prepared.length = 0
+  expect(await page(alice.browser, '/artefacts?mine=1&favourites=1')).toContain('No results.')
+  expect(prepared.length).toBeGreaterThan(0)
+  expect(saved()).toEqual([])
+  // Favourites alone, narrowed, still asks.
+  expect(await page(alice.browser, '/artefacts?favourites=1&q=report')).toContain('No favourites yet')
+  expect(saved()).toHaveLength(1)
+})
