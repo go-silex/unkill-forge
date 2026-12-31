@@ -72,10 +72,10 @@ describe('catalogue from the page facts', () => {
     ])
     expect(await catalogueCounts(core(), actor)).toMatchObject({ all: 3, groups: 1, internal: 2 })
     expect(slugs(await searchArtefacts(core(), member, new URLSearchParams(), 'groups'))).toEqual(['local'])
-    // The group filter follows the same source: references of the instance, or local groups.
+    // A group filter reads local groups for a member, and selects nothing for a delegated actor.
     const filtered = async (reader: Actor, group: string) =>
       slugs(await searchArtefacts(core(), reader, new URLSearchParams({ group })))
-    expect(await filtered(actor, 'grp-1')).toEqual(['by-reference'])
+    expect(await filtered(actor, 'grp-1')).toEqual([])
     expect(await filtered(actor, 'grp-local')).toEqual([])
     expect(await filtered(member, 'grp-local')).toEqual(['local'])
     expect(await filtered(member, 'grp-1')).toEqual([])
