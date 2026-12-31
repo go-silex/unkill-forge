@@ -59,6 +59,7 @@ function openedRoutes(opening: Opening, instance: string, bind: (value: unknown)
   const opened: Record<Route | 'group', string[]> = { internal: [], identified: [], anonymous: [], group: [] }
   if (opening.visibility === 'public') opened.anonymous.push(`a.visibility <> 'public'`)
   if (opening.link) opened.anonymous.push('1')
+  if (opening.inheritsAccess) opened.internal.push('a.inherits_access = 0')
   if (opening.delegatedGroups) {
     const added = `EXISTS (SELECT 1 FROM json_each(${bind(opening.delegatedGroups.writes)}) w WHERE NOT EXISTS (
       SELECT 1 FROM artefact_grants held WHERE held.artefact_id = a.id AND held.group_id IS NULL
@@ -70,8 +71,7 @@ function openedRoutes(opening: Opening, instance: string, bind: (value: unknown)
   if (opening.restore) {
     const held = `EXISTS (SELECT 1 FROM artefact_grants held WHERE held.artefact_id = a.id
       AND held.group_id IS NULL AND held.delegated_instance = ${instance}`
-    // A live document is always open to its context.
-    opened.internal.push('1')
+    opened.internal.push('a.inherits_access = 1')
     opened.anonymous.push(
       `a.visibility = 'public'`,
       'EXISTS (SELECT 1 FROM share_links WHERE artefact_id = a.id AND revoked_at IS NULL)',

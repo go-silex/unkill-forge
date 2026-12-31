@@ -280,7 +280,7 @@ it('says what a restore brings back, and refuses it without the power to open in
   app.facts = { administration, contexts: [inheriting(a, { ...powers, target_internal: false })] }
   const trash = (await get('/admin/deleted')).html
   expect(trash).toContain('Restoring brings back: Access inherited from its context.')
-  expect(trash).toContain('Restoring needs the power to open documents to the internal people')
+  expect(trash).toContain('You do not have the power to open all of this access in this context')
   expect(trash).not.toContain('Internal access')
   const deleted = await deletion(id)
   expect((await submit(trash, 'restore')).status).toBe(403)
@@ -290,6 +290,16 @@ it('says what a restore brings back, and refuses it without the power to open in
   const allowed = (await get('/admin/deleted')).html
   expect(allowed).not.toContain('the restore will be refused')
   expect((await submit(allowed, 'restore')).status).toBe(303)
+  expect(await deletion(id)).toBeNull()
+
+  // A document that opted out comes back to its owner and the administrators alone, without that power.
+  await db.prepare('UPDATE artefacts SET inherits_access = 0').run()
+  await deleteArtefact(runtime, admin, 'gone', id)
+  app.facts = { administration, contexts: [inheriting(a)] }
+  const closed = (await get('/admin/deleted')).html
+  expect(closed).toContain('Once restored, only its owner and the administrators can open it.')
+  expect(closed).not.toContain('Restoring brings back')
+  expect((await submit(closed, 'restore')).status).toBe(303)
   expect(await deletion(id)).toBeNull()
 })
 

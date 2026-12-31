@@ -12,7 +12,9 @@ test('a delegated Manager creates, copies and revokes a share link with the keyb
   forge.mode('delegated')
   const french = testInfo.project.name === 'mobile'
   const shot = (name: string) => page.screenshot({ path: testInfo.outputPath(`${name}.png`), fullPage: true })
-  const links = page.locator('.forge-panel-card', { has: page.locator('button[value="create-share"]') })
+  const links = page.locator('.forge-panel-card > section', {
+    has: page.locator('button[value="create-share"]'),
+  })
   const notice = page.locator('.forge-notice[role="status"]')
   const label = 'Dossier de presse des itinéraires littoraux et relevés de terrain'
 
@@ -59,7 +61,7 @@ test('a delegated Manager creates, copies and revokes a share link with the keyb
     await shot(`share-copy-${status}`)
   }
 
-  await focused(links.getByRole('link'), page)
+  await focused(links.locator('a:not([target])'), page)
   await page.keyboard.press('Enter')
   await expect(page).toHaveURL((address) =>
     address.pathname.startsWith('/artefacts/river-atlas/share-links/'),

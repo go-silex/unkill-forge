@@ -5,15 +5,11 @@ import { messages } from '../../i18n'
 import { AccountMenu } from './account-menu'
 import { catalogueLabels } from './catalogue-labels'
 import { folderHref, folderName } from './folders'
-import { currentPlace, type ManagementPlace } from './management-places'
+import { administrationPath, currentPlace, type ManagementPlace } from './management-places'
 import { NavIcon, type NavIconName } from './nav-icons'
 
 // The catalogue place a page shows: a list of one's own, or a folder by its tag (`null`: unfiled).
 export type CatalogueScope = 'mine' | 'favourites' | { folder: string | null }
-
-function PendingDot({ config }: { config: Config }) {
-  return <span class="forge-nav__pending" role="img" aria-label={messages(config).tray.pendingMembers} />
-}
 
 function Entry({
   href,
@@ -34,7 +30,9 @@ function Entry({
     <a class="forge-nav__link" href={href} aria-current={current}>
       <NavIcon name={icon} class="forge-nav__icon" />
       {label}
-      {pending && <PendingDot config={config} />}
+      {pending && (
+        <span class="forge-nav__pending" role="img" aria-label={messages(config).tray.pendingMembers} />
+      )}
     </a>
   )
 }
@@ -47,6 +45,7 @@ export function Sidebar({
   scope,
   folders = [],
   publisher,
+  pendingMembers,
   places,
   place,
 }: {
@@ -57,6 +56,7 @@ export function Sidebar({
   scope: CatalogueScope | undefined
   folders: readonly Folder[] | undefined
   publisher: boolean
+  pendingMembers: boolean
   places: ManagementPlace[]
   place: 'tray' | 'drawer'
 }) {
@@ -127,14 +127,14 @@ export function Sidebar({
             <div class="forge-nav__admin">
               <Entry
                 config={config}
-                href={places[0].href}
+                href={administrationPath}
                 icon="admin"
                 label={t.tray.admin}
                 current={
-                  currentPlace(places[0].href, path) ??
+                  currentPlace(administrationPath, path) ??
                   (places.some(({ href }) => currentPlace(href, path)) ? 'true' : undefined)
                 }
-                pending={places.some(({ pending }) => pending)}
+                pending={pendingMembers}
               />
             </div>
           )}
@@ -149,26 +149,5 @@ export function Sidebar({
         place={place}
       />
     </>
-  )
-}
-
-export function AdminSections({
-  config,
-  path,
-  places,
-}: {
-  config: Config
-  path: string
-  places: ManagementPlace[]
-}) {
-  return (
-    <nav class="forge-sections" aria-label={messages(config).tray.admin}>
-      {places.map(({ href, label, pending }) => (
-        <a class="forge-sections__link" href={href} aria-current={currentPlace(href, path)}>
-          {label}
-          {pending && <PendingDot config={config} />}
-        </a>
-      ))}
-    </nav>
   )
 }

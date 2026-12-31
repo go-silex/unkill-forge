@@ -114,10 +114,10 @@ describe('a Manage catalogue page is one operation', () => {
     await grantReference(await artefact({ slug: 'div' }), reference, 'reader')
     application.answer = confirm({ groups: [reference] })
 
-    expect(await (await visit(session, '/artefacts')).text()).toContain('/artefacts/div"')
+    expect(await (await visit(session, '/artefacts')).text()).toContain('/view/div"')
     const filtered = await visit(session, `/artefacts?group=${encodeURIComponent(reference)}`)
     expect(filtered.status).toBe(200)
-    expect(await filtered.text()).not.toContain('/artefacts/div"')
+    expect(await filtered.text()).not.toContain('/view/div"')
     expect(application.calls.map(({ path }) => path)).toEqual(Array(2).fill('/forge-authority/v3/actor'))
   })
 

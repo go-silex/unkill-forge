@@ -105,9 +105,11 @@ export function room(url: string, own: Record<string, unknown>) {
     'forge-room-navigation',
     'forge-room-previous',
     'forge-room-next',
-    'forge-room-panel',
-    'forge-room-panel-close',
-    'forge-room-comment',
+    ...['comments', 'share', 'details'].flatMap((name) => [
+      `forge-room-${name}`,
+      `forge-room-panel-${name}`,
+      `forge-room-panel-${name}-close`,
+    ]),
     'forge-room-back',
     'forge-room-fullscreen',
   ])

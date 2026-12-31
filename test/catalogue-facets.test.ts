@@ -18,7 +18,7 @@ const facets = JSON.stringify([
 ])
 const files = [{ path: 'index.html', content: 'fixture' }]
 const slugs = (html: string) =>
-  Array.from(html.matchAll(/href="\/artefacts\/([^/"?]+)"/g), ([, slug]) => slug).sort()
+  Array.from(html.matchAll(/href="\/view\/([^/"?]+)"/g), ([, slug]) => slug).sort()
 
 async function coreFor(email: string, configured = true) {
   const member = await db

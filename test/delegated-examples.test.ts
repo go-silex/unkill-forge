@@ -165,7 +165,7 @@ function expectAllowed({ id, expected, engine }: Example, answer: Answer) {
   if (answer.channel === 'browser') {
     expect(answer.status).toBe(/set_audience|restore|transfer$|create_share/.test(name) ? 303 : 200)
     for (const { artefact, owner_state } of expected.rows ?? [])
-      if (!owner_state) expect(answer.page, id).toContain(`/artefacts/${artefact}`)
+      if (!owner_state) expect(answer.page, id).toContain(`/view/${artefact}"`)
     const lines = answer.page.split('<tr>')
     for (const { artefact, owner_state } of expected.rows ?? []) {
       if (!owner_state) continue

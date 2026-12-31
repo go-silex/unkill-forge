@@ -91,7 +91,7 @@ test('comments anchor to selected text on pages without slides', async ({ page, 
     })
   expect(await publish(0, true, indexV1)).toMatchObject({ revision: 1 })
 
-  const panel = page.locator('.forge-room__panel')
+  const panel = page.locator('#forge-room-panel-comments')
   const target = panel.locator('select[name="forge-comment-target"]')
   const quote = panel.locator('.forge-comments__composer [data-selection]')
   const threads = panel.locator('.forge-comments__threads')

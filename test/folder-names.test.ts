@@ -124,7 +124,7 @@ it('keeps a folder whose group is archived or deleted, and accepts only active e
 
 it('belongs to administrators and to instances with folders', async () => {
   const { owner, guest, colleague } = await library()
-  expect(await page(owner, path)).toContain('href="/admin/folders"')
+  expect(await page(owner, '/admin')).toContain('href="/admin/folders"')
   for (const browser of [guest, colleague]) {
     expect((await browser.request(path)).status).toBe(403)
     expect((await save(browser, 'client-acme', 'Acme')).status).toBe(403)
@@ -140,5 +140,5 @@ it('does not exist without a family of folders', async () => {
   const { owner } = await groupFixture()
   expect((await owner.request(path)).status).toBe(404)
   expect((await save(owner, 'client-acme', 'Acme')).status).toBe(404)
-  expect(await page(owner, '/artefacts')).not.toContain(path)
+  expect(await page(owner, '/admin')).not.toContain(path)
 })

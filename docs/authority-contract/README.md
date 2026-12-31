@@ -48,6 +48,7 @@ Forge takes business rights from the application only. It refuses each local sou
 
 - a non-empty `ADMIN_EMAILS`;
 - `EXTERNAL_SHARING`, even `{"restricted":false}`: it is a standalone setting;
+- `REQUIRE_INTERNAL_ACCESS`, even `"false"`: it is a standalone setting;
 - `ALLOW_MANUAL_GROUPS` set to true;
 - on the sign-in provider: `bootstrapAdmin`, `workspaceAdmins`, `directorySync`, `autoJoin`, `internal` or an
   explicit `accessRequests: true`.
@@ -499,6 +500,10 @@ default. Off, the inherited rank gives nothing on that document, and every other
 stays: ownership, global administration, group grants and public visibility. Share links stay too. So the
 owner and the global administrators still read a document that opted out. The choice opens nothing.
 
+A Manager may change it. Turning it on opens the document to its context and needs `target_internal`;
+turning it off needs no power, and the answer names what still opens the document. It is also a choice of
+[creation](#creation). A request that does not name it leaves it as it is.
+
 The expected ranks on a document. The first column is an internal person who holds `editor` in its context.
 The members of its group have no other access; those of an external group are external, so they inherit
 `none` anyway:
@@ -520,12 +525,12 @@ not told of the choice, which Forge stores with the document.
 
 A power opens a route for a document of its context:
 
-| Power             | Needed to                                                                                                     |
-| ----------------- | ------------------------------------------------------------------------------------------------------------- |
-| `create`          | create a document in the context (with `target_internal`)                                                     |
-| `target_internal` | create a document there, or restore one from trash: both give it to the people of the context, at their ranks |
-| `open_identified` | give access to a new external group, which must also be eligible                                              |
-| `open_anonymous`  | make a document public, create a share link, or create or move a short link to a share link                   |
+| Power             | Needed to                                                                                   |
+| ----------------- | ------------------------------------------------------------------------------------------- |
+| `create`          | create a document in the context                                                            |
+| `target_internal` | give a document inherited access: create or restore it with that access on, or turn it on   |
+| `open_identified` | give access to a new external group, which must also be eligible                            |
+| `open_anonymous`  | make a document public, create a share link, or create or move a short link to a share link |
 
 - Changing an audience needs `manager` first. A power is no right on a document.
 - Nothing stands in for a power: not ownership, a Manager grant, administration or the same power in
@@ -536,8 +541,8 @@ A power opens a route for a document of its context:
 - A grant already there never needs new eligibility. Changing its role needs the group visible and active.
 - Edits, revisions, removals, revocations, saving the same audience and reading an existing link need no
   power. Access already given stays after the power is lost.
-- A restore needs the power of every route it brings back: `target_internal`, `open_anonymous` for public
-  visibility and links, `open_identified` for active external groups.
+- A restore needs the power of every route it brings back: `target_internal` for inherited access that is
+  on, `open_anonymous` for public visibility and links, `open_identified` for active external groups.
 
 ### Creation
 
@@ -546,9 +551,13 @@ trash and restore.
 
 - An explicit choice must have `create`. Without a choice, Forge takes the only `unit` with `create`. An
   `aggregate` is never chosen automatically, even alone.
-- A new document is open to its context, at the ranks of its people. By default it is private, with no
-  group. The request may also make it public, with `open_anonymous`, or name eligible groups, with
-  `open_identified` for external ones. It never has a share link at first.
+- By default a new document is open to its context, at the ranks of its people, which needs
+  `target_internal`. With inherited access off, `create` is enough and the document is never open to its
+  context, even briefly. A revision never changes that choice.
+- By default it is private, with no group. The request may also make it public, with `open_anonymous`, or
+  name eligible groups, with `open_identified` for external ones. It never has a share link at first.
+- An upload prepared for a new document takes the same choice. The publication checks the powers again, for
+  the choice it receives itself.
 - An agent creates for its person, who becomes the owner.
 
 ### Ownership
@@ -672,5 +681,6 @@ answer now makes it unusable.
 - In each context, replace the boolean `receive_internal` with `inherited_rank`: the rank the person holds
   in that context.
 - Internal access levels stored on documents no longer count, and requests that name one are refused.
-- Creating a document now needs `target_internal` as well as `create`.
-- Restoring a document from trash now always needs `target_internal`. It does not need `create`.
+- Creating a document now needs `target_internal` as well as `create`, unless inherited access is off.
+- Restoring a document from trash now needs `target_internal`, unless its inherited access is off. It does
+  not need `create`.

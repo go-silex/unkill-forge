@@ -36,6 +36,51 @@ test('room navigates only after the guest is ready, without leaving the session 
   }
 })
 
+test('one panel at a time, opened and closed in place, with links that still say where they lead', () => {
+  const view = room(`${base}?_forge_room=1&panel=comments`, {
+    'forge-room-guest': frame(),
+    'forge-room-status': element(),
+    'forge-room-position': element({ template: '' }),
+  })
+  const closed = `${base}?_forge_room=1`
+  const panel = (name: string, hidden: boolean) => {
+    const parts = {
+      panel: { ...element(), hidden },
+      link: { ...element(), href: hidden ? `${closed}&panel=${name}` : closed },
+      close: { ...element(), href: closed },
+      title: element(),
+    }
+    view.nodes.set(`forge-room-${name}`, parts.link)
+    view.nodes.set(`forge-room-panel-${name}`, parts.panel)
+    view.nodes.set(`forge-room-panel-${name}-close`, parts.close)
+    view.nodes.set(`forge-room-panel-${name}-title`, parts.title)
+    return parts
+  }
+  const comments = panel('comments', false)
+  const share = panel('share', true)
+  startRoom(view.window, view.document)
+  const click = (node: ReturnType<typeof element>, modifiers = {}) => {
+    const event = { preventDefault: vi.fn(), ...modifiers }
+    node.emit('click', event)
+    return event.preventDefault.mock.calls.length > 0
+  }
+
+  expect(click(share.link)).toBe(true)
+  expect([comments.panel.hidden, share.panel.hidden]).toEqual([true, false])
+  expect(view.history.replaceState).toHaveBeenLastCalledWith(null, '', `${base}?panel=share`)
+  expect(share.title.focus).toHaveBeenCalled()
+  expect([share.link.href, comments.link.href]).toEqual([closed, `${closed}&panel=comments`])
+
+  // A new tab is the browser's business.
+  expect(click(comments.link, { ctrlKey: true })).toBe(false)
+  expect(share.panel.hidden).toBe(false)
+
+  expect(click(share.close)).toBe(true)
+  expect([comments.panel.hidden, share.panel.hidden]).toEqual([true, true])
+  expect(view.history.replaceState).toHaveBeenLastCalledWith(null, '', base)
+  expect(share.link.focus).toHaveBeenCalled()
+})
+
 test('audience catches up after its guest loads and the presenter marks the link lost on pagehide', async () => {
   const channels: Channel[] = []
   class Channel {

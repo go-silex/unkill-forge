@@ -14,7 +14,11 @@ test('a global administrator selects one person, cancels, then ends their access
   page.on('request', (request) => request.method() === 'POST' && posts.push(request.url()))
 
   await page.goto(`${manage}/admin/deleted`)
-  await page.locator('.forge-sections a[href="/admin/access-reset"]').click()
+  await page.locator('.forge-breadcrumb a').click()
+  await expect(page).toHaveURL(`${manage}/admin`)
+  await noOverflow(page)
+  await shot('administration')
+  await page.locator('.forge-places a[href="/admin/access-reset"]').click()
   await expect(page.locator('h1')).toHaveText(french ? 'Réinitialiser les accès' : 'Reset access')
   await noOverflow(page)
   await shot('empty')
