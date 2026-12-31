@@ -45,11 +45,11 @@ export function settingsTools(runtime: Runtime, caller: McpCaller) {
     ),
     tool(
       'set_artefact_title',
-      'Change the title of a live artefact without creating a file revision. Requires Editor access. The address, versions, readers, links and published files stay the same. Pass updatedAt from get_artefact as expectedUpdatedAt; if the artefact changed since, the call is refused: read it again and check the title.',
-      z.strictObject({ slug, title, expectedUpdatedAt: z.int().nonnegative() }),
+      'Change the title of a live artefact without creating a file revision. Requires Editor access. The address, versions, readers, links and published files stay the same. Pass id and, as expectedUpdatedAt, updatedAt from get_artefact; if the artefact changed since, the call is refused: read it again and check the title.',
+      z.strictObject({ slug, id: z.uuid(), title, expectedUpdatedAt: z.int().nonnegative() }),
       (input) =>
-        run('set_artefact_title', input.slug, ({ actor }, id) =>
-          setArtefactTitle(runtime, actor, input.slug, input.title, input.expectedUpdatedAt, id),
+        run('set_artefact_title', input.slug, ({ actor }) =>
+          setArtefactTitle(runtime, actor, input.slug, input.title, input.id, input.expectedUpdatedAt),
         ),
     ),
     tool(

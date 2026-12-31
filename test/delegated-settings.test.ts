@@ -93,6 +93,7 @@ describe('delegated document settings over MCP', () => {
         await mcp(bearer, 'set_artefact_title', {
           slug: 'managed',
           title: 'Corrected',
+          id,
           expectedUpdatedAt: updatedAt,
         }),
       ),

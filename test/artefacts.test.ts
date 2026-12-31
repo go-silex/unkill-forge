@@ -257,7 +257,8 @@ it('corrects a title without publishing, and refuses one changed since it was re
   await own('publish', { ...input, title: 'Zulu', audience: { internalAccess: 'reader' } })
   await own('publish', { ...input, slug: 'neighbour', title: 'Mike' })
   const readAt = async (): Promise<number> => (await own('get_artefact', { slug })).updatedAt
-  const retitle = { slug, title: 'Alpha', expectedUpdatedAt: await readAt() }
+  const { id } = await own('get_artefact', { slug })
+  const retitle = { slug, id, title: 'Alpha', expectedUpdatedAt: await readAt() }
   expect(await call('set_artefact_title', retitle)).toMatchObject({ error: 'forbidden' })
   await own('set_audience', { slug, internalAccess: 'editor' })
   await own('create_share_link', { slug })
@@ -286,30 +287,41 @@ it('corrects a title without publishing, and refuses one changed since it was re
   })
   // A title changed and changed back was still changed.
   const stale = await readAt()
-  await own('set_artefact_title', { slug, title: 'Review', expectedUpdatedAt: stale })
-  await own('set_artefact_title', { slug, title: 'Alpha', expectedUpdatedAt: await readAt() })
-  expect(await call('set_artefact_title', { slug, title: 'Stale', expectedUpdatedAt: stale })).toMatchObject({
+  await own('set_artefact_title', { slug, id, title: 'Review', expectedUpdatedAt: stale })
+  await own('set_artefact_title', { slug, id, title: 'Alpha', expectedUpdatedAt: await readAt() })
+  expect(
+    await call('set_artefact_title', { slug, id, title: 'Stale', expectedUpdatedAt: stale }),
+  ).toMatchObject({
     error: 'conflict',
   })
+  // So is one changed by a publication whose clock is behind the document's.
+  await db.prepare('UPDATE artefacts SET updated_at = updated_at + 60000 WHERE id = ?').bind(id).run()
+  const ahead = await readAt()
+  await own('publish', { ...input, title: 'Late' })
+  expect(
+    await call('set_artefact_title', { slug, id, title: 'Stale', expectedUpdatedAt: ahead }),
+  ).toMatchObject({ error: 'conflict' })
+  expect(await call('get_artefact', { slug })).toMatchObject({ title: 'Late' })
+  await own('set_artefact_title', { slug, id, title: 'Alpha', expectedUpdatedAt: await readAt() })
   let raced = false
   const racingDb = watchBatches(async (queries) => {
-    if (raced || !queries.some((sql) => sql.includes('title = ?5'))) return
+    if (raced || !queries.some((sql) => sql.includes('updated_at = ?5'))) return
     raced = true
-    await own('set_artefact_title', { slug, title: 'Bravo', expectedUpdatedAt: await readAt() })
+    await own('set_artefact_title', { slug, id, title: 'Bravo', expectedUpdatedAt: await readAt() })
   })
   expect(
     await call(
       'set_artefact_title',
-      { slug, title: 'Lost', expectedUpdatedAt: await readAt() },
+      { slug, id, title: 'Lost', expectedUpdatedAt: await readAt() },
       runtime({ DB: racingDb }),
     ),
   ).toMatchObject({ error: 'conflict' })
   expect(raced).toBe(true)
 
   // An unchanged title writes nothing, and a publication without a title keeps the corrected one.
-  await call('set_artefact_title', { slug, title: 'Bravo', expectedUpdatedAt: await readAt() })
+  await call('set_artefact_title', { slug, id, title: 'Bravo', expectedUpdatedAt: await readAt() })
   await call('publish', input)
-  expect(await call('get_artefact', { slug })).toMatchObject({ title: 'Bravo', revision: 2 })
+  expect(await call('get_artefact', { slug })).toMatchObject({ title: 'Bravo', revision: 3 })
   const { results } = await db
     .prepare(
       "SELECT member_id AS memberId, detail_json AS detail FROM audit_log WHERE action = 'artefact.title' ORDER BY rowid",
@@ -319,6 +331,7 @@ it('corrects a title without publishing, and refuses one changed since it was re
     { from: 'Zulu', to: 'Alpha' },
     { from: 'Alpha', to: 'Review' },
     { from: 'Review', to: 'Alpha' },
+    { from: 'Late', to: 'Alpha' },
     { from: 'Alpha', to: 'Bravo' },
   ])
   expect(results[0].memberId).toBe(editorId)
@@ -330,13 +343,15 @@ it('never gives a title to another document that took the slug since it was read
   const slug = 'reused'
   const input = { slug, mode: 'replace', files: [file('index.html')] }
   await call('publish', input)
-  const { title, updatedAt } = await call('get_artefact', { slug })
+  const { id, title, updatedAt } = await call('get_artefact', { slug })
   await call('rename_artefact', { slug, newSlug: 'moved-away' })
   await setRedirects(core, member, { add: [], remove: [`/a/${slug}/`, `/s/${slug}/`] })
   await call('publish', input)
-  expect(await call('get_artefact', { slug })).toMatchObject({ title })
+  // Even with the same title at the same millisecond.
+  await db.prepare('UPDATE artefacts SET updated_at = ? WHERE slug = ?').bind(updatedAt, slug).run()
+  expect(await call('get_artefact', { slug })).toMatchObject({ title, updatedAt })
   expect(
-    await call('set_artefact_title', { slug, title: 'Wrong', expectedUpdatedAt: updatedAt }),
+    await call('set_artefact_title', { slug, id, title: 'Wrong', expectedUpdatedAt: updatedAt }),
   ).toMatchObject({ error: 'conflict' })
   expect(await call('get_artefact', { slug })).toMatchObject({ title })
 })

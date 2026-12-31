@@ -208,7 +208,7 @@ function revisionBatch(
   statements.push(
     db
       .prepare(`UPDATE artefacts SET current_revision = ?, title = COALESCE(?, title),
-        internal_access = COALESCE(?, internal_access), updated_at = MAX(?, updated_at) WHERE id = ?`)
+        internal_access = COALESCE(?, internal_access), updated_at = MAX(?, updated_at + 1) WHERE id = ?`)
       .bind(revision, title ?? null, internalAccess, now, id),
     action === 'artefact.notes'
       ? auditChange(db, now, member.id, action, { revision }, id)
