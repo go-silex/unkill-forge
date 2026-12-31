@@ -77,6 +77,7 @@ test.describe('without JavaScript', () => {
     await settings(page).click()
     await archive(page).click()
     await sheet(page).locator('button[value="archive"]').click()
+    await expect(bringBack(page)).toBeVisible()
     await page.screenshot({ path: info.outputPath('no-js.png') })
     await bringBack(page).click()
     await expect(bringBack(page)).toHaveCount(0)
