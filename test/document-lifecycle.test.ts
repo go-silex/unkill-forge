@@ -112,6 +112,20 @@ describe('the fields of a document', () => {
   })
 })
 
+it('returns each of these changes to the Details panel, with its notice there', async () => {
+  const saved: Record<string, string>[] = [
+    { action: 'title', title: 'Renamed', updatedAt: await updatedAt() },
+    { action: 'family', family: 'client-', value: '', added: 'initech' },
+    { action: 'archive' },
+    { action: 'unarchive' },
+  ]
+  for (const fields of saved) {
+    const target = (await post(fixture.owner, fields)).headers.get('location') ?? ''
+    expect(target).toMatch(/^\/view\/plan\?_forge_room=1&panel=details&flash-id=/)
+    expect(details(await page(fixture.owner, target))).toContain('Changes saved.')
+  }
+})
+
 describe('an archived document', () => {
   it('leaves the lists, shows under its own filter with folders and search, and comes back', async () => {
     await publish('memo', ['client-globex'])
@@ -157,10 +171,9 @@ describe('an archived document', () => {
     const read = await room(reader.browser, '')
     expect(read).toContain('This document is archived.')
     expect(read).not.toContain('value="unarchive"')
-    for (const html of [await room(fixture.owner, ''), await page(fixture.owner, '/artefacts/plan')]) {
-      expect(html).toContain('This document is archived.')
-      expect(html).toContain('value="unarchive"')
-    }
+    const html = await room(fixture.owner, '')
+    expect(html).toContain('This document is archived.')
+    expect(html).toContain('value="unarchive"')
     await post(fixture.owner, { action: 'unarchive' })
     expect(await room(fixture.owner)).not.toContain('This document is archived')
     expect(new Set(await slugs(''))).toEqual(new Set(['memo', 'plan']))

@@ -2,7 +2,7 @@ import { expect } from '@playwright/test'
 import { manage, test } from './fixture'
 import { focused, noOverflow } from './theme-checks'
 
-const guide = `${manage}/artefacts/river-atlas`
+const guide = `${manage}/view/river-atlas?panel=share`
 
 test('a delegated Manager creates, copies and revokes a share link with the keyboard', async ({
   page,

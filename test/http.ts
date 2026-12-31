@@ -205,3 +205,7 @@ export async function whoami(send: Handle, token: string) {
   })
   return result.structuredContent.member
 }
+
+// The room of a document, already confirmed: all three panels are in its page, `panel` being the open one.
+export const documentPage = (slug: string, panel: 'comments' | 'share' | 'details' = 'details') =>
+  `/view/${slug}?_forge_room=1&panel=${panel}`

@@ -3,7 +3,7 @@ import { expect, it } from 'vitest'
 import type { Env } from '../src/config'
 import { apiAccess, forgeTools } from './audience-fixtures'
 import { createGroup, groupFixture, page } from './groups-helpers'
-import { formValue, setupStorage } from './http'
+import { documentPage, formValue, setupStorage } from './http'
 import { setupOidc } from './oidc'
 
 setupStorage()
@@ -44,7 +44,7 @@ for (const locale of ['en', 'fr'] as const) {
       },
     })
     await db.prepare("UPDATE groups SET status = 'archived' WHERE id = ?").bind(archived.groupId).run()
-    const detail = await page(owner, '/artefacts/picker-report')
+    const detail = await page(owner, documentPage('picker-report'))
     const picker = detail.match(/<select name="groupChoice">[\s\S]*?<\/select>/)?.[0] ?? ''
     expect(picker).toContain(locale === 'fr' ? 'Équipes' : 'Teams')
     expect(picker).toContain('active-team')
@@ -73,7 +73,7 @@ it('does not retarget a selected group after archiving or slug reuse', async () 
   })
   const path = '/artefacts/studio-report'
   const form = async (groupId: string) => {
-    const html = await page(owner, path)
+    const html = await page(owner, documentPage('studio-report'))
     const groupChoice = `studio ${groupId}`
     expect(html).toContain(`value="${groupChoice}"`)
     return {
@@ -119,7 +119,7 @@ it('retains and removes historical grants, rejects new or changed archived grant
     .bind(historical.groupId, forbidden.groupId)
     .run()
   const path = '/artefacts/grant-report'
-  const html = await page(owner, path)
+  const html = await page(owner, documentPage('grant-report'))
   const fields = {
     action: 'access',
     artefactId: formValue(html, 'artefactId'),
@@ -142,7 +142,7 @@ it('retains and removes historical grants, rejects new or changed archived grant
   expect(grants.results).toEqual([])
   const stale = await owner.post(path, { ...fields, groups: 'historical reader' })
   expect(stale.status).toBe(303)
-  expect(await page(owner, stale.headers.get('location') ?? path)).toContain(
+  expect(await page(owner, stale.headers.get('location') ?? documentPage('grant-report'))).toContain(
     'The change conflicts with the current state.',
   )
 })

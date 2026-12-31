@@ -19,20 +19,18 @@ const directoryQuery = z.strictObject({
   artefact: slug.optional(),
   // The document that slug named on the page the search started from.
   artefactId: z.uuid().optional(),
-  // Opened from the Share panel, where the change then continues.
-  panel: z.literal('share').optional(),
   'flash-id': z.string().optional(),
 })
 
 // Delegated `/groups`: read-only discovery through the operation's one search, in the context of one
 // document, which its slug alone names on arrival. It reads no local group and decides nothing about that
-// document, whose own page describes the choice again.
+// document, whose Share panel describes the choice again.
 export const groupDirectory = sessionOperation(async (c, session, admin, run) => {
   const { config } = c.env
   const parsed = directoryQuery.safeParse(Object.fromEntries(new URL(c.req.url).searchParams))
   if (!parsed.success || (parsed.data.artefactId && !parsed.data.artefact))
     return manageError(config, 400, admin('malformed'), { home: '/artefacts' })
-  const { query, cursor, artefact, panel } = parsed.data
+  const { query, cursor, artefact } = parsed.data
   const about =
     artefact === undefined
       ? undefined
@@ -56,9 +54,8 @@ export const groupDirectory = sessionOperation(async (c, session, admin, run) =>
       const carried = [
         ['artefact', artefact],
         ['artefactId', artefactId],
-        ...(panel ? [['panel', panel]] : []),
       ]
-      const place = documentPlace(artefact, panel ?? null)
+      const { access } = documentPlace(artefact, 'share')
       const params = new URLSearchParams(carried)
       if (query) params.set('query', query)
       return page(
@@ -101,7 +98,7 @@ export const groupDirectory = sessionOperation(async (c, session, admin, run) =>
                     <td>
                       {group.reason && <span>{labels.unavailable[group.reason]}</span>}
                       {group.addable && (
-                        <form method="post" action={place.access}>
+                        <form method="post" action={access}>
                           <input type="hidden" name="artefactId" value={artefactId} />
                           <input type="hidden" name="add" value={JSON.stringify(group.reference)} />
                           <button
@@ -128,7 +125,7 @@ export const groupDirectory = sessionOperation(async (c, session, admin, run) =>
         {
           lead: labels.findLead,
           actor: context.actor,
-          beforeTitle: pageLink(panel ? roomPanelPath(artefact, panel) : place.view, labels.back(artefact)),
+          beforeTitle: pageLink(roomPanelPath(artefact, 'share'), labels.back(artefact)),
         },
       )
     },

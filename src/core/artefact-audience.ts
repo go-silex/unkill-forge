@@ -67,29 +67,34 @@ export async function setAudience(
   const { id } = await liveHead(db, member, slug, 'manager', expectedId)
   const now = Date.now()
   const write = { id, actorId: member.id, now }
-  const statements = []
   // First, against the audience before the change; it reads no `changes()`.
   const opening = externalOpeningGuard(db, config, member, id, { visibility, localGroups: groupsJson })
-  if (opening) statements.push(opening)
-  if (internalAccess !== null || groupsJson !== null) statements.push(auditAudience(db, write, audience))
-  if (visibility !== null)
-    statements.push(
-      db.prepare(auditVisibilitySql).bind(crypto.randomUUID(), now, member.id, visibility, id, slug),
-    )
-  statements.push(
+  const entries = [
+    ...(internalAccess !== null || groupsJson !== null ? [auditAudience(db, write, audience)] : []),
+    ...(visibility === null
+      ? []
+      : [db.prepare(auditVisibilitySql).bind(crypto.randomUUID(), now, member.id, visibility, id, slug)]),
+  ]
+  const first = opening ? 1 : 0
+  const statements = [
+    ...(opening ? [opening] : []),
+    ...entries,
     db
       .prepare(updateAudienceSql)
       .bind(internalAccess, visibility, now, id, slug, member.id, groupsJson, input.grantSnapshot ?? null),
     ...(groupsJson === null ? [] : replaceGroupGrants(db, write, groupsJson)),
     db.prepare(audienceStateSql).bind(id),
-  )
+  ]
   try {
-    const updated = (await db.batch<AudienceState>(statements)).at(-1)?.results[0]
+    const results = await db.batch<AudienceState>(statements)
+    const updated = results.at(-1)?.results[0]
     if (updated)
       return {
         visibility: updated.visibility,
         internalAccess: updated.internalAccess,
         groups: parseGroupGrants(updated.groupsJson),
+        // Each kind of change writes its entry only when it changes something.
+        changed: results.slice(first, first + entries.length).some(({ meta }) => meta.changes > 0),
       }
   } catch (error) {
     checkGrantWrite(error)

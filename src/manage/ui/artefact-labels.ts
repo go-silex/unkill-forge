@@ -65,6 +65,7 @@ const en = {
   accessLevel: 'Your access',
   levels: { none: 'None', reader: 'Reader', editor: 'Editor', manager: 'Manager' },
   owner: 'Owner',
+  unnamed: 'Name not available',
   inactive: 'Inactive',
   inactiveOwners: 'Inactive owners',
   inactiveOwnersHelp:
@@ -75,6 +76,14 @@ const en = {
   pickOwner: 'Choose a member',
   noOwners: 'No eligible members found.',
   ownershipTransferred: 'Ownership transferred.',
+  levelNow: (level: string) => `Access level: ${level}.`,
+  openOutside: (ways: string) => (ways ? `Still open outside through ${ways}.` : 'Nothing is open outside.'),
+  openings: {
+    public: 'public access',
+    client: 'client groups',
+    activeClient: 'any client group still active',
+    shared: 'share links',
+  },
   visibilityHelp:
     'Anyone can read public documents. For internal members, groups can add to internal access.',
   revokeAll: 'Disable all links',
@@ -151,6 +160,7 @@ const fr: typeof en = {
   accessLevel: 'Votre accès',
   levels: { none: 'Aucun', reader: 'Lecteur', editor: 'Éditeur', manager: 'Gestionnaire' },
   owner: 'Propriétaire',
+  unnamed: 'Nom non disponible',
   inactive: 'Inactif',
   inactiveOwners: 'Propriétaires inactifs',
   inactiveOwnersHelp:
@@ -161,6 +171,15 @@ const fr: typeof en = {
   pickOwner: 'Choisir un membre',
   noOwners: 'Aucun membre admissible trouvé.',
   ownershipTransferred: 'Propriété transférée.',
+  levelNow: (level) => `Niveau d’accès : ${level}.`,
+  openOutside: (ways) =>
+    ways ? `Encore ouvert à l’extérieur par ${ways}.` : 'Rien n’est ouvert à l’extérieur.',
+  openings: {
+    public: 'l’accès public',
+    client: 'des groupes clients',
+    activeClient: 'tout groupe client encore actif',
+    shared: 'des liens de partage',
+  },
   visibilityHelp:
     'Tout le monde peut lire un document public. Pour les membres internes, les groupes peuvent donner plus de droits que l’accès interne seul.',
   revokeAll: 'Désactiver tous les liens',

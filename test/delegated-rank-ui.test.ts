@@ -7,7 +7,7 @@ import { db, inheriting } from './actor-projection-helpers'
 import { type DocumentSeed, delegatedActor, delegatedDocument, deletion } from './delegated-documents'
 import { type Facts, instance, replying, type Sent } from './delegated-examples-harness'
 import { audits, runtime, setupDelegatedOperations, signedIn, visit } from './delegated-operation-harness'
-import { setupStorage } from './http'
+import { documentPage, setupStorage } from './http'
 import { setupOidc } from './oidc'
 
 // What Manage shows and accepts in a delegated installation, where internal access is the rank each person
@@ -136,7 +136,7 @@ it.each([
     groups: ['grp-team'],
     contexts: [inheriting(a, { inherited_rank: 'none', create: false, ...powers })],
   }
-  const detail = (await get('/artefacts/field-notes')).html
+  const detail = (await get(documentPage('field-notes'))).html
   expect(detail).toContain(`>${label}</span>`)
   expect(detail).toContain(power)
   const connect = (await get('/connect')).html
@@ -156,7 +156,7 @@ it.each(['en', 'fr'] as const)('asks for and shows no collective level (%s)', as
     expect(html).not.toContain('name="fromInternalAccess"')
   }
 
-  const detail = (await get('/artefacts/field-notes')).html
+  const detail = (await get(documentPage('field-notes'))).html
   without(detail)
   expect(fact(detail, words.rank)).toBe(words.reader)
 
@@ -182,7 +182,7 @@ it.each([
     const id = await shared()
     const { app, sent, get, post, submit } = await browser(locale)
     app.facts = { contexts: [reading] }
-    const editor = (await submit((await get('/artefacts/field-notes')).html, 'review-groups')).html
+    const editor = (await submit((await get(documentPage('field-notes'))).html, 'review-groups')).html
     const before = await stored()
     sent.length = 0
     // The write goes to the document's page; its review is a step under it.
@@ -217,7 +217,7 @@ it('takes a document private, or leaves it as it is, without the power to open i
   })
   const { app, get, post, submit } = await browser()
   app.facts = { contexts: [inheriting(a, { inherited_rank: 'manager' })] }
-  const detail = (await get('/artefacts/field-notes')).html
+  const detail = (await get(documentPage('field-notes'))).html
   const review = (await submit(detail, 'review-access', [['visibility', 'private']])).html
   expect((await submit(review, 'access')).status).toBe(303)
   expect((await artefact('field-notes'))?.visibility).toBe('private')

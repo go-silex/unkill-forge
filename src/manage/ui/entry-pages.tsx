@@ -6,7 +6,7 @@ import { inviteKey } from '../../core/invites'
 import { publicHome } from '../../core/read-path'
 import { isDocumentNavigation } from '../../http'
 import { messages } from '../../i18n'
-import { PendingAccess, SignIn } from '../access'
+import { PendingAccess, SignIn, signInCsp } from '../access'
 import { authenticateBrowser, openInvite, requireBrowserSession, returnPath } from '../login'
 
 // Where a person arrives: sign-in, an invitation, or the Manage home.
@@ -22,7 +22,7 @@ entryPages.get('/login', (c) => {
       ? { invite: context }
       : { return: returnPath(c.req.query('return') ?? null, config.manageOrigin) },
   )
-  return c.html(html`<!doctype html>${<SignIn config={config} query={query} />}`)
+  return c.html(html`<!doctype html>${<SignIn config={config} query={query} />}`, 200, signInCsp)
 })
 
 entryPages.get('/invite/:token', async (c) => {

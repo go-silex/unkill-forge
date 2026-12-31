@@ -6,6 +6,7 @@ import {
   admin,
   type Browser,
   configuredEnv,
+  documentPage,
   expectEntryBody,
   flashNavigation,
   type Handle,
@@ -79,13 +80,13 @@ it('shows managers link totals, the last visit and the statistics link without t
   const { send, idp, core, member, link, key } = await fixture()
   await setAudience(core, member, slug, { internalAccess: 'manager' })
   const manager = await idp.signedIn(send, 'manager')
-  const before = await html(manager, detail, { key })
+  const before = await html(manager, documentPage(slug), { key })
   expect(before).toContain('Visits: 0 · Non-bot visits: 0')
   expect(before).toContain('No visits yet.')
 
   await visit(send, link.url, 'FR', 'recent.example')
   await visit(send, link.url, 'DE', 'older.example', true)
-  const after = await html(manager, detail, { key })
+  const after = await html(manager, documentPage(slug), { key })
   expect(after).toContain(label)
   expect(after).toContain('Visits: 2 · Non-bot visits: 1')
   expect(after).toMatch(/First visit <time\b[^>]*>[^<]+<\/time>.*Last visit <time\b/s)
@@ -132,7 +133,7 @@ it('shows lifetime totals and windowed breakdowns without exposing the key or ra
 it('does not expose link statistics to editors', async () => {
   const { send, idp, link, key } = await fixture()
   const editor = await idp.signedIn(send, 'editor')
-  expect(await html(editor, detail, { key })).not.toContain(statsPath(link.id))
+  expect(await html(editor, documentPage(slug), { key })).not.toContain(statsPath(link.id))
   const denied = await html(editor, statsPath(link.id), { status: 404, key })
   expect(await html(editor, statsPath(crypto.randomUUID()), { status: 404, key })).toBe(denied)
 })
@@ -152,7 +153,7 @@ it('returns not found for unknown links, revoked links and deleted artefacts', a
 it('localizes the artefact summary and the statistics page in French', async () => {
   const { owner, link, key, member, core } = await fixture('fr')
   const unlabeled = await createShareLink(core, member, { slug })
-  const page = await html(owner, detail, { key })
+  const page = await html(owner, documentPage(slug), { key })
   expect(page).toContain('Visites : 0 · Visites hors robots : 0')
   expect(page).toContain('Aucune visite pour l’instant.')
   expect(page).toContain(`href="${statsPath(link.id)}">Statistiques</a>`)

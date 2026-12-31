@@ -1,14 +1,11 @@
-import type { Config } from '../../config'
 import { internalAccessValues } from '../../core/artefact-access'
 import { maxGroupGrants } from '../../core/artefact-grants'
-import type { DocumentSharing } from '../../core/document-sharing'
 import { messages } from '../../i18n'
 import { ArtefactGroupPicker } from './artefact-group-picker'
 import { artefactLabels } from './artefact-labels'
 import { VisibilityField } from './audience-fields'
 import { contextRankLabels } from './context-rank-labels'
 import { CopyField } from './copy'
-import { creationLabels } from './creation-labels'
 import { DelegatedAccess } from './delegated-access'
 import { delegatedAccessLabels } from './delegated-access-labels'
 import type { DocumentView } from './document-view'
@@ -70,42 +67,6 @@ function Groups({ config, artefact, affiliation }: DocumentView & { affiliation:
       <summary>{messages(config).detail.groupCount(groups.length)}</summary>
       {list}
     </details>
-  )
-}
-
-// Delegated: the document's context, and each fact about the actor in it.
-function DocumentContext({ config, sharing }: { config: Config; sharing: DocumentSharing }) {
-  const labels = delegatedAccessLabels(config)
-  const { attachment, context, inheritedRank, openings } = sharing
-  const answer = (held: boolean) => (held ? labels.yes : labels.no)
-  const facts: [string, string][] = [
-    [contextRankLabels(config).rank, artefactLabels(config).levels[inheritedRank]],
-    [labels.internal, answer(openings.internal)],
-    [labels.identified, answer(openings.identified)],
-    [labels.anonymous, answer(openings.anonymous)],
-  ]
-  return (
-    <>
-      <h4>{labels.context}</h4>
-      {context ? (
-        <>
-          <p>
-            <strong>{creationLabels(config).kinds[context.kind]}</strong> <code dir="ltr">{context.ref}</code>
-          </p>
-          <dl class="forge-detail__audience">
-            {facts.map(([label, value]) => (
-              <>
-                <dt>{label}</dt>
-                <dd>{value}</dd>
-              </>
-            ))}
-          </dl>
-          <p>{labels.independent}</p>
-        </>
-      ) : (
-        <p>{attachment === 'none' ? labels.none : labels.detached}</p>
-      )}
-    </>
   )
 }
 
@@ -236,7 +197,8 @@ export function DocumentAccess(view: DocumentView) {
   const { detail } = labels
   const manager = artefact.access === 'manager'
   return (
-    <div class="forge-detail">
+    // A delegated Manager's access card has this anchor itself.
+    <div class="forge-detail" id={sharing && manager ? undefined : 'access'}>
       <p class="forge-detail__readers">{readersSentence(view)}</p>
       <dl class="forge-detail__audience">
         <dt>{copy.accessLevel}</dt>
@@ -247,7 +209,6 @@ export function DocumentAccess(view: DocumentView) {
         <h3>{copy.inside}</h3>
         <InternalLevel {...view} />
         <Groups {...view} affiliation="internal" />
-        {sharing && <DocumentContext config={config} sharing={sharing} />}
         <h4>{detail.canonicalAddress}</h4>
         <p>{artefact.visibility === 'public' ? detail.canonicalPublic : detail.canonicalRestricted}</p>
         <CopyField value={artefact.url} labels={{ ...labels, copy: detail.copyAddress }} />

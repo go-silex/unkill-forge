@@ -14,6 +14,7 @@ import { purgeArtefact } from '../../core/purge'
 import { artefactPath } from '../../core/read-path'
 import { absoluteTime, time } from '../../dates'
 import { type AdminTranslate, messages } from '../../i18n'
+import { accessNow } from './access-notice'
 import {
   type ActionResult,
   browser,
@@ -26,13 +27,11 @@ import {
 } from './admin-browser'
 import { artefactLabels } from './artefact-labels'
 import { InactiveOwners, ownerQuery, ownersPath } from './artefact-owners'
-import { cataloguePath } from './catalogue-page'
 import { contextRankLabels } from './context-rank-labels'
 import { Action, Badge, Fold, Notice, page, Table, type TableColumn } from './page'
 import { RestoredRoutes } from './restored-routes'
 
 const deletedPath = '/admin/deleted'
-const detailPath = (slug: string) => `${cataloguePath}/${slug}`
 const hourMs = 60 * 60 * 1_000
 const dayMs = 24 * hourMs
 const id = z.uuid()
@@ -218,7 +217,11 @@ export function registerOwnerAndDeletedPages(app: Hono<{ Bindings: Runtime }>) {
                 groups,
                 'deletedAt' in input ? input.deletedAt : undefined,
               )
-              return { message: 'artefactRestored', path: detailPath(input.slug), actor }
+              return {
+                message: 'artefactRestored',
+                access: await accessNow(runtime, actor, input.artefactId),
+                actor,
+              }
             }
             const { done } = await purgeArtefact(runtime, actor, input.id, input.slug)
             // A purge step resumes safely, so a failed notice keeps the 503.

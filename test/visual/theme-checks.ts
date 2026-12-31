@@ -96,18 +96,27 @@ export async function contrast(locator: Locator, target: 'text' | 'outline' = 't
 
 export async function readyForCapture(page: Page) {
   await noOverflow(page)
+  // Chromium can refuse to decode an image of a list that was just replaced, then show it. An image that
+  // stays broken still fails, by its address.
   for (const frame of page.frames()) {
-    await frame.evaluate(async () => {
-      await document.fonts.ready
-      await Promise.all(
-        Array.from(document.images)
-          .filter((image) => {
-            const box = image.getBoundingClientRect()
-            return box.width > 0 && box.top < innerHeight && box.bottom > 0
-          })
-          .map((image) => image.decode()),
-      )
-    })
+    const undecoded = () =>
+      frame.evaluate(async () => {
+        await document.fonts.ready
+        const visible = Array.from(document.images).filter((image) => {
+          const box = image.getBoundingClientRect()
+          return box.width > 0 && box.top < innerHeight && box.bottom > 0
+        })
+        const failed = await Promise.all(
+          visible.map((image) =>
+            image.decode().then(
+              () => [],
+              () => [image.src],
+            ),
+          ),
+        )
+        return failed.flat()
+      })
+    await expect.poll(undecoded, { message: 'every visible image decodes' }).toEqual([])
   }
   await page.mouse.move(0, 0)
 }

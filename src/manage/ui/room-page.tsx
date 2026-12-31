@@ -18,7 +18,7 @@ import { CommentsPanel } from './comments-panel'
 import { copyScript } from './copy'
 import { ArchivedNotice } from './document-archive'
 import { documentPlace } from './document-place'
-import type { DocumentView } from './document-view'
+import type { DocumentFacts } from './document-view'
 import { FlashNotice } from './flash-notice'
 import { NavIcon, type NavIconName } from './nav-icons'
 import { AudienceBadges, type UiContext } from './page'
@@ -44,7 +44,7 @@ export async function roomPage(
   c: UiContext,
   session: BrowserSession,
   actor: Actor,
-  view: DocumentView,
+  view: DocumentFacts,
   { open, share }: { open: RoomPanel | null; share?: Child },
 ) {
   const { artefact, readers, internal } = view
@@ -158,7 +158,7 @@ export async function roomPage(
               </button>
             </header>
             {!open && notice}
-            <ArchivedNotice view={view} place={documentPlace(slug, open ?? 'details')} />
+            <ArchivedNotice {...view} place={documentPlace(slug, open ?? 'details')} />
             <div class="forge-room__body">
               <main class="forge-room__document">
                 <div class="forge-room__loading">

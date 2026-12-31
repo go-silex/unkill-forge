@@ -2,7 +2,16 @@ import { env } from 'cloudflare:test'
 import { expect, it } from 'vitest'
 import { apiAccess, forgeTools, oauthAccess } from './audience-fixtures'
 import { addMember, createGroup, groupChange, groupsPath, identity, page } from './groups-helpers'
-import { admin, type Browser, formValue, type Handle, provider, runtime, setupStorage } from './http'
+import {
+  admin,
+  type Browser,
+  documentPage,
+  formValue,
+  type Handle,
+  provider,
+  runtime,
+  setupStorage,
+} from './http'
 import { mockProvider, setupOidc } from './oidc'
 
 setupStorage()
@@ -10,6 +19,7 @@ setupOidc()
 
 const { DB: db } = env as typeof env & { DB: D1Database }
 const detail = '/artefacts/plan'
+const room = documentPage('plan')
 const missing = 'Without the External sharing capability'
 const refused = 'This would open new external access'
 
@@ -115,12 +125,12 @@ it('explains and applies a grant and a withdrawal in the same session and MCP co
   const editorCall = forgeTools(send, await apiAccess(editor.browser))
   const files = [{ path: 'index.html', content: '<h1>Plan</h1>' }]
   await call('publish', { slug: 'plan', title: 'Plan', mode: 'replace', files })
-  const open = await page(manager.browser, detail)
+  const open = await page(manager.browser, room)
   expect(open).not.toContain('External sharing')
   expect(open).toMatch(offered(outside))
 
   configure({ restricted: true, group: group.groupId })
-  const html = await page(manager.browser, detail)
+  const html = await page(manager.browser, room)
   expect(html).toContain(missing)
   expect(html).toMatch(offered(group))
   expect(html).not.toMatch(offered(outside))
@@ -138,7 +148,7 @@ it('explains and applies a grant and a withdrawal in the same session and MCP co
   await expectRefusal(manager.browser, access)
 
   // A lack of rank is another refusal: it names no capability, in Manage or MCP.
-  expect(await page(editor.browser, detail)).not.toContain('External sharing')
+  expect(await page(editor.browser, room)).not.toContain('External sharing')
   const ranked = await editor.browser.post(detail, link)
   expect(ranked.status).toBe(404)
   expect(await ranked.text()).not.toContain('External sharing')
@@ -149,13 +159,13 @@ it('explains and applies a grant and a withdrawal in the same session and MCP co
   const before = await routes()
   await groupChange(owner, group, 'add-member', { memberId: manager.id })
   expect(await routes()).toEqual(before)
-  expect(await page(manager.browser, detail)).toContain('you have the External sharing capability')
+  expect(await page(manager.browser, room)).toContain('you have the External sharing capability')
   expect((await manager.browser.post(detail, link)).status).toBe(303)
   expect((await connection('set_visibility', { slug: 'plan', visibility: 'public' })).visibility).toBe(
     'public',
   )
   const [{ id }] = (await connection('list_share_links', { slug: 'plan' })).shareLinks
-  const saved = await page(manager.browser, detail)
+  const saved = await page(manager.browser, room)
 
   const opened = await routes()
   await groupChange(owner, group, 'remove-member', { memberId: manager.id })
@@ -175,7 +185,7 @@ it('explains and applies a grant and a withdrawal in the same session and MCP co
   expect(await routes()).toEqual(opened)
   configure({ restricted: true, group: group.groupId }, 'fr')
   await expectRefusal(manager.browser, link, 'Cette action ouvrirait un nouvel accès externe')
-  expect(await page(manager.browser, detail)).toContain('Sans l’autorisation de partage externe')
+  expect(await page(manager.browser, room)).toContain('Sans l’autorisation de partage externe')
 
   // Editing for existing readers, forwarding the active link and reducing access stay allowed.
   const update = { slug: 'plan', title: 'Plan', mode: 'replace', files, expectedRevision: 1 }
@@ -210,13 +220,13 @@ it('states that a designated group also carries the access artefacts give it', a
   expect(html).toContain('will lose any access documents give to this group')
   expect(html).toContain('any access documents give to this group ends')
 
-  await page(reader.browser, detail)
+  await page(reader.browser, room)
   await groupChange(owner, group, 'remove-member', { memberId: reader.id })
-  expect((await reader.browser.request(detail)).status).toBe(404)
+  expect((await reader.browser.request(room)).status).toBe(404)
   await groupChange(owner, group, 'add-member', { memberId: reader.id })
-  await page(reader.browser, detail)
+  await page(reader.browser, room)
   expect((await owner.post(group.path, { action: 'delete', groupId: group.groupId })).status).toBe(303)
-  expect((await reader.browser.request(detail)).status).toBe(404)
+  expect((await reader.browser.request(room)).status).toBe(404)
   expect(await page(owner, groupsPath)).toContain('no designated group exists')
 })
 

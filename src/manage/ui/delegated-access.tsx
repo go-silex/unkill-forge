@@ -19,8 +19,8 @@ import { Action, Table } from './page'
 
 type Common = { config: Config; t: AdminTranslate; place: DocumentPlace }
 // The ID keeps the search on this document if its slug names another one by then.
-const findPath = (slug: string, id: string, { panel }: DocumentPlace) =>
-  `/groups?${new URLSearchParams({ artefact: slug, artefactId: id, ...(panel && { panel }) })}`
+const findPath = (slug: string, id: string) =>
+  `/groups?${new URLSearchParams({ artefact: slug, artefactId: id })}`
 
 // Whether everyone inside keeps their usual rights, for a document that has a context.
 function InsideField({ config, current, closed }: { config: Config; current: boolean; closed: boolean }) {
@@ -104,6 +104,7 @@ export function DelegatedAccess({
     <section class="forge-panel-card forge-detail__access" id="access">
       <h3>{messages(config).detail.manageAudience}</h3>
       <p>{artefact.audience?.hasGroups ? labels.hasGroups : labels.noGroups}</p>
+      {sharing.attachment !== 'attached' && <p>{labels[sharing.attachment]}</p>}
       {sharing.attachment !== 'none' && (
         <>
           <p>{labels.groupsSeparate}</p>
@@ -116,7 +117,7 @@ export function DelegatedAccess({
                 fields={{ artefactId: artefact.id }}
               />
             )}
-            <a class="forge-button" href={findPath(artefact.slug, artefact.id, place)}>
+            <a class="forge-button" href={findPath(artefact.slug, artefact.id)}>
               {labels.findGroup}
             </a>
           </div>
@@ -149,7 +150,7 @@ export function AccessEditor({
         <AccessForm {...form} artefact={{ id: artefactId, visibility, inheritsAccess }} audience={audience} />
       </section>
       <div class="forge-choice__actions">
-        <a class="forge-button" href={findPath(slug, artefactId, form.place)}>
+        <a class="forge-button" href={findPath(slug, artefactId)}>
           {offered || choiceLost ? labels.otherGroup : labels.findGroup}
         </a>
       </div>

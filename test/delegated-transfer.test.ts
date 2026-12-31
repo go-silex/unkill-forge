@@ -8,7 +8,7 @@ import { type Directory, delegatedDirectory } from './delegated-directory'
 import { delegatedDocument } from './delegated-documents'
 import { instance, replayOf, replying, type Sent, service } from './delegated-examples-harness'
 import { audits, setupDelegatedOperations, signedIn, visit } from './delegated-operation-harness'
-import { manage, setupStorage } from './http'
+import { documentPage, manage, setupStorage } from './http'
 
 // Ownership transfer and recovery under a delegated authority, from the real Manage pages.
 setupStorage()
@@ -192,8 +192,13 @@ describe('delegated ownership transfer', () => {
     const id = await owned()
     const app = await installed()
     const owner = await app.session('owner')
-    expect((await app.get(owner, '/artefacts/doc')).html).toContain('href="/artefacts/doc/owner"')
-    expect(app.asked()).toEqual([])
+    expect((await app.get(owner, documentPage('doc'))).html).toContain(
+      'href="/artefacts/doc/owner?panel=details"',
+    )
+    // The room names the owner, and asks about nobody else.
+    expect(app.asked().map(({ body }) => body.describe)).toEqual([
+      [{ kind: 'human', subject: 'owner', context: a }],
+    ])
     const page = await app.get(owner, '/artefacts/doc/owner?query=e')
     expect(page.html).toContain('Recipient Ten')
     expect(page.html).toContain('attached to this document’s context')
@@ -210,6 +215,7 @@ describe('delegated ownership transfer', () => {
     expect(await transfers(id)).toEqual([{ from: await reference('owner'), to: next }])
     expect(app.sent.map(({ path }) => path.split('/').at(-1))).toEqual([
       'actor',
+      'subjects',
       'actor',
       'subjects',
       'actor',
@@ -587,7 +593,7 @@ describe('delegated ownership transfer', () => {
     app.directory.people.admin.contexts = [a, b]
     await db.prepare("UPDATE revisions SET entry_path = 'index.html'").run()
     const admin = await app.session('admin')
-    const detail = await app.get(admin, '/artefacts/old')
+    const detail = await app.get(admin, documentPage('old'))
     expect([detail.status, detail.html.includes('/artefacts/old/owner')]).toEqual([200, false])
     expect((await app.get(admin, '/artefacts/old/owner')).status).toBe(404)
     for (const to of ['next', 'self'])

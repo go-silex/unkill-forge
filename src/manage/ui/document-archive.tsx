@@ -1,12 +1,10 @@
 import { messages } from '../../i18n'
 import { lifecycleLabels } from './document-lifecycle-labels'
-import type { DocumentPlace } from './document-place'
 import type { DocumentView } from './document-view'
 import { Action, Notice } from './page'
 
 // Above the document, whichever panel is open.
-export function ArchivedNotice({ view, place }: { view: DocumentView; place: DocumentPlace }) {
-  const { config, artefact } = view
+export function ArchivedNotice({ config, artefact, place }: DocumentView) {
   if (artefact.archivedAt === undefined) return null
   const labels = lifecycleLabels(config)
   return (
