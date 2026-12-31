@@ -16,6 +16,8 @@ export function CatalogueControls({
   t,
   q,
   favourites,
+  mine,
+  ownable,
   access,
   counts,
   tag,
@@ -34,6 +36,9 @@ export function CatalogueControls({
   t: AdminTranslate
   q: string
   favourites: boolean
+  mine: boolean
+  // Only internal members own documents.
+  ownable: boolean
   access: AudienceFilter | undefined
   counts: CatalogueCounts | null
   tag: string
@@ -80,10 +85,18 @@ export function CatalogueControls({
               data-forge-search=""
             />
           </label>
-          <label class="forge-catalogue-favourites">
-            <input type="checkbox" name="favourites" value="1" checked={favourites} />
-            {controlLabels.favourites}
-          </label>
+          <div class="forge-catalogue-scopes">
+            {ownable && (
+              <label>
+                <input type="checkbox" name="mine" value="1" checked={mine} />
+                {controlLabels.mine}
+              </label>
+            )}
+            <label>
+              <input type="checkbox" name="favourites" value="1" checked={favourites} />
+              {controlLabels.favourites}
+            </label>
+          </div>
           {explicitView && <input type="hidden" name="view" value={explicitView} />}
           <button class="forge-button forge-button--primary" type="submit">
             {t('catalogueApply')}
@@ -187,8 +200,23 @@ export function CatalogueControls({
                   </select>
                 </label>
               )}
+            </div>
+          </details>
+          {!options.families.length && (
+            <span id="catalogue-tag-error" role="alert">
+              {t('catalogueTagHint')}
+            </span>
+          )}
+          <div class="forge-catalogue-summary">
+            {clear && <a href={clear}>{t('catalogueClear')}</a>}
+            {shown !== undefined && (
+              <p aria-live="polite">
+                {t('catalogueShown')} <span data-catalogue-count="">{number.format(shown)}</span>
+              </p>
+            )}
+            <div class="forge-catalogue-display">
               <label>
-                {t('catalogueSort')}
+                <span class="forge-sr-only">{t('catalogueSort')}</span>
                 <select name="sort">
                   <option value="recent" selected={sort === 'recent'}>
                     {t('catalogueRecent')}
@@ -198,36 +226,28 @@ export function CatalogueControls({
                   </option>
                 </select>
               </label>
+              {/* Beside the sort, but another form: the view is remembered, not searched. */}
+              <fieldset class="forge-catalogue-views">
+                <legend class="forge-sr-only">{labels.views.label}</legend>
+                {(['grid', 'list'] as const).map((choice) => (
+                  <button
+                    type="submit"
+                    form="forge-catalogue-view"
+                    name="view"
+                    value={choice}
+                    aria-pressed={choice === view}
+                  >
+                    {labels.views[choice]}
+                  </button>
+                ))}
+              </fieldset>
             </div>
-          </details>
-          {!options.families.length && (
-            <span id="catalogue-tag-error" role="alert">
-              {t('catalogueTagHint')}
-            </span>
-          )}
+          </div>
         </form>
       </search>
-      <div class="forge-catalogue-summary">
-        {clear && <a href={clear}>{t('catalogueClear')}</a>}
-        {shown !== undefined && (
-          <p aria-live="polite">
-            {t('catalogueShown')} <span data-catalogue-count="">{number.format(shown)}</span>
-          </p>
-        )}
-        <form
-          class="forge-catalogue-views"
-          action={catalogueViewPath}
-          method="post"
-          aria-label={labels.views.label}
-        >
-          <input type="hidden" name="return" value={viewReturn} />
-          {(['list', 'grid'] as const).map((choice) => (
-            <button type="submit" name="view" value={choice} aria-pressed={choice === view}>
-              {labels.views[choice]}
-            </button>
-          ))}
-        </form>
-      </div>
+      <form hidden id="forge-catalogue-view" action={catalogueViewPath} method="post">
+        <input type="hidden" name="return" value={viewReturn} />
+      </form>
     </>
   )
 }

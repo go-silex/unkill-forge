@@ -5,6 +5,7 @@ import { languagePath } from '../../language'
 import { offersSchemeChoice, schemePath } from '../../scheme'
 import { avatarInitials } from './avatar'
 import { delegatedAccountLabels } from './delegated-account-labels'
+import { currentPlace, type ManagementPlace } from './management-places'
 
 const languages = [
   ['fr', 'Français', 'FR'],
@@ -25,12 +26,14 @@ export function AccountMenu({
   member,
   unconfirmed,
   path,
+  places,
   place,
 }: {
   config: Config
   member: Member
   unconfirmed: boolean
   path: string
+  places: ManagementPlace[]
   place: 'tray' | 'drawer'
 }) {
   const t = messages(config)
@@ -67,6 +70,11 @@ export function AccountMenu({
         </div>
         {member.status === 'active' && (
           <>
+            {places.map(({ href, label }) => (
+              <a class="forge-account-menu__item" href={href} aria-current={currentPlace(href, path)}>
+                {label}
+              </a>
+            ))}
             {delegated && (
               <a
                 class="forge-account-menu__item"

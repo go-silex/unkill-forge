@@ -11,7 +11,7 @@ export function SharingNote({ config, capable }: Capability) {
   const t = messages(config).sharing
   return (
     <>
-      <h3>{t.title}</h3>
+      <h4>{t.title}</h4>
       <p>{capable ? t.held : t.missing}</p>
       {!capable && <p>{t.stillAllowed}</p>}
       <p>{t.reach}</p>
@@ -23,7 +23,7 @@ export function LinkSharingNote({
   config,
   capable,
   reason,
-}: Capability & { reason: 'missingLink' | 'missingShortLink' | 'missingRetarget' }) {
+}: Capability & { reason: 'missingShortLink' | 'missingRetarget' }) {
   return capable === false ? <p>{messages(config).sharing[reason]}</p> : null
 }
 

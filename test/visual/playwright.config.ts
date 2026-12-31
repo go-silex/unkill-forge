@@ -10,6 +10,7 @@ const visualSpec =
       : [
           'forge.spec.ts',
           'document-bar.spec.ts',
+          'document-panels.spec.ts',
           'facets.spec.ts',
           'favourites.spec.ts',
           'visitors.spec.ts',
@@ -26,6 +27,7 @@ const visualSpec =
           'page-anchors.spec.ts',
           'quote-identity.spec.ts',
           'sharing.spec.ts',
+          'sidebar.spec.ts',
         ]
 
 export default defineConfig({

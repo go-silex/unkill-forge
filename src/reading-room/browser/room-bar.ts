@@ -1,4 +1,5 @@
 import { type CataloguePlace, cataloguePlace } from '../catalogue-place'
+import { type RoomPanel, roomPanels, roomSessionMarker } from '../room-marker'
 
 export function startBar(
   window: Window,
@@ -6,30 +7,45 @@ export function startBar(
   frame: HTMLIFrameElement,
   focusDocument: () => void,
 ) {
-  const panel = document.getElementById('forge-room-panel') as HTMLElement
-  const comment = document.getElementById('forge-room-comment') as HTMLAnchorElement
-  const close = document.getElementById('forge-room-panel-close') as HTMLAnchorElement
   const back = document.getElementById('forge-room-back') as HTMLAnchorElement
   const fullscreen = document.getElementById('forge-room-fullscreen') as HTMLElement
 
-  // The links work alone; without a reload the document also keeps its slide and selection.
-  const toggle = (event: MouseEvent) => {
-    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
-    event.preventDefault()
-    const open = panel.hidden
-    const url = new URL(window.location.href)
-    if (open) url.searchParams.set('panel', 'comments')
-    else url.searchParams.delete('panel')
-    window.history.replaceState(window.history.state, '', url.href)
-    panel.hidden = !open
-    comment.setAttribute('aria-expanded', String(open))
-    url.searchParams.set('panel', 'comments')
-    comment.href = open ? close.href : url.href
-    if (open) document.getElementById('forge-room-panel-title')!.focus()
-    else comment.focus()
+  // The links work alone; without a reload the document also keeps its slide and selection, and the
+  // comments keep what is being typed.
+  const panels = roomPanels.map((name) => {
+    const panel = document.getElementById(`forge-room-panel-${name}`) as HTMLElement
+    const link = document.getElementById(`forge-room-${name}`) as HTMLAnchorElement
+    const close = document.getElementById(`forge-room-panel-${name}-close`) as HTMLAnchorElement
+    return { name, panel, link, close }
+  })
+  const show = (opened: RoomPanel | null, closed: string) => {
+    const address = (name: RoomPanel | null) => {
+      const url = new URL(closed, window.location.href)
+      if (name) url.searchParams.set('panel', name)
+      return url
+    }
+    const current = address(opened)
+    current.searchParams.delete(roomSessionMarker)
+    window.history.replaceState(window.history.state, '', current.href)
+    for (const { name, panel, link } of panels) {
+      const open = name === opened
+      panel.hidden = !open
+      link.setAttribute('aria-expanded', String(open))
+      link.href = open ? closed : address(name).href
+    }
   }
-  comment.addEventListener('click', toggle)
-  close.addEventListener('click', toggle)
+  for (const { name, panel, link, close } of panels) {
+    const toggle = (event: MouseEvent) => {
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
+      event.preventDefault()
+      const open = panel.hidden
+      show(open ? name : null, close.href)
+      if (open) document.getElementById(`forge-room-panel-${name}-title`)!.focus()
+      else link.focus()
+    }
+    link.addEventListener('click', toggle)
+    close.addEventListener('click', toggle)
+  }
 
   // A browser that shows only video full screen, as on iPhone, gets no button.
   fullscreen.hidden = !document.fullscreenEnabled

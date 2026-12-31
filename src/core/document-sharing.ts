@@ -38,9 +38,11 @@ export function sharingIn(actor: DelegatedProjection, stored: string | null): Do
   }
 }
 
-// The access that restoring a deleted document would bring back, beside the ranks of its context.
+// The access that restoring a deleted document would bring back.
 export type RestoredAccess = {
   visibility: Visibility
+  // Whether the ranks of its context come back.
+  inheritsAccess: boolean
   activeLinks: number
   // Short URLs that lead to one of those links, and so work again with it.
   shortLinks: number
@@ -51,7 +53,8 @@ export type RestoredAccess = {
   // so it never says whether there is one: its stored affiliation may be that of a hidden group.
   groupsMayRefuse: boolean
 }
-type StoredAccess = Omit<RestoredAccess, 'hasGroups' | 'groupsMayRefuse'> & {
+type StoredAccess = Omit<RestoredAccess, 'inheritsAccess' | 'hasGroups' | 'groupsMayRefuse'> & {
+  inherits: number
   groups: number
   context: string | null
 }
@@ -61,7 +64,7 @@ type StoredAccess = Omit<RestoredAccess, 'hasGroups' | 'groupsMayRefuse'> & {
 export function restoredAccessSql(actor: DelegatedProjection, bind: (value: unknown) => string) {
   const instance = bind(actor.delegated.instance)
   const refusal = openingRefusalSql(actor, { restore: true, inactive: 'all' }, bind) ?? 'NULL'
-  return `json_object('visibility', a.visibility,
+  return `json_object('visibility', a.visibility, 'inherits', a.inherits_access,
     'activeLinks', (SELECT count(*) FROM share_links WHERE artefact_id = a.id AND revoked_at IS NULL),
     'shortLinks', (SELECT count(*) FROM short_links l JOIN share_links s ON s.id = l.share_link_id
       WHERE s.artefact_id = a.id AND s.revoked_at IS NULL),
@@ -76,7 +79,7 @@ export function restoredAccessSql(actor: DelegatedProjection, bind: (value: unkn
 }
 
 export function readRestoredAccess(actor: DelegatedProjection, stored: string): RestoredAccess {
-  const { groups, context, ...access } = JSON.parse(stored) as StoredAccess
+  const { inherits, groups, context, ...access } = JSON.parse(stored) as StoredAccess
   const groupsMayRefuse = groups > 0 && !access.refusal && !openings(actor, context).identified
-  return { ...access, hasGroups: groups > 0, groupsMayRefuse }
+  return { ...access, inheritsAccess: !!inherits, hasGroups: groups > 0, groupsMayRefuse }
 }

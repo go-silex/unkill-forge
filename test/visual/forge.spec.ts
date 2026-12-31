@@ -9,7 +9,8 @@ async function onScreen(locator: Locator) {
 
 async function screenshot(page: Page, name: string) {
   await readyForCapture(page)
-  await expect(page).toHaveScreenshot(name)
+  // Every differing image is reported in one run; the test still fails.
+  await expect.soft(page).toHaveScreenshot(name)
 }
 
 test('first publication from an empty catalogue', async ({ page, forge }, testInfo) => {
@@ -106,7 +107,7 @@ test('visitor journeys across Manage and Read', async ({ page, forge }, testInfo
   ])
   if (mobile) {
     await onScreen(rows.first().locator('.forge-catalogue-access'))
-    await onScreen(rows.first().locator('.forge-catalogue-action a'))
+    for (const link of await rows.first().locator('.forge-catalogue-action a').all()) await onScreen(link)
   }
 
   await page.keyboard.press('Control+k')
@@ -150,13 +151,14 @@ test('visitor journeys across Manage and Read', async ({ page, forge }, testInfo
   await page.goto(catalogue)
   const primary = rows.first().locator('.forge-catalogue-title')
   const star = rows.first().locator('.forge-favourite')
-  const details = rows.first().locator('.forge-catalogue-action a')
+  const details = rows.first().locator('.forge-catalogue-action a').last()
   await expect(primary).toHaveAccessibleName(title)
   await expect(star).toHaveAccessibleName(new RegExp(` — ${title}$`))
   await expect(details).toHaveAccessibleName(`${mobile ? 'Détails' : 'Details'} — ${title}`)
   await primary.focus()
   await page.keyboard.press('Tab')
   await expect(star).toBeFocused()
+  await page.keyboard.press('Tab')
   await page.keyboard.press('Tab')
   await expect(details).toBeFocused()
   await primary.focus()
@@ -172,7 +174,9 @@ test('visitor journeys across Manage and Read', async ({ page, forge }, testInfo
   await page.getByRole('link', { name: mobile ? 'Retour' : 'Back', exact: true }).click()
   await expect(page).toHaveURL(catalogue)
   await details.click()
-  await expect(page).toHaveURL(detail)
+  await expect(page).toHaveURL(`${room}?panel=details`)
+  await expect(page.locator('#forge-room-panel-details .forge-detail__current')).toContainText('2')
+  await page.goto(detail)
   await expect(page.locator('.forge-detail__current')).toContainText('2')
   await expect(page.locator('.forge-detail__access')).toBeVisible()
   await screenshot(page, 'detail.png')
@@ -193,10 +197,10 @@ test('visitor journeys across Manage and Read', async ({ page, forge }, testInfo
       .frameLocator('#forge-guest-artefact')
       .getByRole('heading', { name: 'Une année sur le terrain' }),
   ).toBeVisible()
-  const panel = page.locator('.forge-room__panel')
+  const panel = page.locator('#forge-room-panel-comments')
   await expect(panel).toBeHidden()
   await screenshot(page, 'room.png')
-  await page.locator('#forge-room-comment').click()
+  await page.locator('#forge-room-comments').click()
   await expect(panel.locator('.forge-comments__threads')).toContainText('The new opening works well.')
   await expect(panel.locator('.forge-comments__threads time')).toHaveAttribute(
     'datetime',
@@ -224,8 +228,11 @@ test('visitor journeys across Manage and Read', async ({ page, forge }, testInfo
   await expect(page.locator('.forge-content')).toHaveCSS('padding-top', '13px')
   await page.goto(`${room}?panel=comments`)
   await expect(page.locator('#forge-room-status')).toHaveAttribute('data-state', 'ready')
-  await expect(page.locator('.forge-room__panel')).toHaveCSS('border-inline-start-width', '5px')
-  await expect(page.locator('.forge-room__panel')).toHaveCSS('border-inline-start-color', 'rgb(255, 0, 0)')
+  await expect(page.locator('#forge-room-panel-comments')).toHaveCSS('border-inline-start-width', '5px')
+  await expect(page.locator('#forge-room-panel-comments')).toHaveCSS(
+    'border-inline-start-color',
+    'rgb(255, 0, 0)',
+  )
   await noOverflow(page)
 })
 
@@ -241,12 +248,13 @@ test('a reader opens a grid card in the room until access is withdrawn', async (
   await page.goto(`${manage}/artefacts?view=grid`)
   const card = page.locator('[data-catalogue-feed="grid"] [data-artefact-id]').filter({ hasText: title })
   const open = card.locator('.forge-gallery__card')
-  const details = card.locator('.forge-catalogue-actions a')
+  const details = card.locator('.forge-catalogue-actions a').last()
   await expect(open).toHaveAttribute('href', '/view/rapport-t3')
   await expect(details).toHaveAccessibleName(`${mobile ? 'Détails' : 'Details'} — ${title}`)
   await open.focus()
   await page.keyboard.press('Tab')
   await expect(card.locator('.forge-favourite')).toBeFocused()
+  await page.keyboard.press('Tab')
   await page.keyboard.press('Tab')
   await expect(details).toBeFocused()
   await readyForCapture(page)
@@ -268,8 +276,10 @@ test('a reader opens a grid card in the room until access is withdrawn', async (
   await page.goBack()
   await expect(page.locator('[data-catalogue-feed="grid"]')).toBeVisible()
   await details.click()
-  await expect(page).toHaveURL(`${manage}/artefacts/rapport-t3`)
-  await expect(page.locator(`a[href="${read}/a/rapport-t3/"]`).first()).toBeVisible()
+  await expect(page).toHaveURL(`${room}?panel=details`)
+  const facts = page.locator('#forge-room-panel-details')
+  await expect(facts.locator(`a[href="${read}/a/rapport-t3/"]`)).toBeVisible()
+  await expect(facts.locator('form')).toHaveCount(0)
   await page.goBack()
 
   // The grid stays on screen while the owner withdraws internal access.

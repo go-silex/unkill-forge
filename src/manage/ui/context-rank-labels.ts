@@ -3,7 +3,7 @@ import type { Locale } from '../../i18n'
 // What Manage says in delegated mode, where internal access is each person's current rank in the
 // document's context and no document stores a level. The core decides; this copy never does.
 const en = {
-  rule: 'Internal people have the role they currently hold in the document’s context, unless inherited access is off for the document. Adding or removing groups and share links does not change that.',
+  rule: 'Internal people have the role they currently hold in the document’s context, unless the document is open only to the people and groups chosen for it. Adding or removing groups and share links does not change that.',
   rank: 'Your role',
   visibilityHelp:
     'Anyone can read public documents. Groups can add to the access people inherit from the context.',
@@ -19,7 +19,7 @@ const en = {
 }
 
 const fr: typeof en = {
-  rule: 'Les personnes internes ont le rôle qu’elles détiennent actuellement dans le contexte du document, sauf si l’accès hérité est désactivé pour ce document. Ajouter ou retirer des groupes ou des liens de partage n’y change rien.',
+  rule: 'Les personnes internes ont le rôle qu’elles détiennent actuellement dans le contexte du document, sauf s’il n’est ouvert qu’aux personnes et aux groupes choisis pour lui. Ajouter ou retirer des groupes ou des liens de partage n’y change rien.',
   rank: 'Votre rôle',
   visibilityHelp:
     'Tout le monde peut lire un document public. Les groupes peuvent ajouter des droits à l’accès hérité du contexte.',

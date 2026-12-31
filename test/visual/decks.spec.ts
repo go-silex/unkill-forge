@@ -73,9 +73,9 @@ async function post(page: Page, target: 'selection' | 'slide', body: string) {
 }
 
 async function observe(page: Page): Promise<Observed> {
-  const threads = page.locator('.forge-room__panel .forge-thread')
+  const threads = page.locator('#forge-room-panel-comments .forge-thread')
   await expect(threads).toHaveCount(3)
-  await expect(page.locator('.forge-room__panel .forge-thread[data-place="pending"]')).toHaveCount(0)
+  await expect(page.locator('#forge-room-panel-comments .forge-thread[data-place="pending"]')).toHaveCount(0)
   const seen: Partial<Observed> = {}
   for (const [name, body] of Object.entries(bodies) as [keyof typeof bodies, string][]) {
     const thread = threads.filter({ hasText: body })
@@ -168,7 +168,7 @@ for (const deck of decks) {
     await page.reload()
     await ready(page)
     expect(await observe(page)).toEqual({ ...deck.reordered, passage: orphaned })
-    await expect(page.locator('.forge-room__panel')).toContainText(bodies.passage)
+    await expect(page.locator('#forge-room-panel-comments')).toContainText(bodies.passage)
   })
 }
 

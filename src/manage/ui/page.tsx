@@ -4,7 +4,12 @@ import type { Child } from 'hono/jsx'
 import type { Config, Runtime } from '../../config'
 import type { BrowserSession, Member } from '../../core'
 import { type Actor, isDelegated } from '../../core/actor-projection'
+
 import type { AudienceFilter, AudienceLevel } from '../../core/audience-level'
+
+import type { CatalogueEntry } from '../../core/catalogue'
+import { canPublish } from '../../core/creation-context'
+
 import { type AdminTranslate, messages } from '../../i18n'
 import { avatarInitials } from './avatar'
 import { copyScript } from './copy'
@@ -263,6 +268,7 @@ export async function page(
         path={c.req.path}
         pendingMembers={pendingMembers}
         hasManagedGroups={hasManagedGroups}
+        publisher={canPublish(actor ?? member)}
         beforeTitle={beforeTitle}
         {...head}
       >

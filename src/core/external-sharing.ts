@@ -35,13 +35,16 @@ export type Opening = {
   // The prepared delegated grant writes of `instance`: any new reference opens a route, and one without
   // an affiliation is not described yet.
   delegatedGroups?: { instance: string; writes: string }
+  // Turns inherited access on, delegated only: a route when it is off now.
+  inheritsAccess?: boolean
   // A new share link, or a short link that its compare-and-set write moves to a share link it did not
   // target. The caller places the guard after that write, so the ordinary refusal comes first.
   link?: boolean
   // A restore from trash in this batch: every route the artefact still holds resumes, public
   // visibility, grants to external groups, active share links and the short links to them. A local
-  // archived group opens nothing. Delegated, the ranks its context gives are a route too, and `inactive` names the
-  // application groups that do not count, or says that none does, for a listing that describes no group.
+  // archived group opens nothing. Delegated, the ranks its context gives are a route too unless it opted
+  // out, and `inactive` names the application groups that do not count, or says that none does, for a
+  // listing that describes no group.
   restore?: true
   inactive?: string[] | 'all'
 }

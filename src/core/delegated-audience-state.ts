@@ -2,6 +2,7 @@ import type { DelegatedProjection } from './actor-projection'
 import { accessRankSql, requireArtefactAccess, requireMember } from './artefact-access'
 import { ArtefactError, IdentityRefusal } from './artefact-error'
 import { checkArtefactId, checkSlug, type Visibility } from './artefact-head'
+import { hasActiveShareLinksSql } from './audience-level'
 import type { StoredGrant } from './delegated-audience-plan'
 
 // What a delegated audience decision reads: the audience of one live document, every grant of the facts'
@@ -11,6 +12,8 @@ export type Row = {
   id: string
   visibility: Visibility
   inheritsAccess: number
+  // Whether it has an active share link.
+  shared: number
   // The document's context in the facts' instance.
   context: string | null
   rank: number
@@ -42,13 +45,14 @@ export function snapshotSql(facts: string) {
     FROM artefact_grants WHERE artefact_id = a.id AND group_id IS NULL
       AND delegated_instance = json_extract(${facts}, '$.instance')))`
 }
-const stateColumns = `SELECT a.id, a.visibility, a.inherits_access AS inheritsAccess,
+const stateColumns =
+  `SELECT a.id, a.visibility, a.inherits_access AS inheritsAccess, ${hasActiveShareLinksSql('a')} AS shared,
   CASE WHEN a.context_instance = json_extract(?3, '$.instance') THEN a.context_ref END AS context, `.concat(
-  accessRankSql('a', '?2', '?3'),
-  ' AS rank, ',
-  snapshotSql('?3'),
-  ' AS grants FROM artefacts a WHERE ',
-)
+    accessRankSql('a', '?2', '?3'),
+    ' AS rank, ',
+    snapshotSql('?3'),
+    ' AS grants FROM artefacts a WHERE ',
+  )
 const headSql = stateColumns.concat('a.slug = ?1 AND a.deleted_at IS NULL')
 export const resultSql = stateColumns.concat('a.id = ?1')
 

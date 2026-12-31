@@ -7,7 +7,7 @@ const en = {
     'This document belongs to a context you are not attached to, so you have no role on it. You cannot open it to external groups or to anyone. You can still give access to an internal group available for it.',
   none: 'This document has no context. You can reduce its access but not open it, and its groups cannot change.',
   independent:
-    'Your place in this context comes from the application. Your role applies to this document; each other line is independent and gives you no rights on it.',
+    'Your place in this context comes from the application. Your role applies to this document only if its inherited access is on; each other line is independent and gives you no rights on it.',
   internal:
     'You can open documents to its internal people, one of the powers needed to create or restore one',
   identified: 'You can open documents to external groups',
@@ -64,10 +64,11 @@ const en = {
   savedUnconfirmed: 'Access saved. Forge could not check whether you still have access to this document.',
   savedLink: 'A share link was also created; a Manager can copy or disable it.',
   restores: 'Restoring brings back',
+  restoresNothing: 'Once restored, only its owner and the administrators can open it.',
   shortLinks: 'Short links to them',
-  restoredGroups: 'Group access',
+  restoredGroups: 'Access of its active groups',
   restorePower:
-    'Restoring needs the power to open documents to the internal people of this context and, for public access or share links, the power to open them to anyone. You lack one of them: the restore will be refused.',
+    'You do not have the power to open all of this access in this context: the restore will be refused.',
   restoreGroups:
     'You cannot open documents of this context to external groups: if one of its groups is external and active, the restore will be refused.',
   restoreUnbound: 'This document has no context, so nothing of this access can be brought back.',
@@ -102,7 +103,7 @@ const fr: typeof en = {
     'Ce document appartient à un contexte auquel vous n’êtes pas rattaché : vous n’y avez aucun rôle. Vous ne pouvez pas l’ouvrir à des groupes externes ni à tout le monde. Vous pouvez encore donner accès à un groupe interne disponible pour lui.',
   none: 'Ce document n’a pas de contexte. Vous pouvez réduire ses accès, mais pas l’ouvrir, et ses groupes ne peuvent pas changer.',
   independent:
-    'Votre place dans ce contexte vient de l’application. Votre rôle s’applique à ce document ; chaque autre ligne est indépendante et ne vous donne aucun droit sur lui.',
+    'Votre place dans ce contexte vient de l’application. Votre rôle ne s’applique à ce document que si son accès hérité est actif ; chaque autre ligne est indépendante et ne vous donne aucun droit sur lui.',
   internal:
     'Vous pouvez ouvrir des documents à ses personnes internes, l’un des pouvoirs exigés pour en créer ou en restaurer un',
   identified: 'Vous pouvez ouvrir des documents à des groupes externes',
@@ -169,10 +170,11 @@ const fr: typeof en = {
   savedUnconfirmed: 'Accès enregistrés. Forge n’a pas pu vérifier si vous avez encore accès à ce document.',
   savedLink: 'Un lien de partage a aussi été créé ; un Gestionnaire peut le copier ou le désactiver.',
   restores: 'La restauration rétablit',
+  restoresNothing: 'Une fois restauré, seuls son propriétaire et les administrateurs pourront l’ouvrir.',
   shortLinks: 'Liens courts vers eux',
-  restoredGroups: 'Accès par groupe',
+  restoredGroups: 'Accès de ses groupes actifs',
   restorePower:
-    'La restauration exige le pouvoir d’ouvrir des documents aux personnes internes de ce contexte et, pour l’accès public ou les liens de partage, celui de les ouvrir à tout le monde. Il vous en manque un : la restauration sera refusée.',
+    'Vous n’avez pas le pouvoir d’ouvrir tous ces accès dans ce contexte : la restauration sera refusée.',
   restoreGroups:
     'Vous ne pouvez pas ouvrir les documents de ce contexte à des groupes externes : si l’un de ses groupes est externe et actif, la restauration sera refusée.',
   restoreUnbound: 'Ce document n’a pas de contexte : aucun de ces accès ne peut être rétabli.',

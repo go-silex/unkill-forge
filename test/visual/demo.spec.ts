@@ -82,19 +82,18 @@ for (const mode of modes) {
           ).toBeVisible()
           await page.goBack()
           await expect(page.locator('.forge-catalogue-title')).toHaveText([...titles, 'Station handover'])
-          await page.locator('.forge-catalogue-action a').first().click()
+          await page.locator('.forge-catalogue-action a[href$="panel=details"]').first().click()
           await expect(page.locator('.forge-detail__current')).toContainText('2')
           if (mode === 'gallery') {
-            const revisions = page.locator('.forge-detail__disclosure').first()
+            const revisions = page.locator('#forge-room-panel-details .forge-detail__disclosure').first()
             await revisions.locator('summary').click()
             await expect(revisions).toHaveAttribute('open', '')
             await expect(revisions.locator('.forge-version')).toContainText('1')
             await expect(revisions.locator('.forge-version')).toBeVisible()
             await capture(page, info.project.name, 'detail')
           }
-          await page.locator('.forge-detail__actions a').first().click()
           await expect(page.locator('#forge-room-status')).toHaveAttribute('data-state', 'ready')
-          await page.locator('#forge-room-comment').click()
+          await page.locator('#forge-room-comments').click()
           await expect(page.locator('.forge-comments__threads')).toContainText(
             'Keep the last stop in the walk. It gives the group time to compare notes.',
           )

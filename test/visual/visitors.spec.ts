@@ -34,7 +34,7 @@ for (const theme of ['atlas', 'press'] as const) {
     await expect(page.locator('a[href*="rapport-t3"]')).toHaveCount(0)
     const row = results.locator('tr').filter({ hasText: longTitle })
     await expect(row.locator('.forge-catalogue-access')).toBeVisible()
-    await expect(row.locator('.forge-catalogue-action a')).toBeVisible()
+    await expect(row.locator('.forge-catalogue-action a').last()).toBeVisible()
     // Desktop rows expand their ellipsized title on keyboard focus.
     const title = row.locator('.forge-catalogue-title')
     if (!mobile) await focused(title, page)
@@ -57,13 +57,11 @@ for (const theme of ['atlas', 'press'] as const) {
     await expect(account.locator('a[href="/tokens"]')).toHaveCount(0)
     await page.keyboard.press('Escape')
 
-    // On a non-catalogue page the shortcut must reveal and focus drawer search when needed.
     await page.goto(`${manage}/connect`)
     await expect(page.getByRole('main')).toHaveCount(1)
     await page.keyboard.press('Control+k')
     const search = page.locator('[data-forge-search]:focus')
     await expect(search).toBeVisible()
-    if (mobile) await expect(drawer).toHaveAttribute('open', '')
     await search.fill('Horizons')
     await search.press('Enter')
     await expect(page).toHaveURL(/\/artefacts\?q=Horizons/)

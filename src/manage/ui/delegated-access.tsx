@@ -6,26 +6,27 @@ import type { OfferedAudience } from '../../core/delegated-audience-view'
 import type { DocumentSharing } from '../../core/document-sharing'
 import { type AdminTranslate, messages } from '../../i18n'
 import { artefactLabels } from './artefact-labels'
-import { AudienceFields } from './audience-fields'
+import { VisibilityField } from './audience-fields'
 import { contextRankLabels } from './context-rank-labels'
 import { type DelegatedChange, grantField, grantValue } from './delegated-access-form'
 import { delegatedAccessLabels } from './delegated-access-labels'
+import type { DocumentPlace } from './document-place'
 import { GroupChoices, GroupName } from './group-choices'
 import { Action, Table } from './page'
 
 // Access to a document in delegated mode, as the core described it for this operation. These views hide or
 // disable what a write would refuse, and say why; every write decides again.
 
-type Common = { config: Config; t: AdminTranslate; path: string }
+type Common = { config: Config; t: AdminTranslate; place: DocumentPlace }
 // The ID keeps the search on this document if its slug names another one by then.
-const findPath = (slug: string, id: string) =>
-  `/groups?${new URLSearchParams({ artefact: slug, artefactId: id })}`
+const findPath = (slug: string, id: string, { panel }: DocumentPlace) =>
+  `/groups?${new URLSearchParams({ artefact: slug, artefactId: id, ...(panel && { panel }) })}`
 
 // Visibility and a new link; with an `audience`, the groups it shows too.
 function AccessForm({
   config,
   t,
-  path,
+  place,
   artefact,
   sharing: { openings },
   audience,
@@ -40,12 +41,12 @@ function AccessForm({
       action="review-access"
       label={labels.review}
       variant="primary"
-      path={`${path}/access`}
+      path={place.access}
       fields={{ artefactId: artefact.id, ...(audience && { presentation: audience.presentation }) }}
     >
-      <AudienceFields
+      <VisibilityField
         config={config}
-        artefact={artefact}
+        current={artefact.visibility}
         t={t}
         changesOnly
         publicClosed={openings.anonymous ? undefined : labels.publicClosed}
@@ -66,7 +67,7 @@ function AccessForm({
 export function DelegatedAccess({
   config,
   t,
-  path,
+  place,
   artefact,
   sharing,
 }: Common & { artefact: ArtefactDetails; sharing: DocumentSharing }) {
@@ -84,17 +85,17 @@ export function DelegatedAccess({
                 <Action
                   action="review-groups"
                   label={labels.changeGroups}
-                  path={`${path}/access`}
+                  path={place.access}
                   fields={{ artefactId: artefact.id }}
                 />
               )}
-              <a class="forge-button" href={findPath(artefact.slug, artefact.id)}>
+              <a class="forge-button" href={findPath(artefact.slug, artefact.id, place)}>
                 {labels.findGroup}
               </a>
             </div>
           </>
         )}
-        <AccessForm {...{ config, t, path, artefact, sharing }} />
+        <AccessForm {...{ config, t, place, artefact, sharing }} />
       </details>
     </>
   )
@@ -115,14 +116,14 @@ export function AccessEditor({
     <div class="forge-choice__review">
       {choiceLost && <p role="alert">{powerMissing ? labels.powerMissing : labels.choiceLost}</p>}
       <section class="forge-panel-card forge-detail__access">
-        <h2>{messages(config).detail.manageAudience}</h2>
+        <h3>{messages(config).detail.manageAudience}</h3>
         <p>{contextRankLabels(config).rule}</p>
         {!groups.length && !hiddenCount && !offered && <p>{labels.noGroups}</p>}
         {hiddenCount > 0 && <p>{labels.hiddenGrants(hiddenCount, hidden.active, hidden.inactive)}</p>}
         <AccessForm {...form} artefact={{ id: artefactId, visibility }} audience={audience} />
       </section>
       <div class="forge-choice__actions">
-        <a class="forge-button" href={findPath(slug, artefactId)}>
+        <a class="forge-button" href={findPath(slug, artefactId, form.place)}>
           {offered || choiceLost ? labels.otherGroup : labels.findGroup}
         </a>
       </div>
@@ -134,7 +135,7 @@ export function AccessEditor({
 export function AccessReview({
   config,
   t,
-  path,
+  place,
   preview,
   access: { artefactId, change },
 }: Common & { preview: AudiencePreview; access: Pick<DelegatedChange, 'artefactId' | 'change'> }) {
@@ -220,7 +221,7 @@ export function AccessReview({
             action="access"
             label={labels.confirm}
             variant="primary"
-            path={path}
+            path={place.action}
             fields={{
               artefactId,
               visibility: change.visibility ?? '',
@@ -235,7 +236,7 @@ export function AccessReview({
             {hidden('shareLink', change.shareLink && 'create')}
           </Action>
         )}
-        <a class="forge-button" href={path}>
+        <a class="forge-button" href={place.view}>
           {labels.cancel}
         </a>
       </div>

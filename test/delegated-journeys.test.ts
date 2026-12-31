@@ -130,6 +130,15 @@ describe('creation', { timeout: 20_000 }, () => {
       'context_not_allowed',
     )
     expect(await shown('three')).toBeUndefined()
+    for (const [person, publishes] of [
+      [ada, true],
+      [eli, false],
+    ] as const) {
+      const response = await person.browser.request('/connect', { headers: navigation })
+      const html = await response.text()
+      expect(html.includes('href="/connect#first-publish"')).toBe(publishes)
+      expect(html.includes('id="first-publish"')).toBe(publishes)
+    }
   })
 
   it('separates losing the creation from losing the attachment', async () => {

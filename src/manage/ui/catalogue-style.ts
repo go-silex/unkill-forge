@@ -4,7 +4,7 @@ export const catalogueStyle = `
   .forge-catalogue-table th:nth-child(2) { width: 10rem }
   .forge-catalogue-table th:nth-child(3) { width: 6rem }
   .forge-catalogue-table th:nth-child(4) { width: 9rem }
-  .forge-catalogue-table th:last-child { width: 8rem }
+  .forge-catalogue-table th:last-child { width: 13rem }
   .forge-catalogue-table th { font-weight: 500; font-size: var(--forge-text-small); letter-spacing: .015em }
   :where(.forge-catalogue-table tbody) tr:where(:hover, :focus-within) { background: color-mix(in srgb, var(--forge-ink) 3%, transparent) }
   .forge-catalogue-table :is(th, td) { padding: calc(.5 * var(--forge-space)) var(--forge-space) }
@@ -37,15 +37,15 @@ export const catalogueStyle = `
   .forge-favourite:is(:hover, :focus-visible) { background: color-mix(in srgb, currentColor 8%, transparent) }
   .forge-catalogue-action a { width: fit-content; min-width: 44px; justify-content: center; font-weight: 600; text-decoration: none; gap: calc(.5 * var(--forge-space)) }
   .forge-catalogue-action a:where(:hover, :focus-visible) { text-decoration: underline }
-  .forge-catalogue-action a::after { content: ''; height: .4em; width: .4em; border-block-start: 1.5px solid; border-inline-end: 1.5px solid; transform: rotate(45deg) }
-  @media (max-width: 60rem) {
+  .forge-catalogue-action a:last-child::after { content: ''; height: .4em; width: .4em; border-block-start: 1.5px solid; border-inline-end: 1.5px solid; transform: rotate(45deg) }
+  @media (max-width: 80rem) {
     .forge-catalogue-table th:nth-child(2) { width: 7rem }
     .forge-catalogue-table .forge-catalogue-extra { display: none }
   }
-  @media (min-width: 45.01rem) {
+  @media (min-width: 60.01rem) {
     .forge-catalogue-title { min-height: 32px }
   }
-  @media (max-width: 45rem) {
+  @media (max-width: 60rem) {
     .forge-catalogue-table, .forge-catalogue-table tbody { display: block; width: 100% }
     .forge-catalogue-table { margin-block-start: 0 }
     .forge-catalogue-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }

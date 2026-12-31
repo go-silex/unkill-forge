@@ -96,7 +96,7 @@ describe.each([
   ['a caller whose credential ends meanwhile', {}, true],
 ])('a hidden document whose slug moves during the lookup, for %s', (_caller, facts, ends) => {
   // The caller sees neither document: whatever happens to the slug, the request answers the same.
-  it.each(journeys)('answers %s as if it had stayed', async (journey, send) => {
+  it.each(journeys)('answers %s as if it had stayed', async (_journey, send) => {
     await artefact({ slug })
     await artefact({ slug: 'other' })
     const bearer = await token('user-outside')
@@ -118,19 +118,8 @@ describe.each([
       if (change === replace) await db.batch(reset)
       else if (change === free) await rename('away', slug).run()
     }
-    // One difference: a caller who may create nowhere is told so, but a publication that could create hears
-    // that the slug is unavailable when the document it named leaves it during the lookup.
-    const [stayed, , replaced] = answers
-    const creatorless = 'affiliation' in facts && /^publish with(out| an audience)/.test(journey)
-    if (creatorless) expect(stayed).toMatchObject({ value: { reason: 'no_creation_context' } })
-    expect(answers).toEqual([
-      stayed,
-      creatorless
-        ? { isError: true, value: { error: 'conflict', message: 'The slug is unavailable' } }
-        : stayed,
-      replaced,
-    ])
-    expect(replaced).toEqual(stayed)
+    const [stayed] = answers
+    expect(answers).toEqual([stayed, stayed, stayed])
     expect(await written()).toEqual(before)
     const outcomes = (await audits()).map(({ detail }) => detail.outcome)
     expect(outcomes).toHaveLength(answers.length)
