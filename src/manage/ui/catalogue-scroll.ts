@@ -1,4 +1,4 @@
-export const catalogueScrollScriptSource = "'sha256-E2c9rlHq7sY2d3xk5Azq2t8/T3nokyMwLtbws6tGQ8E='"
+export const catalogueScrollScriptSource = "'sha256-v6QOoj0kYBkqTCQu26NS+okOeU8aH5/L4yuG4c6LxmI='"
 
 // The Manage CSP test hashes the exact script emitted in a catalogue response.
 export const catalogueScrollScript = `(() => {
@@ -157,9 +157,12 @@ export const catalogueScrollScript = `(() => {
         else if (incomingClear) summary.prepend(incomingClear);
         viewForm.elements.return.value = incomingViewForm.elements.return.value;
         // My documents and Favourites are also pages: their title and sidebar entry follow the filter.
+        // Unchanged parts stay, so typing a search never takes the focus from the sidebar.
         document.title = page.title;
         const headings = page.querySelectorAll('.forge-title, .forge-nav');
-        document.querySelectorAll('.forge-title, .forge-nav').forEach((heading, index) => heading.replaceWith(headings[index]));
+        document.querySelectorAll('.forge-title, .forge-nav').forEach((heading, index) => {
+          if (!heading.isEqualNode(headings[index])) heading.replaceWith(headings[index]);
+        });
         panel.replaceWith(incoming);
         panel = incoming;
         pendingFilters = undefined;

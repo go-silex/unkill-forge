@@ -5,6 +5,7 @@ import type { Config, Runtime } from '../../config'
 import type { BrowserSession, Member } from '../../core'
 import { type Actor, isDelegated } from '../../core/actor-projection'
 import type { CatalogueAccess, CatalogueEntry } from '../../core/catalogue'
+import { canPublish } from '../../core/creation-context'
 import { type AdminTranslate, messages } from '../../i18n'
 import { audienceLabel } from './artefact-labels'
 import { avatarInitials } from './avatar'
@@ -269,6 +270,7 @@ export async function page(
         path={c.req.path}
         pendingMembers={pendingMembers}
         hasManagedGroups={hasManagedGroups}
+        publisher={canPublish(actor ?? member)}
         beforeTitle={beforeTitle}
         {...head}
       >

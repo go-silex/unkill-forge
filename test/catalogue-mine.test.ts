@@ -106,6 +106,7 @@ it('lists what the person owns, combined with every other filter, and follows a 
     .bind(alice.id)
     .run()
   expect(await slugs(alice.id, 'mine=1')).toEqual(['item-0002'])
+  expect((await page(alice.browser, '/artefacts?mine=1')).match(/aria-current="page"/g)).toHaveLength(2)
 
   for (const query of ['mine=0', 'mine=', 'mine=1&mine=1'])
     expect((await bob.browser.request(`/artefacts?${query}`)).status).toBe(400)

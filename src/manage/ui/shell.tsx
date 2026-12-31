@@ -19,6 +19,7 @@ export function ManageShell({
   path,
   pendingMembers,
   hasManagedGroups,
+  publisher,
   beforeTitle,
   lead,
   actions,
@@ -33,6 +34,7 @@ export function ManageShell({
   path: string
   pendingMembers: boolean
   hasManagedGroups: boolean
+  publisher: boolean
   beforeTitle?: Child
   children: Child
 } & PageHead) {
@@ -48,6 +50,7 @@ export function ManageShell({
       unconfirmed={unconfirmed}
       path={path}
       scope={scope}
+      publisher={publisher}
       places={places}
       place={place}
     />

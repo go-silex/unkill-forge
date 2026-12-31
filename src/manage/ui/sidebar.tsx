@@ -42,6 +42,7 @@ export function Sidebar({
   unconfirmed,
   path,
   scope,
+  publisher,
   places,
   place,
 }: {
@@ -50,6 +51,7 @@ export function Sidebar({
   unconfirmed: boolean
   path: string
   scope: CatalogueScope | undefined
+  publisher: boolean
   places: ManagementPlace[]
   place: 'tray' | 'drawer'
 }) {
@@ -61,8 +63,7 @@ export function Sidebar({
     <>
       {member.status === 'active' && (
         <nav class="forge-nav" aria-label={t.navigation}>
-          {/* Publishing and owning a document both need an internal member. */}
-          {internal && (
+          {publisher && (
             <a
               class="forge-button forge-button--primary forge-nav__new"
               href="/connect#first-publish"
@@ -80,7 +81,8 @@ export function Sidebar({
               label={t.tray.all}
               current={scope ? undefined : currentPlace('/artefacts', path)}
             />
-            {internal && (
+            {/* Only internal people own documents; an address kept from then still marks its entry. */}
+            {(internal || scope === 'mine') && (
               <Entry
                 config={config}
                 href="/artefacts?mine=1"

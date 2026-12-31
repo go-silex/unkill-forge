@@ -56,6 +56,16 @@ test('the sidebar leads to documents, own documents, favourites and administrati
   bar = await sidebar(page, mobile)
   await expect(bar.locator('.forge-nav__admin a')).toHaveAttribute('aria-current', 'true')
 
+  // New is a button until its own page is open; then it looks like any current entry.
+  const create = bar.locator('.forge-nav__new')
+  const colour = () => create.evaluate((element) => getComputedStyle(element).backgroundColor)
+  const idle = await colour()
+  await create.click()
+  await expect(page).toHaveURL(`${manage}/connect#first-publish`)
+  bar = await sidebar(page, mobile)
+  await expect(create).toHaveAttribute('aria-current', 'page')
+  expect(await colour()).not.toBe(idle)
+
   await page.locator('.forge-brand').click()
   await expect(page).toHaveURL(catalogue)
 })

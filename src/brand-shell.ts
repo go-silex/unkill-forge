@@ -79,6 +79,7 @@ export const presenterStyle = `
 export const shellNavStyle = `
   .forge-nav { display: flex; flex-direction: column; gap: calc(2 * var(--forge-space)) }
   .forge-nav__new { align-self: flex-start; gap: var(--forge-space) }
+  .forge-nav .forge-nav__new[aria-current] { background: var(--forge-nav-current); border-color: currentColor; color: var(--forge-on-nav-current) }
   .forge-nav__documents { flex: 1 1 auto; min-block-size: 0; overflow-y: auto; margin: -4px; padding: 4px }
   .forge-nav__admin { padding-block-start: var(--forge-space); border-block-start: 1px solid var(--forge-hairline) }
   .forge-nav:has(.forge-nav__admin) + .forge-account { border: 0; padding: 0 }
