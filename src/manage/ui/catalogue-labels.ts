@@ -11,7 +11,6 @@ const en = {
   state: 'Status',
   active: 'Active documents',
   archived: 'Archived documents',
-  noArchived: 'No archived documents',
 }
 
 const fr: typeof en = {
@@ -25,7 +24,6 @@ const fr: typeof en = {
   state: 'État',
   active: 'Documents actifs',
   archived: 'Documents archivés',
-  noArchived: 'Aucun document archivé',
 }
 
 export function catalogueLabels({ locale }: { locale: Locale }) {

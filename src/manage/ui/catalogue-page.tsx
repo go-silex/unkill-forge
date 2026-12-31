@@ -79,8 +79,7 @@ export async function cataloguePage(
       ? `${nextParams}&cursor=${encodeURIComponent(cursor)}`
       : nextParams.toString()
   if (nextCursor) nextParams.set('cursor', nextCursor)
-  const searched = !!(q || selected || tag || facets.length || group)
-  const narrowed = searched || archived
+  const narrowed = !!(q || selected || tag || facets.length || group || archived)
   const filtered = favourites || mine || narrowed
   const labels = catalogueLabels(config)
   const internal = (isDelegated(actor) ? actor.delegated : actor).affiliation === 'internal'
@@ -88,10 +87,9 @@ export async function cataloguePage(
   if (!changed && !artefacts.length) {
     if (nextCursor) empty = t('noNewMatches')
     else if (continued) empty = t('noMoreResults')
-    else if (favourites && !mine && (!narrowed || !(await hasReadableFavourites(runtime, actor, archived))))
+    else if (favourites && !mine && (!narrowed || !(await hasReadableFavourites(runtime, actor))))
       empty = labels.noFavourites
     else if (mine && !favourites && !narrowed) empty = labels.noMine
-    else if (archived && !favourites && !mine && !searched) empty = labels.noArchived
     else if (filtered) empty = t('noResults')
     else empty = t(internal ? 'catalogueEmpty' : 'catalogueNothingShared')
   }

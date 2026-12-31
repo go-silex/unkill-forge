@@ -122,7 +122,7 @@ describe('the fields of a document', () => {
 describe('an archived document', () => {
   it('leaves the lists, shows under its own filter with folders and search, and comes back', async () => {
     await publish('memo', ['client-globex'])
-    expect(await page(fixture.owner, '/artefacts?archived=1')).toContain('No archived documents')
+    expect(await page(fixture.owner, '/artefacts?archived=1')).toContain('No results')
     expect((await post(fixture.owner, { action: 'archive' })).status).toBe(303)
 
     const slugs = async (query: string) =>
@@ -159,20 +159,9 @@ describe('an archived document', () => {
     expect(new Set(await slugs(''))).toEqual(new Set(['memo', 'plan']))
   })
 
-  it('says before archiving who keeps their access from outside', async () => {
-    const sheet = async () => /The document leaves the lists\.[^<]*/.exec(await room(fixture.owner))?.[0]
-    const base =
-      'The document leaves the lists. Its readers and its share links keep their access. You can bring it back at any time.'
-    expect(await sheet()).toBe(base)
-    await post(fixture.owner, { action: 'create-share', key, label: 'Press' })
-    expect(await sheet()).toBe(`${base} Anyone who has an active share link can still read it.`)
-    const partners = await createGroup(fixture.owner, 'partners', 'Partners')
-    const guest = await addMember(fixture, 'archive-guest')
-    await groupChange(fixture.owner, partners, 'add-member', { memberId: guest.id })
-    await tools('set_audience', { slug: 'plan', groups: [{ group: 'partners', access: 'reader' }] })
-    expect(await sheet()).toContain('Readers outside the team keep their access.')
-    await tools('set_visibility', { slug: 'plan', visibility: 'public' })
-    expect(await sheet()).toContain('It is public: anyone can still read it.')
+  it('says before archiving that people outside keep their access', async () => {
+    const html = await room(fixture.owner)
+    expect(html).toContain('including people outside the team and anyone with an active share link')
   })
 })
 
@@ -212,14 +201,14 @@ describe('the history of outside sharing', () => {
     await tools('set_audience', { slug: 'plan', groups: [{ group: 'team', access: 'manager' }] })
     const seen = await history()
     expect(seen?.map(([what]) => what)).toEqual([
-      'Access removed: external group Partners',
-      'Share link disabled: Board',
-      'Share link disabled: Press',
-      'Shared by link: Board',
-      'No longer public',
-      'Made public',
-      'Shared by link: Press',
-      'Shared with the external group Partners',
+      'Closed to: external group Partners',
+      'Closed to: share link “Board”',
+      'Closed to: share link “Press”',
+      'Opened to: share link “Board”',
+      'Closed to: everyone (public)',
+      'Opened to: everyone (public)',
+      'Opened to: share link “Press”',
+      'Opened to: external group Partners',
     ])
     expect(seen?.map(([, who]) => who === 'you')).toEqual([true, false, false, true, true, true, true, true])
     const html = await room(fixture.owner)
@@ -260,9 +249,9 @@ describe('the history of outside sharing', () => {
       }),
     ])
     expect(await history()).toEqual([
-      ['Shared with a group', 'a person not named here'],
-      ['Shared with the external group Partners', 'a person not named here'],
-      ['Shared with a group', 'a person not named here'],
+      ['Opened to: a group', 'a person not named here'],
+      ['Opened to: external group Partners', 'a person not named here'],
+      ['Opened to: a group', 'a person not named here'],
     ])
     // Each change carries an earlier date than the one written before it, as overlapping writes can.
     await db.batch(

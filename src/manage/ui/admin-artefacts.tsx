@@ -176,22 +176,20 @@ export function registerArtefactPages(app: Hono<{ Bindings: Runtime }>) {
                 const { artefactId, title, updatedAt } = input
                 const read = { id: artefactId, updatedAt }
                 await setArtefactTitle(runtime, operationActor, currentSlug, title, read, artefactId)
-                return { notice: lifecycle.titleSaved, actor: operationActor }
+                return { notice: lifecycle.saved, actor: operationActor }
               }
               case 'family': {
                 const { family, artefactId } = input
                 const value = input.added || input.value
                 const tags = value ? [family + value] : []
                 await setArtefactTagGroup(runtime, operationActor, currentSlug, family, tags, artefactId)
-                const { catalogueFacets, locale } = c.env.config
-                const label = catalogueFacets.find(({ prefix }) => prefix === family)?.label[locale] ?? ''
-                return { notice: lifecycle.valueSaved(label), actor: operationActor }
+                return { notice: lifecycle.saved, actor: operationActor }
               }
               case 'archive':
               case 'unarchive': {
                 const archived = input.action === 'archive'
                 await setArtefactArchived(runtime, operationActor, currentSlug, archived, input.artefactId)
-                return { notice: lifecycle[archived ? 'archived' : 'unarchived'], actor: operationActor }
+                return { notice: lifecycle.saved, actor: operationActor }
               }
               case 'rename':
                 await renameArtefact(runtime, operationActor, currentSlug, input.slug, input.artefactId)

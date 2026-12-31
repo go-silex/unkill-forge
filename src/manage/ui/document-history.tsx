@@ -6,19 +6,16 @@ import { lifecycleLabels } from './document-lifecycle-labels'
 import type { DocumentView } from './document-view'
 
 function describe(config: Config, { opened, recipient }: OutsideEvent) {
-  const { opened: open, closed } = lifecycleLabels(config)
-  switch (recipient.kind) {
-    case 'public':
-      return (opened ? open : closed).public
-    case 'link':
-      return (opened ? open : closed).link(recipient.label)
-    case 'client':
-      return (opened ? open : closed).client(recipient.name)
-    case 'links':
-      return closed.links(recipient.count)
-    case 'group':
-      return opened ? open.group : closed.group(recipient.count)
-  }
+  const labels = lifecycleLabels(config)
+  const name =
+    recipient.kind === 'public'
+      ? labels.public
+      : recipient.kind === 'link'
+        ? labels.link(recipient.label)
+        : recipient.kind === 'client'
+          ? labels.client(recipient.name)
+          : labels[recipient.kind](recipient.count)
+  return opened ? labels.opened(name) : labels.closed(name)
 }
 
 // When the document was opened outside the team and closed again, for a Manager.
