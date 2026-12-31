@@ -246,7 +246,7 @@ it('keeps the visibility and groups of its artefact through a revision', async (
       isError: true,
       value: {
         error: 'invalid_input',
-        message: 'A revision keeps the visibility and groups of its artefact',
+        message: 'A revision keeps the visibility, inherited access and groups of its artefact',
       },
     })
   }
