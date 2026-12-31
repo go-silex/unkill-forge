@@ -2,6 +2,7 @@ import type { Runtime } from '../config'
 import { actorFacts, isContextual, isDelegated } from './actor-projection'
 import { accessRankSql, requireMember } from './artefact-access'
 import { ArtefactError } from './artefact-error'
+import { listedSql } from './catalogue-consistency'
 import { visibleGroupSql } from './group-access'
 import { describeGroups } from './group-query'
 import type { OperationContext } from './operation'
@@ -21,13 +22,18 @@ export type CatalogueFacets = {
 // The two aggregations share a readable set, not a tag × grant join. A value counts an artefact once.
 // Prefixes contain no glob operators; require at least one character after the prefix.
 // A delegated actor's facts take ?3.
-const familyChoices = (facts?: string) => `WITH readable AS MATERIALIZED (
-    SELECT a.id FROM artefacts a WHERE a.deleted_at IS NULL AND ${accessRankSql('a', '?1', facts)} >= 1
+const familyChoices = (facts?: string) =>
+  'WITH readable AS MATERIALIZED (SELECT a.id FROM artefacts a WHERE '.concat(
+    listedSql,
+    ' AND ',
+    accessRankSql('a', '?1', facts),
+    ` >= 1
   )
   SELECT f.key AS family, t.tag AS value, NULL AS name, NULL AS kind, count(*) AS total
     FROM readable r JOIN artefact_tags t ON t.artefact_id = r.id
     JOIN json_each(?2) f ON t.tag GLOB (f.value || '?*')
-    GROUP BY f.key, t.tag`
+    GROUP BY f.key, t.tag`,
+  )
 const choices = `${familyChoices()}
   UNION ALL
   SELECT NULL, g.slug, g.name, g.kind, count(*)
@@ -43,7 +49,9 @@ const delegatedChoices = `${familyChoices('?3')}
 const groupChoices = [
   `SELECT g.slug, g.name, g.kind, count(*) AS count
     FROM groups g CROSS JOIN artefact_grants ag ON ag.group_id = g.id
-    CROSS JOIN artefacts a ON a.id = ag.artefact_id WHERE g.status = 'active' AND a.deleted_at IS NULL AND`,
+    CROSS JOIN artefacts a ON a.id = ag.artefact_id WHERE g.status = 'active' AND`,
+  listedSql,
+  'AND',
   visibleGroupSql('g', '?1'),
   'AND',
   accessRankSql('a', '?1'),

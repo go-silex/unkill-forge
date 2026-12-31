@@ -6,7 +6,7 @@ import { accessLevel, accessRankSql, requireMember } from './artefact-access'
 import { ArtefactError } from './artefact-error'
 import { decodeCursor, normaliseTags, type Visibility } from './artefact-head'
 import { artefactOwner, artefactOwnerColumns, type OwnerColumns } from './artefact-queries'
-import { catalogueState } from './catalogue-consistency'
+import { catalogueState, listedSql } from './catalogue-consistency'
 import { catalogueFilter, catalogueFilterSql } from './catalogue-filter'
 import { catalogueSearch, scanCataloguePage } from './catalogue-search'
 
@@ -68,7 +68,8 @@ export async function listArtefacts(
     "(SELECT group_concat(tag, ',' ORDER BY tag) FROM artefact_tags WHERE artefact_id = a.id) AS tagList,",
     accessRankSql('a', '?4', factsSql),
     'AS rank',
-    'FROM artefacts a JOIN members owner ON owner.id = a.owner_id WHERE a.deleted_at IS NULL',
+    'FROM artefacts a JOIN members owner ON owner.id = a.owner_id WHERE',
+    listedSql,
     'AND a.updated_at <= ?1 AND (a.updated_at < ?1 OR a.id > ?2) AND rank > 0',
     'AND',
     catalogueFilterSql('?4', '?3', facts === undefined ? 6 : 7, filter.tags.length, factsSql),

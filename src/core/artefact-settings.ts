@@ -10,6 +10,47 @@ import { computeRevisionEntry, entryUrl, type RevisionEntry } from './revision-e
 // Each settings write below re-checks in its own statement the artefact ID, slug, liveness and the
 // rank its decision required, with the same actor facts; a refused write aborts the whole batch
 // (`auditGuarded`) and the decision is read again to report it.
+type SettingsChange = {
+  minimum: 'editor' | 'manager'
+  // Fixed SQL, never request input: `?1` is the time; bound `values` start at `?4`.
+  set?: string
+  where?: string
+  values?: string[]
+  action: string
+  detail: object
+  after?: D1PreparedStatement[]
+}
+async function changeSettings(
+  db: D1Database,
+  actor: Actor,
+  slug: string,
+  id: string,
+  { minimum, set, where, values = [], action, detail, after = [] }: SettingsChange,
+) {
+  const now = Date.now()
+  const guarded = guardedActor(actor, 'artefacts', 4 + values.length)
+  const assignments = ['updated_at = MAX(?1, updated_at)', ...(set ? [set] : [])].join(', ')
+  const guards = [
+    'id = ?2 AND slug = ?3 AND deleted_at IS NULL',
+    ...(where ? [where] : []),
+    guarded.rank.concat(minimum === 'editor' ? ' >= 2' : ' = 3'),
+  ].join(' AND ')
+  try {
+    await db.batch([
+      ...guarded.first,
+      db
+        .prepare('UPDATE artefacts SET '.concat(assignments, ' WHERE ', guards))
+        .bind(now, id, slug, ...values, ...guarded.values),
+      auditGuarded(db, now, actor.id, action, detail, id),
+      ...after,
+    ])
+  } catch (error) {
+    if (!refusedChange(error)) throw error
+    await liveHead(db, actor, slug, minimum, id)
+    throw new ArtefactError('conflict', 'Artefact changed')
+  }
+}
+
 export async function setArtefactTags(
   { env: { DB: db } }: Runtime,
   actor: Actor,
@@ -19,26 +60,58 @@ export async function setArtefactTags(
 ) {
   const normalised = normaliseTags(tags)
   const { id } = await liveHead(db, actor, slug, 'editor', expectedId)
-  const now = Date.now()
-  const guarded = guardedActor(actor, 'artefacts', 4)
-  try {
-    await db.batch([
-      ...guarded.first,
-      db
-        .prepare(
-          `UPDATE artefacts SET updated_at = MAX(?1, updated_at)
-      WHERE id = ?2 AND slug = ?3 AND deleted_at IS NULL AND `.concat(guarded.rank, ' >= 2'),
-        )
-        .bind(now, id, slug, ...guarded.values),
-      auditGuarded(db, now, actor.id, 'artefact.tags', { tags: normalised }, id),
-      ...replaceArtefactTags(db, id, slug, normalised, actor),
-    ])
-  } catch (error) {
-    if (!refusedChange(error)) throw error
-    await liveHead(db, actor, slug, 'editor', id)
-    throw new ArtefactError('conflict', 'Artefact changed')
-  }
+  await changeSettings(db, actor, slug, id, {
+    minimum: 'editor',
+    action: 'artefact.tags',
+    detail: { tags: normalised },
+    after: replaceArtefactTags(db, id, slug, normalised, actor),
+  })
   return { tags: normalised }
+}
+
+// `expectedTitle` is the stored title the caller read; an unchanged title writes nothing.
+export async function setArtefactTitle(
+  { env: { DB: db } }: Runtime,
+  actor: Actor,
+  slug: string,
+  title: string,
+  expectedTitle: string,
+  expectedId?: string,
+) {
+  const { id, title: current } = await liveHead(db, actor, slug, 'editor', expectedId)
+  if (current !== expectedTitle)
+    throw new ArtefactError('conflict', 'The title changed since it was read; read it again')
+  if (title !== current)
+    await changeSettings(db, actor, slug, id, {
+      minimum: 'editor',
+      set: 'title = ?4',
+      where: 'title = ?5',
+      values: [title, expectedTitle],
+      action: 'artefact.title',
+      detail: { from: expectedTitle, to: title },
+    })
+  return { title }
+}
+
+// Archiving takes a document out of the lists (`listedSql`) and changes nothing else: its address,
+// readers, links, comments and later publications stay as they are. An unchanged state writes nothing.
+export async function setArtefactArchived(
+  { env: { DB: db } }: Runtime,
+  actor: Actor,
+  slug: string,
+  archived: boolean,
+  expectedId?: string,
+) {
+  const { id, archivedAt } = await liveHead(db, actor, slug, 'manager', expectedId)
+  if ((archivedAt !== null) !== archived)
+    await changeSettings(db, actor, slug, id, {
+      minimum: 'manager',
+      set: archived ? 'archived_at = ?1' : 'archived_at = NULL',
+      where: archived ? 'archived_at IS NULL' : 'archived_at IS NOT NULL',
+      action: archived ? 'artefact.archive' : 'artefact.unarchive',
+      detail: {},
+    })
+  return { archived }
 }
 
 export async function renameArtefact(
@@ -112,23 +185,11 @@ export async function deleteArtefact(
   expectedId?: string,
 ) {
   const { id } = await liveHead(db, actor, slug, 'manager', expectedId)
-  const now = Date.now()
-  const guarded = guardedActor(actor, 'artefacts', 4)
-  try {
-    await db.batch([
-      ...guarded.first,
-      db
-        .prepare(
-          `UPDATE artefacts SET deleted_at = ?1, updated_at = MAX(?1, updated_at)
-        WHERE id = ?2 AND slug = ?3 AND deleted_at IS NULL AND `.concat(guarded.rank, ' = 3'),
-        )
-        .bind(now, id, slug, ...guarded.values),
-      auditGuarded(db, now, actor.id, 'artefact.delete', {}, id),
-    ])
-  } catch (error) {
-    if (!refusedChange(error)) throw error
-    await liveHead(db, actor, slug, 'manager', id)
-    throw new ArtefactError('conflict', 'Artefact changed')
-  }
+  await changeSettings(db, actor, slug, id, {
+    minimum: 'manager',
+    set: 'deleted_at = ?1',
+    action: 'artefact.delete',
+    detail: {},
+  })
   return {}
 }

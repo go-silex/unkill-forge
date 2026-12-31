@@ -484,13 +484,14 @@ document, whatever became of it. An outage stays `unavailable`, except for the s
 Each of these is one operation, from the MCP tool call or from the submitted Manage form
 (go-silex/unkill-forge#353):
 
-- **Visibility alone** (MCP `set_visibility`), **tags** (`set_artefact_tags`, detail form),
-  **rename** (`rename_artefact`, detail form) and **deletion** (`delete_artefact`, detail form).
+- **Visibility alone** (MCP `set_visibility`), **title** (`set_artefact_title`), **tags**
+  (`set_artefact_tags`, detail form), **rename** (`rename_artefact`, detail form), **archiving**
+  (`set_artefact_archived`) and **deletion** (`delete_artefact`, detail form).
   The decision reads the head with the operation's facts. The guarded write checks again, in its
   own statement and with the same facts, the artefact ID, slug, liveness and the required rank
-  (Editor for tags, Manager otherwise). A refusal aborts the whole batch, so neither the change,
+  (Editor for title and tags, Manager otherwise). A refusal aborts the whole batch, so neither the change,
   its audit entry, the rename's redirects nor the actor's attribution reference is written; Forge
-  then reads the decision again to report it. An unchanged visibility writes nothing. An MCP call
+  then reads the decision again to report it. An unchanged visibility, title or archived state writes nothing. An MCP call
   names its document by slug: it targets the document that slug named when the call arrived, so a
   document that took the slug during the lookup is refused as a conflict.
 - **Favourites** (`POST /artefacts`) belong to the actor's attribution reference. Saving checks

@@ -65,7 +65,7 @@ export function artefactOwner(
 const tagsColumn = `(SELECT group_concat(tag, ',' ORDER BY tag) FROM artefact_tags WHERE artefact_id = a.id) AS tagList`
 const detailHead = `a.id, a.slug, a.title, a.visibility, a.current_revision AS revision,
         a.created_by AS createdBy, a.created_at AS createdAt, a.updated_at AS updatedAt,
-        a.internal_access AS internalAccess, `
+        a.archived_at AS archivedAt, a.internal_access AS internalAccess, `
 // Delegated, only a Manager's detail counts the links.
 const shareCount = (
   shown: string,
@@ -109,6 +109,8 @@ export type ArtefactDetails = Pick<
 > & {
   createdBy: string
   createdAt: number
+  // Only on an archived document, which no list shows.
+  archivedAt?: number
   owner: ArtefactOwner
   access: ArtefactAccess
   tags: string[]
@@ -160,6 +162,7 @@ export async function getArtefactDetails(
     .first<
       ListedArtefact &
         Pick<ArtefactDetails, 'createdBy' | 'createdAt' | 'grantSnapshot'> & {
+          archivedAt: number | null
           internalAccess: InternalAccess
           canTransfer: number
           grantsJson: string | null
@@ -209,6 +212,7 @@ export async function getArtefactDetails(
     createdBy: row.createdBy,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
+    ...(row.archivedAt === null ? {} : { archivedAt: row.archivedAt }),
     owner: artefactOwner(row, delegated),
     access,
     tags: unpackArtefactTags(row.tagList),

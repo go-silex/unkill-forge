@@ -23,6 +23,7 @@ import {
   revision,
   slug,
   tags,
+  title,
   uploadFile,
   uploadRequest,
 } from './schemas'
@@ -31,7 +32,7 @@ import { tool } from './tool'
 
 // The content of a revision and the files of an upload batch, the same whether or not the document exists.
 export const revisionContent = {
-  title: z.string().max(200).optional(),
+  title: title.optional(),
   files: z.array(z.union([inlineFile, uploadFile])).max(MAX_ARTEFACT_FILES),
   message: z.string().max(1_000).optional(),
   notes: notesInput.optional(),
