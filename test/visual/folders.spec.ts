@@ -91,6 +91,42 @@ test('the home page opens on folders, and a folder keeps its place while filters
   await expect(cards).toHaveCount(3)
 })
 
+test('an administrator names a folder that has no document yet, then renames another', async ({
+  page,
+  forge,
+}, testInfo) => {
+  await library(forge)
+  await page.goto(`${manage}/admin/folders`)
+  const row = (tag: string) => page.locator('tr', { hasText: tag })
+  await expect(row('client-acme')).toContainText(/No name yet|Pas encore de nom/)
+  const added = page.locator('.forge-admin-panel form')
+  await added.locator('[name="tag"]').fill('client-delta')
+  await added.locator('[name="name"]').fill('Delta Works')
+  await added.locator('button[type="submit"]').click()
+  await expect(row('client-delta')).toContainText('Delta Works')
+  await row('client-acme')
+    .getByRole('button', { name: /^(Edit|Modifier)$/ })
+    .click()
+  const sheet = page.getByRole('dialog')
+  await sheet.locator('[name="name"]').fill('Acme Holding')
+  await readyForCapture(page)
+  await page.screenshot({ path: testInfo.outputPath('folder-name-sheet.png') })
+  await sheet.locator('button[type="submit"]').click()
+  await expect(row('client-acme')).toContainText('Acme Holding')
+  await noOverflow(page)
+  await readyForCapture(page)
+  await page.screenshot({ path: testInfo.outputPath('folder-names.png'), fullPage: true })
+  await page.goto(catalogue)
+  await expect(page.locator('.forge-folder__name')).toHaveText([
+    'Acme Holding',
+    'beta',
+    'Delta Works',
+    /^(Unfiled|Non classés)$/,
+  ])
+  await expect(page.locator('.forge-folder__count').nth(2)).toHaveText(/^(Empty|Vide)$/)
+  await noOverflow(page)
+})
+
 test.describe('without JavaScript', () => {
   test.use({ javaScriptEnabled: false })
 

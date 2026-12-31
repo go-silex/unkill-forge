@@ -1,8 +1,10 @@
 import type { Config } from '../../config'
 import type { Member } from '../../core'
+import { folderFamily } from '../../core/folders'
 import { messages } from '../../i18n'
 import { accessResetLabels } from './access-reset-labels'
 import { delegatedOwnerLabels } from './delegated-owner-labels'
+import { folderSettingsLabels } from './folder-settings-labels'
 
 export type ManagementPlace = { href: string; label: string; pending?: boolean }
 
@@ -32,6 +34,11 @@ export function managementPlaces(
       href: '/admin/owners',
       label: delegated ? delegatedOwnerLabels(config).recovery.title : t.owners,
     },
+    admin &&
+      folderFamily(config.catalogueFacets) && {
+        href: '/admin/folders',
+        label: folderSettingsLabels(config).title,
+      },
     admin && { href: '/admin/deleted', label: t.deleted },
     admin && { href: '/admin/redirects', label: t.redirects },
     internal && config.shortOrigin && { href: '/links', label: t.short.manage.title },
