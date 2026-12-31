@@ -134,8 +134,18 @@ describe('an archived document', () => {
     for (const query of ['&facet=client-globex', '&q=memo', '&favourites=1'])
       expect(await slugs(`?archived=1${query}`)).toEqual([])
     const list = await page(fixture.owner, '/artefacts?archived=1')
-    // Its folders are those of the archived documents, and open on them.
-    expect(list).toContain('href="/artefacts?facet=client-acme&amp;archived=1"')
+    // Its folders are those of the archived documents: each opens on them, and leads back to them.
+    const cards = (html: string) =>
+      Array.from(html.matchAll(/class="forge-folder" href="([^"]+)"/g), ([, href]) => href)
+    const back = async (query: string) =>
+      /class="forge-page-link" href="([^"]+)">\s*All folders/.exec(
+        await page(fixture.owner, `/artefacts?${query}`),
+      )?.[1]
+    expect(cards(list)).toEqual(['/artefacts?facet=client-acme&amp;archived=1'])
+    for (const folder of ['facet=client-acme', 'facet=client-globex', 'unfiled=1']) {
+      expect(await back(`${folder}&archived=1`)).toBe('/artefacts?archived=1')
+      expect(await back(folder)).toBe('/artefacts')
+    }
     expect(list).not.toContain('client-globex')
     const folder = await page(fixture.owner, '/artefacts?facet=client-acme&archived=1')
     expect(text(folder)).toMatch(/acme .*Archived documents/)

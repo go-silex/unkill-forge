@@ -16,7 +16,7 @@ import { catalogueLabels } from './catalogue-labels'
 import { CatalogueResults } from './catalogue-results'
 import { catalogueScrollScript } from './catalogue-scroll'
 import { catalogueView, isCatalogueView } from './catalogue-view'
-import { FolderCards, folderName } from './folders'
+import { FolderCards, folderHref, folderName } from './folders'
 import { Notice, page, pageLink, type UiContext } from './page'
 
 export const cataloguePath = '/artefacts'
@@ -212,7 +212,7 @@ export async function cataloguePage(
       actor,
       folders,
       scope: inFolder ? { folder } : list,
-      beforeTitle: inFolder && pageLink(cataloguePath, labels.allFolders),
+      beforeTitle: inFolder && pageLink(folderHref({ archived }), labels.allFolders),
     },
   )
 }
