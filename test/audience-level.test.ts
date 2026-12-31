@@ -26,12 +26,19 @@ if (!config) throw new Error('Expected configuration')
 const runtime = { env: { ...environment, DB: db }, config }
 const context = 'ctx-studio'
 
-type Audience = { inside: boolean; groups?: ('internal' | 'external')[]; visibility?: 'public'; link?: true }
+type Audience = {
+  inside: boolean
+  groups?: ('internal' | 'external')[]
+  visibility?: 'public'
+  link?: true
+  unbound?: true
+}
 // Each document carries the stored facts of both modes, so one table states the rule for each.
 const table: [name: string, audience: Audience, level: Partial<AudienceLevel>][] = [
   ['open-inside', { inside: true }, { scope: 'internal' }],
   ['open-to-team-too', { inside: true, groups: ['internal'] }, { scope: 'internal' }],
   ['open-to-client-too', { inside: true, groups: ['external'] }, { scope: 'internal', client: true }],
+  ['unbound', { inside: true, unbound: true }, { scope: 'internal' }],
   ['closed', { inside: false }, { scope: 'private' }],
   ['closed-team', { inside: false, groups: ['internal'] }, { scope: 'team' }],
   ['closed-client', { inside: false, groups: ['external'] }, { scope: 'private', client: true }],
@@ -45,8 +52,13 @@ async function seed() {
   await localGroup('internal', [])
   await localGroup('external', [], 'external')
   await localGroup('archived', [], 'external', 'archived')
-  for (const [slug, { inside, groups = [], visibility, link }] of table) {
-    const id = await artefact({ slug, visibility, internal: inside ? 'reader' : 'none', context })
+  for (const [slug, { inside, groups = [], visibility, link, unbound }] of table) {
+    const id = await artefact({
+      slug,
+      visibility,
+      internal: inside ? 'reader' : 'none',
+      context: unbound ? null : context,
+    })
     await db.batch([
       db.prepare('UPDATE artefacts SET inherits_access = ? WHERE id = ?').bind(Number(inside), id),
       db
@@ -98,7 +110,8 @@ describe('the level of a document', () => {
     await seed()
     expect(await levels(await localMember('admin', { role: 'admin' }))).toEqual(all)
     const administrator = await delegated('admin', { administration: { global: true, scopes: [] } })
-    expect(await levels(administrator)).toEqual(all)
+    // Nobody inherits access to a document without a context.
+    expect(await levels(administrator)).toEqual({ ...all, unbound: complete({ scope: 'private' }) })
   })
 
   it('tells a delegated reader nothing of a grant they cannot know', async () => {

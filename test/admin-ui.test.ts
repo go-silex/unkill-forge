@@ -1262,7 +1262,9 @@ it('filters shared artefacts independently of their audience and counts only rea
   expect(formValue(filtered, 'view')).toBe('list')
   expect(filtered).toContain('data-catalogue-count="">1</span>')
   expect(grid).not.toContain('Archived deck')
-  expect((await viewer.request('/artefacts?visibility=unknown')).status).toBe(400)
+  // An address saved before an upgrade keeps its other filters.
+  const retired = await viewer.request('/artefacts?visibility=groups&sort=title&cursor=old')
+  expect([retired.status, retired.headers.get('Location')]).toEqual([303, '/artefacts?sort=title'])
   const guest = new Browser(send)
   const login = await guest.request('/artefacts')
   expect(location(login).pathname).toBe('/login')

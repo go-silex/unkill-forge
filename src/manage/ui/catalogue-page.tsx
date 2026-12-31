@@ -2,7 +2,6 @@ import { raw } from 'hono/html'
 import { z } from 'zod'
 import type { Runtime } from '../../config'
 import { isDelegated } from '../../core/actor-projection'
-import { ArtefactError } from '../../core/artefact-error'
 import { audienceFilters } from '../../core/audience-level'
 import { catalogueCounts, searchArtefacts } from '../../core/catalogue'
 import { catalogueFacets, hidesGroup } from '../../core/catalogue-facets'
@@ -36,7 +35,13 @@ export async function cataloguePage(
   const { searchParams } = new URL(c.req.url)
   const visibility = searchParams.get('visibility')
   const { data: selected, success } = access.safeParse(visibility)
-  if (visibility && !success) throw new ArtefactError('invalid_input', 'Invalid catalogue access')
+  // The reading room, bookmarks and open pages keep addresses from before an upgrade: a level that no
+  // longer exists stops filtering, and its cursor goes with it.
+  if (visibility && !success) {
+    searchParams.delete('visibility')
+    searchParams.delete('cursor')
+    return c.redirect(url(searchParams), 303)
+  }
   const cursor = searchParams.get('cursor') ?? undefined
   const rawView = searchParams.get('view')
   const explicitView = isCatalogueView(rawView) ? rawView : undefined

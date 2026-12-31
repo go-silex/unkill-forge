@@ -34,7 +34,7 @@ function levelSql(memberId: string, facts?: string) {
     facts === undefined
       ? [`a.internal_access <> 'none'`, '', '']
       : [
-          'a.inherits_access = 1',
+          `(a.inherits_access = 1 AND a.context_instance IS json_extract(${facts}, '$.instance'))`,
           `WHEN ${external} THEN NULL`,
           `AND (${external} OR ${accessRankSql('a', memberId, facts)} = 3)`,
         ]

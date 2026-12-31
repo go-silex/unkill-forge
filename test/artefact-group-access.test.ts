@@ -71,6 +71,14 @@ it('gives an external group reader precisely its private artefact and keeps exis
   expect(ownerPage).toContain('Who can access this document?')
   expect(ownerPage).toMatch(/<summary>Manage access<\/summary>[\s\S]*?partner-review reader/)
   expect(ownerPage).toContain('Secret link label')
+  // The page, the list and the grid name the same facts; the page adds who reads a private document inside.
+  const badges = ['private">Private', 'client">Client', 'shared">Share link']
+    .map((badge) => `<span class="forge-badge forge-badge--${badge}</span>`)
+    .join(' ')
+  expect(ownerPage).toContain(badges)
+  expect(ownerPage).toContain('Inside, only the owner and administrators can read this document.')
+  for (const view of ['list', 'grid'])
+    expect(await page(owner, `/artefacts?visibility=client&q=${slug}&view=${view}`)).toContain(badges)
   const guestPage = await page(guest.browser, detail(slug))
   expect(guestPage).toContain(`href="${canonical(slug)}"`)
   expect(guestPage).toContain('<code>partner-review</code> · Uncategorized · Reader')
