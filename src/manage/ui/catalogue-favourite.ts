@@ -19,6 +19,7 @@ const catalogueFields: Record<string, true> = {
   facet: true,
   group: true,
   favourites: true,
+  mine: true,
   cursor: true,
   sort: true,
   view: true,

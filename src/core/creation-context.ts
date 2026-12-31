@@ -1,6 +1,6 @@
 import type { Runtime } from '../config'
 import type { ContextFacts } from './actor-confirmation'
-import { contextFacts, type DelegatedProjection } from './actor-projection'
+import { type Actor, contextFacts, type DelegatedProjection, isDelegated } from './actor-projection'
 import { activeInternalSql, ownsSql } from './artefact-access'
 import { ArtefactError } from './artefact-error'
 import type { DelegatedOperation } from './operation'
@@ -48,6 +48,13 @@ function single(named: ContextChoice): string {
 
 function creationOptions({ delegated }: DelegatedProjection): CreationOption[] {
   return delegated.contexts.filter(({ create }) => create).map(({ ref, kind }) => ({ ref, kind }))
+}
+
+// Whether the actor can create a document at all: an internal actor, who delegated also needs a context
+// to create in. The publication itself decides again.
+export function canPublish(actor: Actor): boolean {
+  if (!isDelegated(actor)) return actor.affiliation === 'internal'
+  return actor.delegated.affiliation === 'internal' && creationOptions(actor).length > 0
 }
 
 // Every context the actor may create in, and the one chosen without an explicit choice: only a sole

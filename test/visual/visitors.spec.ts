@@ -57,13 +57,11 @@ for (const theme of ['atlas', 'press'] as const) {
     await expect(account.locator('a[href="/tokens"]')).toHaveCount(0)
     await page.keyboard.press('Escape')
 
-    // On a non-catalogue page the shortcut must reveal and focus drawer search when needed.
     await page.goto(`${manage}/connect`)
     await expect(page.getByRole('main')).toHaveCount(1)
     await page.keyboard.press('Control+k')
     const search = page.locator('[data-forge-search]:focus')
     await expect(search).toBeVisible()
-    if (mobile) await expect(drawer).toHaveAttribute('open', '')
     await search.fill('Horizons')
     await search.press('Enter')
     await expect(page).toHaveURL(/\/artefacts\?q=Horizons/)

@@ -10,10 +10,9 @@ export const catalogueControlsStyle = `
   .forge-catalogue-controls > .forge-button { justify-content: center; min-height: 44px }
   .forge-catalogue-controls > .forge-button[hidden] { display: none }
   .forge-catalogue-controls:has(> .forge-button[hidden]) { grid-template-columns: minmax(0, 1fr) auto }
-  .forge-catalogue-favourites {
-    display: inline-flex; align-items: center; gap: .4rem; min-height: 44px; cursor: pointer;
-  }
-  .forge-catalogue-favourites input { width: 1.1rem; height: 1.1rem; margin: 0 }
+  .forge-catalogue-scopes { display: flex; flex-wrap: wrap; column-gap: calc(2 * var(--forge-space)) }
+  .forge-catalogue-scopes label { min-height: 44px; cursor: pointer }
+  .forge-catalogue-scopes input { width: 1.1rem; height: 1.1rem; margin: 0 }
   .forge-catalogue-filters { grid-column: 1 / -1; min-width: 0 }
   .forge-catalogue-filters > summary {
     min-height: 44px; padding-block: .7rem; cursor: pointer; font-size: var(--forge-text-small); overflow-wrap: anywhere;
@@ -27,12 +26,13 @@ export const catalogueControlsStyle = `
     .forge-catalogue-filters[open] > summary { display: none }
   }
   .forge-catalogue-summary {
-    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
-    gap: var(--forge-space); margin-block: var(--forge-space); color: var(--forge-muted); font-size: var(--forge-text-small);
+    grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center;
+    gap: var(--forge-space) calc(2 * var(--forge-space)); margin-block-end: var(--forge-space); color: var(--forge-muted); font-size: var(--forge-text-small);
   }
   .forge-catalogue-summary p { margin: 0 }
   .forge-catalogue-summary > a { display: inline-flex; align-items: center; min-height: 44px }
-  .forge-catalogue-views { display: inline-flex; padding: 2px; gap: 2px; border-radius: var(--forge-radius); background: color-mix(in srgb, var(--forge-ink) 6%, var(--forge-page)) }
+  .forge-catalogue-display { display: flex; flex-wrap: wrap; gap: var(--forge-space); margin-inline-start: auto }
+  .forge-catalogue-views { display: inline-flex; min-inline-size: 0; margin: 0; border: 0; padding: 2px; gap: 2px; border-radius: var(--forge-radius); background: color-mix(in srgb, var(--forge-ink) 6%, var(--forge-page)) }
   .forge-catalogue-views button {
     min-width: 44px; min-height: max(44px, var(--forge-control-height)); padding-inline: var(--forge-space);
     border: 1px solid transparent; border-radius: calc(.8 * var(--forge-radius));
@@ -45,6 +45,6 @@ export const catalogueControlsStyle = `
   @media (max-width: 45rem) {
     .forge-catalogue-controls { grid-template-columns: minmax(0, 1fr) auto; row-gap: calc(.5 * var(--forge-space)) }
     .forge-catalogue-controls__search { grid-column: 1 / -1 }
-    .forge-catalogue-summary { margin-block: calc(.5 * var(--forge-space)) }
+    .forge-catalogue-summary { margin-block-end: calc(.5 * var(--forge-space)) }
   }
 `

@@ -15,6 +15,8 @@ export type ShownGroup = { reference: string; label: string; kind: string; affil
 type VisibleGrant = ShownGroup & { active: boolean; access: ArtefactAccess }
 export type DelegatedAudience = {
   visibility: Visibility
+  // Whether the ranks people hold in the document's context apply to it.
+  inheritsAccess: boolean
   // Counts every grant of the instance, so hidden grants alone still make a Groups audience.
   preset: AudiencePreset
   groups: VisibleGrant[]
@@ -47,6 +49,7 @@ export async function present(
   const { visibility } = current
   return {
     visibility,
+    inheritsAccess: !!current.inheritsAccess,
     preset: audiencePreset({ visibility, hasGroups: current.stored.length > 0 }),
     groups: visible.map(([{ reference, affiliation, access }, { label, kind, active }]) => ({
       reference,

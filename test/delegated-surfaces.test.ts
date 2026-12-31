@@ -219,6 +219,7 @@ describe.each(Object.entries(bearers))('MCP with %s', (_, connect) => {
     await db.prepare("UPDATE artefacts SET visibility = 'public'").run()
     expect(await answer('set_audience', { slug: 'doc', visibility: 'private' })).toEqual({
       visibility: 'private',
+      inheritsAccess: true,
     })
     expect((await answer('list_artefacts', { group: 'grp-team' })).artefacts).toEqual([])
     expect(sent.every(({ path }) => path.endsWith('/actor'))).toBe(true)

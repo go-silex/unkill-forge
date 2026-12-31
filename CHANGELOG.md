@@ -9,6 +9,9 @@
 - Cards show the whole cover in the same frame, never cropped. An automatic cover of a page to read is now a portrait view of its first page; a slide deck keeps a landscape cover. Forge replaces existing automatic covers in the background, one at a time, without republishing.
 - An Editor can correct a document's title through MCP without publishing a new version. The change is refused if the document changed in the meantime.
 - A Manager can archive a document and bring it back through MCP. An archived document leaves the catalogue, search and the public gallery; its address, readers, links, comments and history keep working.
+- **Upgrade:** apply [D1 migration 0036](docs/self-hosting.md#upgrades-maintenance-and-backups) before activating the new Worker. It adds two indexes for **My documents**; no data changes.
+- **Upgrade:** apply [D1 migration 0035](docs/self-hosting.md#upgrades-maintenance-and-backups) before activating the new Worker. It prepares documents that do not follow the access of their context, in delegated mode; every document keeps its readers.
+- In delegated mode, `get_artefact` and `set_audience` say with `inheritsAccess` whether internal people have, on a document, the rank they hold in its context.
 - **Upgrade:** apply [D1 migration 0034](docs/self-hosting.md#upgrades-maintenance-and-backups) before activating the new Worker. It prepares archiving; no document is archived.
 - **Upgrade:** apply [D1 migration 0033](docs/self-hosting.md#upgrades-maintenance-and-backups) before activating the new Worker. It marks existing automatic covers for replacement; documents, supplied covers and access are unchanged.
 - Manage and the reading room say **document** instead of artefact, and name access and sharing in plain words, in English and French: **Who can access this document?**, **Manage access**, **Team link**, **Create a share link**, **Disable link** and **Your role**. URLs, MCP tools and error codes are unchanged.
@@ -18,6 +21,9 @@
 - **Share** and **Details** open beside the document, from its bar or from its card in the catalogue, each at its own address. **Share** says in one sentence who can read the document, then separates access in the team from access outside it. **Details** holds the owner, dates, versions, files and tags, and says that the link stays the same from one version to the next. Going from one panel to another keeps the slide and a comment being typed.
 - Next to each active share link, **Open as recipient** opens the page its recipient gets, in a new tab. It counts as a visit.
 - Restoring a version, renaming a document and transferring its ownership now ask for confirmation.
+- The Manage sidebar now follows documents: **New**, all documents, **My documents**, **Favourites**, then one **Administration** entry and your account. Administration pages link to one another. If you are not an administrator, **Groups** and **Short links** are in your account menu. Document search is at the top of each page.
+- **My documents** lists the documents you own, and combines with search, filters, sort and Favourites.
+- The catalogue uses the whole width of the window: a wide screen shows more columns. **Grid** and **List** are next to the sort menu.
 
 ## v2.30.0 — 2026-12-30
 

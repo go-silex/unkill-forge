@@ -2,6 +2,7 @@ import type { Hono } from 'hono'
 import type { Child } from 'hono/jsx'
 import type { Runtime } from '../../config'
 import { isDelegated } from '../../core/actor-projection'
+import { canPublish } from '../../core/creation-context'
 import { type CopyLabels, messages } from '../../i18n'
 import { localClientPath } from '../oauth/local-client'
 import { operationBrowser } from './admin-browser'
@@ -140,7 +141,7 @@ export function registerConnectPage(app: Hono<{ Bindings: Runtime }>) {
             <p>{byContext?.verifyAgent ?? t('verifyAgent')}</p>
             {isDelegated(actor) && pageLink('/connections', delegatedAccountLabels(c.env.config).connections)}
           </Notice>
-          {(isDelegated(actor) ? actor.delegated : actor).affiliation === 'internal' && (
+          {canPublish(actor) && (
             <section id="first-publish" class="forge-panel-card" aria-labelledby="first-publish-title">
               <h2 id="first-publish-title">{t('firstPublish')}</h2>
               <p>{byContext?.firstAudience ?? t('firstAudience')}</p>

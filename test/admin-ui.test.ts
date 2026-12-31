@@ -234,18 +234,16 @@ it('refuses every browser mutation without the manage origin and refuses insuffi
     expect((await viewer.request(path)).status).toBe(403)
     expect((await publisher.request(path)).status).toBe(403)
   }
+  const internalEntries = [
+    '/connect#first-publish',
+    '/artefacts',
+    '/artefacts?mine=1',
+    '/artefacts?favourites=1',
+  ]
   for (const [browser, name, role, expected] of [
-    [viewer, 'viewer', /Member.*External/, [['Content', ['/artefacts']]]],
-    [publisher, 'publisher', /Member.*Internal/, [['Content', ['/artefacts', '/groups']]]],
-    [
-      owner,
-      admin,
-      /Admin.*Internal/,
-      [
-        ['Content', ['/artefacts', '/groups']],
-        ['Administration', [members, bots, '/admin/owners', deleted, redirects]],
-      ],
-    ],
+    [viewer, 'viewer', /Member.*External/, ['/artefacts', '/artefacts?favourites=1']],
+    [publisher, 'publisher', /Member.*Internal/, internalEntries],
+    [owner, admin, /Admin.*Internal/, [...internalEntries, members]],
   ] as const) {
     const catalogue = await html(browser, '/artefacts')
     const menus = [...catalogue.matchAll(/<nav class="forge-nav"[^>]*>(.*?)<\/nav>/gs)]
@@ -255,11 +253,8 @@ it('refuses every browser mutation without the manage origin and refuses insuffi
     expect(catalogue).not.toContain('class="forge-search"')
     expect(catalogue).not.toContain('forge-nav__pending')
     for (const [, menu] of menus) {
-      const groups = Array.from(
-        menu.matchAll(/<section class="forge-nav__group" aria-label="([^"]+)">(.*?)<\/section>/gs),
-        ([, label, section]) => [label, [...section.matchAll(/href="([^"]+)"/g)].map(([, href]) => href)],
-      )
-      expect(groups).toEqual(expected)
+      expect([...menu.matchAll(/href="([^"]+)"/g)].map(([, href]) => href)).toEqual(expected)
+      expect(menu.match(/aria-current="page"/g)).toHaveLength(1)
     }
     const openers = [
       ...catalogue.matchAll(
@@ -286,12 +281,27 @@ it('refuses every browser mutation without the manage origin and refuses insuffi
       expect(account).toMatch(role)
       expect(
         [...account.matchAll(/<a class="forge-account-menu__item" href="([^"]+)"/g)].map(([, href]) => href),
-      ).toEqual(browser === viewer ? ['/connect'] : ['/connect', tokens])
+      ).toEqual(
+        browser === viewer
+          ? ['/connect']
+          : [...(browser === publisher ? ['/groups'] : []), '/connect', tokens],
+      )
       expect(account).toContain(
         '<form action="/logout" method="post"><button class="forge-account-menu__item" type="submit">Sign out</button>',
       )
     }
   }
+  const sections =
+    /<nav class="forge-sections"[^>]*>(.*?)<\/nav>/s.exec(await html(owner, '/groups'))?.[1] ?? ''
+  expect([...sections.matchAll(/href="([^"]+)"/g)].map(([, href]) => href)).toEqual([
+    members,
+    '/groups',
+    bots,
+    '/admin/owners',
+    deleted,
+    redirects,
+  ])
+  expect(await html(publisher, '/groups')).not.toContain('class="forge-sections"')
   const pendingId = crypto.randomUUID()
   await db
     .prepare(`INSERT INTO members (id, kind, name, role, status, created_at)
@@ -299,7 +309,7 @@ it('refuses every browser mutation without the manage origin and refuses insuffi
     .bind(pendingId, Date.now())
     .run()
   const pendingDot = new RegExp(
-    `<a class="forge-nav__link" href="${members}">(?:(?!</a>).)*<span class="forge-nav__pending" role="img" aria-label="Access requests waiting"></span></a>`,
+    `<a class="forge-nav__link" href="${members}" aria-current="true">(?:(?!</a>).)*<span class="forge-nav__pending" role="img" aria-label="Access requests waiting"></span></a>`,
     'gs',
   )
   expect((await html(owner, deleted)).match(pendingDot)).toHaveLength(2)
@@ -1274,7 +1284,7 @@ it('filters shared artefacts independently of their audience and counts only rea
   const approvalPage = await html(pending, '/')
   expect(approvalPage).toContain('Pending access')
   expect(approvalPage).not.toContain('name="visibility"')
-  expect(approvalPage).not.toContain('forge-nav__group')
+  expect(approvalPage).not.toContain('class="forge-nav"')
   expect(approvalPage).not.toContain('data-forge-search')
   const titles = async (filter: string) => {
     const page = await html(owner, `/artefacts?${filter}`)
@@ -2743,7 +2753,7 @@ it.each(['en', 'fr'] as const)(
     expect(catalogue).not.toContain('<dl>')
     expect(catalogue).toMatch(/v1<\/td><td[^>]*><time datetime="[^"]+Z" title="[^"]+ UTC">[^<]+<\/time>/)
     expect(catalogue).toContain(`>${french ? 'Interne' : 'Internal'}</span>`)
-    expect(catalogue).toContain(`class="forge-nav__group" aria-label="${french ? 'Contenu' : 'Content'}"`)
+    expect(catalogue).toContain(french ? 'Tous les documents</a>' : 'All documents</a>')
     expect(catalogue).toContain(french ? 'Dernière mise à jour' : 'Recently updated')
     expect(catalogue).toContain(french ? 'Résultats affichés :' : 'Results shown:')
     expect(catalogue).toContain(

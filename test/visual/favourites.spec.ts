@@ -76,7 +76,7 @@ test('favourites combine with filters and survive list and grid changes', async 
       await touchTarget(link)
     }
     await touchTarget(row.locator('.forge-favourite'))
-    await touchTarget(controls.locator('.forge-catalogue-favourites'))
+    await touchTarget(controls.locator('.forge-catalogue-scopes label:has([name="favourites"])'))
     await touchTarget(disclosure.locator('summary'))
   }
   await noOverflow(page)
@@ -188,7 +188,7 @@ for (const javaScriptEnabled of [true, false]) {
       if (testInfo.project.name === 'mobile') await disclosure.click()
       const checkbox = page.locator('input[name="favourites"]')
       await checkbox.press('Space')
-      if (!javaScriptEnabled) await page.locator('.forge-catalogue-controls button[type="submit"]').click()
+      if (!javaScriptEnabled) await page.locator('.forge-catalogue-controls .forge-button--primary').click()
       await expect(page.locator('#catalogue-tag-error')).toBeVisible()
       if (javaScriptEnabled) {
         await expect(tag).toBeFocused()
@@ -198,7 +198,7 @@ for (const javaScriptEnabled of [true, false]) {
       if (!(await tag.isVisible())) await disclosure.click()
       await tag.fill('finance')
       if (javaScriptEnabled) await checkbox.check()
-      else await page.locator('.forge-catalogue-controls button[type="submit"]').click()
+      else await page.locator('.forge-catalogue-controls .forge-button--primary').click()
       await expect(page.locator('.forge-empty')).toContainText(/No favourites yet|Aucun favori/i)
       expect(new URL(page.url()).searchParams.get('tag')).toBe('finance')
     })
@@ -220,7 +220,7 @@ test.describe('favourites without JavaScript', () => {
     const controls = page.locator('.forge-catalogue-controls')
     await controls.locator('input[name="favourites"]').check()
     await showFilters(page)
-    await controls.locator('button[type="submit"]').click()
+    await controls.locator('.forge-button--primary').click()
     await expect(page.locator('.forge-catalogue-title')).toHaveText(['Acme brief'])
     expect(new URL(page.url()).searchParams.get('favourites')).toBe('1')
     // Native GET also submits the empty Type menu.

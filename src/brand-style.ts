@@ -40,6 +40,7 @@ const style = `
   ${roomStyle}${presenterStyle}
   ${commentsStyle}
   :where(.forge-content) { min-width: 0; width: 100%; max-width: 88rem; margin-inline: auto; padding: calc(4 * var(--forge-space)) clamp(1rem, 3.5vw, 3.5rem); overflow-wrap: anywhere }
+  :where(.forge-content:has([data-catalogue-panel])) { max-width: none }
   .forge-title { margin: 0 0 calc(3 * var(--forge-space)); color: var(--forge-title-ink); font-family: var(--forge-font-title); font-size: var(--forge-text-title); font-weight: var(--forge-title-weight); letter-spacing: -.04em; line-height: 1.15; text-transform: var(--forge-title-case) }
   /* The shadow widens the highlight without moving the text. */
   :where(.forge-title) > span { background: var(--forge-title-mark); box-shadow: .2em 0 var(--forge-title-mark), -.2em 0 var(--forge-title-mark); -webkit-box-decoration-break: clone; box-decoration-break: clone }
