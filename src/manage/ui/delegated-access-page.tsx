@@ -11,6 +11,7 @@ import { type AudiencePreview, previewDelegatedAudience } from '../../core/deleg
 import type { OfferedAudience } from '../../core/delegated-audience-view'
 import { type DocumentSharing, sharingIn } from '../../core/document-sharing'
 import { ShareLinkLimitError } from '../../core/new-share-link'
+import type { OperationContext } from '../../core/operation'
 import { accessChanged } from '../../core/reviewed-links'
 import { type AdminTranslate, messages } from '../../i18n'
 import { roomPanel } from '../../reading-room/room-marker'
@@ -28,8 +29,9 @@ import { AccessEditor, AccessReview } from './delegated-access'
 import { accessFormLimit, type DelegatedChange, delegatedStep, grantField } from './delegated-access-form'
 import { delegatedAccessLabels } from './delegated-access-labels'
 import { type DocumentPlace, documentPlace, roomPanelPath } from './document-place'
+import { type DocumentView, documentView } from './document-view'
 import { Notice, page, pageLink, type UiContext } from './page'
-import { type RoomDocument, roomDocument, roomPage } from './room-page'
+import { roomPage } from './room-page'
 
 // Changing access in delegated mode, in up to three requests: see the groups, review, confirm. Only
 // the last one writes (`saveDelegatedAccess`), and each is an operation of its own that decides again.
@@ -40,7 +42,7 @@ type Current = {
   audience: OfferedAudience
   sharing: DocumentSharing
   actor: DelegatedProjection
-  room: RoomDocument | null
+  room: DocumentView | null
 }
 type Request = {
   c: UiContext
@@ -54,8 +56,8 @@ type Request = {
 type Settled<T> = { done: T } | { current: Current }
 
 // The room around a step taken in the Share panel, on the facts of the step's own operation.
-const roomOf = async ({ slug, place }: Request, runtime: Runtime, actor: DelegatedProjection, id: string) =>
-  place.panel && (await roomDocument(runtime, actor, slug, id))
+const roomOf = async ({ c, t, slug, place }: Request, operation: OperationContext, runtime: Runtime) =>
+  place.panel && (await documentView(c, operation, t, runtime, slug, place))
 
 // A step in the Share panel, or on a page of its own when the form came from the separate page.
 function step(
@@ -65,7 +67,7 @@ function step(
   content: Child,
 ) {
   if (room)
-    return roomPage(c, session, room, {
+    return roomPage(c, session, actor, room, {
       open: 'share',
       share: (
         <div class="forge-detail">
@@ -85,21 +87,27 @@ async function changeOrCurrent<T>(
   request: Request,
   operation: string,
   artefactId: string,
-  decide: (runtime: Runtime, actor: DelegatedProjection, groups: GroupDescriber | null) => Promise<T>,
+  decide: (
+    runtime: Runtime,
+    actor: DelegatedProjection,
+    groups: GroupDescriber | null,
+    room: () => Promise<Current['room']>,
+  ) => Promise<T>,
 ): Promise<Settled<T>> {
   let current: Current | undefined
   try {
     const done = await request.run(
       operation,
-      async ({ actor, groups }, runtime) => {
+      async (context, runtime) => {
+        const { actor, groups } = context
+        const room = () => roomOf(request, context, runtime)
         if (!isDelegated(actor)) throw new Error('This form requires delegated mode')
         try {
-          return await decide(runtime, actor, groups)
+          return await decide(runtime, actor, groups, room)
         } catch (error) {
           if (error instanceof StaleAudience) {
             const sharing = sharingIn(actor, error.context)
-            const room = await roomOf(request, runtime, actor, artefactId)
-            current = { audience: error.current as OfferedAudience, sharing, actor, room }
+            current = { audience: error.current as OfferedAudience, sharing, actor, room: await room() }
           }
           throw error
         }
@@ -193,7 +201,7 @@ export function registerDelegatedAccessPage(app: Hono<{ Bindings: Runtime }>) {
           request,
           'manage.access_review',
           artefactId,
-          async (runtime, actor, query) => {
+          async (runtime, actor, query, room) => {
             const preview = await previewDelegatedAudience(
               runtime,
               actor,
@@ -202,7 +210,7 @@ export function registerDelegatedAccessPage(app: Hono<{ Bindings: Runtime }>) {
               input.change,
               artefactId,
             )
-            return { actor, preview, room: await roomOf(request, runtime, actor, artefactId) }
+            return { actor, preview, room: await room() }
           },
         )
       } catch (error) {

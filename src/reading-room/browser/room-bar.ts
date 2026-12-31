@@ -11,13 +11,12 @@ export function startBar(
   const fullscreen = document.getElementById('forge-room-fullscreen') as HTMLElement
 
   // The links work alone; without a reload the document also keeps its slide and selection, and the
-  // comments keep what is being typed. A panel this page does not hold opens through its link.
-  const panels = roomPanels.flatMap((name) => {
-    const panel = document.getElementById(`forge-room-panel-${name}`)
-    if (!panel) return []
+  // comments keep what is being typed.
+  const panels = roomPanels.map((name) => {
+    const panel = document.getElementById(`forge-room-panel-${name}`) as HTMLElement
     const link = document.getElementById(`forge-room-${name}`) as HTMLAnchorElement
     const close = document.getElementById(`forge-room-panel-${name}-close`) as HTMLAnchorElement
-    return [{ name, panel, link, close }]
+    return { name, panel, link, close }
   })
   const show = (opened: RoomPanel | null, closed: string) => {
     const address = (name: RoomPanel | null) => {

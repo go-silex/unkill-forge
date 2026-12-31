@@ -29,9 +29,9 @@ function readersSentence({ config, artefact, sharing, delegated, internal, reade
   const named = internal && !delegated && active.length <= maxNamedGroups
   const who = [
     ...(delegated
-      ? [copy.admins, ...(sharing?.attachment === 'none' ? [] : [copy.context])]
+      ? [copy.admins, ...(sharing?.attachment === 'none' ? [] : [copy.context, copy.attachedOwner])]
       : artefact.internalAccess === 'none'
-        ? [copy.owner, copy.admins]
+        ? [...(artefact.owner.active ? [copy.owner] : []), copy.admins]
         : [copy.team]),
     ...(named ? active.map(({ name }) => name) : groups ? [copy.groups] : []),
     ...(readers.shared ? [copy.links] : []),
@@ -136,7 +136,7 @@ function InternalLevel({ config, artefact, place }: DocumentView) {
   )
 }
 
-function GroupGrants({ config, artefact, groupOptions, place }: DocumentView) {
+function GroupGrants({ config, artefact, groupOptions, capable, place }: DocumentView) {
   const copy = artefactLabels(config)
   const { grantSnapshot, groups } = artefact
   if (grantSnapshot === null) return null
@@ -153,7 +153,11 @@ function GroupGrants({ config, artefact, groupOptions, place }: DocumentView) {
       >
         <ArtefactGroupPicker
           config={config}
-          options={groupOptions.filter(({ slug }) => !groups.some(({ group }) => group === slug))}
+          options={groupOptions.filter(
+            ({ slug, affiliation }) =>
+              (capable !== false || affiliation === 'internal') &&
+              !groups.some(({ group }) => group === slug),
+          )}
         />
         {archived.length > 0 && (
           <label>
@@ -246,7 +250,7 @@ export function DocumentAccess(view: DocumentView) {
             <GroupGrants {...view} />
           </section>
         )}
-        {(!delegated || manager) && <ShareLinks {...view} />}
+        <ShareLinks {...view} />
         {!delegated && <PublicAccess {...view} />}
       </section>
     </div>

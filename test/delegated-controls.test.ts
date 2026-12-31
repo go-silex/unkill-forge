@@ -174,6 +174,7 @@ describe('a document page', () => {
     const mine = (await get('/artefacts/mine')).html
     expect(mine).toContain(`<code dir="ltr">${a}</code>`)
     expect(mine).not.toContain(b)
+    expect(mine).toContain('its owner while attached to that context')
     const labels = [
       'Your role',
       'You can open documents to its internal people, one of the powers needed to create or restore one',
@@ -190,6 +191,7 @@ describe('a document page', () => {
     const theirs = await get('/artefacts/theirs')
     expect(labels.map((label) => fact(theirs.html, label))).toEqual(['Reader', 'Yes', 'Yes', 'Yes'])
     expect(theirs.html).toContain('Only a Manager of this document can change who has access.')
+    expect(theirs.html).toContain('It does not show comments or details.')
     expect(theirs.html).not.toMatch(/value="(review-access|review-groups|create-share)"/)
     // No page asked the application about groups.
     expect(new Set(exchanges())).toEqual(new Set(['actor']))
@@ -238,7 +240,7 @@ describe('changing groups in Manage', () => {
     await seedLink(id)
     app.facts = { contexts: [inheriting(a, powers)] }
     const before = await stored()
-    const found = await get('/groups?artefact=doc&query=grp')
+    const found = await get('/groups?artefact=doc&query=grp&panel=share')
     expect(text(found.html)).toMatch(/Label grp-elsewhere .{0,80}Unavailable for this document/)
     expect(found.html).not.toContain('grp-hidden')
     expect(found.html.match(/value="review-groups"/g)).toHaveLength(3)
@@ -248,6 +250,9 @@ describe('changing groups in Manage', () => {
     expect(edit.status).toBe(200)
     expect(exchanges()).toEqual(['actor', 'groups'])
     expect(edit.html).not.toContain('grp-hidden')
+    // The step opens in the room with every panel, so that leaving it for another keeps the document.
+    for (const name of ['comments', 'share', 'details'])
+      expect(edit.html).toContain(`id="forge-room-panel-${name}"`)
     expect(text(edit.html)).toContain('1 group you cannot see is on the access list')
     // Nothing is chosen for the new group until the person chooses.
     expect(edit.html).toMatch(/<option value="">Choose an access level/)
@@ -291,6 +296,8 @@ describe('changing groups in Manage', () => {
         ['add', JSON.stringify(reference)],
       ])
       expect([status, html.includes(reference)]).toEqual([200, false])
+      // Coming from the separate page, whose session may never have read the document, it stays there.
+      expect(html).not.toContain('forge-room')
       return text(html)
     }
     app.facts = { contexts: [inheriting(a, powers)] }

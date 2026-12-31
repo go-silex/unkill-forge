@@ -92,6 +92,9 @@ function ShareLinkList({
           )
         })}
       </ul>
+      <noscript>
+        <p>{copy.copyWithoutScript}</p>
+      </noscript>
       <Action
         action="revoke-all"
         label={copy.revokeAll}
@@ -110,14 +113,14 @@ function ShareLinkList({
 }
 
 export function ShareLinks(view: DocumentView) {
-  const { config, artefact, place, t, customKeys, capable, sharing } = view
+  const { config, artefact, place, t, customKeys, capable, sharing, delegated } = view
   const { detail: labels } = messages(config)
   const { shareLinks } = artefact
   const closed = capable === false || sharing?.openings.anonymous === false
   return (
     <section>
       <h4>{t('shareLinks')}</h4>
-      <strong>{labels.activeLinks(artefact.activeShareLinks)}</strong>
+      {(!delegated || shareLinks) && <strong>{labels.activeLinks(artefact.activeShareLinks)}</strong>}
       <p>{t('shareWarning')}</p>
       {shareLinks && closed && (
         <p>{sharing ? delegatedAccessLabels(config).linkClosed : messages(config).sharing.missingLink}</p>

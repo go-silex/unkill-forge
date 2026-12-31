@@ -30,8 +30,7 @@ test('a Manager finds a group, reviews the effect and confirms it, or is told wh
     'Internal people have the role they currently hold',
     'Les personnes internes ont le rôle qu’elles détiennent actuellement',
   )
-  // Changing groups from the directory continues in the Share panel, beside the document.
-  const main = page.locator('main:not(.forge-room__document), .forge-room__panel:not([hidden])')
+  const main = page.locator('main')
   const levels = page.locator('[name="internalAccess"], [name="fromInternalAccess"]')
 
   // Without a power, the page says what is closed; what is open can still be reduced.
@@ -121,7 +120,7 @@ test('a Manager finds a group, reviews the effect and confirms it, or is told wh
 
   await forge.demo('delegated-sharing')
   await page.reload()
-  await expect(page).toHaveURL((url) => url.pathname === '/view/river-atlas')
+  await expect(page).toHaveURL((url) => url.pathname === '/artefacts/river-atlas')
   await expect(page.locator('.forge-notice[role="status"]').first()).toBeVisible()
   await noOverflow(page)
   await shot('saved')

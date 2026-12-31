@@ -155,7 +155,11 @@ export function DocumentDetails(view: DocumentView) {
             {time(config, revisionMeta.createdAt)} · {revisionMeta.author} · {files}
           </p>
         )}
-        <p>{audience.linkStays}</p>
+        <p>
+          {artefact.entryPath === 'index.html'
+            ? audience.linkStays
+            : audience.linkStaysWithEntry(artefact.entryPath)}
+        </p>
         <p>
           <a href={artefact.url}>{labels.openWithoutComments}</a>
         </p>

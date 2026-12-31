@@ -18,8 +18,8 @@ import { Action, Table } from './page'
 
 type Common = { config: Config; t: AdminTranslate; place: DocumentPlace }
 // The ID keeps the search on this document if its slug names another one by then.
-const findPath = (slug: string, id: string) =>
-  `/groups?${new URLSearchParams({ artefact: slug, artefactId: id })}`
+const findPath = (slug: string, id: string, { panel }: DocumentPlace) =>
+  `/groups?${new URLSearchParams({ artefact: slug, artefactId: id, ...(panel && { panel }) })}`
 
 // Visibility and a new link; with an `audience`, the groups it shows too.
 function AccessForm({
@@ -88,7 +88,7 @@ export function DelegatedAccess({
                   fields={{ artefactId: artefact.id }}
                 />
               )}
-              <a class="forge-button" href={findPath(artefact.slug, artefact.id)}>
+              <a class="forge-button" href={findPath(artefact.slug, artefact.id, place)}>
                 {labels.findGroup}
               </a>
             </div>
@@ -122,7 +122,7 @@ export function AccessEditor({
         <AccessForm {...form} artefact={{ id: artefactId, visibility }} audience={audience} />
       </section>
       <div class="forge-choice__actions">
-        <a class="forge-button" href={findPath(slug, artefactId)}>
+        <a class="forge-button" href={findPath(slug, artefactId, form.place)}>
           {offered || choiceLost ? labels.otherGroup : labels.findGroup}
         </a>
       </div>

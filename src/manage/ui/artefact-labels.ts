@@ -28,6 +28,9 @@ const en = {
   publicClosed: 'You cannot make this document public without the External sharing capability.',
   openLink: 'Open as recipient',
   linkStays: 'The link stays the same from one version to the next.',
+  linkStaysWithEntry: (file: string) =>
+    `The link stays the same from one version to the next, as long as the document opens on ${file}.`,
+  copyWithoutScript: 'Without JavaScript, open the link and copy its address.',
   restoreTitle: (number: number) => `Restore version ${number}?`,
   restoreBody:
     'Its content becomes a new version that everyone with access sees. The link stays the same and no version is lost.',
@@ -39,6 +42,7 @@ const en = {
     owner: 'its owner',
     admins: 'the administrators',
     context: 'the people with a role in its context',
+    attachedOwner: 'its owner while attached to that context',
     groups: 'the groups on its access list',
     links: 'anyone who has a share link',
   },
@@ -106,6 +110,9 @@ const fr: typeof en = {
   publicClosed: 'Vous ne pouvez pas rendre ce document public sans l’autorisation de partage externe.',
   openLink: 'Ouvrir comme le destinataire',
   linkStays: 'Le lien reste le même d’une version à l’autre.',
+  linkStaysWithEntry: (file) =>
+    `Le lien reste le même d’une version à l’autre, tant que le document s’ouvre sur ${file}.`,
+  copyWithoutScript: 'Sans JavaScript, ouvrez le lien et copiez son adresse.',
   restoreTitle: (number) => `Restaurer la version ${number} ?`,
   restoreBody:
     'Son contenu devient une nouvelle version, visible par toutes les personnes qui ont accès. Le lien reste le même et aucune version n’est perdue.',
@@ -117,6 +124,7 @@ const fr: typeof en = {
     owner: 'son propriétaire',
     admins: 'les administrateurs',
     context: 'les personnes qui ont un rôle dans son contexte',
+    attachedOwner: 'son propriétaire tant qu’il est rattaché à ce contexte',
     groups: 'les groupes de sa liste d’accès',
     links: 'toute personne qui a un lien de partage',
   },

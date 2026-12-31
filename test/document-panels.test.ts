@@ -129,3 +129,23 @@ it('opens an active share link at its own address, for a Manager only', async ()
   expect(aside(await room(fixture.owner, 'share'), 'share')).not.toContain('/open"')
   await text(fixture.owner, link, 404)
 })
+
+it('says who reads and which link lasts from the facts of the document', async () => {
+  await tools('set_audience', { slug, internalAccess: 'none', groups: [] })
+  const sentence = async () =>
+    /Who can read this document: [^<]*/.exec(await room(fixture.owner, 'share'))?.[0]
+  expect(await sentence()).toBe('Who can read this document: its owner and the administrators.')
+  const gone = await addMember(fixture, 'gone', 'internal')
+  await db.prepare('UPDATE artefacts SET owner_id = ?').bind(gone.id).run()
+  await db.prepare("UPDATE members SET status = 'removed' WHERE id = ?").bind(gone.id).run()
+  expect(await sentence()).toBe('Who can read this document: the administrators.')
+
+  await tools('publish', {
+    slug: 'single',
+    mode: 'replace',
+    files: [{ path: 'start.html', content: '<p>Start</p>' }],
+  })
+  const html = await text(fixture.owner, '/view/single?_forge_room=1&panel=details')
+  expect(html).toContain('as long as the document opens on start.html.')
+  expect(html).toMatch(new RegExp(`<noscript><a [^>]*href="${read}/a/single/start.html"`))
+})
