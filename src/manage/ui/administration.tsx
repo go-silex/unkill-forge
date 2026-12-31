@@ -10,7 +10,7 @@ import { browser, nextPage, operationBrowser } from './admin-browser'
 import { administrationLabels } from './administration-labels'
 import { artefactLabels } from './artefact-labels'
 import { ownersPath } from './artefact-owners'
-import { cataloguePath } from './catalogue-page'
+import { roomPanelPath } from './document-place'
 import { administrationPath, managementPlaces, restrictedPath } from './management-places'
 import { membersPath } from './member-actions'
 import { Badge, page, Table } from './page'
@@ -80,7 +80,7 @@ const restrictedPage = browser('admin', async (c, session, actor, t) => {
           {artefacts.map(({ slug, title, owner, updatedAt }) => (
             <tr>
               <td>
-                <a href={`${cataloguePath}/${slug}`}>{title.trim() || slug}</a>
+                <a href={roomPanelPath(slug, 'share')}>{title.trim() || slug}</a>
               </td>
               <td dir="auto">{owner.name}</td>
               <td>{time(config, updatedAt)}</td>

@@ -167,6 +167,16 @@ export async function scenario() {
           INSERT INTO artefacts (id, slug, title, visibility, current_revision, created_by, created_at, updated_at)
           SELECT printf('10000000-0000-4000-8000-%012d', i), printf('item-%03d', i), 'Weekly report',
             visibility, current_revision, created_by, created_at, updated_at+i FROM artefacts, n WHERE slug='acme-report'`).run()
+        await DB.batch([
+          DB.prepare(`INSERT INTO revisions (artefact_id, number, created_by, created_at, entry_path)
+            SELECT copy.id, r.number, r.created_by, r.created_at, r.entry_path
+            FROM revisions r JOIN artefacts a ON a.id = r.artefact_id AND a.slug = 'acme-report'
+            JOIN artefacts copy ON copy.slug LIKE 'item-%'`),
+          DB.prepare(`INSERT INTO files (artefact_id, revision, path, sha256, size, content_type)
+            SELECT copy.id, f.revision, f.path, f.sha256, f.size, f.content_type
+            FROM files f JOIN artefacts a ON a.id = f.artefact_id AND a.slug = 'acme-report'
+            JOIN artefacts copy ON copy.slug LIKE 'item-%'`),
+        ])
       }
       return
     }

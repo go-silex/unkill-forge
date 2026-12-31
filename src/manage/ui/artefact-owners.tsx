@@ -1,7 +1,7 @@
 import type { Config } from '../../config'
 import type { EligibleOwner, OwnedArtefact } from '../../core/artefacts'
 import { time } from '../../dates'
-import type { AdminTranslate } from '../../i18n'
+import { type AdminTranslate, messages } from '../../i18n'
 import { artefactLabels } from './artefact-labels'
 import { Action, Badge, Table } from './page'
 
@@ -20,6 +20,7 @@ export function OwnerTransfer({
   query,
   params,
   path,
+  action = path,
   listed = false,
 }: {
   config: Config
@@ -29,6 +30,8 @@ export function OwnerTransfer({
   query: string
   params: URLSearchParams
   path: string
+  // Where the transfer posts, when it is not the page itself.
+  action?: string
   listed?: boolean
 }) {
   const labels = artefactLabels(config)
@@ -51,11 +54,17 @@ export function OwnerTransfer({
           action="transfer"
           label={labels.transfer}
           variant="primary"
-          path={path}
+          path={action}
           fields={{
             artefactId: artefact.id,
             expectedOwnerId: artefact.owner.id,
             ...(listed ? { slug: artefact.slug } : {}),
+          }}
+          sheet={{
+            title: labels.transfer,
+            body: labels.transferBody,
+            label: labels.transfer,
+            cancel: messages(config).confirmation.cancel,
           }}
         >
           <label>

@@ -108,16 +108,22 @@ it('explains and applies a grant and a withdrawal in the same session and MCP co
   const manager = await addMember(fixture, 'manager', 'internal')
   const editor = await addMember(fixture, 'editor', 'internal')
   const group = await createGroup(owner, 'sharing', 'Sharing group', 'internal')
+  const outside = await createGroup(owner, 'clients', 'Client group', 'external')
+  const offered = (group: { groupId: string }) => new RegExp(`<option value="[a-z]+ ${group.groupId}"`)
   const call = forgeTools(send, await apiAccess(manager.browser))
   const connection = forgeTools(send, await oauthAccess(send, manager.browser))
   const editorCall = forgeTools(send, await apiAccess(editor.browser))
   const files = [{ path: 'index.html', content: '<h1>Plan</h1>' }]
   await call('publish', { slug: 'plan', title: 'Plan', mode: 'replace', files })
-  expect(await page(manager.browser, detail)).not.toContain('External sharing')
+  const open = await page(manager.browser, detail)
+  expect(open).not.toContain('External sharing')
+  expect(open).toMatch(offered(outside))
 
   configure({ restricted: true, group: group.groupId })
   const html = await page(manager.browser, detail)
   expect(html).toContain(missing)
+  expect(html).toMatch(offered(group))
+  expect(html).not.toMatch(offered(outside))
   const artefactId = formValue(html, 'artefactId')
   const link = { action: 'create-share', artefactId, label: '', key: '' }
   const access = {

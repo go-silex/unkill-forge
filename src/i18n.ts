@@ -262,7 +262,7 @@ const en = {
     accessSaved: 'Access saved.',
     shareLinks: 'Share links',
     shareWarning:
-      'Anyone who has a share link can read the document, including future updates, until that link is disabled. It does not give access to comments.',
+      'Anyone who has a share link can read the document, including future updates, until that link is disabled. It does not show comments or details.',
     shareLabel: 'Label (optional)',
     customShare: 'Custom key (optional, 16–128 URL-safe characters)',
     createShare: 'Create a share link',
@@ -626,7 +626,7 @@ const fr: typeof en = {
     accessSaved: 'Accès enregistrés.',
     shareLinks: 'Liens de partage',
     shareWarning:
-      'Toute personne qui a un lien de partage peut lire le document et ses mises à jour, jusqu’à ce que ce lien soit désactivé. Il ne donne pas accès aux commentaires.',
+      'Toute personne qui a un lien de partage peut lire le document et ses mises à jour, jusqu’à ce que ce lien soit désactivé. Il ne montre ni les commentaires ni les détails.',
     shareLabel: 'Libellé (facultatif)',
     customShare: 'Clé personnalisée (facultative, 16 à 128 caractères compatibles avec les URL)',
     createShare: 'Créer un lien de partage',

@@ -10,6 +10,7 @@ import {
   formValue,
   type Handle,
   location,
+  navigation,
   provider,
   runtime,
   setupStorage,
@@ -48,7 +49,7 @@ const level = (slug: string) =>
     .first<string>('internal_access')
 
 async function html(browser: Browser, path: string) {
-  const response = await browser.request(path)
+  const response = await browser.request(path, { headers: navigation })
   expect(response.status, path).toBe(200)
   return response.text()
 }
@@ -113,25 +114,25 @@ it('offers no private choice, and keeps a restricted document restricted when an
   expect((await choices('/artefacts', 'visibility')).map(([value]) => value)).not.toContain('private')
   // Addresses saved before the setting, of the first page or a later one, still open the catalogue.
   for (const saved of ['', '&cursor=saved'])
-    expect(await html(owner, `/artefacts?visibility=private${saved}`)).toContain('href="/artefacts/open"')
-  expect(await choices('/artefacts/open', 'visibility')).toEqual([
-    ['private', 'Not public'],
-    ['public', 'Public'],
-  ])
-  expect(await choices('/artefacts/open', 'internalAccess')).toEqual(levels)
-  expect(await choices('/artefacts/plan', 'internalAccess')).toEqual([
-    ['', 'Restricted · no change'],
-    ...levels,
-  ])
-  const form = {
-    action: 'access',
-    visibility: 'public',
-    artefactId: formValue(await html(owner, '/artefacts/plan'), 'artefactId'),
+    expect(await html(owner, `/artefacts?visibility=private${saved}`)).toContain('href="/view/open"')
+  for (const open of ['/artefacts/open', '/view/open?_forge_room=1&panel=share']) {
+    expect(await choices(open, 'visibility')).toEqual([
+      ['private', 'Not public'],
+      ['public', 'Public'],
+    ])
+    expect(await choices(open, 'internalAccess')).toEqual(levels)
   }
-  expect((await owner.post('/artefacts/plan', { ...form, internalAccess: '' })).status).toBe(303)
-  expect(
-    await db.prepare("SELECT visibility, internal_access FROM artefacts WHERE slug = 'plan'").first(),
-  ).toEqual({ visibility: 'public', internal_access: 'none' })
+  expect(await choices('/view/plan?_forge_room=1&panel=share', 'internalAccess')).toEqual([
+    ...levels,
+    ['', 'Restricted · choose a level to open it'],
+  ])
+  const form = { action: 'access', artefactId: formValue(await html(owner, '/artefacts/plan'), 'artefactId') }
+  const stored = () =>
+    db.prepare("SELECT visibility, internal_access FROM artefacts WHERE slug = 'plan'").first()
+  await owner.post('/artefacts/plan', { ...form, visibility: 'public' })
+  expect(await stored()).toEqual({ visibility: 'public', internal_access: 'none' })
+  await owner.post('/artefacts/plan', { ...form, internalAccess: '' })
+  expect(await stored()).toEqual({ visibility: 'public', internal_access: 'none' })
   await owner.post('/artefacts/plan', { ...form, internalAccess: 'reader' })
   expect(await level('plan')).toBe('reader')
 })
@@ -150,7 +151,7 @@ it('explains the refusal in Manage and lists the restricted documents to adminis
     /<a href="\/admin\/restricted">Restricted documents<\/a><span[^>]*>Documents: 1<\/span>/,
   )
   const listed = await html(owner, list)
-  expect(listed).toContain('<a href="/artefacts/plan">Old plan</a>')
+  expect(listed).toContain('<a href="/view/plan?panel=share">Old plan</a>')
   expect(listed).not.toContain('Open notes')
 
   for (const [locale, notice] of [
@@ -162,7 +163,6 @@ it('explains the refusal in Manage and lists the restricted documents to adminis
     // A page opened before the setting was turned on still offers the old choice.
     const response = await owner.post('/artefacts/open', {
       action: 'access',
-      visibility: 'private',
       internalAccess: 'none',
       artefactId,
     })

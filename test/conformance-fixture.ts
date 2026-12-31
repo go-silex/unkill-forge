@@ -210,7 +210,7 @@ function browserClient(session: Session): Client {
     async list() {
       const response = await visit(session, '/artefacts')
       expect(response.status).toBe(200)
-      const links = (await response.text()).matchAll(/href="\/artefacts\/([a-z0-9-]+)"/g)
+      const links = (await response.text()).matchAll(/href="\/view\/([a-z0-9-]+)"/g)
       return [...new Set(Array.from(links, ([, slug]) => slug))]
     },
     read: async ({ slug }, target) =>

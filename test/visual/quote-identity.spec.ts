@@ -261,7 +261,7 @@ test('a reader returns from the catalogue to a passage on a page and on another 
       await activate(page.locator(`a[href$="/view/${slug}"]`).first())
       await page.waitForURL(`**/view/${slug}*`)
       await expect(page.locator('#forge-room-status')).toHaveAttribute('data-state', 'ready')
-      await activate(page.locator('#forge-room-comment'))
+      await activate(page.locator('#forge-room-comments'))
       await comment(page, slug, phrase, 'Come back here')
       await page.reload()
       await expect(page.locator('#forge-room-status')).toHaveAttribute('data-state', 'ready')

@@ -3,8 +3,8 @@ import { artefactAccessValues, internalAccessValues } from '../../core/artefact-
 import { maxGroupGrants } from '../../core/artefact-grants'
 import { groupSlug } from '../../core/groups'
 import { artefactPath } from '../../core/read-path'
-import { maxShareLabelLength } from './artefact-settings'
 import { delegatedAccess } from './delegated-access-form'
+import { maxShareLabelLength } from './share-links'
 
 // The forms of the Manage document detail.
 export const id = z.uuid()
@@ -55,8 +55,8 @@ export const artefactAction = z.discriminatedUnion('action', [
   z
     .strictObject({
       action: z.literal('access'),
-      visibility,
-      internalAccess: z.union([z.literal('').transform(() => undefined), z.enum(internalAccessValues)]),
+      visibility: visibility.optional(),
+      internalAccess: z.enum(internalAccessValues).optional(),
       groups: groupGrants.optional(),
       groupChoice: z.union([z.literal(''), groupChoice]).optional(),
       removeGroup: z.union([z.literal(''), z.string().regex(groupSlug)]).optional(),

@@ -14,7 +14,7 @@ test('shows an owner only the controls their facts decide, and nothing once deta
     page.screenshot({ path: testInfo.outputPath(`${name}.png`), fullPage: true, animations: 'disabled' })
 
   await page.goto(`${manage}/artefacts?visibility=private`)
-  const card = page.locator('main a[href="/artefacts/field-notes"]').first()
+  const card = page.locator('main a[href="/view/field-notes"]').first()
   await expect(card).toBeVisible()
   await expect(page.locator('main')).toContainText(
     french ? 'Non public, sans groupe' : 'Not public, no groups',
@@ -46,7 +46,7 @@ test('shows an owner only the controls their facts decide, and nothing once deta
 
   await forge.demo('delegated-detached')
   await page.goto(`${manage}/artefacts`)
-  await expect(page.locator('main a[href="/artefacts/field-notes"]')).toHaveCount(0)
+  await expect(page.locator('main a[href="/view/field-notes"]')).toHaveCount(0)
   const response = await page.goto(`${manage}/artefacts/field-notes`)
   expect(response?.status()).toBe(404)
   await noOverflow(page)
