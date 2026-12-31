@@ -186,9 +186,10 @@ describe('roles held in two contexts', () => {
       const found = await searchArtefacts(runtime, actor, new URLSearchParams(query), preset, cursor)
       return { ...found, slugs: found.artefacts.map(({ slug }) => slug) }
     }
-    // The filter names a grant the reader does not hold: it narrows and never opens.
+    // Naming a group selects nothing, not even a document the reader opens anyway.
     expect((await search(inA, 'group=grp-team')).slugs).toEqual([])
-    expect((await search(inB, 'group=grp-team')).slugs).toEqual(['b-team'])
+    expect((await search(inB, 'group=grp-team')).slugs).toEqual([])
+    expect((await listArtefacts(runtime, inB, { group: 'grp-team' })).artefacts).toEqual([])
     expect(await catalogueCounts(runtime, inA)).toMatchObject({ all: 52, groups: 0 })
     expect(await catalogueCounts(runtime, inB)).toMatchObject({ all: 1, groups: 1 })
     const first = await search(inA)

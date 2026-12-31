@@ -71,7 +71,7 @@ export async function listArtefacts(
     'FROM artefacts a JOIN members owner ON owner.id = a.owner_id WHERE a.deleted_at IS NULL',
     'AND a.updated_at <= ?1 AND (a.updated_at < ?1 OR a.id > ?2) AND rank > 0',
     'AND',
-    catalogueFilterSql('?4', '?3', facts === undefined ? 6 : 7, filter.tags.length, factsSql),
+    catalogueFilterSql('?4', '?3', facts === undefined ? 6 : 7, filter.tags.length, facts !== undefined),
     'ORDER BY a.updated_at DESC, a.id LIMIT ?5',
   ].join(' ')
   const statement = db.prepare(sql)
