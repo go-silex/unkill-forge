@@ -254,7 +254,7 @@ describe('changing groups in Manage', () => {
     expect(edit.status).toBe(200)
     expect(exchanges()).toEqual(['actor', 'groups'])
     expect(edit.html).not.toContain('grp-hidden')
-    expect(text(edit.html)).toContain('1 group you cannot see has access')
+    expect(text(edit.html)).toContain('1 group you cannot see is on the access list')
     // Nothing is chosen for the new group until the person chooses.
     expect(edit.html).toMatch(/<option value="">Choose an access level/)
 
@@ -269,7 +269,7 @@ describe('changing groups in Manage', () => {
       'Visibility Private, unchanged',
       /Label grp-partners .{0,40}Access removed/,
       /Label grp-others .{0,40}Added as Reader/,
-      'Groups you cannot see Access kept for 1 group',
+      'Groups you cannot see 1 group kept',
       '1 active link keeps working One new share link',
     ])
       expect(effects).toMatch(effect)
@@ -280,6 +280,7 @@ describe('changing groups in Manage', () => {
       [grantField, grantValue('grp-partners', 'remove')],
     ])
     expect(saved.location).toMatch(/^\/artefacts\/doc\?/)
+    expect(text((await get(saved.location ?? '')).html)).toContain('Access saved. Share link created.')
     expect(await granted()).toEqual(['grp-hidden reader', 'grp-others reader'])
     const { results } = await db.prepare('SELECT id FROM share_links WHERE revoked_at IS NULL').all()
     expect(results).toHaveLength(2)
@@ -549,7 +550,7 @@ describe('changing groups in Manage', () => {
       const effects = text(review.html)
       expect(effects).toMatch(/grp-partners · External Reader, unchanged · archived, gives no access/)
       expect(effects).toMatch(/grp-team · Internal Reader → Editor (?!·)/)
-      expect(effects).toContain('Access kept for 1 group · 1 archived, giving no access')
+      expect(effects).toContain('1 group kept · 1 archived, giving no access')
     } finally {
       directory['grp-partners'].archived = undefined
       directory['grp-hidden'].archived = undefined

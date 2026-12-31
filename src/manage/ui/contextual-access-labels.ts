@@ -17,7 +17,7 @@ const en = {
   managersOnly: 'Only a Manager of this document can change who has access.',
   internalReach:
     'Internal access reaches only the people who receive the internal documents of this context.',
-  hasGroups: 'Some groups have access. Open the groups to see those you may see.',
+  hasGroups: 'There are groups on the access list. Open the groups to see those you may see.',
   noGroups: 'No group has access.',
   changeGroups: 'See and change groups',
   findGroup: 'Find a group to add',
@@ -48,11 +48,11 @@ const en = {
   added: (level: string) => `Added as ${level}`,
   removed: 'Access removed',
   groups: 'Groups',
-  groupsKept: 'All group access kept',
+  groupsKept: 'All groups kept',
   hidden: 'Groups you cannot see',
   archived: 'archived, gives no access',
-  hiddenKept: (count: number) => `Access kept for ${count} ${count === 1 ? 'group' : 'groups'}`,
-  hiddenRemoved: (count: number) => `Access removed for ${count} ${count === 1 ? 'group' : 'groups'}`,
+  hiddenKept: (count: number) => `${count} ${count === 1 ? 'group' : 'groups'} kept`,
+  hiddenRemoved: (count: number) => `${count} ${count === 1 ? 'group' : 'groups'} removed`,
   hiddenArchived: (count: number) => `${count} archived, giving no access`,
   links: 'Share links',
   linksKept: (count: number) =>
@@ -101,7 +101,8 @@ const fr: typeof en = {
   managersOnly: 'Seul un Gestionnaire de ce document peut changer qui y a accès.',
   internalReach:
     'L’accès interne ne concerne que les personnes qui reçoivent les documents internes de ce contexte.',
-  hasGroups: 'Des groupes ont accès à ce document. Ouvrez les groupes pour voir ceux que vous pouvez voir.',
+  hasGroups:
+    'Des groupes sont dans la liste des accès. Ouvrez les groupes pour voir ceux que vous pouvez voir.',
   noGroups: 'Aucun groupe n’a accès.',
   changeGroups: 'Voir et modifier les groupes',
   findGroup: 'Rechercher un groupe à ajouter',
@@ -135,11 +136,11 @@ const fr: typeof en = {
   added: (level) => `Ajouté comme ${level}`,
   removed: 'Accès retiré',
   groups: 'Groupes',
-  groupsKept: 'Tous les accès par groupe sont conservés',
+  groupsKept: 'Tous les groupes sont conservés',
   hidden: 'Groupes que vous ne pouvez pas voir',
   archived: 'archivé, ne donne aucun accès',
-  hiddenKept: (count) => `Accès conservé pour ${count} ${count === 1 ? 'groupe' : 'groupes'}`,
-  hiddenRemoved: (count) => `Accès retiré pour ${count} ${count === 1 ? 'groupe' : 'groupes'}`,
+  hiddenKept: (count) => (count === 1 ? '1 groupe conservé' : `${count} groupes conservés`),
+  hiddenRemoved: (count) => (count === 1 ? '1 groupe retiré' : `${count} groupes retirés`),
   hiddenArchived: (count) => (count === 1 ? '1 archivé, sans effet' : `${count} archivés, sans effet`),
   links: 'Liens de partage',
   linksKept: (count) =>

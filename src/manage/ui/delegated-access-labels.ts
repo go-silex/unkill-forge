@@ -11,11 +11,9 @@ const en = {
   findHelp:
     'Choose a group before you edit this form: finding one opens another page. Add one group per save.',
   hidden: (count: number, active: number, inactive: number) =>
-    `${count} ${count === 1 ? 'group you cannot see has' : 'groups you cannot see have'} access (${active} active, ${inactive} inactive).`,
+    `${count} ${count === 1 ? 'group you cannot see is' : 'groups you cannot see are'} on the access list (${active} active, ${inactive} inactive).`,
   removeHidden: (count: number) =>
-    count === 1
-      ? 'Remove access for the 1 group I cannot see'
-      : `Remove access for all ${count} groups I cannot see`,
+    count === 1 ? 'Remove the 1 group I cannot see' : `Remove all ${count} groups I cannot see`,
   hiddenHelp: 'Leave this unchecked to keep them. You cannot remove them one by one or undo it here.',
   lead: 'Groups the application lets you see. Their members are managed there.',
   search: 'Search groups',
@@ -39,11 +37,11 @@ const fr: typeof en = {
   findHelp:
     'Choisissez un groupe avant de modifier ce formulaire : la recherche ouvre une autre page. Ajoutez un groupe par enregistrement.',
   hidden: (count, active, inactive) =>
-    `${count} accès ${count === 1 ? 'accordé' : 'accordés'} à des groupes que vous ne pouvez pas voir (actifs : ${active}, inactifs : ${inactive}).`,
+    `${count} ${count === 1 ? 'groupe que vous ne pouvez pas voir est' : 'groupes que vous ne pouvez pas voir sont'} dans la liste des accès (actifs : ${active}, inactifs : ${inactive}).`,
   removeHidden: (count) =>
     count === 1
-      ? 'Retirer l’accès du groupe que je ne peux pas voir'
-      : `Retirer les ${count} accès des groupes que je ne peux pas voir`,
+      ? 'Retirer le groupe que je ne peux pas voir'
+      : `Retirer les ${count} groupes que je ne peux pas voir`,
   hiddenHelp:
     'Laissez cette case décochée pour les conserver. Vous ne pouvez ni les retirer un par un ni annuler ici.',
   lead: 'Groupes que l’application vous permet de voir. Leurs membres se gèrent dans l’application.',

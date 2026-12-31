@@ -11,7 +11,7 @@ import type { OfferedAudience } from '../../core/delegated-audience-view'
 import { type DocumentSharing, sharingIn } from '../../core/document-sharing'
 import { ShareLinkLimitError } from '../../core/new-share-link'
 import { accessChanged } from '../../core/reviewed-links'
-import type { AdminTranslate } from '../../i18n'
+import { type AdminTranslate, messages } from '../../i18n'
 import { manageError } from '../access'
 import {
   type ActionResult,
@@ -212,7 +212,8 @@ export async function saveContextualAccess(request: Request, { artefactId, chang
       if (access === 'manager') {
         // The document's page alone can show the new link, to whoever still manages it.
         const link = shareLink && { id: shareLink.id, identity: actor.delegated.identity }
-        return { message: 'accessSaved', path, link, actor }
+        const { accessSaved, shareCreated } = messages(c.env.config).admin
+        return { notice: link ? `${accessSaved} ${shareCreated}` : accessSaved, path, link, actor }
       }
       if (access) {
         lost = labels.savedLessAccess
