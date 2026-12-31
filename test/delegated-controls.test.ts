@@ -462,7 +462,7 @@ describe('changing groups in Manage', () => {
     expect((await get('/artefacts/doc')).status).toBe(404)
   })
 
-  const everyone = 'Everyone inside, with their usual rights'
+  const everyone = 'Everyone inside, with usual rights'
   const chosen = 'Only the people and groups chosen here'
   it('limits a document to those chosen for it, after a review of what stays open', async () => {
     const { app, get, submit } = await browser()

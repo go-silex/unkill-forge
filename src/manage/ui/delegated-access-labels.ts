@@ -25,7 +25,7 @@ const en = {
   findGroup: 'Find a group to add',
   groupsSeparate: 'To change groups as well, start with one of these. Choices made below are not kept.',
   inside: 'Access inside',
-  everyoneInside: 'Everyone inside, with their usual rights',
+  everyoneInside: 'Everyone inside, with usual rights',
   chosenInside: 'Only the people and groups chosen here',
   insideHelp:
     'With either choice, the administrators and the owner, while attached to the context, can still read the document.',
@@ -132,8 +132,8 @@ const fr: typeof en = {
   groupsSeparate:
     'Pour modifier aussi les groupes, commencez par l’une de ces actions. Les choix faits ci-dessous ne sont pas conservés.',
   inside: 'Accès en interne',
-  everyoneInside: 'Toutes les personnes internes, avec leurs droits habituels',
-  chosenInside: 'Seulement les personnes et les groupes choisis ici',
+  everyoneInside: 'Tous en interne, droits habituels',
+  chosenInside: 'Personnes et groupes choisis ici',
   insideHelp:
     'Dans les deux cas, les administrateurs et le propriétaire, tant qu’il est rattaché au contexte, peuvent toujours lire le document.',
   insideClosed:

@@ -1,6 +1,6 @@
 import { expect } from '@playwright/test'
 import { manage, test } from './fixture'
-import { focused, noOverflow, pick } from './theme-checks'
+import { noOverflow, pick } from './theme-checks'
 
 // One signed-in person in Chromium, their consented connection and their API token, on one installation of
 // the delegated contract: what one changes the others read, and one withdrawal reaches them all. English on
