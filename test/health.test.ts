@@ -51,7 +51,8 @@ const instances: [string, Partial<Env>, Record<string, string>][] = [
       ADMIN_EMAILS: '',
       AUTH_PROVIDERS: JSON.stringify([{ ...provider, autoJoin: false }]),
       AUTHORITY: JSON.stringify({
-        mode: 'delegated',
+        mode: 'contextual-inherited',
+        contractVersion: '3',
         instance: 'forge-example',
         application: 'https://app.example',
         identitySource: provider.id,
