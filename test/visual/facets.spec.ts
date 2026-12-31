@@ -221,6 +221,10 @@ test('unconfigured catalogue filters update automatically', async ({ page, forge
     'Field notes',
     'Horizons 2027',
   ])
+  // Enter submits the form itself through the hidden button.
+  const submitted = page.waitForRequest((request) => request.isNavigationRequest())
+  await controls.locator('input[name="q"]').press('Enter')
+  await submitted
 })
 
 test('Apply stays and submits the filters when the catalogue script fails', async ({ page, forge }) => {
