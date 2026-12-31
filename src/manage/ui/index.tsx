@@ -27,7 +27,7 @@ import { publicHome } from '../../core/read-path'
 import { time } from '../../dates'
 import { isDocumentNavigation, readForm } from '../../http'
 import { messages } from '../../i18n'
-import { isUnambiguousBrowserPath, manageError, PendingAccess, SignIn } from '../access'
+import { isUnambiguousBrowserPath, manageError, PendingAccess, SignIn, signInCsp } from '../access'
 import { authenticateBrowser, openInvite, requireBrowserSession, returnPath } from '../login'
 import { adminPages } from './admin-pages'
 import { flash } from './flash'
@@ -103,7 +103,7 @@ app.get('/login', (c) => {
       ? { invite: context }
       : { return: returnPath(c.req.query('return') ?? null, config.manageOrigin) },
   )
-  return c.html(html`<!doctype html>${<SignIn config={config} query={query} />}`)
+  return c.html(html`<!doctype html>${<SignIn config={config} query={query} />}`, 200, signInCsp)
 })
 
 app.get('/invite/:token', async (c) => {

@@ -1,5 +1,6 @@
 import type { Runtime } from '../config'
 import { isDelegated } from './actor-projection'
+import { IdentityRefusal } from './artefact-error'
 import type { OperationContext } from './operation'
 
 // By the reference that Forge stores for a person of the application: the name to show, or `null` without
@@ -16,7 +17,8 @@ const peopleSql = `SELECT person.delegated_subject AS reference,
   WHERE a.id = ?1 AND person.kind = 'delegated'`
 
 // What the application calls them now, in the operation's one query, for this answer only: nothing is
-// stored, and an application that does not answer only leaves them without a name.
+// stored, and an application that does not answer only leaves them without a name. One that refuses the
+// caller's identity denies the operation, as for any other query.
 export async function documentPeople(
   { env: { DB: db } }: Runtime,
   { actor, subjects }: Pick<OperationContext, 'actor' | 'subjects'>,
@@ -35,6 +37,7 @@ export async function documentPeople(
   )
   if (!subjects || !pairs.length) return people
   const answer = await subjects.describe(pairs)
+  if (answer.outcome === 'refused') throw new IdentityRefusal('This identity has no access')
   if (answer.outcome !== 'described') return people
   for (const person of answer.subjects)
     if (person.discoverable && person.label !== undefined) people.set(person.subject, person.label)

@@ -315,7 +315,8 @@ only to actors whose `groups` fact contains it.
 
 ## People
 
-Forge asks about people only to transfer or recover a document's ownership. The `actor` lookup describes
+Forge asks about people to transfer or recover a document's ownership, and to name the owner and the
+authors of versions when a document opens. The `actor` lookup describes
 the caller alone, so it cannot answer for another person. Each person is a subject of kind `human` in one
 context.
 
@@ -439,6 +440,9 @@ includes:
 
 It is a `503` with `Retry-After` on HTTP, and a retryable `unavailable` error on MCP. Forge never uses
 older facts or local rights, and never retries a write. A new attempt is a new operation.
+
+One query is not needed for a decision: the names shown when a document opens. If that answer is
+unavailable, the document opens without names and the operation is `allowed`.
 
 An identity mismatch can also answer a group or people query. Forge refuses the operation the same way;
 its audit entry keeps `confirmed`, from the actor lookup.

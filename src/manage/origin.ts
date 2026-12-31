@@ -22,17 +22,17 @@ export function checkManageOrigin(request: Request, path: string, config: Config
   return null
 }
 
-// Reading-room pages frame the read origin and add their own hashed scripts.
+// A page adds its own hashed scripts; a reading-room page also frames the read origin.
 export function manageCsp(
   fonts: boolean,
   formTarget?: string,
-  room?: { readOrigin: string; scripts: string[] },
+  page?: { readOrigin?: string; scripts: string[] },
 ): string {
   const formAction = formTarget ? `; form-action 'self' ${formTarget}` : "; form-action 'self'"
   const fontSource = fonts ? "; font-src 'self'" : ''
-  const roomScripts = room ? ` ${room.scripts.join(' ')}` : ''
-  const frameSource = room ? `; frame-src ${room.readOrigin}` : ''
-  return `default-src 'none'; style-src 'self'; img-src 'self'${fontSource}; script-src ${copyScriptSource} ${catalogueScrollScriptSource} ${searchScriptSource}${roomScripts}; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'${formAction}${frameSource}`
+  const pageScripts = page ? ` ${page.scripts.join(' ')}` : ''
+  const frameSource = page?.readOrigin ? `; frame-src ${page.readOrigin}` : ''
+  return `default-src 'none'; style-src 'self'; img-src 'self'${fontSource}; script-src ${copyScriptSource} ${catalogueScrollScriptSource} ${searchScriptSource}${pageScripts}; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'${formAction}${frameSource}`
 }
 
 export function manageHeaders(response: Response, formTarget?: string): Response {

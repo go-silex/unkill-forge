@@ -46,8 +46,9 @@ async function installed(
   const session = await signedIn('local-owner', 'owner')
   const members = () => db.prepare('SELECT * FROM members ORDER BY id').all()
   const before = (await members()).results
+  const visited = () => visit(session, documentPage('plan'), {}, target)
   const open = async () => {
-    const response = await visit(session, documentPage('plan'), {}, target)
+    const response = await visited()
     const html = await response.text()
     expect(response.status).toBe(200)
     // Reading a name stores nothing: neither on the person nor in the audit.
@@ -55,7 +56,7 @@ async function installed(
     expect(JSON.stringify(await audits())).not.toMatch(/Owner Nine|Author/)
     return html.slice(html.indexOf('id="forge-room-panel-details"')).split('</aside>')[0] ?? ''
   }
-  return { open, asked: () => sent.filter(({ path }) => path.endsWith('/subjects')) }
+  return { open, visited, asked: () => sent.filter(({ path }) => path.endsWith('/subjects')) }
 }
 
 it('names the owner and each author in one request, whatever the number of versions', async () => {
@@ -83,6 +84,23 @@ it.each<[string, Partial<Directory>]>([
   const details = await open()
   expect(details).toContain('Name not available (<code>author</code>)')
   expect(asked()).toHaveLength(1)
+})
+
+it('refuses the page when the application refuses the identity it named', async () => {
+  const { visited } = await installed({
+    distort: ({ body }) => ({
+      status: 403,
+      body: { ...body, subjects: undefined, error: { class: 'identity_mismatch' } },
+    }),
+  })
+  const response = await visited()
+  expect(response.status).toBe(404)
+  expect(await response.text()).not.toContain('forge-room__panel')
+  expect((await audits()).at(-1)?.detail).toMatchObject({
+    operation: 'manage.room',
+    confirmation: 'confirmed',
+    outcome: 'denied',
+  })
 })
 
 it('asks nothing about an author who is not a person', async () => {

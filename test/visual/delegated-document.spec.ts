@@ -52,4 +52,11 @@ test('shows an owner only the controls their facts decide, and nothing once deta
   expect(response?.status()).toBe(404)
   await noOverflow(page)
   await shot('detached')
+
+  // Signing in on the way keeps the anchor, which the way back then carries to the Share panel.
+  await page.goto(`${manage}/login?return=/artefacts/field-notes#access`)
+  await expect(page.locator('a[href*="/login/"]').first()).toHaveAttribute(
+    'href',
+    /\?return=%2Fartefacts%2Ffield-notes%23access$/,
+  )
 })

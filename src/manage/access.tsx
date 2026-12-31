@@ -1,3 +1,4 @@
+import { raw } from 'hono/html'
 import type { Child } from 'hono/jsx'
 import { AccessCard, type CardErrorStatus, CardLink, ErrorCard } from '../access-card'
 import type { Config } from '../config'
@@ -5,6 +6,7 @@ import type { Member } from '../core'
 import { messages } from '../i18n'
 import { manageCsp } from './origin'
 import { delegatedAccountLabels } from './ui/delegated-account-labels'
+import { keepAnchorScript, keepAnchorScriptSource } from './ui/keep-anchor'
 import { Avatar } from './ui/page'
 
 // Classify 404 presentation only. Routing and Origin checks must use the original pathname.
@@ -20,6 +22,10 @@ export function isUnambiguousBrowserPath(path: string): boolean {
       lower,
     )
   )
+}
+
+export const signInCsp = {
+  'Content-Security-Policy': manageCsp(true, undefined, { scripts: [keepAnchorScriptSource] }),
 }
 
 export function SignIn({ config, query }: { config: Config; query: URLSearchParams }) {
@@ -43,6 +49,7 @@ export function SignIn({ config, query }: { config: Config; query: URLSearchPara
               </CardLink>
             </li>
           ))}
+          {!invite && <script>{raw(keepAnchorScript)}</script>}
         </ul>
       }
     />
