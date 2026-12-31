@@ -460,6 +460,69 @@ describe('changing groups in Manage', () => {
     expect((await get('/artefacts/doc')).status).toBe(404)
   })
 
+  const everyone = 'Everyone inside, with their usual rights'
+  const chosen = 'Only the people and groups chosen here'
+  it('limits a document to those chosen for it, after a review of what stays open', async () => {
+    const { app, get, submit } = await browser()
+    const id = await delegatedDocument({ slug: 'doc', context: a, owner: 'user-1', grants: [partners] })
+    await seedLink(id)
+    app.facts = { contexts: [inheriting(a, powers)] }
+    const page = (await get('/artefacts/doc')).html
+    expect(option(page, 'inheritsAccess', everyone)).toContain('value="" selected')
+    expect(text(page)).toContain('the owner, while attached to the context, can still read the document')
+    const review = await submit(page, 'review-access', [['inheritsAccess', 'off']])
+    for (const shown of [
+      `Access inside ${everyone} → ${chosen} Visibility Not public, unchanged`,
+      'All groups kept Share links 1 active link keeps working',
+      'the owner, while attached to the context, can still read the document',
+      'you may lose this document',
+    ])
+      expect(text(review.html)).toContain(shown)
+    const inherits = () => db.prepare('SELECT inherits_access FROM artefacts').first('inherits_access')
+    expect(await inherits()).toBe(1)
+    const saved = await submit(review.html, 'access')
+    expect(await inherits()).toBe(0)
+    const after = (await get(saved.location ?? '')).html
+    expect(text(after)).toContain('The document is still open through groups and share links.')
+    expect(option(after, 'inheritsAccess', chosen)).toContain('value="" selected')
+    // Another choice leaves this one alone.
+    const other = await submit(after, 'review-access', [['visibility', 'public']])
+    expect(text(other.html)).toContain(`Access inside ${chosen}, unchanged`)
+    await submit(other.html, 'access')
+    expect(await inherits()).toBe(0)
+  })
+
+  it('says why access inside cannot be opened, and refuses it anyway', async () => {
+    const { app, get, submit } = await browser()
+    await delegatedDocument({ slug: 'doc', context: a, owner: 'user-1' })
+    await db.prepare('UPDATE artefacts SET inherits_access = 0').run()
+    app.facts = { contexts: [inheriting(a, { ...powers, target_internal: false })] }
+    const page = (await get('/artefacts/doc')).html
+    expect(option(page, 'inheritsAccess', everyone)).toContain('disabled')
+    expect(text(page)).toContain('You cannot open this document to everyone inside')
+    const refused = await submit(page, 'review-access', [['inheritsAccess', 'on']])
+    expect(refused.html).not.toContain('value="access"')
+    app.facts = { contexts: [inheriting(a, powers)] }
+    const open = (await get('/artefacts/doc')).html
+    expect(option(open, 'inheritsAccess', everyone)).toBe(`<option value="on">${everyone}`)
+    const review = await submit(open, 'review-access', [['inheritsAccess', 'on']])
+    expect(text(review.html)).toContain(`Access inside ${chosen} → ${everyone}`)
+  })
+
+  it('writes a change only against the access inside that was reviewed', async () => {
+    const { app, get, submit } = await browser()
+    await delegatedDocument({ slug: 'doc', context: a, owner: 'user-1' })
+    app.facts = { contexts: [inheriting(a, powers)] }
+    const review = await submit((await get('/artefacts/doc')).html, 'review-access', [
+      ['visibility', 'public'],
+    ])
+    await db.prepare('UPDATE artefacts SET inherits_access = 0').run()
+    const before = await stored()
+    const late = await submit(review.html, 'access')
+    expect(text((await get(late.location ?? '')).html)).toContain('Nothing was saved.')
+    expect(await stored()).toEqual(before)
+  })
+
   it('writes a change only against the visibility that was reviewed', async () => {
     const { app, get, submit } = await browser()
     await delegatedDocument({ slug: 'doc', context: a, owner: 'user-1', visibility: 'public' })
