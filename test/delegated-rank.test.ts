@@ -681,8 +681,10 @@ describe('one publication by slug', () => {
         ({ code, message, reason }) => ({ code, message, reason }),
       )
     }
-    for (const input of [{}, { context: b }, { delete: ['x'] }, { expectedRevision: 3 }])
+    for (const input of [{}, { context: b }, { delete: ['x'] }, { expectedRevision: 3 }]) {
       expect(await answer('hidden', input)).toEqual(await answer('free', input))
+      expect(await answer('free', input, id)).toEqual(await answer('free', input))
+    }
     // The slug moved while the request waited for its lookup.
     const admin = {
       administration: { global: true, scopes: [] },

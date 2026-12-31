@@ -30,12 +30,8 @@ async function revised(
   checkSlug(slug)
   const { DB: db } = runtime.env
   const artefact = await head(db, slug, operation.actor)
-  if (artefact === null) {
-    // Its slug was freed since the request arrived: the request meant that document, not a new one.
-    if (arrivedHeld(expectedId)) throw new HiddenArtefactError()
-    return undefined
-  }
-  if (artefact.deletedAt !== null || artefact.rank === 0) return undefined
+  // A slug freed since the request arrived meant that document: the creation never uses it.
+  if (artefact === null || artefact.deletedAt !== null || artefact.rank === 0) return undefined
   checkArtefactId(artefact, expectedId)
   // The audit entry names the context of a document the actor can read, also when they may not edit it.
   const stored = await documentContext(runtime, { id: artefact.id })
