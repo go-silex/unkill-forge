@@ -43,14 +43,16 @@ export async function cataloguePage(
   const explicitView = isCatalogueView(rawView) ? rawView : undefined
   const view = catalogueView(c.req.raw, explicitView)
   const hiddenGroup = hidesGroup(actor, searchParams.get('group') || undefined)
+  // `searchArtefacts` refuses any other value.
+  const archived = searchParams.get('archived') === '1'
   const [
     { artefacts, query: q, tag, facets, group, favourites, mine, sort, continued, nextCursor, changed },
     counts,
     options,
   ] = await Promise.all([
     searchArtefacts(runtime, actor, searchParams, selected, cursor, hiddenGroup),
-    catalogueCounts(runtime, actor),
-    catalogueFacets(runtime, actor),
+    catalogueCounts(runtime, actor, archived),
+    catalogueFacets(runtime, actor, { archived }),
   ])
   // Every cover of the page comes from this decision, never from one lookup per image.
   const previews = await pagePreviews(runtime, session, operation, artefacts)
@@ -63,6 +65,7 @@ export async function cataloguePage(
   if (tag) params.set('tag', tag)
   for (const facet of facets) params.append('facet', facet)
   if (group) params.set('group', group)
+  if (archived) params.set('archived', '1')
   if (mine) params.set('mine', '1')
   if (favourites) params.set('favourites', '1')
   const viewParams = new URLSearchParams(params)
@@ -76,7 +79,8 @@ export async function cataloguePage(
       ? `${nextParams}&cursor=${encodeURIComponent(cursor)}`
       : nextParams.toString()
   if (nextCursor) nextParams.set('cursor', nextCursor)
-  const narrowed = !!(q || selected || tag || facets.length || group)
+  const searched = !!(q || selected || tag || facets.length || group)
+  const narrowed = searched || archived
   const filtered = favourites || mine || narrowed
   const labels = catalogueLabels(config)
   const internal = (isDelegated(actor) ? actor.delegated : actor).affiliation === 'internal'
@@ -84,9 +88,10 @@ export async function cataloguePage(
   if (!changed && !artefacts.length) {
     if (nextCursor) empty = t('noNewMatches')
     else if (continued) empty = t('noMoreResults')
-    else if (favourites && !mine && (!narrowed || !(await hasReadableFavourites(runtime, actor))))
+    else if (favourites && !mine && (!narrowed || !(await hasReadableFavourites(runtime, actor, archived))))
       empty = labels.noFavourites
     else if (mine && !favourites && !narrowed) empty = labels.noMine
+    else if (archived && !favourites && !mine && !searched) empty = labels.noArchived
     else if (filtered) empty = t('noResults')
     else empty = t(internal ? 'catalogueEmpty' : 'catalogueNothingShared')
   }
@@ -94,7 +99,7 @@ export async function cataloguePage(
   return page(
     c,
     session,
-    scope ? labels[scope] : t('artefacts'),
+    scope ? labels[scope] : archived ? labels.archived : t('artefacts'),
     <>
       <CatalogueControls
         path={cataloguePath}
@@ -107,6 +112,7 @@ export async function cataloguePage(
         tag={tag}
         favourites={favourites}
         mine={mine}
+        archived={archived}
         ownable={internal || mine}
         facets={facets}
         group={group}

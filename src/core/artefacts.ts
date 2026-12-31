@@ -66,6 +66,7 @@ export {
   deleteArtefact,
   renameArtefact,
   setArtefactArchived,
+  setArtefactTagGroup,
   setArtefactTags,
   setArtefactTitle,
 } from './artefact-settings'

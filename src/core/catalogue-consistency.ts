@@ -5,6 +5,9 @@ import { hasGroupGrantsSql } from './artefact-grants'
 // The one rule for every list, count, filter and gallery of documents `a`. Direct access ignores
 // archiving, and so do the administrator's trash and ownership lists.
 export const listedSql = 'a.deleted_at IS NULL AND a.archived_at IS NULL'
+// The catalogue also lists the archived documents alone, by the same rule reversed.
+export const catalogueListSql = (archived: boolean) =>
+  archived ? 'a.deleted_at IS NULL AND a.archived_at IS NOT NULL' : listedSql
 
 export function hasActiveShareLinksSql(alias: string): string {
   return `EXISTS (SELECT 1 FROM share_links INDEXED BY share_links_active_artefact
@@ -12,10 +15,10 @@ export function hasActiveShareLinksSql(alias: string): string {
 }
 const shared = hasActiveShareLinksSql('a')
 // `facts` is the delegated actor's facts parameter; standalone SQL has none.
-export function catalogueEligibleSql(facts?: string) {
+export function catalogueEligibleSql(archived: boolean, facts?: string) {
   const hasGroups = hasGroupGrantsSql('a', facts)
   return [
-    listedSql,
+    catalogueListSql(archived),
     'AND',
     `${accessRankSql('a', '?1', facts)} >= 1`,
     `AND CASE ?7 WHEN 'private' THEN a.internal_access = 'none' AND NOT ${hasGroups}

@@ -24,6 +24,9 @@
 - Restoring a version, renaming a document and transferring its ownership now ask for confirmation.
 - The Manage sidebar now follows documents: **New**, all documents, **My documents**, **Favourites**, then one **Administration** entry and your account. Administration pages link to one another. If you are not an administrator, **Groups** and **Short links** are in your account menu. Document search is at the top of each page.
 - **My documents** lists the documents you own, and combines with search, filters, sort and Favourites.
+- **Details** now has fields for the title and, when folders or types are configured, for each of them: choose a value in use or add a new one. Your other tags stay. Moving a document to another folder does not change who can read it.
+- A Manager can archive a document from **Details** and bring it back. A **Status** filter in the catalogue shows archived documents, and an archived document says so when you open it. Before archiving, Forge says whether people outside the team keep their access.
+- **Details** shows Managers when and by whom a document was shared outside the team, and when that sharing ended, including past changes that Forge had recorded. In delegated mode, it does not name groups or other people.
 - The catalogue uses the whole width of the window: a wide screen shows more columns. **Grid** and **List** are next to the sort menu.
 
 ## v2.30.0 — 2026-12-30

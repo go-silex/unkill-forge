@@ -6,6 +6,7 @@ import { type AudiencePreset, audiencePreset, hasGroupGrantsSql } from './artefa
 import { unpackArtefactTags } from './artefact-tags'
 import {
   catalogueEligibleSql,
+  catalogueListSql,
   catalogueState,
   hasActiveShareLinksSql,
   listedSql,
@@ -39,6 +40,7 @@ const orderedCandidates = (
   tagCount: number,
   favourites: boolean,
   mine: boolean,
+  archived: boolean,
   delegated: boolean,
 ) => {
   const title = sort === 'title'
@@ -54,7 +56,7 @@ const orderedCandidates = (
         ? `FROM artefacts a INDEXED BY artefacts_owner_${title ? 'title' : 'recent'} WHERE`
         : `FROM artefacts a INDEXED BY artefacts_catalogue_${title ? 'title_seek' : 'recent'} WHERE`,
     mine ? 'a.owner_id = ?1 AND' : '',
-    catalogueEligibleSql(facts),
+    catalogueEligibleSql(archived, facts),
     'AND',
     catalogueFilterSql('?1', '?5', delegated ? 10 : 9, tagCount, delegated),
     title ? 'AND (a.display_title_key, a.id) > (?3, ?4)' : 'AND (updated_at, id) < (?3, ?4)',
@@ -88,7 +90,7 @@ export type CatalogueEntry = Pick<Row, 'id' | 'slug' | 'revision' | 'updatedAt'>
   tags: string[]
 }
 
-export async function catalogueCounts({ env: { DB: db } }: Runtime, actor: Actor) {
+export async function catalogueCounts({ env: { DB: db } }: Runtime, actor: Actor, archived = false) {
   requireMember(actor)
   const facts = actorFacts(actor)
   const factsSql = facts === undefined ? undefined : '?3'
@@ -103,7 +105,7 @@ export async function catalogueCounts({ env: { DB: db } }: Runtime, actor: Actor
         shared,
         `AS shared
         FROM artefacts a INDEXED BY artefacts_catalogue_recent WHERE`,
-        listedSql,
+        catalogueListSql(archived),
         'AND',
         accessRankSql('a', '?1', factsSql),
         `>= 1 LIMIT ?2
@@ -161,7 +163,7 @@ export async function publicArtefacts({ env: { DB: db }, config }: Runtime, ctx?
   return artefacts
 }
 
-function checked(params: URLSearchParams, name: 'favourites' | 'mine') {
+function checked(params: URLSearchParams, name: 'favourites' | 'mine' | 'archived') {
   const values = params.getAll(name)
   if (values.length > 1 || (values.length === 1 && values[0] !== '1'))
     throw new ArtefactError('invalid_input', `Invalid ${name} filter`)
@@ -182,6 +184,8 @@ export async function searchArtefacts(
   const { tag, facets, group, filter } = manageFilters(params, config.catalogueFacets, isDelegated(member))
   const favourites = checked(params, 'favourites')
   const mine = checked(params, 'mine')
+  // A menu, whose first choice is empty.
+  const archived = params.get('archived') !== '' && checked(params, 'archived')
   const sort = params.get('sort') || 'recent'
   if (sort !== 'recent' && sort !== 'title')
     throw new ArtefactError('invalid_input', 'Invalid catalogue sort')
@@ -194,6 +198,7 @@ export async function searchArtefacts(
     filter: filter.key,
     favourites,
     mine,
+    archived,
   } as const
   const after = await readCatalogueContinuation(config, cursor, settings)
   const result = {
@@ -204,6 +209,7 @@ export async function searchArtefacts(
     group,
     favourites,
     mine,
+    archived,
     continued: after !== undefined,
   } as const
   if (filter.tags.length > 10 || hiddenGroup)
@@ -221,7 +227,7 @@ export async function searchArtefacts(
         ? ['private']
         : ['private', 'public']
   const statement = db.prepare(
-    orderedCandidates(sort, filter.tags.length, favourites, mine, facts !== undefined),
+    orderedCandidates(sort, filter.tags.length, favourites, mine, archived, facts !== undefined),
   )
   const { artefacts, next } = await scanCataloguePage(
     search,

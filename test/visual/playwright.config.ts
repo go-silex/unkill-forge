@@ -11,6 +11,7 @@ const visualSpec =
           'forge.spec.ts',
           'document-bar.spec.ts',
           'document-panels.spec.ts',
+          'document-lifecycle.spec.ts',
           'facets.spec.ts',
           'favourites.spec.ts',
           'visitors.spec.ts',

@@ -202,6 +202,21 @@ describe('a document page', () => {
     expect(new Set(exchanges())).toEqual(new Set(['actor']))
   })
 
+  it('names the owner of a document without a context, or detached from it, only as a possible reader', async () => {
+    const { app, get } = await browser()
+    app.facts = { groups: ['grp-team'] }
+    const grants = [{ ...team, access: 'reader' as const }]
+    await delegatedDocument({ slug: 'old', context: null, owner: 'user-9', grants })
+    await delegatedDocument({ slug: 'far', context: b, owner: 'user-9', grants })
+    // The same words for both: the page does not say which one this reader sees.
+    for (const slug of ['old', 'far']) {
+      const { html } = await get(`/artefacts/${slug}`)
+      expect(html).toContain('its owner if they still have access')
+      expect(html).toContain('the people with a role in its context, if it has one')
+      expect(html).not.toContain('its owner while attached')
+    }
+  })
+
   it('offers no change of groups without a context, and hides a context from a detached Manager', async () => {
     const { app, get, post, submit } = await browser()
     const old = await delegatedDocument({

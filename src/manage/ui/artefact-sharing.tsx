@@ -31,9 +31,12 @@ function readersSentence({ config, artefact, sharing, delegated, internal, reade
     ...(delegated
       ? [
           copy.admins,
-          ...(sharing?.attachment === 'none'
-            ? []
-            : [...(artefact.inheritsAccess ? [copy.context] : []), copy.attachedOwner]),
+          // Without `sharing`, the reader is not told whether the document has a context: neither are they here.
+          ...(!sharing
+            ? [...(artefact.inheritsAccess ? [copy.possibleContext] : []), copy.possibleOwner]
+            : sharing.attachment === 'none'
+              ? []
+              : [...(artefact.inheritsAccess ? [copy.context] : []), copy.attachedOwner]),
         ]
       : artefact.internalAccess === 'none'
         ? [...(artefact.owner.active ? [copy.owner] : []), copy.admins]

@@ -1742,9 +1742,9 @@ it('uses bounded index seeks for missing and sparse matches in a large catalogue
   expect(calls).toBeLessThan(25)
   expect(
     [
-      ...oversized.matchAll(
-        /<option value="(?:|private|internal|groups|shared|public)"[^>]*>([^<]+)<\/option>/g,
-      ),
+      ...oversized
+        .slice(oversized.indexOf('<select name="visibility">'))
+        .matchAll(/<option value="(?:|private|internal|groups|shared|public)"[^>]*>([^<]+)<\/option>/g),
     ].map(([, label]) => label),
   ).toEqual(['All access', 'Private', 'Internal', 'Groups', 'Shared', 'Public'])
   const emptyReads = totalReads
@@ -2149,8 +2149,8 @@ it('confirms deletion and purge with separate forms for each deleted artefact', 
     const path = `/artefacts/${name}`
     await publish(send, token, name, title)
     const panels = sheets(await html(owner, path))
-    expect(panels.map(({ action }) => action)).toEqual(['rename', 'delete'])
-    const sheet = panels[1]
+    expect(panels.map(({ action }) => action)).toEqual(['rename', 'archive', 'delete'])
+    const sheet = panels[2]
     expect(sheet.contents).toContain(`Supprimer « ${name} » ?`)
     expect(sheet.contents).toContain('ses liens de partage cessent de fonctionner')
     expect(sheet.contents).toContain('pendant 30 jours')

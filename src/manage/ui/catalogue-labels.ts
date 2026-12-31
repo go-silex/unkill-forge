@@ -8,6 +8,10 @@ const en = {
   remove: 'Remove from favourites',
   noFavourites: 'No favourites yet',
   filters: 'Filters',
+  state: 'Status',
+  active: 'Active documents',
+  archived: 'Archived documents',
+  noArchived: 'No archived documents',
 }
 
 const fr: typeof en = {
@@ -18,6 +22,10 @@ const fr: typeof en = {
   remove: 'Retirer des favoris',
   noFavourites: 'Aucun favori',
   filters: 'Filtres',
+  state: 'État',
+  active: 'Documents actifs',
+  archived: 'Documents archivés',
+  noArchived: 'Aucun document archivé',
 }
 
 export function catalogueLabels({ locale }: { locale: Locale }) {
