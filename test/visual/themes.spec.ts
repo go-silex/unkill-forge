@@ -102,7 +102,7 @@ for (const theme of themes) {
     await page.goto(detail)
     const detailTitle = page.getByRole('heading', { name: longTitle, exact: true })
     await wrapped(detailTitle)
-    await contrast(detailTitle)
+    await contrast(detailTitle.locator('span').last())
     await focused(page.locator('.forge-detail__actions a').first(), page)
     await capture(page, theme, testInfo.project.name, 'detail')
 
@@ -110,7 +110,7 @@ for (const theme of themes) {
     await expect(page.locator('#forge-room-status')).toHaveAttribute('data-state', 'ready')
     const roomTitle = page.getByRole('heading', { name: longTitle, exact: true })
     await wrapped(roomTitle)
-    await contrast(roomTitle)
+    await contrast(roomTitle.locator('span').last())
     await focused(page.locator('.forge-content a:visible, .forge-content button:visible').first(), page)
     expect(await artefactPresentation(page)).toEqual(nativeDocument)
     await capture(page, theme, testInfo.project.name, 'room')

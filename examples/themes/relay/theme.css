@@ -1,42 +1,28 @@
-/* Relay: a technical workspace with teal signals and monospace type. */
+/* Relay: a technical workspace with teal signals, monospace type and highlighted titles. */
 :root {
   --forge-font-sans: ui-monospace, "Courier New", monospace;
   --forge-font-mono: ui-monospace, "Courier New", monospace;
   --forge-page: light-dark(#eff8f6, #0d211f);
+  --forge-page-image: radial-gradient(circle at 100% 0, light-dark(#c9ece4, #17443e), transparent 46%);
   --forge-surface: light-dark(#ffffff, #16312e);
+  --forge-sidebar: light-dark(#dcefeb, #081614);
   --forge-ink: light-dark(#17332f, #e6f8f2);
   --forge-muted: light-dark(#405e59, #b4d1c9);
-  --forge-hairline: light-dark(#6b8c84, #81aaa0);
+  --forge-hairline: light-dark(#5f7f78, #81aaa0);
   --forge-accent: light-dark(#006a60, #8bdbca);
   --forge-on-accent: light-dark(#ffffff, #092b25);
   --forge-link: light-dark(#00665c, #9be4d3);
   --forge-danger: light-dark(#a12435, #ffb4bc);
   --forge-focus: light-dark(#005e55, #b3f1df);
+  --forge-nav-current: light-dark(#a5ecdc, #1f5a50);
+  --forge-on-nav-current: light-dark(#06332d, #e6f8f2);
+  --forge-folder: light-dark(#8ed3c4, #2c6d61);
+  --forge-title-weight: 800;
+  --forge-title-case: uppercase;
+  --forge-title-ink: light-dark(#06332d, #092b25);
+  --forge-title-mark: light-dark(#a5ecdc, #8bdbca);
   --forge-radius: 0.125rem;
-  --forge-control-height: 44px;
-  --forge-space: 0.5rem;
+  --forge-card-radius: 0.25rem;
   --forge-text-small: 0.875rem;
-  --forge-text-base: 0.9375rem;
-  --forge-text-heading: 1.125rem;
-  --forge-text-title: clamp(1.5rem, 4vw, 2rem);
-}
-
-.forge-tray,
-.forge-public-intro {
-  border-block-end: 2px solid var(--forge-link);
-}
-
-.forge-detail__current,
-.forge-room__panel {
-  border-inline-start: 4px solid var(--forge-link);
-}
-
-.forge-catalogue-title,
-.forge-gallery__title {
-  overflow-wrap: anywhere;
-}
-
-.forge-nav__group-label,
-.forge-catalogue-summary {
-  letter-spacing: 0.04em;
+  --forge-text-title: clamp(1.375rem, 3.5vw, 1.875rem);
 }

@@ -11,7 +11,7 @@ const visualSpec =
           'forge.spec.ts',
           'facets.spec.ts',
           'favourites.spec.ts',
-          'layouts.spec.ts',
+          'visitors.spec.ts',
           'bindings.spec.ts',
           'contextual-conformance.spec.ts',
           'contextual-creation.spec.ts',

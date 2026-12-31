@@ -4,6 +4,7 @@ import type { Config } from './config'
 import { DocumentHead } from './head'
 import { messages } from './i18n'
 import { LanguageSwitch } from './language-switch'
+import { PageTitle } from './page-title'
 
 export function AccessCard({
   config,
@@ -47,7 +48,7 @@ export function AccessCard({
           </header>
           <div class="forge-panel__body">
             {status && <p class="forge-card-status">{messages(config).access.errorCode(status)}</p>}
-            <h1 class="forge-title">{title}</h1>
+            <PageTitle>{title}</PageTitle>
             {lead && <p class="forge-lead">{lead}</p>}
             {facts && (
               <dl class="forge-facts">

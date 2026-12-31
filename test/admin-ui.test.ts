@@ -2911,7 +2911,7 @@ it.each(['en', 'fr'] as const)(
     expect(landing).toContain('href="/favicon.svg"')
     expect(landing).toContain('<title>Ember Studio</title>')
     expect(landing).toContain('Ember &amp; Co</div>')
-    expect(landing).toContain('<h1 class="forge-title">Ember Studio</h1>')
+    expect(landing).toContain('<h1 class="forge-title"><span><span>Ember Studio</span></span></h1>')
     const missingUrl = `${read}/a/${slug}/missing.html`
     const notFound = await html(anonymous, missingUrl, 404)
     expect(notFound).toContain(`lang="${locale}"`)
