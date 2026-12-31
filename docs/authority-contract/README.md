@@ -499,15 +499,17 @@ default. Off, the inherited rank gives nothing on that document, and every other
 stays: ownership, global administration, group grants and public visibility. Share links stay too. So the
 owner and the global administrators still read a document that opted out. The choice opens nothing.
 
-The expected ranks on a document, for people who hold `editor` in its context:
+The expected ranks on a document. The first column is an internal person who holds `editor` in its context.
+The members of its group have no other access; those of an external group are external, so they inherit
+`none` anyway:
 
-| Document                            | Attached, no grant | Member of its group | Owner or global administrator |
-| ----------------------------------- | ------------------ | ------------------- | ----------------------------- |
-| Choice omitted, no grant            | `editor`           | —                   | `manager`                     |
-| Off, no grant                       | not found          | —                   | `manager`                     |
-| Off, one internal group as `reader` | not found          | `reader`            | `manager`                     |
-| Off, one external group             | not found          | `reader`            | `manager`                     |
-| Off, public                         | `reader`           | —                   | `manager`                     |
+| Document                            | Internal, `editor` in the context | Member of its group | Owner or global administrator |
+| ----------------------------------- | --------------------------------- | ------------------- | ----------------------------- |
+| Choice omitted, no grant            | `editor`                          | —                   | `manager`                     |
+| Off, no grant                       | not found                         | —                   | `manager`                     |
+| Off, one internal group as `reader` | not found                         | `reader`            | `manager`                     |
+| Off, one external group             | not found                         | `reader`            | `manager`                     |
+| Off, public                         | `reader`                          | —                   | `manager`                     |
 
 Whoever gets "not found" does not find the document in the catalogue, search or counts either.
 

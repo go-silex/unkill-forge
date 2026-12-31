@@ -228,7 +228,7 @@ document, whatever became of it. An outage stays `unavailable`, except for the s
 ### What a Manager sees
 
 - **Context and powers.** `documentSharing` ([`document-sharing.ts`](../src/core/document-sharing.ts)) gives
-  the stored context and four independent facts about the actor in it: their rank on all its documents, and
+  the stored context and four independent facts about the actor in it: their rank there, and
   opening documents to it, to external groups and to anyone. The document's page and the
   `sharing` field of MCP `get_artefact` show them apart from the owner, visibility and audience. A reader
   sees them too, without a control: only a Manager can use an opening. The context is named to people attached to it
