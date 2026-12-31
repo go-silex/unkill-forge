@@ -23,8 +23,7 @@ export type OutsideEvent = {
 }
 type EventRow = {
   at: number
-  seq: number
-  item: number
+  position: number
   opened: number
   kind: OutsideEvent['recipient']['kind']
   name: string | null
@@ -34,7 +33,7 @@ type EventRow = {
 }
 
 const pageSize = 20
-const cursorShape = z.tuple([z.uuid(), z.int(), z.int(), z.int()])
+const cursorShape = z.tuple([z.uuid(), z.int()])
 const key = (grant: string) =>
   `COALESCE(json_extract(${grant}.value, '$.group'), json_extract(${grant}.value, '$.reference'))`
 
@@ -42,21 +41,26 @@ const key = (grant: string) =>
 // visible (`visibleGroupSql`). An audience entry holds the grants before and after it: a group on one side
 // only was added or removed. Entries written before groups carried an affiliation take it from the
 // local group that already had this slug; a group known to be internal is left out.
-// `?5` is 1 for a delegated reader: Forge asks the application nothing for a read, so it cannot know which
+// Entries follow the order they were written in: `at` is taken before the write, so overlapping changes can
+// carry it in the other order. A page continues from the position in this document's own history, never from
+// the row number, which counts the whole instance. The links disabled together carry the date of their entry.
+// `?3` is 1 for a delegated reader: Forge asks the application nothing for a read, so it cannot know which
 // groups this person may discover, and gives neither their name nor their affiliation.
 const eventsSql = (rank: string) => `WITH entries AS MATERIALIZED (
   SELECT l.rowid AS seq, l.at, l.member_id, l.action, l.detail_json AS detail,
     json_extract(l.detail_json, '$.visibility') AS visibility,
-    lag(json_extract(l.detail_json, '$.visibility')) OVER (PARTITION BY l.action ORDER BY l.at, l.rowid) AS previous
+    lag(json_extract(l.detail_json, '$.visibility')) OVER (PARTITION BY l.action ORDER BY l.rowid) AS previous
   FROM audit_log l JOIN artefacts a ON a.id = l.artefact_id
   WHERE l.artefact_id = ?1 AND a.deleted_at IS NULL AND ${rank} = 3 AND l.action IN
     ('artefact.audience', 'artefact.visibility', 'share.create', 'share.revoke', 'share.revoke_all')
 ), events AS (
-  SELECT e.at, e.seq, 0 AS item, e.member_id,
+  SELECT e.at, e.seq, COALESCE(s.rowid, 0) AS item, e.member_id,
     e.action = 'share.create' OR COALESCE(e.visibility = 'public', 0) AS opened,
-    CASE e.action WHEN 'artefact.visibility' THEN 'public' WHEN 'share.revoke_all' THEN 'links' ELSE 'link' END AS kind,
+    CASE WHEN e.action = 'artefact.visibility' THEN 'public'
+      WHEN e.action = 'share.revoke_all' AND s.id IS NULL THEN 'links' ELSE 'link' END AS kind,
     s.label AS name, COALESCE(json_extract(e.detail, '$.count'), 1) AS count
-  FROM entries e LEFT JOIN share_links s ON s.id = json_extract(e.detail, '$.id') AND s.artefact_id = ?1
+  FROM entries e LEFT JOIN share_links s ON s.artefact_id = ?1 AND CASE e.action
+    WHEN 'share.revoke_all' THEN s.revoked_at = e.at ELSE s.id = json_extract(e.detail, '$.id') END
   WHERE e.action <> 'artefact.audience'
     AND (e.action <> 'artefact.visibility' OR e.visibility <> COALESCE(e.previous, 'private'))
   UNION ALL
@@ -65,7 +69,7 @@ const eventsSql = (rank: string) => `WITH entries AS MATERIALIZED (
     SELECT e.at, e.seq, 1 + 2 * grant.key + side.opened AS item, e.member_id, side.opened,
       COALESCE(json_extract(grant.value, '$.name'), g.name) AS name,
       COALESCE(json_extract(grant.value, '$.affiliation'), g.affiliation) AS affiliation,
-      NOT ?5 AND COALESCE(json_extract(grant.value, '$.affiliation'), g.affiliation) IS 'external' AS named
+      NOT ?3 AND COALESCE(json_extract(grant.value, '$.affiliation'), g.affiliation) IS 'external' AS named
     FROM entries e
       CROSS JOIN (SELECT 1 AS opened, '$.after.groups' AS here, '$.before.groups' AS there
         UNION ALL SELECT 0, '$.before.groups', '$.after.groups') side
@@ -80,10 +84,11 @@ const eventsSql = (rank: string) => `WITH entries AS MATERIALIZED (
   FROM entries e WHERE e.action = 'artefact.audience'
     AND json_extract(e.detail, '$.before.hiddenGroups') > json_extract(e.detail, '$.after.hiddenGroups')
 )
-SELECT v.at, v.seq, v.item, v.opened, v.kind, v.name, v.count, v.member_id AS memberId, m.name AS member
-  FROM events v LEFT JOIN members m ON m.id = v.member_id
-  WHERE ?2 IS NULL OR (v.at, v.seq, v.item) < (?2, ?3, ?4)
-  ORDER BY v.at DESC, v.seq DESC, v.item DESC LIMIT ${pageSize + 1}`
+SELECT v.at, v.position, v.opened, v.kind, v.name, v.count, v.member_id AS memberId, m.name AS member
+  FROM (SELECT *, row_number() OVER (ORDER BY seq, item) AS position FROM events) v
+    LEFT JOIN members m ON m.id = v.member_id
+  WHERE ?2 IS NULL OR v.position < ?2
+  ORDER BY v.position DESC LIMIT ${pageSize + 1}`
 
 function recipient({ kind, name, count }: EventRow): OutsideEvent['recipient'] {
   if (kind === 'public') return { kind }
@@ -102,17 +107,10 @@ export async function outsideHistory(
   if (after && after[0] !== artefactId)
     throw new ArtefactError('invalid_input', 'Cursor belongs to a different artefact')
   const delegated = isDelegated(actor)
-  const guarded = guardedActor(actor, 'a', 6)
+  const guarded = guardedActor(actor, 'a', 4)
   const { results } = await db
     .prepare(eventsSql(guarded.rank))
-    .bind(
-      artefactId,
-      after?.[1] ?? null,
-      after?.[2] ?? null,
-      after?.[3] ?? null,
-      Number(delegated),
-      ...guarded.values,
-    )
+    .bind(artefactId, after?.[1] ?? null, Number(delegated), ...guarded.values)
     .all<EventRow>()
   const last = trimLookahead(results, pageSize)
   return {
@@ -123,8 +121,6 @@ export async function outsideHistory(
       // Delegated, whether this reader may discover another person is the application's to say.
       by: row.memberId === actor.id ? 'self' : delegated || row.member === null ? null : { name: row.member },
     })),
-    nextCursor: last
-      ? base64url.encode(JSON.stringify([artefactId, last.at, last.seq, last.item]))
-      : undefined,
+    nextCursor: last ? base64url.encode(JSON.stringify([artefactId, last.position])) : undefined,
   }
 }

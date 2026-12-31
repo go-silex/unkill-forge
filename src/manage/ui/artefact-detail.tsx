@@ -7,7 +7,7 @@ import { artefactLabels } from './artefact-labels'
 import { OwnerTransfer } from './artefact-owners'
 import { RevisionFiles, RevisionMessage } from './artefact-revisions'
 import { DocumentAccess } from './artefact-sharing'
-import { ArchiveSettings } from './document-archive'
+import { ArchivedNotice, ArchiveSettings } from './document-archive'
 import { DocumentFields, otherTags } from './document-fields'
 import { OutsideHistory } from './document-history'
 import { lifecycleLabels } from './document-lifecycle-labels'
@@ -212,6 +212,7 @@ export function ArtefactDetail({ preview, ...view }: DocumentView & { preview?: 
   const copy = artefactLabels(config)
   return (
     <div class="forge-detail-page">
+      <ArchivedNotice view={view} place={view.place} />
       <div class="forge-detail__meta">
         <AudienceBadges
           config={config}

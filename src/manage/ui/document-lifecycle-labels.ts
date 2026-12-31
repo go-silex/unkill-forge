@@ -21,7 +21,8 @@ const en = {
   archivedNotice:
     'This document is archived. It no longer appears in the lists, and its address still works.',
   archiveTitle: (title: string) => 'Archive “{title}”?'.replace('{title}', () => title),
-  archiveBody: 'The document leaves the lists. You can bring it back at any time.',
+  archiveBody:
+    'The document leaves the lists. Its readers and its share links keep their access. You can bring it back at any time.',
   keepAccess: {
     public: 'It is public: anyone can still read it.',
     links: 'Anyone who has an active share link can still read it.',
@@ -72,7 +73,8 @@ const fr: typeof en = {
   archivedNotice:
     'Ce document est archivé. Il n’apparaît plus dans les listes, et son adresse fonctionne toujours.',
   archiveTitle: (title) => 'Archiver « {title} » ?'.replace('{title}', () => title),
-  archiveBody: 'Le document quitte les listes. Vous pouvez le remettre à tout moment.',
+  archiveBody:
+    'Le document quitte les listes. Ses lecteurs et ses liens de partage gardent leur accès. Vous pouvez le remettre à tout moment.',
   keepAccess: {
     public: 'Il est public : tout le monde peut encore le lire.',
     links: 'Toute personne qui a un lien de partage actif peut encore le lire.',

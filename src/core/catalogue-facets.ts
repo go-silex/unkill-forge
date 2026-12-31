@@ -20,9 +20,9 @@ export type CatalogueFacets = {
 // The two aggregations share a readable set, not a tag × grant join. A value counts an artefact once.
 // Prefixes contain no glob operators; require at least one character after the prefix.
 // A delegated actor's facts take ?3.
-const familyChoices = (archived: boolean, facts?: string) =>
+const familyChoices = (listed: string, facts?: string) =>
   'WITH readable AS MATERIALIZED (SELECT a.id FROM artefacts a WHERE '.concat(
-    catalogueListSql(archived),
+    listed,
     ' AND ',
     accessRankSql('a', '?1', facts),
     ` >= 1
@@ -32,24 +32,24 @@ const familyChoices = (archived: boolean, facts?: string) =>
     JOIN json_each(?2) f ON t.tag GLOB (f.value || '?*')
     GROUP BY f.key, t.tag`,
   )
-const choices = (archived: boolean) => `${familyChoices(archived)}
+const choices = (listed: string) => `${familyChoices(listed)}
   UNION ALL
   SELECT NULL, g.slug, g.name, g.kind, count(*)
     FROM readable r JOIN artefact_grants ag ON ag.artefact_id = r.id
     JOIN groups g ON g.id = ag.group_id WHERE g.status = 'active' AND ${visibleGroupSql('g', '?1')}
     GROUP BY g.slug
   ORDER BY family, value`
-const familiesOnly = (archived: boolean, facts?: string) => `${familyChoices(archived, facts)}
+const familiesOnly = (listed: string, facts?: string) => `${familyChoices(listed, facts)}
   ORDER BY family, value`
 
 // Without tag families, visit only grants of active, visible groups. Starting with
 // the catalogue's readable set here would scan unrelated artefacts on every page.
-const groupChoices = (archived: boolean) =>
+const groupChoices = (listed: string) =>
   [
     `SELECT g.slug, g.name, g.kind, count(*) AS count
     FROM groups g CROSS JOIN artefact_grants ag ON ag.group_id = g.id
     CROSS JOIN artefacts a ON a.id = ag.artefact_id WHERE g.status = 'active' AND`,
-    catalogueListSql(archived),
+    listed,
     'AND',
     visibleGroupSql('g', '?1'),
     'AND',
@@ -69,15 +69,17 @@ export function hidesGroup(actor: Actor, ref: string | undefined): boolean {
 export async function catalogueFacets(
   { config, env: { DB: db } }: Runtime,
   actor: Actor,
-  // The menus of the archived documents, or without the groups, which a document's own fields never offer.
+  // The menus of the active or archived list. `familiesAlone` is for the fields of a document: every value in
+  // use, archived documents included, and no group.
   { archived = false, familiesAlone = false }: { archived?: boolean; familiesAlone?: boolean } = {},
 ): Promise<CatalogueFacets> {
   requireMember(actor)
   const { catalogueFacets: definitions, locale } = config
+  const listed = familiesAlone ? 'a.deleted_at IS NULL' : catalogueListSql(archived)
   const facts = actorFacts(actor)
   if (!definitions.length && facts === undefined && !familiesAlone) {
     const { results: groups } = await db
-      .prepare(groupChoices(archived))
+      .prepare(groupChoices(listed))
       .bind(actor.id)
       .all<CatalogueFacets['groups'][number]>()
     return { families: [], groups }
@@ -91,8 +93,8 @@ export async function catalogueFacets(
   if (definitions.length) {
     const prefixes = JSON.stringify(definitions.map(({ prefix }) => prefix))
     const { results } = await (facts === undefined
-      ? db.prepare((familiesAlone ? familiesOnly : choices)(archived)).bind(actor.id, prefixes)
-      : db.prepare(familiesOnly(archived, '?3')).bind(actor.id, prefixes, facts)
+      ? db.prepare((familiesAlone ? familiesOnly : choices)(listed)).bind(actor.id, prefixes)
+      : db.prepare(familiesOnly(listed, '?3')).bind(actor.id, prefixes, facts)
     ).all<FacetRow>()
     for (const row of results) {
       if (row.family !== null) families[row.family].values.push({ tag: row.value, count: row.total })

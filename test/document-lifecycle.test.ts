@@ -61,6 +61,8 @@ const updatedAt = async () =>
 describe('the fields of a document', () => {
   it('offers the values in use, and changes one family without touching the other tags', async () => {
     await publish('other', ['client-globex'])
+    // Archiving a document keeps its values in use.
+    await tools('set_artefact_archived', { slug: 'other', archived: true })
     // A value that only an unreadable document uses is not offered.
     const editor = await addMember(fixture, 'field-editor', 'internal')
     await publish('secret', ['client-hidden'], 'none')
@@ -148,7 +150,10 @@ describe('an archived document', () => {
     const read = await room(reader.browser, '')
     expect(read).toContain('This document is archived.')
     expect(read).not.toContain('value="unarchive"')
-    expect(await room(fixture.owner, '')).toContain('value="unarchive"')
+    for (const html of [await room(fixture.owner, ''), await page(fixture.owner, '/artefacts/plan')]) {
+      expect(html).toContain('This document is archived.')
+      expect(html).toContain('value="unarchive"')
+    }
     await post(fixture.owner, { action: 'unarchive' })
     expect(await room(fixture.owner)).not.toContain('This document is archived')
     expect(new Set(await slugs(''))).toEqual(new Set(['memo', 'plan']))
@@ -156,7 +161,8 @@ describe('an archived document', () => {
 
   it('says before archiving who keeps their access from outside', async () => {
     const sheet = async () => /The document leaves the lists\.[^<]*/.exec(await room(fixture.owner))?.[0]
-    const base = 'The document leaves the lists. You can bring it back at any time.'
+    const base =
+      'The document leaves the lists. Its readers and its share links keep their access. You can bring it back at any time.'
     expect(await sheet()).toBe(base)
     await post(fixture.owner, { action: 'create-share', key, label: 'Press' })
     expect(await sheet()).toBe(`${base} Anyone who has an active share link can still read it.`)
@@ -201,18 +207,21 @@ describe('the history of outside sharing', () => {
     expect(await history(colleague.browser)).toHaveLength(2)
     await tools('set_visibility', { slug: 'plan', visibility: 'public' })
     await tools('set_visibility', { slug: 'plan', visibility: 'private' })
-    await post(colleague.browser, { action: 'revoke-all', confirmedCount: '1' })
+    await post(fixture.owner, { action: 'create-share', key: `${key}-2`, label: 'Board' })
+    await post(colleague.browser, { action: 'revoke-all', confirmedCount: '2' })
     await tools('set_audience', { slug: 'plan', groups: [{ group: 'team', access: 'manager' }] })
     const seen = await history()
     expect(seen?.map(([what]) => what)).toEqual([
       'Access removed: external group Partners',
-      '1 share link disabled',
+      'Share link disabled: Board',
+      'Share link disabled: Press',
+      'Shared by link: Board',
       'No longer public',
       'Made public',
       'Shared by link: Press',
       'Shared with the external group Partners',
     ])
-    expect(seen?.map(([, who]) => who === 'you')).toEqual([true, false, true, true, true, true])
+    expect(seen?.map(([, who]) => who === 'you')).toEqual([true, false, false, true, true, true, true, true])
     const html = await room(fixture.owner)
     expect(html.slice(html.indexOf('Sharing outside the team'))).not.toMatch(new RegExp(`${key}|/s/plan`))
 
@@ -251,18 +260,21 @@ describe('the history of outside sharing', () => {
       }),
     ])
     expect(await history()).toEqual([
+      ['Shared with a group', 'a person not named here'],
       ['Shared with the external group Partners', 'a person not named here'],
       ['Shared with a group', 'a person not named here'],
-      ['Shared with a group', 'a person not named here'],
     ])
+    // Each change carries an earlier date than the one written before it, as overlapping writes can.
     await db.batch(
       Array.from({ length: 21 }, (_, n) =>
-        entry(created + 10, 'artefact.visibility', { visibility: n % 2 ? 'private' : 'public' }),
+        entry(created + 100 - n, 'artefact.visibility', { visibility: n % 2 ? 'private' : 'public' }),
       ),
     )
     const first = await history()
     expect(first).toHaveLength(20)
     const more = /href="[^"]*?&amp;(sharing=[^"]+)"/.exec(details(await room(fixture.owner)))?.[1]
     expect(await history(fixture.owner, `&panel=details&${more}`)).toHaveLength(4)
+    // The link says where the page stops in this document's 24 events, not in the audit of the instance.
+    expect(JSON.parse(atob(more?.split('=')[1] ?? ''))).toEqual([id, 5])
   })
 })
