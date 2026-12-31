@@ -55,9 +55,15 @@ type Request = {
 
 type Settled<T> = { done: T } | { current: Current }
 
-// The room around a step taken in the Share panel, on the facts of the step's own operation.
-const roomOf = async ({ c, t, slug, place }: Request, operation: OperationContext, runtime: Runtime) =>
-  place.panel && (await documentView(c, operation, t, runtime, slug, place))
+// The room around a step taken in the Share panel, on the facts of the step's own operation and only for the
+// document the step decided on, whatever its slug names by now.
+async function roomOf(request: Request, operation: OperationContext, runtime: Runtime, id: string) {
+  const { c, t, slug, place } = request
+  if (!place.panel) return null
+  const view = await documentView(c, operation, t, runtime, slug, place)
+  if (view.artefact.id !== id) throw new ArtefactError('not_found', 'Artefact not found')
+  return view
+}
 
 // A step in the Share panel, or on a page of its own when the form came from the separate page.
 function step(
@@ -100,7 +106,7 @@ async function changeOrCurrent<T>(
       operation,
       async (context, runtime) => {
         const { actor, groups } = context
-        const room = () => roomOf(request, context, runtime)
+        const room = () => roomOf(request, context, runtime, artefactId)
         if (!isDelegated(actor)) throw new Error('This form requires delegated mode')
         try {
           return await decide(runtime, actor, groups, room)

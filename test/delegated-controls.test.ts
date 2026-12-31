@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { deleteArtefact, restoreDeletedArtefact } from '../src/core/artefacts'
 import { grantField, grantValue } from '../src/manage/ui/delegated-access-form'
 import { db, inheriting } from './actor-projection-helpers'
@@ -285,6 +285,39 @@ describe('changing groups in Manage', () => {
     expect(results).toHaveLength(2)
     expect(await db.prepare('SELECT visibility FROM artefacts').first('visibility')).toBe('private')
   })
+
+  it.each([
+    ['review-groups', []],
+    ['review-access', [['visibility', 'private']]],
+  ] as [string, [string, string][]][])(
+    'never shows the room of another document around %s',
+    async (action, change) => {
+      const { app, post } = await browser()
+      const id = await delegatedDocument({ slug: 'doc', context: a, owner: 'user-1' })
+      await delegatedDocument({ slug: 'successor', context: a, owner: 'user-1' })
+      app.facts = { contexts: [inheriting(a, powers)] }
+      const ask = () =>
+        post('/artefacts/doc/access?panel=share', [['action', action], ['artefactId', id], ...change])
+      expect((await ask()).html).toContain('forge-room')
+      // The slug names another document once the step is decided, before the room loads.
+      const [prepare, batch] = [db.prepare.bind(db), db.batch.bind(db)]
+      let [loading, moved] = [false, false]
+      vi.spyOn(db, 'prepare').mockImplementation((sql) => {
+        loading ||= sql.includes(' AS hasNotes FROM artefacts a ')
+        return prepare(sql)
+      })
+      vi.spyOn(db, 'batch').mockImplementation(async (statements) => {
+        if (loading && !moved) {
+          moved = true
+          await prepare("UPDATE artefacts SET slug = 'former' WHERE slug = 'doc'").run()
+          await prepare("UPDATE artefacts SET slug = 'doc' WHERE slug = 'successor'").run()
+        }
+        return batch(statements)
+      })
+      const { status, html } = await ask().finally(() => vi.restoreAllMocks())
+      expect([moved, status, html.includes('forge-room')]).toEqual([true, 404, false])
+    },
+  )
 
   it('answers alike for every group it cannot add, and says when the power is the reason', async () => {
     const { app, post, get } = await browser()
