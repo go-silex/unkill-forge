@@ -1,12 +1,15 @@
 import type { Config } from '../../config'
 import type { Member } from '../../core'
+import { type Folder, folderFamily } from '../../core/folders'
 import { messages } from '../../i18n'
 import { AccountMenu } from './account-menu'
 import { catalogueLabels } from './catalogue-labels'
+import { folderHref, folderName } from './folders'
 import { administrationPath, currentPlace, type ManagementPlace } from './management-places'
 import { NavIcon, type NavIconName } from './nav-icons'
 
-export type CatalogueScope = 'mine' | 'favourites'
+// The catalogue place a page shows: a list of one's own, or a folder by its tag (`null`: unfiled).
+export type CatalogueScope = 'mine' | 'favourites' | { folder: string | null }
 
 function Entry({
   href,
@@ -40,6 +43,7 @@ export function Sidebar({
   unconfirmed,
   path,
   scope,
+  folders = [],
   publisher,
   pendingMembers,
   places,
@@ -50,6 +54,7 @@ export function Sidebar({
   unconfirmed: boolean
   path: string
   scope: CatalogueScope | undefined
+  folders: readonly Folder[] | undefined
   publisher: boolean
   pendingMembers: boolean
   places: ManagementPlace[]
@@ -59,6 +64,8 @@ export function Sidebar({
   const labels = catalogueLabels(config)
   const internal = member.affiliation === 'internal'
   const admin = member.role === 'admin'
+  const family = folderFamily(config.catalogueFacets)?.label[config.locale]
+  const open = typeof scope === 'object' ? scope.folder : undefined
   return (
     <>
       {member.status === 'active' && (
@@ -98,6 +105,23 @@ export function Sidebar({
               label={labels.favourites}
               current={scope === 'favourites' ? 'page' : undefined}
             />
+            {folders.length > 0 && (
+              // biome-ignore lint/a11y/useSemanticElements: a fieldset groups form controls, not links.
+              <div class="forge-nav__folders" role="group" aria-label={family}>
+                <p class="forge-nav__label" aria-hidden="true">
+                  {family}
+                </p>
+                {folders.map((folder) => (
+                  <Entry
+                    config={config}
+                    href={folderHref(folder)}
+                    icon="folder"
+                    label={folderName(config, folder)}
+                    current={folder.tag === open ? 'page' : undefined}
+                  />
+                ))}
+              </div>
+            )}
           </div>
           {admin && (
             <div class="forge-nav__admin">

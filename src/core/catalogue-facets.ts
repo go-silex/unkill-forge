@@ -10,6 +10,7 @@ type FacetRow =
   | { family: number; value: string; name: null; kind: null; total: number }
   | { family: null; value: string; name: string; kind: string | null; total: number }
 
+// The menus. The family marked `folders` has none: `folders.ts` lists it as places to open.
 export type CatalogueFacets = {
   families: { prefix: string; label: string; values: Choice[] }[]
   // Standalone, every visible group granted on a readable artefact, with its count. Delegated, only
@@ -70,7 +71,8 @@ export async function catalogueFacets(
   actor: Actor,
 ): Promise<CatalogueFacets> {
   requireMember(actor)
-  const { catalogueFacets: definitions, locale } = config
+  const { locale } = config
+  const definitions = config.catalogueFacets.filter(({ folders }) => !folders)
   const facts = actorFacts(actor)
   if (!definitions.length && facts === undefined) {
     const { results: groups } = await db

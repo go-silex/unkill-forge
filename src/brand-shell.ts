@@ -103,6 +103,11 @@ export const shellNavStyle = `
   .forge-nav__new { align-self: flex-start; gap: var(--forge-space) }
   .forge-nav .forge-nav__new[aria-current] { background: var(--forge-nav-current); border-color: currentColor; color: var(--forge-on-nav-current) }
   .forge-nav__documents { flex: 1 1 auto; min-block-size: 0; overflow-y: auto; margin: -4px; padding: 4px }
+  .forge-drawer .forge-nav__documents { max-block-size: 60vh }
+  .forge-nav__folders { margin-block-start: calc(2 * var(--forge-space)) }
+  .forge-nav__label { margin: 0; padding: calc(.5 * var(--forge-space)) calc(1.25 * var(--forge-space)); color: var(--forge-muted); font-size: var(--forge-text-small) }
+  .forge-nav__folders .forge-nav__icon { color: var(--forge-folder) }
+  .forge-nav__folders .forge-nav__icon path { fill: currentColor }
   .forge-nav__admin { padding-block-start: var(--forge-space); border-block-start: 1px solid var(--forge-hairline) }
   .forge-nav:has(.forge-nav__admin) + .forge-account { border: 0; padding: 0 }
   .forge-nav__link { display: flex; align-items: center; gap: calc(1.25 * var(--forge-space)); min-height: var(--forge-control-height); padding-inline: calc(1.25 * var(--forge-space)); border-radius: var(--forge-radius); color: var(--forge-ink); text-decoration: none; font-size: .925em; overflow-wrap: anywhere }

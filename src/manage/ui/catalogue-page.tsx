@@ -6,6 +6,7 @@ import { ArtefactError } from '../../core/artefact-error'
 import { catalogueCounts, searchArtefacts } from '../../core/catalogue'
 import { catalogueFacets, hidesGroup } from '../../core/catalogue-facets'
 import { hasReadableFavourites } from '../../core/favourites'
+import { folderFamily, readableFolders } from '../../core/folders'
 import type { BrowserSession } from '../../core/index'
 import type { OperationContext } from '../../core/operation'
 import { pagePreviews } from '../../core/page-previews'
@@ -15,6 +16,7 @@ import { catalogueLabels } from './catalogue-labels'
 import { CatalogueResults } from './catalogue-results'
 import { catalogueScrollScript } from './catalogue-scroll'
 import { catalogueView, isCatalogueView } from './catalogue-view'
+import { FolderCards, folderName } from './folders'
 import { Notice, page, pageLink, type UiContext } from './page'
 
 export const cataloguePath = '/artefacts'
@@ -50,19 +52,46 @@ export async function cataloguePage(
   const view = catalogueView(c.req.raw, explicitView)
   const hiddenGroup = hidesGroup(actor, searchParams.get('group') || undefined)
   const [
-    { artefacts, query: q, tag, facets, group, favourites, mine, sort, continued, nextCursor, changed },
+    {
+      artefacts,
+      query: q,
+      tag,
+      facets,
+      group,
+      folder,
+      favourites,
+      mine,
+      sort,
+      continued,
+      nextCursor,
+      changed,
+    },
     counts,
     options,
+    folders,
   ] = await Promise.all([
     searchArtefacts(runtime, actor, searchParams, selected, cursor, hiddenGroup),
     catalogueCounts(runtime, actor),
     catalogueFacets(runtime, actor),
+    readableFolders(runtime, actor),
   ])
+  const narrowed = !!(q || selected || tag || facets.some((facet) => facet !== folder) || group)
+  const filtered = favourites || mine || narrowed
+  const inFolder = folder !== undefined
+  const cards = filtered || inFolder || continued || changed ? [] : folders
   // Every cover of the page comes from this decision, never from one lookup per image.
-  const previews = await pagePreviews(runtime, session, operation, artefacts)
+  const previews = await pagePreviews(runtime, session, operation, [
+    ...artefacts,
+    ...cards.map(({ latest }) => latest),
+  ])
   const params = new URLSearchParams()
   if (sort === 'title' || searchParams.get('sort') === 'recent') params.set('sort', sort)
   const unfiltered = new URLSearchParams(params)
+  if (folder) unfiltered.set('facet', folder)
+  if (folder === null) {
+    unfiltered.set('unfiled', '1')
+    params.set('unfiled', '1')
+  }
   if (explicitView) unfiltered.set('view', explicitView)
   if (q) params.set('q', q)
   if (selected) params.set('visibility', selected)
@@ -82,25 +111,39 @@ export async function cataloguePage(
       ? `${nextParams}&cursor=${encodeURIComponent(cursor)}`
       : nextParams.toString()
   if (nextCursor) nextParams.set('cursor', nextCursor)
-  const narrowed = !!(q || selected || tag || facets.length || group)
-  const filtered = favourites || mine || narrowed
   const labels = catalogueLabels(config)
   const internal = (isDelegated(actor) ? actor.delegated : actor).affiliation === 'internal'
   let empty = ''
   if (!changed && !artefacts.length) {
     if (nextCursor) empty = t('noNewMatches')
     else if (continued) empty = t('noMoreResults')
-    else if (favourites && !mine && (!narrowed || !(await hasReadableFavourites(runtime, actor))))
+    else if (
+      favourites &&
+      !mine &&
+      ((!narrowed && !inFolder) || !(await hasReadableFavourites(runtime, actor)))
+    )
       empty = labels.noFavourites
-    else if (mine && !favourites && !narrowed) empty = labels.noMine
+    else if (mine && !favourites && !narrowed && !inFolder) empty = labels.noMine
     else if (filtered) empty = t('noResults')
+    else if (inFolder) empty = labels.emptyFolder
     else empty = t(internal ? 'catalogueEmpty' : 'catalogueNothingShared')
   }
-  const scope = mine ? 'mine' : favourites ? 'favourites' : undefined
+  // A tag without a readable document gives the same title whether or not it exists.
+  const open = inFolder ? folders.find(({ tag }) => tag === folder) : undefined
+  const list = mine ? 'mine' : favourites ? 'favourites' : undefined
+  const title = open
+    ? folderName(config, open)
+    : folder === null
+      ? labels.unfiled
+      : inFolder
+        ? labels.unavailableFolder
+        : list
+          ? labels[list]
+          : t('artefacts')
   return page(
     c,
     session,
-    scope ? labels[scope] : t('artefacts'),
+    title,
     <>
       <CatalogueControls
         path={cataloguePath}
@@ -115,6 +158,7 @@ export async function cataloguePage(
         mine={mine}
         ownable={internal || mine}
         facets={facets}
+        folder={folder}
         group={group}
         options={options}
         clear={filtered && (changed || artefacts.length) ? url(unfiltered) : undefined}
@@ -137,18 +181,36 @@ export async function cataloguePage(
         <CatalogueResults
           artefacts={artefacts}
           previews={previews}
+          before={
+            cards.length > 0 && (
+              <>
+                <FolderCards
+                  config={config}
+                  title={folderFamily(config.catalogueFacets)?.label[config.locale] ?? ''}
+                  folders={cards}
+                  previews={previews.slice(artefacts.length)}
+                />
+                <h2>{sort === 'recent' ? labels.recentDocuments : t('artefacts')}</h2>
+              </>
+            )
+          }
           config={config}
           t={t}
           view={view}
           next={nextCursor ? pageLink(url(nextParams), t('next')) : null}
           favouriteQuery={favouriteQuery}
           empty={empty}
-          firstUse={internal && !filtered && !continued && counts?.all === 0}
+          firstUse={internal && !filtered && !inFolder && !continued && counts?.all === 0}
           clear={filtered ? url(unfiltered) : undefined}
         />
       )}
       <script>{raw(catalogueScrollScript)}</script>
     </>,
-    { actor, scope },
+    {
+      actor,
+      folders,
+      scope: inFolder ? { folder } : list,
+      beforeTitle: inFolder && pageLink(cataloguePath, labels.allFolders),
+    },
   )
 }

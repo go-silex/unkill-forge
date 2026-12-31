@@ -77,7 +77,7 @@ export type Config = {
   allowDcr: boolean
   publicIndex: boolean
   allowIndexing: boolean
-  catalogueFacets: { prefix: string; label: Record<Locale, string> }[]
+  catalogueFacets: { prefix: string; label: Record<Locale, string>; folders?: boolean }[]
   groupKinds: z.output<typeof settings>['GROUP_KINDS']
   allowManualGroups: boolean
   maxFilesPerArtefact: number

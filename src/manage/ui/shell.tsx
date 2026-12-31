@@ -2,6 +2,7 @@ import type { Child } from 'hono/jsx'
 import { BrandBlock } from '../../brand-block'
 import type { Config } from '../../config'
 import type { Member } from '../../core'
+import type { Folder } from '../../core/folders'
 import { DocumentHead } from '../../head'
 import { messages } from '../../i18n'
 import { PageTitle } from '../../page-title'
@@ -9,7 +10,13 @@ import { administrationPath, managementPlaces } from './management-places'
 import { QuickSearch } from './search'
 import { type CatalogueScope, Sidebar } from './sidebar'
 
-export type PageHead = { lead?: string; actions?: Child; scope?: CatalogueScope }
+// `folders`: read by the catalogue's own operation. The shell never reads documents itself.
+export type PageHead = {
+  lead?: string
+  actions?: Child
+  scope?: CatalogueScope
+  folders?: readonly Folder[]
+}
 
 export function ManageShell({
   config,
@@ -24,6 +31,7 @@ export function ManageShell({
   lead,
   actions,
   scope,
+  folders,
   children,
 }: {
   config: Config
@@ -50,6 +58,7 @@ export function ManageShell({
       unconfirmed={unconfirmed}
       path={path}
       scope={scope}
+      folders={folders}
       publisher={publisher}
       pendingMembers={pendingMembers}
       places={places}
