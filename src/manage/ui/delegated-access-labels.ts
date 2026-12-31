@@ -7,7 +7,7 @@ const en = {
     'This document belongs to a context you are not attached to, so you have no role on it. You cannot open it to external groups or to anyone. You can still give access to an internal group available for it.',
   none: 'This document has no context. You can reduce its access but not open it, and its groups cannot change.',
   independent:
-    'Your place in this context comes from the application. Your role applies to this document; each other line is independent and gives you no rights on it.',
+    'Your place in this context comes from the application. Your role applies to this document only if its inherited access is on; each other line is independent and gives you no rights on it.',
   internal:
     'You can open documents to its internal people, one of the powers needed to create or restore one',
   identified: 'You can open documents to external groups',
@@ -103,7 +103,7 @@ const fr: typeof en = {
     'Ce document appartient à un contexte auquel vous n’êtes pas rattaché : vous n’y avez aucun rôle. Vous ne pouvez pas l’ouvrir à des groupes externes ni à tout le monde. Vous pouvez encore donner accès à un groupe interne disponible pour lui.',
   none: 'Ce document n’a pas de contexte. Vous pouvez réduire ses accès, mais pas l’ouvrir, et ses groupes ne peuvent pas changer.',
   independent:
-    'Votre place dans ce contexte vient de l’application. Votre rôle s’applique à ce document ; chaque autre ligne est indépendante et ne vous donne aucun droit sur lui.',
+    'Votre place dans ce contexte vient de l’application. Votre rôle ne s’applique à ce document que si son accès hérité est actif ; chaque autre ligne est indépendante et ne vous donne aucun droit sur lui.',
   internal:
     'Vous pouvez ouvrir des documents à ses personnes internes, l’un des pouvoirs exigés pour en créer ou en restaurer un',
   identified: 'Vous pouvez ouvrir des documents à des groupes externes',
