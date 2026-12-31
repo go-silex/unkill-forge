@@ -260,7 +260,7 @@ describe('changing groups in Manage', () => {
     const review = await submit(edit.html, 'review-access', choices)
     const effects = text(review.html)
     for (const effect of [
-      'Visibility Private, unchanged',
+      'Visibility Not public, unchanged',
       /Label grp-partners .{0,40}Access removed/,
       /Label grp-others .{0,40}Added as Reader/,
       'Groups you cannot see 1 group kept',
@@ -424,7 +424,7 @@ describe('changing groups in Manage', () => {
       ['visibility', 'private'],
       ['shareLink', 'create'],
     ])
-    expect(text(review.html)).toContain('Visibility Public → Private')
+    expect(text(review.html)).toContain('Visibility Public → Not public')
     // Someone else closes it before the confirmation, whose new link would now open it again.
     await db.prepare("UPDATE artefacts SET visibility = 'private'").run()
     const before = await stored()
