@@ -23,7 +23,9 @@ test('an administrator recovers a document with the keyboard, without taking it 
   await expect(row('coastal-survey')).toContainText(needed)
   await expect(row('trail-atlas')).toContainText(french ? 'Peut le posséder' : 'Can own it')
   await expect(row('old-map').locator('a[href$="/owner"]')).toHaveCount(0)
-  await contrast(row('coastal-survey').locator('code').filter({ visible: true }))
+  // The reference appears only for an owner without a name to show.
+  await expect(row('coastal-survey').locator('code')).toHaveCount(0)
+  await contrast(row('old-map').locator('code').filter({ visible: true }))
   await expect(row('coastal-survey').locator('a[href$="/owner"]')).toBeInViewport({ ratio: 1 })
   await noOverflow(page)
   await shot('recovery')

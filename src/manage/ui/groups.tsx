@@ -120,7 +120,6 @@ groupPages.get(
                         {copy[group.status]}
                       </Badge>
                     </div>
-                    <Fold>{group.slug}</Fold>
                     <Fold label={t.membership.affiliation}>{affiliation}</Fold>
                     <Fold label={t.groups.source}>{source}</Fold>
                   </td>

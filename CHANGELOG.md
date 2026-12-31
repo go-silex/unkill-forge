@@ -18,9 +18,11 @@
 - The Manage catalogue shows **Apply** only when its filters cannot apply by themselves, for example without JavaScript.
 - A document now opens over the whole window under one bar: home, back, title, who has access, Comment, Share, Details and Full screen. No panel is open at first, the keyboard goes straight to the document, and Back returns to the same filters and place in the list.
 - The comment form says in one sentence who will see a comment. Showing it outside the team is a checkbox, offered only when someone outside can read the document; it names those groups and starts unchecked for every comment.
-- The Manage sidebar now follows documents: **New**, all documents, **My documents**, **Favourites**, then one **Administration** entry and your account. Administration pages link to one another. If you are not an administrator, **Groups** and **Short links** are in your account menu. Document search is at the top of each page.
+- The Manage sidebar now follows documents: **New**, all documents, **My documents**, **Favourites**, then one **Administration** entry and your account. If you are not an administrator, **Groups** and **Short links** are in your account menu. Document search is at the top of each page.
 - **My documents** lists the documents you own, and combines with search, filters, sort and Favourites.
 - The catalogue uses the whole width of the window: a wide screen shows more columns. **Grid** and **List** are next to the sort menu.
+- **Administration** is now one page for administrators. It lists members, groups, robots, inactive owners, deleted documents and redirects, says what each one is for, and shows what is waiting, such as access requests. Every page keeps its address.
+- Instance operators can keep every document open to internal members with [`REQUIRE_INTERNAL_ACCESS`](docs/self-hosting.md). Manage and MCP then refuse to restrict a document. Documents already restricted stay so until someone changes them, and administrators can list them.
 
 ## v2.30.0 — 2026-12-30
 

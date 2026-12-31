@@ -109,6 +109,8 @@ export function registerOwnerAndDeletedPages(app: Hono<{ Bindings: Runtime }>) {
       const actionPath = cursor ? `${deletedPath}?${new URLSearchParams({ cursor })}` : deletedPath
       const { artefacts, nextCursor } = await listDeletedArtefacts(runtime, actor, cursor, now)
       const { adminSheets, confirmation } = messages(c.env.config)
+      // The address tells two documents with one title apart before one is erased for good.
+      const titles = Map.groupBy(artefacts, ({ title }) => title?.trim())
       return page(
         c,
         session,
@@ -143,8 +145,10 @@ export function registerOwnerAndDeletedPages(app: Hono<{ Bindings: Runtime }>) {
               return (
                 <tr>
                   <td title={title || entry.slug}>
-                    {title && <strong>{title}</strong>}
-                    <code class="forge-admin-meta">{entry.slug}</code>
+                    <strong>{title || entry.slug}</strong>
+                    {title && titles.get(title)?.length !== 1 && (
+                      <code class="forge-admin-meta">{entry.slug}</code>
+                    )}
                     <Fold label={t('deletedAt')}>{deletedAt}</Fold>
                     <Fold>{status}</Fold>
                     {access && <RestoredRoutes config={c.env.config} t={t} access={access} />}

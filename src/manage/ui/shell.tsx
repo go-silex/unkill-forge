@@ -5,9 +5,9 @@ import type { Member } from '../../core'
 import { DocumentHead } from '../../head'
 import { messages } from '../../i18n'
 import { PageTitle } from '../../page-title'
-import { currentPlace, managementPlaces } from './management-places'
+import { administrationPath, managementPlaces } from './management-places'
 import { QuickSearch } from './search'
-import { AdminSections, type CatalogueScope, Sidebar } from './sidebar'
+import { type CatalogueScope, Sidebar } from './sidebar'
 
 export type PageHead = { lead?: string; actions?: Child; scope?: CatalogueScope }
 
@@ -39,10 +39,10 @@ export function ManageShell({
   children: Child
 } & PageHead) {
   const t = messages(config)
-  const places = managementPlaces(config, member, hasManagedGroups, pendingMembers)
+  const places = managementPlaces(config, member, hasManagedGroups)
   const active = member.status === 'active'
-  const administering =
-    active && member.role === 'admin' && places.some(({ href }) => currentPlace(href, path))
+  // A page below one of these leads back to it by itself.
+  const administering = active && member.role === 'admin' && places.some(({ href }) => href === path)
   const sidebar = (place: 'tray' | 'drawer') => (
     <Sidebar
       config={config}
@@ -51,6 +51,7 @@ export function ManageShell({
       path={path}
       scope={scope}
       publisher={publisher}
+      pendingMembers={pendingMembers}
       places={places}
       place={place}
     />
@@ -85,7 +86,13 @@ export function ManageShell({
           </header>
           <main class="forge-content">
             {active && path !== '/artefacts' && <QuickSearch label={t.tray.search} />}
-            {administering && <AdminSections config={config} path={path} places={places} />}
+            {administering && (
+              <nav class="forge-breadcrumb" aria-label={t.detail.breadcrumb}>
+                <a href={administrationPath}>{t.tray.admin}</a>
+                <span aria-hidden="true"> › </span>
+                <span aria-current="page">{title}</span>
+              </nav>
+            )}
             {beforeTitle}
             {heading}
             {children}
