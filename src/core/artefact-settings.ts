@@ -69,19 +69,18 @@ export async function setArtefactTags(
   return { tags: normalised }
 }
 
-// `expectedId` and `expectedUpdatedAt` come from the read the caller corrects: another document may hold
-// the slug since. Every write that can change a title advances `updated_at`, here and in
+// `read` is what the caller read before correcting the title: another document may hold the slug since. Every write that can change a title advances `updated_at`, here and in
 // `revision-commit.ts`, so it is that document's version. An unchanged title writes nothing.
 export async function setArtefactTitle(
   { env: { DB: db } }: Runtime,
   actor: Actor,
   slug: string,
   title: string,
-  expectedId: string,
-  expectedUpdatedAt: number,
+  read: { id: string; updatedAt: number },
+  expectedId?: string,
 ) {
   const { id, title: current, updatedAt } = await liveHead(db, actor, slug, 'editor', expectedId)
-  if (updatedAt !== expectedUpdatedAt)
+  if (id !== read.id || updatedAt !== read.updatedAt)
     throw new ArtefactError('conflict', 'The artefact changed since it was read; read it again')
   if (title !== current)
     await changeSettings(db, actor, slug, id, {

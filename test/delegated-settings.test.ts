@@ -234,6 +234,35 @@ describe('writes decided during a lookup', () => {
     expect(await outcomes()).toEqual([['mcp.delete_artefact', 'failed']])
   })
 
+  it('refuses a title for the document read when its slug named nothing as the call arrived', async () => {
+    const id = await document('back')
+    await grantReference(id, 'grp-7', 'editor')
+    application.answer = confirm({ groups: ['grp-7'] })
+    const bearer = await token('user-back')
+    const stored = () =>
+      db
+        .prepare('SELECT slug, title, updated_at AS updatedAt FROM artefacts WHERE id = ?')
+        .bind(id)
+        .first<{ slug: string; title: string; updatedAt: number }>()
+    const read = await stored()
+    const move = (slug: string) =>
+      db.prepare('UPDATE artefacts SET slug = ? WHERE id = ?').bind(slug, id).run()
+    await move('away')
+    application.during = async () => {
+      application.during = undefined
+      await move('back')
+    }
+    const input = { slug: 'back', id, title: 'Late', expectedUpdatedAt: read?.updatedAt }
+    expect(await toolResult(await mcp(bearer, 'set_artefact_title', input))).toMatchObject({
+      isError: true,
+      value: { error: 'conflict' },
+    })
+    expect(await stored()).toEqual(read)
+    expect(await changes(id)).toEqual([])
+    // Named from the start, the same call is accepted.
+    expect(await toolResult(await mcp(bearer, 'set_artefact_title', input))).toMatchObject({ isError: false })
+  })
+
   it('commits nothing for a session revoked during the lookup', async () => {
     const id = await document('revoked')
     await grantReference(id, 'grp-7', 'manager')
