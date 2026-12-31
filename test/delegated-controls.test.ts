@@ -518,6 +518,43 @@ describe('changing groups in Manage', () => {
     expect(text(review.html)).toContain(`Access inside ${chosen} → ${everyone}`)
   })
 
+  it('writes a change only against the groups that were reviewed, even one that names none', async () => {
+    const { app, get, post, submit } = await browser()
+    const id = await delegatedDocument({ slug: 'doc', context: a, owner: 'user-1', grants: [partners] })
+    app.facts = { contexts: [inheriting(a, powers)] }
+    const page = async () => (await get('/artefacts/doc')).html
+    const off = async () => submit(await page(), 'review-access', [['inheritsAccess', 'off']])
+    const inherits = () => db.prepare('SELECT inherits_access FROM artefacts').first('inherits_access')
+    // A colleague changes groups through the same form.
+    const change = async (access: 'reader' | 'remove') => {
+      const edit = await post('/artefacts/doc/access', [
+        ['action', 'review-groups'],
+        ['artefactId', id],
+        ['add', JSON.stringify('grp-partners')],
+      ])
+      const review = await submit(edit.html, 'review-access', [
+        [grantField, grantValue('grp-partners', access)],
+      ])
+      await submit(review.html, 'access')
+    }
+    const review = await off()
+    expect(text(review.html)).toContain('All groups kept')
+    await change('remove')
+    expect(await granted()).toEqual([])
+    const refused = async () => {
+      const late = await submit(review.html, 'access')
+      expect(text((await get(late.location ?? '')).html)).toContain('Nothing was saved.')
+      expect(await inherits()).toBe(1)
+    }
+    await refused()
+    // The same grant given back is still another one.
+    await change('reader')
+    expect(await granted()).toEqual(['grp-partners reader'])
+    await refused()
+    await submit((await off()).html, 'access')
+    expect(await inherits()).toBe(0)
+  })
+
   it('writes a change only against the access inside that was reviewed', async () => {
     const { app, get, submit } = await browser()
     await delegatedDocument({ slug: 'doc', context: a, owner: 'user-1' })

@@ -46,6 +46,7 @@ const fields = {
   // What the review showed, sent back by its confirmation.
   fromVisibility: z.enum(['private', 'public']).optional(),
   fromInheritsAccess: z.enum(['on', 'off']).optional(),
+  fromGrants: z.coerce.number().int().nonnegative().optional(),
   fromLinks: z.string().max(64).optional(),
 }
 const asked = (choice?: string) => (choice ? choice === 'on' : undefined)
@@ -63,6 +64,7 @@ const submitted = ({ artefactId, [grantField]: grants, ...form }: z.output<z.Zod
     from: {
       visibility: form.fromVisibility,
       inheritsAccess: asked(form.fromInheritsAccess),
+      grants: form.fromGrants,
       links: form.fromLinks,
     },
   },

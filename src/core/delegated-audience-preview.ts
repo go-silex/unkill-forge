@@ -22,6 +22,7 @@ export type AudiencePreview = {
   written: (ShownGroup & { access: ArtefactAccess })[]
   activeLinks: number
   linksMark: string
+  grantsVersion: number
 }
 
 export function previewDelegatedAudience(
@@ -51,6 +52,7 @@ export function previewDelegatedAudience(
       }),
       activeLinks,
       linksMark,
+      grantsVersion: current.version,
     }
   })
 }

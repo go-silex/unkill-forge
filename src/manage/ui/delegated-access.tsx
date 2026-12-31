@@ -265,6 +265,7 @@ export function AccessReview({
               inheritsAccess: change.inheritsAccess === undefined ? '' : change.inheritsAccess ? 'on' : 'off',
               fromVisibility: audience.visibility,
               fromInheritsAccess: audience.inheritsAccess ? 'on' : 'off',
+              fromGrants: String(preview.grantsVersion),
               fromLinks: preview.linksMark,
             }}
           >
