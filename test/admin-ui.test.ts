@@ -2171,7 +2171,7 @@ it('confirms deletion and purge with separate forms for each deleted artefact', 
     const panel = openedSheet(row, 'Purger…', deleted)
     expect(panel.action).toBe('purge')
     expect(panel.contents).toContain(`Purger « ${name} » ?`)
-    expect(panel.contents).toContain('La purge est irréversible')
+    expect(panel.contents).toContain(`Adresse du document : ${name}. La purge est irréversible`)
     expect(panel.form).toContain('>Purger définitivement</button>')
     expect(formValue(panel.form, 'slug')).toBe(name)
     const restore = directAction(row, 'restore', deleted)
@@ -2681,24 +2681,23 @@ it('localizes share creation metadata and keeps one visible copy of folded table
     [column(created), column(status)],
   )
 
-  // Only two deleted documents with one title need their address to be told apart.
-  await db
-    .prepare(`INSERT INTO artefacts (id, slug, title, visibility, current_revision, created_by, created_at,
-        updated_at, owner_id, deleted_at)
-      SELECT ?, 'twin', title, visibility, current_revision, created_by, created_at, updated_at, owner_id,
-        deleted_at FROM artefacts WHERE id = ?`)
-    .bind(crypto.randomUUID(), artefactIdValue)
-    .run()
-  const twins = await html(owner, deleted)
-  for (const address of [slug, 'twin'])
-    expect(twins).toContain(`<strong>${title}</strong><code class="forge-admin-meta">${address}</code>`)
-
-  // An untitled document is shown by its address, which may be the title of another one.
-  await db.prepare("UPDATE artefacts SET title = ' ' WHERE id = ?").bind(artefactIdValue).run()
-  await db.prepare("UPDATE artefacts SET title = ? WHERE slug = 'twin'").bind(slug).run()
-  const named = await html(owner, deleted)
-  expect(named).toContain(`<strong>${slug}</strong><code class="forge-admin-meta">twin</code>`)
-  expect(named).toContain(`${slug} (twin)`)
+  // The confirmation names each document by its address, however alike the titles look.
+  for (const [address, name] of [
+    ['twin', title],
+    ['spaced', title.replace(' ', '  ')],
+    ['suffix', `${title} (twin)`],
+  ])
+    await db
+      .prepare(`INSERT INTO artefacts (id, slug, title, visibility, current_revision, created_by, created_at,
+          updated_at, owner_id, deleted_at)
+        SELECT ?, ?, ?, visibility, current_revision, created_by, created_at, updated_at, owner_id,
+          deleted_at FROM artefacts WHERE id = ?`)
+      .bind(crypto.randomUUID(), address, name, artefactIdValue)
+      .run()
+  const panels = sheets(await html(owner, deleted))
+  expect(panels).toHaveLength(4)
+  for (const { form, contents } of panels)
+    expect(contents).toContain(`Adresse du document : ${formValue(form, 'slug')}. La purge est irréversible`)
 })
 
 it.each(['en', 'fr'] as const)(

@@ -33,8 +33,9 @@ const en = {
       `The document is removed from the catalogue and its share links stop working. An administrator can restore it for ${days} days, as long as purge hasn’t started.`,
     deleteLabel: 'Delete document',
     purgeTitle: (title: string) => `Purge “${title}”?`,
-    purgeBody:
-      'Purge is irreversible: the document, its revisions and files are permanently removed. It may take several steps.',
+    // The slug is unique, unlike a title: it names what is erased.
+    purgeBody: (slug: string) =>
+      `Document address: ${slug}. Purge is irreversible: the document, its revisions and files are permanently removed. It may take several steps.`,
     purgeLabel: 'Purge permanently',
   },
   detail: {
@@ -391,8 +392,8 @@ const fr: typeof en = {
       `Le document quitte le catalogue et ses liens de partage cessent de fonctionner. Un administrateur peut le restaurer pendant ${days} jours, tant que la purge n’a pas commencé.`,
     deleteLabel: 'Supprimer le document',
     purgeTitle: (title: string) => `Purger « ${title} » ?`,
-    purgeBody:
-      'La purge est irréversible : le document, ses versions et ses fichiers disparaissent définitivement. Elle peut prendre plusieurs étapes.',
+    purgeBody: (slug: string) =>
+      `Adresse du document : ${slug}. La purge est irréversible : le document, ses versions et ses fichiers disparaissent définitivement. Elle peut prendre plusieurs étapes.`,
     purgeLabel: 'Purger définitivement',
   },
   detail: {

@@ -111,8 +111,9 @@ it('offers no private choice, and keeps a restricted document restricted when an
   expect(await choices('/artefacts/open', 'internalAccess')).toEqual([['none', 'None'], ...levels])
   require(true)
   expect((await choices('/artefacts', 'visibility')).map(([value]) => value)).not.toContain('private')
-  // An address saved before the setting still opens the catalogue.
-  expect(await html(owner, '/artefacts?visibility=private')).toContain('href="/artefacts/open"')
+  // Addresses saved before the setting, of the first page or a later one, still open the catalogue.
+  for (const saved of ['', '&cursor=saved'])
+    expect(await html(owner, `/artefacts?visibility=private${saved}`)).toContain('href="/artefacts/open"')
   expect(await choices('/artefacts/open', 'visibility')).toEqual([
     ['private', 'Not public'],
     ['public', 'Public'],
