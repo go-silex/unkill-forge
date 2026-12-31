@@ -67,9 +67,9 @@ export type DelegatedAudienceChange = RequestedChange & {
   inheritsAccess?: boolean
   // Also creates one share link, in the same batch.
   shareLink?: true
-  // What a review showed, `links` being the mark of the share links (`reviewed-links.ts`): the change is
-  // refused once any of it is no longer current.
-  from?: { visibility?: Visibility; inheritsAccess?: boolean; links?: string }
+  // What a review showed, `grants` being the version of the group grants and `links` the mark of the share
+  // links (`reviewed-links.ts`): the change is refused once any of it is no longer current.
+  from?: { visibility?: Visibility; inheritsAccess?: boolean; grants?: number; links?: string }
 }
 
 // Writes only when the artefact, the Manager rank under these facts, the audience and every grant
@@ -139,6 +139,8 @@ async function decide(
   // The Manage form always sends both lists; empty, they name no group.
   const listed = change.removed ? change.groups?.length || change.removed.length : change.groups
   const asks = !!listed || !!change.removeHidden
+  // A change that names groups is held to them by its presentation, whose refusal shows the current ones.
+  if (!asks && (from?.grants ?? current.version) !== current.version) throw changedSinceReview()
   const grants: DelegatedAudienceChange = asks ? change : {}
   // What is refused without the application is refused before it is asked anything.
   const added = grants.groups && { instance, writes: JSON.stringify(grants.groups) }
