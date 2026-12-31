@@ -1,9 +1,11 @@
 const lead = ':where(.forge-panel--gallery .forge-gallery__item:has(.forge-gallery__read))'
 
-// With a theme, the title properties apply here as on every other page.
-export const defaultGalleryType = `
+// Titles that differ from the default properties. With a theme, the properties apply to them too.
+export const defaultTitles = `
   :where(.forge-panel--gallery) :is(.forge-title, .forge-gallery__title) { font-family: Georgia, 'Times New Roman', serif }
   :where(.forge-public-intro) .forge-title { font-size: clamp(2rem, 5vw, 3.5rem); font-weight: 400 }
+  :where(.forge-presenter__bar) .forge-title { font-weight: 700 }
+  :where(.forge-presenter__bar .forge-title) a { color: var(--forge-link) }
 `
 
 export const publicGalleryStyle = `

@@ -13,7 +13,7 @@ export async function wrapped(locator: Locator) {
     range.selectNodeContents(element)
     const style = getComputedStyle(element)
     return {
-      lines: range.getClientRects().length,
+      lines: new Set(Array.from(range.getClientRects(), ({ top }) => Math.round(top))).size,
       overflow: style.overflow,
       whiteSpace: style.whiteSpace,
     }
@@ -63,7 +63,7 @@ export async function contrast(locator: Locator, target: 'text' | 'outline' = 't
         throw new Error('Contrast requires an opaque text backdrop without a picture')
       const background = color(style.backgroundColor)
       const stops = style.backgroundImage.match(/(?:rgba?|color|oklab)\([^()]*\)/g) ?? []
-      if (style.backgroundImage !== 'none' && !stops.length) throw new Error('Unreadable gradient')
+      if (/gradient/.test(style.backgroundImage) && !stops.length) throw new Error('Unreadable gradient')
       if (stops.length) layers.push([[0, 0, 0, 0], ...stops.map(color)])
       layers.push([background])
       if (background[3] === 1) break
@@ -83,13 +83,12 @@ export async function contrast(locator: Locator, target: 'text' | 'outline' = 't
       )
       return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
     }
+    const pairs = backgrounds.map((background) => [luminance(over(front, background)), luminance(background)])
+    // Lighter than one colour of a gradient and darker than another: unreadable in between.
+    if (new Set(pairs.map(([text, back]) => text > back)).size > 1) return 1
     // The least readable place decides.
     return Math.min(
-      ...backgrounds.map((background) => {
-        const a = luminance(over(front, background))
-        const bkg = luminance(background)
-        return (Math.max(a, bkg) + 0.05) / (Math.min(a, bkg) + 0.05)
-      }),
+      ...pairs.map(([text, back]) => (Math.max(text, back) + 0.05) / (Math.min(text, back) + 0.05)),
     )
   }, target)
   expect(ratio).toBeGreaterThanOrEqual(target === 'outline' ? 3 : 4.5)

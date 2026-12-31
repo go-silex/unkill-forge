@@ -73,6 +73,8 @@ for (const [theme, css] of Object.entries({ atlas, press, relay })) {
     for (const [name, fronts, backs, least] of checks) {
       expect(fronts, name).toHaveLength(1)
       expect(backs.length, name).toBeGreaterThan(0)
+      // Lighter than one colour of a gradient and darker than another: unreadable in between.
+      expect(new Set(backs.map((back) => luminance(fronts[0]) > luminance(back))).size, name).toBe(1)
       for (const back of backs)
         expect(ratio(fronts[0], back), `${name} ${fronts[0]} on ${back}`).toBeGreaterThanOrEqual(least)
     }

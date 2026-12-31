@@ -57,7 +57,7 @@ export async function scenario() {
       ...common,
       PUBLIC_INDEX: 'true',
       THEME: referenceTheme(
-        ':root{--forge-font-sans:monospace;--forge-text-title:29px}.forge-content{padding:13px}.forge-room__panel{border-inline-start:5px solid red}',
+        ':root{--forge-page:linear-gradient(#fdfcf9,#eee);--forge-font-sans:monospace;--forge-text-title:29px}.forge-content{padding:13px}.forge-room__panel{border-inline-start:5px solid red}',
       ),
     }),
     atlas: runtime({ ...common, PUBLIC_INDEX: 'true', THEME: referenceTheme(atlas) }),

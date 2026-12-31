@@ -3,7 +3,7 @@ import { commentsStyle } from './comments-style'
 import { catalogueControlsStyle } from './manage/ui/catalogue-controls-style'
 import { catalogueStyle } from './manage/ui/catalogue-style'
 import { creationStyle } from './manage/ui/creation-style'
-import { defaultGalleryType, publicGalleryStyle } from './public-gallery-style'
+import { defaultTitles, publicGalleryStyle } from './public-gallery-style'
 import { darkTokens, lightTokens } from './theme-tokens'
 
 const forcedDark = ':root[data-forge-scheme="dark"]'
@@ -24,7 +24,7 @@ const style = `
   :where(:root[data-forge-scheme="light"]) { color-scheme: light }
   :where(${forcedDark}) { color-scheme: dark }
   :where(*) { box-sizing: border-box }
-  :where(body) { margin: 0; background: var(--forge-page-image) fixed var(--forge-page); color: var(--forge-ink); font: var(--forge-text-base)/1.5 var(--forge-font-sans) }
+  :where(body) { margin: 0; background: var(--forge-page-image) fixed, var(--forge-page); color: var(--forge-ink); font: var(--forge-text-base)/1.5 var(--forge-font-sans) }
   :where(a) { color: var(--forge-link); text-underline-offset: .15em }
   :where(:focus-visible) { outline: 2px solid var(--forge-focus); outline-offset: 2px }
   :where(p, ul, dl) { margin-block: var(--forge-space) calc(2 * var(--forge-space)) }
@@ -270,5 +270,5 @@ const style = `
 `
 
 export function brandStylesheet(accent: string, themed: boolean) {
-  return `:root{--forge-accent:${accent}}${style}${themed ? '' : defaultGalleryType}`
+  return `:root{--forge-accent:${accent}}${style}${themed ? '' : defaultTitles}`
 }

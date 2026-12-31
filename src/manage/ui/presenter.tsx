@@ -1,6 +1,7 @@
 import { html, raw } from 'hono/html'
 import { type Actor, isDelegated } from '../../core/actor-projection'
 import { DocumentHead } from '../../head'
+import { PageTitle } from '../../page-title'
 import inlineScripts from '../../reading-room/generated/inline-scripts.json'
 import { guestPath, roomPath } from '../../reading-room/paths'
 import { roomSessionMarker } from '../../reading-room/room-marker'
@@ -44,9 +45,9 @@ export function presenterConsole(c: UiContext, slug: string, actor: Actor) {
             data-no-global-notes={labels.noGlobalNotes}
           >
             <header class="forge-presenter__bar">
-              <h1 class="forge-presenter__title">
+              <PageTitle>
                 {labels.console} · <a href={roomPath(slug)}>{slug}</a>
-              </h1>
+              </PageTitle>
               <dl class="forge-presenter__times">
                 <div>
                   <dt>{labels.clock}</dt>

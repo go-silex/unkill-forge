@@ -247,7 +247,7 @@ To generate missing covers for HTML artefacts after publication, add a [Browser 
 "triggers": { "crons": ["0 3 * * *", "*/5 * * * *"] }
 ```
 
-Publication does not wait for capture. The scheduled pass also discovers existing artefacts without a cover and takes at most one capture per run. Removing `COVER_BROWSER` disables both paths without removing existing previews. The HTML revision must have at most 128 files; the capture can read up to 4 MiB per file and 16 MiB across all requests. External resources and audio or video playback are disabled; use a local poster or supply a cover for those decks, larger artefacts or a particular frame.
+Publication does not wait for capture. The scheduled pass also discovers existing artefacts without a cover and takes at most one capture per run. Removing `COVER_BROWSER` disables both paths without removing existing previews. The HTML revision must have at most 128 files; the capture can read up to 4 MiB per file and 16 MiB for each layout it tries. A deck uses one layout, a page two or three, so a capture reads at most 48 MiB. External resources and audio or video playback are disabled; use a local poster or supply a cover for those decks, larger artefacts or a particular frame.
 
 ### Catalogue filters
 
@@ -477,7 +477,7 @@ Forge decides the layout, which is the same on every instance. **Class names and
 | `--forge-text-heading`   | Section heading size                                                         | `1.125rem`                                 | Same         |
 | `--forge-text-title`     | Page title size                                                              | `clamp(1.625rem, 4vw, 2.125rem)`           | Same         |
 
-Without a theme, the public gallery sets its title in a larger, regular-weight Georgia. With a theme, the title properties apply there too.
+Without a theme, the public gallery sets its title in a larger, regular-weight Georgia. With a theme, the title properties apply there too. Cards in the public gallery have no frame, so `--forge-card-radius` does not round them.
 
 Keep these pairs readable in both modes, at 4.5:1 or more for text: main and secondary text on the page, the page image, the surface and the sidebar; links and destructive actions on the page and the surface; `--forge-on-accent` on `--forge-accent`; `--forge-on-nav-current` on `--forge-nav-current`; the title on its highlight, or on the page and the surface without one. Keep the focus ring at 3:1 or more on all four backgrounds.
 
