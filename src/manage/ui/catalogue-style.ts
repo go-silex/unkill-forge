@@ -37,7 +37,7 @@ export const catalogueStyle = `
   .forge-favourite:is(:hover, :focus-visible) { background: color-mix(in srgb, currentColor 8%, transparent) }
   .forge-catalogue-action a { width: fit-content; min-width: 44px; justify-content: center; font-weight: 600; text-decoration: none; gap: calc(.5 * var(--forge-space)) }
   .forge-catalogue-action a:where(:hover, :focus-visible) { text-decoration: underline }
-  .forge-catalogue-action a::after { content: ''; height: .4em; width: .4em; border-block-start: 1.5px solid; border-inline-end: 1.5px solid; transform: rotate(45deg) }
+  .forge-catalogue-action a:last-child::after { content: ''; height: .4em; width: .4em; border-block-start: 1.5px solid; border-inline-end: 1.5px solid; transform: rotate(45deg) }
   @media (max-width: 60rem) {
     .forge-catalogue-table th:nth-child(2) { width: 7rem }
     .forge-catalogue-table .forge-catalogue-extra { display: none }

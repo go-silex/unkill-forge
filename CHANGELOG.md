@@ -15,6 +15,9 @@
 - The Manage catalogue shows **Apply** only when its filters cannot apply by themselves, for example without JavaScript.
 - A document now opens over the whole window under one bar: home, back, title, who has access, Comment, Share, Details and Full screen. No panel is open at first, the keyboard goes straight to the document, and Back returns to the same filters and place in the list.
 - The comment form says in one sentence who will see a comment. Showing it outside the team is a checkbox, offered only when someone outside can read the document; it names those groups and starts unchecked for every comment.
+- **Share** and **Details** open beside the document, from its bar or from its card in the catalogue, each at its own address. **Share** says in one sentence who can read the document, then separates access in the team from access outside it. **Details** holds the owner, dates, versions, files and tags, and says that the link stays the same from one version to the next. Going from one panel to another keeps the slide and a comment being typed.
+- Next to each active share link, **Open as recipient** opens the page its recipient gets, in a new tab. It counts as a visit.
+- Restoring a version, renaming a document and transferring its ownership now ask for confirmation.
 
 ## v2.30.0 — 2026-12-30
 
@@ -97,7 +100,7 @@
 - Public HTML pages and active share links now show Open Graph and X cards to preview fetchers such as WhatsApp and X, including after a short-link redirect. Cards reuse the supplied or automatically generated cover of the current revision. A share's image URL stops working when that share is revoked; third parties may keep previously fetched copies.
 - Manage now opens on a compact list with small covers, visible access and a separate Read action. The detail page puts the document next to its audience, and the reading room keeps comments beside the document on wide screens and below it on phones.
 - The opt-in public gallery now highlights the first result when it has a cover and other results follow. Search, tags and list view still work without covers. `PUBLIC_INDEX` stays off by default. Published HTML keeps its own styles.
-- Instance themes can target the current revision with `.forge-detail__current`, the manager’s audience controls with `.forge-detail__access` and the Manage tag input with `.forge-tag-filter`. Scope public select styles to `.forge-public-search .forge-tag-filter`. See [theme migration](docs/self-hosting.md#migrating-catalogue-and-detail-rules) for catalogue, detail and reading-room hooks.
+- Instance themes can target the current revision with `.forge-detail__current`, the manager’s audience controls with `.forge-detail__access` and the Manage tag input with `.forge-tag-filter`. Scope public select styles to `.forge-public-search .forge-tag-filter`. See [theme migration](https://github.com/go-silex/unkill-forge/blob/v2.30.0/docs/self-hosting.md#migrating-catalogue-and-detail-rules) for catalogue, detail and reading-room hooks.
 - Upgrade: no D1 migration, binding or configuration change.
 
 ## v2.21.2 — 2026-12-11

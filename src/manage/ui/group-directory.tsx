@@ -7,6 +7,7 @@ import { manageError } from '../access'
 import { nextPage, sessionOperation } from './admin-browser'
 import { slug } from './artefact-actions'
 import { delegatedAccessLabels } from './delegated-access-labels'
+import { documentPlace, roomPanelPath } from './document-place'
 import { groupKindLabel, groupLabels } from './group-labels'
 import { Badge, Fold, page, pageLink, Table } from './page'
 
@@ -96,7 +97,7 @@ export const groupDirectory = sessionOperation(async (c, session, admin, run) =>
                     <td>
                       {group.reason && <span>{labels.unavailable[group.reason]}</span>}
                       {group.addable && (
-                        <form method="post" action={`/artefacts/${artefact}/access`}>
+                        <form method="post" action={documentPlace(artefact, 'share').access}>
                           <input type="hidden" name="artefactId" value={artefactId} />
                           <input type="hidden" name="add" value={JSON.stringify(group.reference)} />
                           <button
@@ -123,7 +124,7 @@ export const groupDirectory = sessionOperation(async (c, session, admin, run) =>
         {
           lead: labels.findLead,
           actor: context.actor,
-          beforeTitle: pageLink(`/artefacts/${artefact}#access`, labels.back(artefact)),
+          beforeTitle: pageLink(roomPanelPath(artefact, 'share'), labels.back(artefact)),
         },
       )
     },

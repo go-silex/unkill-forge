@@ -71,9 +71,11 @@ test('favourites combine with filters and survive list and grid changes', async 
     await page.evaluate(() => window.scrollTo(0, 0))
     await expect(row).toBeInViewport({ ratio: 1 })
     await expect(row.locator('.forge-catalogue-access')).toBeInViewport({ ratio: 1 })
-    await expect(row.locator('.forge-catalogue-action a')).toBeInViewport({ ratio: 1 })
+    for (const link of await row.locator('.forge-catalogue-action a').all()) {
+      await expect(link).toBeInViewport({ ratio: 1 })
+      await touchTarget(link)
+    }
     await touchTarget(row.locator('.forge-favourite'))
-    await touchTarget(row.locator('.forge-catalogue-action a'))
     await touchTarget(controls.locator('.forge-catalogue-favourites'))
     await touchTarget(disclosure.locator('summary'))
   }

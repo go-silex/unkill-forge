@@ -56,7 +56,7 @@ test('configured catalogue filters update without Apply', async ({ page, forge }
   const first = results.locator('.forge-catalogue-table tbody tr').first()
   await expect(first.locator('.forge-catalogue-access')).toBeVisible()
   await expect(first.locator('.forge-catalogue-access')).toBeInViewport({ ratio: 1 })
-  await expect(first.locator('.forge-catalogue-action a')).toBeInViewport({ ratio: 1 })
+  await expect(first.locator('.forge-catalogue-action a').last()).toBeInViewport({ ratio: 1 })
   await noOverflow(page)
   await readyForCapture(page)
   await page.screenshot({ path: testInfo.outputPath('configured-filtered.png') })

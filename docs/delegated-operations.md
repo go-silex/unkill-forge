@@ -98,8 +98,8 @@ in the context of one document, from its access section or with `list_groups`.
 - Reads, notes, the Manage document detail and comments decide with the request's or call's facts.
   The reading room's comment and notes endpoints make one lookup per request. Public and share-link
   delivery stay independent.
-- Delegated, the Manage document detail shows only controls backed by operations on its facts:
-  tags, rename, deletion and, for a Manager, the access form and the share links below. It shows no
+- Delegated, the Share and Details panels show only controls backed by operations on its facts:
+  tags, rename, deletion and, for a Manager, the access form and the share links below. They show no
   local grants or revision restore. The owner or a global administrator also gets a link to the
   [ownership transfer](#ownership-transfer) page.
 

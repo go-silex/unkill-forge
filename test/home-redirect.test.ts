@@ -77,7 +77,7 @@ it('takes a browser with only a Manage session to the signed-in catalogue', asyn
   expect(response.status).toBe(200)
   const html = await response.text()
   expect(html).toContain('catalogue-reader')
-  expect(html).toContain('href="/artefacts/team-notes"')
+  expect(html).toContain('href="/view/team-notes"')
   expect(html).toContain('Private team notes')
 })
 

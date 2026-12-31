@@ -1,4 +1,5 @@
 import type { Hono } from 'hono'
+import type { Child } from 'hono/jsx'
 import type { Runtime } from '../../config'
 import type { BrowserSession } from '../../core'
 import { type DelegatedProjection, isDelegated } from '../../core/actor-projection'
@@ -12,6 +13,7 @@ import { type DocumentSharing, sharingIn } from '../../core/document-sharing'
 import { ShareLinkLimitError } from '../../core/new-share-link'
 import { accessChanged } from '../../core/reviewed-links'
 import { type AdminTranslate, messages } from '../../i18n'
+import { roomPanel } from '../../reading-room/room-marker'
 import { manageError } from '../access'
 import {
   type ActionResult,
@@ -25,35 +27,69 @@ import { cataloguePath } from './catalogue-page'
 import { AccessEditor, AccessReview } from './delegated-access'
 import { accessFormLimit, type DelegatedChange, delegatedStep, grantField } from './delegated-access-form'
 import { delegatedAccessLabels } from './delegated-access-labels'
+import { type DocumentPlace, documentPlace, roomPanelPath } from './document-place'
 import { Notice, page, pageLink, type UiContext } from './page'
+import { type RoomDocument, roomDocument, roomPage } from './room-page'
 
 // Changing access in delegated mode, in up to three requests: see the groups, review, confirm. Only
 // the last one writes (`saveDelegatedAccess`), and each is an operation of its own that decides again.
 const accessPage = `${cataloguePath}/:slug/access`
 
 // The audience a Manager has to look at before changing groups, from the refusal that wrote nothing.
-type Current = { audience: OfferedAudience; sharing: DocumentSharing; actor: DelegatedProjection }
+type Current = {
+  audience: OfferedAudience
+  sharing: DocumentSharing
+  actor: DelegatedProjection
+  room: RoomDocument | null
+}
 type Request = {
   c: UiContext
   session: BrowserSession
   t: AdminTranslate
   run: OperationRunner
   slug: string
+  place: DocumentPlace
 }
 
 type Settled<T> = { done: T } | { current: Current }
 
+// The room around a step taken in the Share panel, on the facts of the step's own operation.
+const roomOf = async ({ slug, place }: Request, runtime: Runtime, actor: DelegatedProjection, id: string) =>
+  place.panel && (await roomDocument(runtime, actor, slug, id))
+
+// A step in the Share panel, or on a page of its own when the form came from the separate page.
+function step(
+  { c, session, slug, place }: Request,
+  { room, actor }: Pick<Current, 'room' | 'actor'>,
+  { title, lead }: { title: string; lead: string },
+  content: Child,
+) {
+  if (room)
+    return roomPage(c, session, room, {
+      open: 'share',
+      share: (
+        <div class="forge-detail">
+          <h3>{title}</h3>
+          <p>{lead}</p>
+          {content}
+        </div>
+      ),
+    })
+  const beforeTitle = pageLink(place.view, delegatedAccessLabels(c.env.config).back(slug))
+  return page(c, session, title, content, { actor, lead, beforeTitle })
+}
+
 // The operation concerns the document the form names, whatever its slug names by now: groups are only ever
 // described in that document's context.
 async function changeOrCurrent<T>(
-  { run }: Request,
+  request: Request,
   operation: string,
   artefactId: string,
   decide: (runtime: Runtime, actor: DelegatedProjection, groups: GroupDescriber | null) => Promise<T>,
 ): Promise<Settled<T>> {
   let current: Current | undefined
   try {
-    const done = await run(
+    const done = await request.run(
       operation,
       async ({ actor, groups }, runtime) => {
         if (!isDelegated(actor)) throw new Error('This form requires delegated mode')
@@ -62,7 +98,8 @@ async function changeOrCurrent<T>(
         } catch (error) {
           if (error instanceof StaleAudience) {
             const sharing = sharingIn(actor, error.context)
-            current = { audience: error.current as OfferedAudience, sharing, actor }
+            const room = await roomOf(request, runtime, actor, artefactId)
+            current = { audience: error.current as OfferedAudience, sharing, actor, room }
           }
           throw error
         }
@@ -78,34 +115,29 @@ async function changeOrCurrent<T>(
 }
 
 // `changed`: a change was refused because the audience is no longer the one it was decided on.
-function editor(
-  { c, session, t, slug }: Request,
-  artefactId: string,
-  { actor, ...shown }: Current,
-  changed: boolean,
-) {
+function editor(request: Request, artefactId: string, current: Current, changed: boolean) {
+  const { c, t, slug, place } = request
   const { config } = c.env
+  const { audience, sharing } = current
   const labels = delegatedAccessLabels(config)
-  const path = `${cataloguePath}/${slug}`
   if (changed) c.status(409)
-  return page(
-    c,
-    session,
-    labels.editTitle(slug),
+  return step(
+    request,
+    current,
+    { title: labels.editTitle(slug), lead: labels.editLead },
     <>
       {changed && (
         <Notice config={config} tone="warn">
           {labels.changed}
         </Notice>
       )}
-      <AccessEditor {...{ config, t, path, slug, artefactId, ...shown }} />
+      <AccessEditor {...{ config, t, place, slug, artefactId, audience, sharing }} />
     </>,
-    { actor, lead: labels.editLead, beforeTitle: pageLink(path, labels.back(slug)) },
   )
 }
 
 // A refusal the person can act on is explained on the document's page, which shows its current access and links.
-function refused({ c, session, slug }: Request, error: unknown) {
+function refused({ c, session, place }: Request, error: unknown) {
   const labels = delegatedAccessLabels(c.env.config)
   const notice =
     error instanceof ArtefactError &&
@@ -115,7 +147,7 @@ function refused({ c, session, slug }: Request, error: unknown) {
   return settleAction(
     c,
     session,
-    `${cataloguePath}/${slug}`,
+    place.view,
     () => (notice ? Promise.resolve({ notice, recorded: false }) : Promise.reject(error)),
     true,
   )
@@ -126,7 +158,7 @@ export function registerDelegatedAccessPage(app: Hono<{ Bindings: Runtime }>) {
   app.get(accessPage, (c) => {
     const target = slug.safeParse(c.req.param('slug'))
     if (c.env.config.authority.mode !== 'delegated' || !target.success) return c.notFound()
-    return c.redirect(`${cataloguePath}/${target.data}#access`, 303)
+    return c.redirect(roomPanelPath(target.data, 'share'), 303)
   })
 
   app.post(
@@ -138,7 +170,8 @@ export function registerDelegatedAccessPage(app: Hono<{ Bindings: Runtime }>) {
         return manageError(config, 404, t('not_found'), { home: cataloguePath })
       const input = await readAction(c, t, delegatedStep, grantField, accessFormLimit)
       if (input instanceof Response) return input
-      const request = { c, session, t, run, slug: target.data }
+      const place = documentPlace(target.data, roomPanel(c.req.query('panel')) && 'share')
+      const request = { c, session, t, run, slug: target.data, place }
       const { artefactId } = input
       if (input.action === 'review-groups') {
         // Without a presentation, this change is always refused with the current audience.
@@ -154,40 +187,33 @@ export function registerDelegatedAccessPage(app: Hono<{ Bindings: Runtime }>) {
         return editor(request, artefactId, seen.current, false)
       }
       const labels = delegatedAccessLabels(config)
-      const path = `${cataloguePath}/${target.data}`
-      let reviewed: Settled<{ actor: DelegatedProjection; preview: AudiencePreview }>
+      let reviewed: Settled<Pick<Current, 'actor' | 'room'> & { preview: AudiencePreview }>
       try {
         reviewed = await changeOrCurrent(
           request,
           'manage.access_review',
           artefactId,
-          async (runtime, actor, query) => ({
-            actor,
-            preview: await previewDelegatedAudience(
+          async (runtime, actor, query) => {
+            const preview = await previewDelegatedAudience(
               runtime,
               actor,
               query,
               target.data,
               input.change,
               artefactId,
-            ),
-          }),
+            )
+            return { actor, preview, room: await roomOf(request, runtime, actor, artefactId) }
+          },
         )
       } catch (error) {
         return refused(request, error)
       }
       if ('current' in reviewed) return editor(request, artefactId, reviewed.current, true)
-      const { actor, preview } = reviewed.done
-      return page(
-        c,
-        session,
-        labels.reviewTitle,
-        <AccessReview {...{ config, t, path, preview, access: input }} />,
-        {
-          actor,
-          lead: labels.reviewLead(target.data),
-          beforeTitle: pageLink(path, labels.back(target.data)),
-        },
+      return step(
+        request,
+        reviewed.done,
+        { title: labels.reviewTitle, lead: labels.reviewLead(target.data) },
+        <AccessReview {...{ config, t, place, preview: reviewed.done.preview, access: input }} />,
       )
     }, true),
   )
@@ -195,9 +221,8 @@ export function registerDelegatedAccessPage(app: Hono<{ Bindings: Runtime }>) {
 
 // The confirmed change. It may take the person's own access away, which is a success to report as such.
 export async function saveDelegatedAccess(request: Request, { artefactId, change }: DelegatedChange) {
-  const { c, session, slug } = request
+  const { c, session, slug, place } = request
   const labels = delegatedAccessLabels(c.env.config)
-  const path = `${cataloguePath}/${slug}`
   const save = async (
     runtime: Runtime,
     actor: DelegatedProjection,
@@ -212,11 +237,16 @@ export async function saveDelegatedAccess(request: Request, { artefactId, change
         // The document's page alone can show the new link, to whoever still manages it.
         const link = shareLink && { id: shareLink.id, identity: actor.delegated.identity }
         const { accessSaved, shareCreated } = messages(c.env.config).admin
-        return { notice: link ? `${accessSaved} ${shareCreated}` : accessSaved, path, link, actor }
+        return {
+          notice: link ? `${accessSaved} ${shareCreated}` : accessSaved,
+          path: place.view,
+          link,
+          actor,
+        }
       }
       if (access) {
         lost = labels.savedLessAccess
-        target = path
+        target = place.view
       }
     } catch (error) {
       // The change is already recorded; a failed lookup must not invite a second submission.
@@ -236,5 +266,5 @@ export async function saveDelegatedAccess(request: Request, { artefactId, change
   }
   if ('current' in saved) return editor(request, artefactId, saved.current, true)
   const { done } = saved
-  return settleAction(c, session, path, () => Promise.resolve(done), true)
+  return settleAction(c, session, place.view, () => Promise.resolve(done), true)
 }

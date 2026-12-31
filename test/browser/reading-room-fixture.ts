@@ -105,9 +105,9 @@ export function room(url: string, own: Record<string, unknown>) {
     'forge-room-navigation',
     'forge-room-previous',
     'forge-room-next',
-    'forge-room-panel',
-    'forge-room-panel-close',
-    'forge-room-comment',
+    'forge-room-panel-comments',
+    'forge-room-panel-comments-close',
+    'forge-room-comments',
     'forge-room-back',
     'forge-room-fullscreen',
   ])

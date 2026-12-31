@@ -134,8 +134,8 @@ it('isolates favourites, combines filters and hides inaccessible saved artefacts
     expect(await attributes(html, '#forge-favourite-form input[name="query"]', ['value'])).toHaveLength(1)
   }
   const selected = await page(alice.browser, `/artefacts?${query}`)
-  expect(await links(selected, '[data-artefact-id] a[href^="/artefacts/"]')).toEqual([
-    '/artefacts/report-alpha',
+  expect(await links(selected, '[data-artefact-id] a[href$="?panel=details"]')).toEqual([
+    '/view/report-alpha?panel=details',
   ])
   expect(await links(selected, '.forge-catalogue-title')).toEqual(['/view/report-alpha'])
   expect(selected).not.toContain('report-beta')
@@ -167,7 +167,7 @@ it('isolates favourites, combines filters and hides inaccessible saved artefacts
   const openRoom = () => bob.browser.request(`${room}?_forge_room=1`, { headers: navigation })
   const opened = await openRoom()
   expect(opened.status).toBe(200)
-  expect(await opened.text()).toContain('href="/artefacts/group-secret"')
+  expect(await opened.text()).toContain('id="forge-room-panel-details"')
   const preview = () =>
     bob.browser.request('/_forge/preview/group-secret', {
       headers: { 'Sec-Fetch-Site': 'same-origin', 'Sec-Fetch-Dest': 'image' },
@@ -308,7 +308,7 @@ it('paginates favourites before limiting and binds continuations to the filter',
   expect(nextUrl.searchParams.get('facet')).toBe('client-acme')
   const nextHtml = await page(alice.browser, nextUrl)
   expect(await links(nextHtml, '.forge-catalogue-title')).toContain('/view/item-110')
-  expect(await links(nextHtml, '.forge-catalogue-action a')).toContain('/artefacts/item-110')
+  expect(await links(nextHtml, '.forge-catalogue-action a')).toContain('/view/item-110?panel=details')
   nextUrl.searchParams.delete('favourites')
   expect((await alice.browser.request(nextUrl)).status).toBe(400)
 })

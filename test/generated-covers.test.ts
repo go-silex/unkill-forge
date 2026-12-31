@@ -156,7 +156,9 @@ it('fills a missing gallery cover from the exact committed head without changing
   const list = await (await owner.request('/artefacts?view=list')).text()
   expect(list).toContain(`src="${preview}"`)
   expect(list).toContain(`href="/view/${slug}"`)
-  expect(list).toContain(`<a href="/artefacts/${slug}" aria-label="Details — Coverless report">Details</a>`)
+  expect(list).toContain(
+    `<a href="/view/${slug}?panel=details" aria-label="Details — Coverless report">Details</a>`,
+  )
   await expectImage(await send(publicPreview), jpeg)
   const manageCover = await owner.request(preview, image)
   expect(manageCover.headers.get('Content-Disposition')).toBe('attachment')

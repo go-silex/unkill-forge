@@ -273,7 +273,7 @@ describe('changing groups in Manage', () => {
       [grantField, grantValue('grp-others', 'reader')],
       [grantField, grantValue('grp-partners', 'remove')],
     ])
-    expect(saved.location).toMatch(/^\/artefacts\/doc\?/)
+    expect(saved.location).toMatch(/^\/view\/doc\?_forge_room=1&panel=share&flash-id=/)
     expect(text((await get(saved.location ?? '')).html)).toContain('Access saved. Share link created.')
     expect(await granted()).toEqual(['grp-hidden reader', 'grp-others reader'])
     const { results } = await db.prepare('SELECT id FROM share_links WHERE revoked_at IS NULL').all()
