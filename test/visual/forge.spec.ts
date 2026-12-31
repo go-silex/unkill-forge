@@ -215,6 +215,8 @@ test('visitor journeys across Manage and Read', async ({ page, forge }, testInfo
   const heading = page.locator('.forge-panel--gallery .forge-title')
   await expect(heading).toHaveCSS('font-family', 'monospace')
   await expect(heading).toHaveCSS('font-size', '29px')
+  // An older theme may set a gradient as the page background.
+  await expect(page.locator('body')).toHaveCSS('background-image', /linear-gradient/)
   await noOverflow(page)
   await page.goto(room)
   await expect(page.locator('#forge-room-status')).toHaveAttribute('data-state', 'ready')

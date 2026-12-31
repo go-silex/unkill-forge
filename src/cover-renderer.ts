@@ -11,6 +11,31 @@ const maxFileBytes = 4 * MiB
 const maxResponseBytes = 16 * MiB // Count every fulfillment, including repeated reads of the same blob.
 const maxConcurrentReads = 4 // Bound buffers and their CDP base64 copies as well as R2 calls.
 
+const deckViewport = { width: 1280, height: 720, deviceScaleFactor: 1 }
+const sheet = { width: 794, height: 1123, deviceScaleFactor: 1 } // A4 at 96 dpi.
+const wideSheet = { width: 1280, height: 1810, deviceScaleFactor: 1 } // Same shape at the deck width.
+
+// A deck marks its slides, snaps, hides its overflow, or has an element that fills the window without
+// scrolling. Anything else is a page, including a long text that scrolls inside a full-height element.
+// The body does not count as filling the window: pages often stretch it to paint the background.
+// The 32 px allow for a full-height slide inside default body margins.
+const readsAsPage = `(() => {
+  const root = document.documentElement
+  if (document.querySelector('[data-forge-slide], section.slide, .reveal .slides')) return false
+  let clipped = false
+  let filled = false
+  for (const element of document.querySelectorAll('html, body, body *')) {
+    const outer = element === root || element === document.body
+    if (!outer && element.getBoundingClientRect().height < innerHeight * 0.9) continue
+    const { overflowY, scrollSnapType } = getComputedStyle(element)
+    if (scrollSnapType !== 'none') return false
+    if (outer) clipped ||= /hidden|clip/.test(overflowY)
+    else if (/auto|scroll/.test(overflowY) && element.scrollHeight > element.clientHeight + 32) return true
+    else filled = true
+  }
+  return !clipped && (root.scrollHeight > innerHeight + 32 || !filled)
+})()`
+
 // This is a response header, not a removable sandbox attribute. Same-origin is needed for local modules.
 const documentPolicy = [
   'sandbox allow-scripts allow-same-origin',
@@ -180,7 +205,7 @@ async function capture(
     }
   })
 
-  await page.setViewport({ width: 1280, height: 720, deviceScaleFactor: 1 })
+  await page.setViewport(deckViewport)
   await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }])
   await page.setBypassServiceWorker(true)
   await page.setRequestInterception(true)
@@ -188,10 +213,27 @@ async function capture(
   if (!entryServed || !entryCommitted || !response?.ok()) throw new Error('Cover entry failed to load')
 
   // Let local scripts initialize the first slide and let layout settle; never click or advance the deck.
-  await page.waitForNetworkIdle({ idleTime: 350, timeout: 2_000, signal })
-  await frame
-    .isolatedRealm()
-    .evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
+  const settle = async () => {
+    await page.waitForNetworkIdle({ idleTime: 350, timeout: 2_000, signal })
+    await frame
+      .isolatedRealm()
+      .evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
+  }
+  await settle()
+  const resize = async (viewport: typeof sheet) => {
+    // Another layout can select other images. Each of the three has its own request and byte limits.
+    requests = 0
+    bytes = 0
+    await page.setViewport(viewport)
+    await settle()
+  }
+  // Only the page's own scripts can see the deck object they declare.
+  const declared = await frame.evaluate('window.ForgeDeck?.version === 1')
+  if (!declared && (await frame.isolatedRealm().evaluate(readsAsPage))) {
+    await resize(sheet)
+    const overflows = 'document.documentElement.scrollWidth > innerWidth'
+    if (await frame.isolatedRealm().evaluate(overflows)) await resize(wideSheet)
+  }
   for (const quality of [82, 60, 40]) {
     signal.throwIfAborted()
     const jpeg = await page.screenshot({ type: 'jpeg', quality })

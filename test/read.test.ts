@@ -281,7 +281,7 @@ it('shows the public index only when enabled, without listing private artefacts'
   await call('set_visibility', { slug: 'no-index', visibility: 'public' })
   const landing = await (await send(read)).text()
   expect(landing).toContain('<main class="forge-panel forge-panel--landing">')
-  expect(landing).toContain('<h1 class="forge-title">Gate 0 Test Forge</h1>')
+  expect(landing).toContain('<h1 class="forge-title"><span><span>Gate 0 Test Forge</span></span></h1>')
   expect(landing).toContain(
     `<div class="forge-card-actions"><a class="forge-button forge-button--primary" href="${manage}/artefacts">Sign in</a></div>`,
   )
@@ -1112,7 +1112,7 @@ it('keeps guest and room access separate from share links and rechecks the live 
 })
 
 it('accepts only canonical artefact and room-session return paths and preserves manage origin checks', async () => {
-  const { send, owner } = await fixture(runtime({ MCP_ALLOWED_ORIGINS: read }))
+  const { send, owner } = await fixture()
   const browser = new Browser(send)
   const handoff = await start(browser)
   for (const path of [
@@ -1133,6 +1133,7 @@ it('accepts only canonical artefact and room-session return paths and preserves 
   for (const path of ['/authorize', '/logout', members, '/admin/bots', '/mcp', '/register', '/token']) {
     expect((await owner.post(path, {}, read)).status).toBe(403)
   }
+  expect((await owner.post('/mcp', {}, 'https://client.example')).status).toBe(403)
   const subresource = await owner.request(handoff, {
     headers: { 'Sec-Fetch-Mode': 'no-cors', 'Sec-Fetch-Dest': 'image' },
   })

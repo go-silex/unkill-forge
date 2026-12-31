@@ -107,9 +107,52 @@ function settle(
   jpeg: Uint8Array<ArrayBuffer> | null = null,
 ) {
   return db
-    .prepare(`UPDATE generated_covers SET retry_at = ?, jpeg = ?
+    .prepare(`UPDATE generated_covers SET retry_at = ?, jpeg = ?,
+        replace_at = CASE WHEN ? THEN NULL ELSE replace_at END
       WHERE artefact_id = ? AND revision = ? AND attempts = ? AND retry_at = ? AND ${live}`)
-    .bind(retryAt, jpeg, job.artefactId, job.revision, job.attempts, job.leaseUntil)
+    .bind(retryAt, jpeg, Number(jpeg !== null), job.artefactId, job.revision, job.attempts, job.leaseUntil)
+    .run()
+}
+
+async function renderJpeg(render: Render, { entry, files }: { entry: string; files: RenderFile[] }) {
+  const jpeg = await render(entry, files)
+  if (jpeg.byteLength > maxCoverBytes || !isJpeg(jpeg)) throw new Error('Invalid JPEG')
+  return jpeg
+}
+
+function retryTime(now: number, attempts: number) {
+  return now + intervalMs * 2 ** Math.min(attempts - 1, 8)
+}
+
+// Replace one cover made by an earlier renderer. The same lease and backoff apply through `replace_at`,
+// because a stored cover has no `retry_at`. The old cover stays until its replacement is ready.
+async function replaceCover(db: D1Database, render: Render, now: number) {
+  const job = await db
+    .prepare(`UPDATE generated_covers SET replace_at = ?2,
+        attempts = CASE WHEN replace_at = 0 THEN 1 ELSE attempts + 1 END
+      WHERE artefact_id = (SELECT c.artefact_id FROM generated_covers AS c
+        JOIN artefacts AS a ON a.id = c.artefact_id AND a.current_revision = c.revision
+        WHERE c.replace_at <= ?1 AND c.jpeg IS NOT NULL AND a.deleted_at IS NULL
+        ORDER BY c.replace_at, c.artefact_id LIMIT 1)
+      RETURNING artefact_id AS artefactId, revision, attempts, replace_at AS leaseUntil`)
+    .bind(now, now + leaseMs)
+    .first<Job>()
+  if (!job) return
+  let jpeg: Uint8Array<ArrayBuffer> | null = null
+  let replaceAt: number | null = null
+  try {
+    const input = await renderInput(db, job)
+    if (input) jpeg = await renderJpeg(render, input)
+  } catch {
+    console.warn('Forge cover replacement failed; retry scheduled')
+    replaceAt = retryTime(now, job.attempts)
+  }
+  await db
+    .prepare(`UPDATE generated_covers SET jpeg = COALESCE(?, jpeg), replace_at = ?
+      WHERE artefact_id = ? AND revision = ? AND attempts = ? AND replace_at = ? AND jpeg IS NOT NULL
+        AND EXISTS (SELECT 1 FROM artefacts AS a WHERE a.id = generated_covers.artefact_id
+          AND a.deleted_at IS NULL AND a.current_revision = generated_covers.revision)`)
+    .bind(jpeg, replaceAt, job.artefactId, job.revision, job.attempts, job.leaseUntil)
     .run()
 }
 
@@ -146,7 +189,7 @@ export async function generateCovers(
   // Checking supplied cover signatures is cheap. Acquire at most one browser per event.
   for (let i = 0; i < inspectionsPerRun; i++) {
     const job = await claim(db, now)
-    if (!job) return
+    if (!job) return replaceCover(db, render, now)
     if (await processCover(db, bucket, job, render, now)) return
   }
 }
@@ -166,13 +209,12 @@ async function processCover(db: D1Database, bucket: R2Bucket, job: Job, render: 
     const input = supplied ? null : await renderInput(db, job)
     if (input) {
       rendered = true
-      jpeg = await render(input.entry, input.files)
-      if (jpeg.byteLength > maxCoverBytes || !isJpeg(jpeg)) throw new Error('Invalid JPEG')
+      jpeg = await renderJpeg(render, input)
     }
   } catch {
     // No URLs, artefact names or provider diagnostics in logs.
     console.warn('Forge cover attempt failed; retry scheduled')
-    retryAt = now + intervalMs * 2 ** Math.min(job.attempts - 1, 8)
+    retryAt = retryTime(now, job.attempts)
     jpeg = null
   }
   await settle(db, job, retryAt, jpeg)

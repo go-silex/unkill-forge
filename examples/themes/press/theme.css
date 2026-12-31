@@ -1,9 +1,10 @@
-/* Press: warm paper, literary type and restrained oxblood rules. */
+/* Press: warm paper, literary type and restrained oxblood. */
 :root {
   --forge-font-sans: Georgia, "Times New Roman", serif;
   --forge-font-mono: ui-monospace, monospace;
   --forge-page: light-dark(#f8f3e9, #211c1a);
   --forge-surface: light-dark(#fffdf8, #302724);
+  --forge-sidebar: light-dark(#ede3d1, #171312);
   --forge-ink: light-dark(#302321, #f8eee3);
   --forge-muted: light-dark(#66514d, #d2bdb2);
   --forge-hairline: light-dark(#907c74, #a99288);
@@ -12,30 +13,14 @@
   --forge-link: light-dark(#782b3c, #f3b4be);
   --forge-danger: light-dark(#a12332, #ffb4bb);
   --forge-focus: light-dark(#782b3c, #ffd0d5);
-  --forge-radius: 0.125rem;
-  --forge-control-height: 44px;
-  --forge-space: 0.5rem;
+  --forge-nav-current: light-dark(#f8f3e9, #4a2a30);
+  --forge-on-nav-current: light-dark(#782b3c, #ffe3e6);
+  --forge-folder: light-dark(#d9b9a4, #6b4038);
+  --forge-title-weight: 400;
+  --forge-radius: 0;
+  --forge-card-radius: 0;
   --forge-text-small: 0.875rem;
   --forge-text-base: 1rem;
   --forge-text-heading: 1.2rem;
-  --forge-text-title: clamp(1.75rem, 4vw, 2.5rem);
-}
-
-.forge-public-intro {
-  border-block-end: 3px double var(--forge-link);
-}
-
-.forge-gallery__title,
-.forge-catalogue-title {
-  font-weight: 700;
-  overflow-wrap: anywhere;
-}
-
-.forge-detail__current,
-.forge-room__panel {
-  border-block-start: 3px double var(--forge-link);
-}
-
-.forge-nav__group-label {
-  letter-spacing: 0.08em;
+  --forge-text-title: clamp(2rem, 5vw, 3.25rem);
 }
