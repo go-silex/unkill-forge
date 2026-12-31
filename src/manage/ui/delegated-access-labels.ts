@@ -64,10 +64,11 @@ const en = {
   savedUnconfirmed: 'Access saved. Forge could not check whether you still have access to this document.',
   savedLink: 'A share link was also created; a Manager can copy or disable it.',
   restores: 'Restoring brings back',
+  restoresNothing: 'Once restored, only its owner and the administrators can open it.',
   shortLinks: 'Short links to them',
-  restoredGroups: 'Group access',
+  restoredGroups: 'Access of its active groups',
   restorePower:
-    'Restoring needs the power to open documents to the internal people of this context and, for public access or share links, the power to open them to anyone. You lack one of them: the restore will be refused.',
+    'You do not have the power to open all of this access in this context: the restore will be refused.',
   restoreGroups:
     'You cannot open documents of this context to external groups: if one of its groups is external and active, the restore will be refused.',
   restoreUnbound: 'This document has no context, so nothing of this access can be brought back.',
@@ -169,10 +170,11 @@ const fr: typeof en = {
   savedUnconfirmed: 'Accès enregistrés. Forge n’a pas pu vérifier si vous avez encore accès à ce document.',
   savedLink: 'Un lien de partage a aussi été créé ; un Gestionnaire peut le copier ou le désactiver.',
   restores: 'La restauration rétablit',
+  restoresNothing: 'Une fois restauré, seuls son propriétaire et les administrateurs pourront l’ouvrir.',
   shortLinks: 'Liens courts vers eux',
-  restoredGroups: 'Accès par groupe',
+  restoredGroups: 'Accès de ses groupes actifs',
   restorePower:
-    'La restauration exige le pouvoir d’ouvrir des documents aux personnes internes de ce contexte et, pour l’accès public ou les liens de partage, celui de les ouvrir à tout le monde. Il vous en manque un : la restauration sera refusée.',
+    'Vous n’avez pas le pouvoir d’ouvrir tous ces accès dans ce contexte : la restauration sera refusée.',
   restoreGroups:
     'Vous ne pouvez pas ouvrir les documents de ce contexte à des groupes externes : si l’un de ses groupes est externe et actif, la restauration sera refusée.',
   restoreUnbound: 'Ce document n’a pas de contexte : aucun de ces accès ne peut être rétabli.',

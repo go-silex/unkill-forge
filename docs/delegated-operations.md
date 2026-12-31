@@ -92,7 +92,7 @@ in the context of one document, from its access section or with `list_groups`.
   Its facts decide in the single revision batch, beside the credential guard and the head
   compare-and-set. A refusal writes nothing: no revision, consumed upload, attribution reference,
   audience change or success entry. Only a lost compare-and-set, which wrote nothing, is retried.
-- Delegated, a revision keeps the visibility and groups of its artefact: they change through the
+- Delegated, a revision keeps the visibility, inherited access and groups of its artefact: they change through the
   delegated audience operation and its guarded grant version. A local group list never becomes delegated
   grants.
 - Reads, notes, the Manage document detail and comments decide with the request's or call's facts.
@@ -200,7 +200,7 @@ only what the service is told, no decision of the application: the operation's a
 nothing is written, and the same request can succeed after the outage. A person, or a service that names no
 group, is told of the outage.
 
-**One write for everything.** `setDelegatedAudience` changes visibility and groups, and with
+**One write for everything.** `setDelegatedAudience` changes visibility, inherited access and groups, and with
 `shareLink` also creates one share link, in a single batch: a missing power for any of them leaves none. The
 Manage access form asks for it with the field `shareLink=create`. The
 document's page then gives the URL as after a link created alone, unless the change ended the person's Manager access: only its creation is then reported. MCP keeps
@@ -235,6 +235,11 @@ document, whatever became of it. An outage stays `unavailable`, except for the s
   only; a Manager who is not learns that, and nothing else.
 - **Inherited access.** `inheritsAccess`, in `get_artefact` and in the audience that `set_audience` returns, says
   whether the ranks of the context apply to the document. Every reader sees it, attached or not. It names no group.
+  A Manager changes it with `set_audience`. The write is refused as `conflict` if the choice changed since it was
+  read, or if a first share link was created or the last one disabled meanwhile, and is audited apart, as
+  `artefact.inherited_access` with the value before and after. When it is turned off, `remaining` lists the kinds
+  of access the document keeps: `public`, `groups` or `share_links`. A grant to an inactive group is kept, and
+  opens nothing until the group is active again.
 - **Three steps in Manage.** **See and change groups**, or a group found from the document, posts to
   `/artefacts/<slug>/access` and shows the current audience. **Review** shows the effect of the whole change:
   what is kept, added or removed, archived grants apart, hidden grants as a count, and existing links. It

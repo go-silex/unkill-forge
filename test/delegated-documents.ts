@@ -79,7 +79,7 @@ export async function delegatedDocument(seed: DocumentSeed) {
   }
   await commitRevision(
     runtime,
-    { id: memberId, ensure, instance: at, context, visibility, grants: written },
+    { id: memberId, ensure, instance: at, context, visibility, inheritsAccess, grants: written },
     {
       id,
       slug,
@@ -92,10 +92,7 @@ export async function delegatedDocument(seed: DocumentSeed) {
       notes: { global: 'Synthetic note', slidesJson: '[]' },
     },
   )
-  await db
-    .prepare('UPDATE artefacts SET internal_access = ?, inherits_access = ? WHERE id = ?')
-    .bind(internalAccess, Number(inheritsAccess), id)
-    .run()
+  await db.prepare('UPDATE artefacts SET internal_access = ? WHERE id = ?').bind(internalAccess, id).run()
   return id
 }
 
