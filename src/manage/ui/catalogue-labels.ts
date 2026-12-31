@@ -8,6 +8,13 @@ const en = {
   remove: 'Remove from favourites',
   noFavourites: 'No favourites yet',
   filters: 'Filters',
+  allFolders: 'All folders',
+  unfiled: 'Unfiled',
+  unavailableFolder: 'Unavailable folder',
+  emptyFolder: 'This folder is empty',
+  empty: 'Empty',
+  recentDocuments: 'Recent documents',
+  documentCount: (count: number, shown: string) => `${shown} document${count === 1 ? '' : 's'}`,
 }
 
 const fr: typeof en = {
@@ -18,6 +25,13 @@ const fr: typeof en = {
   remove: 'Retirer des favoris',
   noFavourites: 'Aucun favori',
   filters: 'Filtres',
+  allFolders: 'Tous les dossiers',
+  unfiled: 'Non classés',
+  unavailableFolder: 'Dossier indisponible',
+  emptyFolder: 'Ce dossier est vide',
+  empty: 'Vide',
+  recentDocuments: 'Documents récents',
+  documentCount: (count, shown) => `${shown} document${count < 2 ? '' : 's'}`,
 }
 
 export function catalogueLabels({ locale }: { locale: Locale }) {

@@ -70,6 +70,15 @@ it('gives an external group reader precisely its private artefact and keeps exis
   const ownerPage = await page(owner, documentPage(slug))
   expect(ownerPage).toMatch(/<summary>Change group access<\/summary>[\s\S]*?partner-review reader/)
   expect(ownerPage).toContain('Secret link label')
+  expect(ownerPage).not.toContain('name="inheritsAccess"')
+  // The page, the list and the grid name the same facts; the page adds who reads a private document inside.
+  const badges = ['private">Private', 'client">Client', 'shared">Share link']
+    .map((badge) => `<span class="forge-badge forge-badge--${badge}</span>`)
+    .join(' ')
+  expect(ownerPage).toContain(badges)
+  expect(ownerPage).toContain('Who can read this document: its owner, the administrators, ')
+  for (const view of ['list', 'grid'])
+    expect(await page(owner, `/artefacts?visibility=client&q=${slug}&view=${view}`)).toContain(badges)
   const guestPage = await page(guest.browser, documentPage(slug))
   expect(guestPage).toContain(`href="${canonical(slug)}"`)
   expect(guestPage).toContain('<code>partner-review</code> · Uncategorized · Reader')
@@ -87,12 +96,12 @@ it('gives an external group reader precisely its private artefact and keeps exis
       })
     ).status,
   ).toBe(404)
-  expect(listed(await page(owner, catalogue('visibility=groups&q=brief')))).toEqual([hidden, slug])
-  for (const filter of ['visibility=groups', 'visibility=shared', 'visibility=groups&q=brief']) {
+  expect(listed(await page(owner, catalogue('visibility=client&q=brief')))).toEqual([hidden, slug])
+  for (const filter of ['visibility=client', 'visibility=shared', 'visibility=client&q=brief']) {
     expect(listed(await page(guest.browser, catalogue(filter)))).toEqual([slug])
   }
   expect(listed(await page(guest.browser, catalogue('visibility=internal')))).toEqual([])
-  expect(listed(await page(ordinary.browser, catalogue('visibility=groups')))).toEqual([])
+  expect(listed(await page(ordinary.browser, catalogue('visibility=client')))).toEqual([])
   expect(await (await signInToRead(guest.browser, slug)).text()).toBe(content)
   await signInToRead(ordinary.browser, slug, 404)
 
@@ -198,7 +207,7 @@ it('gives an external group reader precisely its private artefact and keeps exis
   await checkGuest(true)
   expect((await setAccess({ groups: '', grantSnapshot: await grantSnapshot() })).status).toBe(303)
   await checkGuest(false)
-  expect(listed(await page(owner, catalogue('visibility=groups')))).toEqual([hidden])
+  expect(listed(await page(owner, catalogue('visibility=client')))).toEqual([hidden])
   expect(listed(await page(owner, catalogue('visibility=shared')))).toEqual([hidden, slug])
   expectEntryBody(await (await send(share.url)).text(), content)
   const partnerGrant = 'partner-review reader'
@@ -228,7 +237,7 @@ it('gives an external group reader precisely its private artefact and keeps exis
     audience: { internalAccess: 'none', groups: [] },
   })
   await checkGuest(false)
-  expect(listed(await page(guest.browser, catalogue('visibility=groups')))).toEqual([])
+  expect(listed(await page(guest.browser, catalogue('visibility=client')))).toEqual([])
   expectEntryBody(await (await send(share.url)).text(), content)
   expect((await grantPartner(replacement.groupId)).status).toBe(303)
   await checkGuest(true)

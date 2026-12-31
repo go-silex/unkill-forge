@@ -5,8 +5,10 @@ import { pagePreviewMs } from '../src/core/page-previews'
 import { galleryPreview } from '../src/gallery-preview'
 import { artefact, db, grantLocal, grantReference, localGroup } from './actor-projection-helpers'
 import {
+  admit,
   application,
   confirm,
+  environment,
   holding,
   lookups,
   runtime,
@@ -68,8 +70,8 @@ function generated(id: string, number: number) {
 }
 
 // The cover addresses a Manage page rendered, in document order.
-async function covers(session: { cookie: string }, path = '/artefacts') {
-  const response = await visit(session, path)
+async function covers(session: { cookie: string }, path = '/artefacts', target = runtime) {
+  const response = await visit(session, path, {}, target)
   expect(response.status).toBe(200)
   const html = await response.text()
   return [...html.matchAll(/<img[^>]*src="(\/_forge\/preview\/[^"]+)"[^>]*>/g)].map(([tag, src]) => ({
@@ -156,6 +158,27 @@ describe('delegated page previews', () => {
     expect(lookups()).toHaveLength(1)
     expect((await image(alice, publisher)).status).toBe(404)
     expect((await image(alice, generatedCover)).status).toBe(404)
+    expect(await stored()).toEqual([])
+  })
+
+  it('gives the folder cards of a page their own addresses, each usable once', async () => {
+    const foldered = admit({
+      ...environment,
+      CATALOGUE_FACETS: JSON.stringify([
+        { prefix: 'client-', label: { en: 'Clients', fr: 'Clients' }, folders: true },
+      ]),
+    })
+    const id = await document('shared-plan', 'publisher')
+    await db.batch(
+      ['client-acme', 'client-beta'].map((tag) =>
+        db.prepare('INSERT INTO artefact_tags (artefact_id, tag) VALUES (?, ?)').bind(id, tag),
+      ),
+    )
+    const alice = await signedIn('alice', 'alice')
+    // The latest document of both folders, then the document itself.
+    const shown = await covers(alice, '/artefacts', foldered)
+    expect(new Set(shown.map(({ src }) => src)).size).toBe(3)
+    for (const { src } of shown) expect(await bytes(await image(alice, src))).toEqual(png)
     expect(await stored()).toEqual([])
   })
 

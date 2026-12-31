@@ -4,7 +4,7 @@ import { accessRankSql } from './artefact-access'
 import { ArtefactError } from './artefact-error'
 import { prepareAudience } from './artefact-grants'
 import { diagnostic, type Visibility } from './artefact-head'
-import { hasActiveShareLinksSql } from './catalogue-consistency'
+import { hasActiveShareLinksSql } from './audience-level'
 import { recipientRefusal, refuseInternalLevel, requireIdentifiedPower } from './context-powers'
 import { ContextRefusal } from './creation-context'
 import {
@@ -69,7 +69,7 @@ export type DelegatedAudienceChange = RequestedChange & {
   shareLink?: true
   // What a review showed, `links` being the mark of the share links (`reviewed-links.ts`): the change is
   // refused once any of it is no longer current.
-  from?: { visibility?: Visibility; links?: string }
+  from?: { visibility?: Visibility; inheritsAccess?: boolean; links?: string }
 }
 
 // Writes only when the artefact, the Manager rank under these facts, the audience and every grant
@@ -129,7 +129,12 @@ async function decide(
 ) {
   refuseInternalLevel(change)
   const { from } = change
-  if ((from?.visibility ?? current.visibility) !== current.visibility) throw changedSinceReview()
+  const inherited = !!current.inheritsAccess
+  if (
+    (from?.visibility ?? current.visibility) !== current.visibility ||
+    (from?.inheritsAccess ?? inherited) !== inherited
+  )
+    throw changedSinceReview()
   const { instance } = actor.delegated
   // The Manage form always sends both lists; empty, they name no group.
   const listed = change.removed ? change.groups?.length || change.removed.length : change.groups
@@ -167,7 +172,7 @@ async function decide(
 }
 
 // What still opens a document whose inherited access was just turned off, beside its owner and administrators.
-type RemainingAccess = 'public' | 'groups' | 'share_links'
+export type RemainingAccess = 'public' | 'groups' | 'share_links'
 type Written = DelegatedAudience & {
   shareLink?: { id: string; url: string }
   remaining?: RemainingAccess[]

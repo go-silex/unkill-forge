@@ -31,7 +31,7 @@ export function VisibilityField({
         {t('visibility')}{' '}
         <select name="visibility" aria-describedby="forge-visibility-help">
           <option value={submitted('private')} selected={current === 'private'}>
-            {t('private')}
+            {t('notPublic')}
           </option>
           <option
             value={submitted('public')}

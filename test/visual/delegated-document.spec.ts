@@ -13,12 +13,10 @@ test('shows an owner only the controls their facts decide, and nothing once deta
   const shot = (name: string) =>
     page.screenshot({ path: testInfo.outputPath(`${name}.png`), fullPage: true, animations: 'disabled' })
 
-  await page.goto(`${manage}/artefacts?visibility=private`)
+  await page.goto(`${manage}/artefacts?visibility=internal`)
   const card = page.locator('main a[href="/view/field-notes"]').first()
   await expect(card).toBeVisible()
-  await expect(page.locator('main')).toContainText(
-    french ? 'Non public, sans groupe' : 'Not public, no groups',
-  )
+  await expect(page.locator('main')).toContainText(french ? 'Interne' : 'Internal')
   await expect(page.locator('nav a[href="/groups"]')).toHaveCount(0)
   await expect(page.locator('[formaction="/groups"]')).toHaveCount(0)
   await noOverflow(page)
@@ -27,7 +25,7 @@ test('shows an owner only the controls their facts decide, and nothing once deta
   // The address of the former page leads to the Details panel.
   await page.goto(`${manage}/artefacts/field-notes`)
   await expect(page).toHaveURL(`${manage}/view/field-notes?panel=details`)
-  await expect(page.locator('.forge-room__access')).toContainText(french ? 'sans groupe' : 'no groups')
+  await expect(page.locator('.forge-room__access')).toContainText(french ? 'Interne' : 'Internal')
   await expect(page.locator('input[value="create-share"]')).toHaveCount(0)
   const settings = page.locator('summary', { hasText: french ? 'Réglages avancés' : 'Advanced settings' })
   await settings.focus()

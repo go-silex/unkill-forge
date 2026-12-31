@@ -237,7 +237,7 @@ it('keeps local groups and references apart, per instance, through deletion, arc
     .first<Member>()
   if (!config || !owner) throw new Error('Expected configuration and owner')
   expect(await catalogueCounts({ env: environment, config }, owner)).toEqual(
-    expect.objectContaining({ all: 2, private: 1, groups: 1 }),
+    expect.objectContaining({ all: 2, private: 1, team: 1 }),
   )
   await removeDelegatedGrants(db, 'other', instance, ['grp-1']).run()
   expect(await rows()).toEqual([

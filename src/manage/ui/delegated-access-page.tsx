@@ -240,7 +240,16 @@ export async function saveDelegatedAccess(request: Request, { artefactId, change
     actor: DelegatedProjection,
     query: GroupDescriber | null,
   ): Promise<ActionResult> => {
-    const { shareLink } = await setDelegatedAudience(runtime, actor, query, slug, change, artefactId)
+    const { shareLink, remaining } = await setDelegatedAudience(
+      runtime,
+      actor,
+      query,
+      slug,
+      change,
+      artefactId,
+    )
+    // Turned off, inherited access may leave the document open in other ways.
+    const still = remaining?.length ? ` ${labels.remaining(remaining)}` : ''
     let lost = labels.savedWithoutAccess
     let target = cataloguePath
     try {
@@ -250,7 +259,7 @@ export async function saveDelegatedAccess(request: Request, { artefactId, change
         const link = shareLink && { id: shareLink.id, identity: actor.delegated.identity }
         const { accessSaved, shareCreated } = messages(c.env.config).admin
         return {
-          notice: link ? `${accessSaved} ${shareCreated}` : accessSaved,
+          notice: `${accessSaved}${link ? ` ${shareCreated}` : ''}${still}`,
           path: place.view,
           link,
           actor,
@@ -268,7 +277,7 @@ export async function saveDelegatedAccess(request: Request, { artefactId, change
       )
       lost = labels.savedUnconfirmed
     }
-    return { notice: shareLink ? `${lost} ${labels.savedLink}` : lost, path: target, actor }
+    return { notice: `${lost}${shareLink ? ` ${labels.savedLink}` : ''}${still}`, path: target, actor }
   }
   let saved: Settled<ActionResult>
   try {

@@ -20,9 +20,8 @@ const maxNamedGroups = 3
 // Who can read the document now, in one sentence, from the facts the rest of the panel shows.
 function readersSentence({ config, artefact, sharing, delegated, internal, readers }: DocumentView) {
   const copy = artefactLabels(config).readers
-  if (readers.scope === 'public') return copy.public
+  if (readers.level.scope === 'public') return copy.public
   const active = artefact.groups.filter(({ status }) => status === 'active')
-  const groups = delegated ? readers.scope === 'groups' : active.length > 0
   const named = internal && !delegated && active.length <= maxNamedGroups
   const who = [
     ...(delegated
@@ -35,8 +34,8 @@ function readersSentence({ config, artefact, sharing, delegated, internal, reade
       : artefact.internalAccess === 'none'
         ? [...(artefact.owner.active ? [copy.owner] : []), copy.admins]
         : [copy.team]),
-    ...(named ? active.map(({ name }) => name) : groups ? [copy.groups] : []),
-    ...(readers.shared ? [copy.links] : []),
+    ...(named ? active.map(({ name }) => name) : readers.grouped ? [copy.groups] : []),
+    ...(readers.level.shared ? [copy.links] : []),
   ]
   return copy.sentence(new Intl.ListFormat(config.locale, { type: 'conjunction' }).format(who))
 }
@@ -80,6 +79,9 @@ function InternalLevel({ config, artefact, place }: DocumentView) {
         <dd>{copy.levels[internalAccess]}</dd>
       </dl>
     )
+  // Where every document must keep an internal level, `none` is not a choice. A document restricted before
+  // that shows its state first, so that the browser asks for a level before it sends the form.
+  const levels = internalAccessValues.filter((value) => value !== 'none' || !config.requireInternalAccess)
   return (
     <Action
       action="access"
@@ -90,8 +92,13 @@ function InternalLevel({ config, artefact, place }: DocumentView) {
     >
       <label>
         {copy.internalAccess}{' '}
-        <select name="internalAccess">
-          {internalAccessValues.map((value) => (
+        <select name="internalAccess" required>
+          {!levels.includes(internalAccess) && (
+            <option value="" selected>
+              {copy.keepRestricted}
+            </option>
+          )}
+          {levels.map((value) => (
             <option value={value} selected={internalAccess === value}>
               {copy.levels[value]}
             </option>
@@ -158,7 +165,7 @@ function PublicAccess({ config, artefact, capable, place, t }: DocumentView) {
     <section>
       <h4>{copy.publicAccess}</h4>
       {grantSnapshot === null ? (
-        <p>{t(visibility)}</p>
+        <p>{t(visibility === 'public' ? 'public' : 'notPublic')}</p>
       ) : (
         <Action
           action="access"
@@ -181,7 +188,7 @@ function PublicAccess({ config, artefact, capable, place, t }: DocumentView) {
 
 // Who has access and, for a Manager, every control that changes it.
 export function DocumentAccess(view: DocumentView) {
-  const { config, artefact, sharing, delegated, capable, place, t } = view
+  const { config, artefact, sharing, delegated, capable, place, readers, t } = view
   const copy = artefactLabels(config)
   const labels = messages(config)
   const { detail } = labels
@@ -202,11 +209,19 @@ export function DocumentAccess(view: DocumentView) {
         <p>{artefact.visibility === 'public' ? detail.canonicalPublic : detail.canonicalRestricted}</p>
         <CopyField value={artefact.url} labels={{ ...labels, copy: detail.copyAddress }} />
       </section>
+      {sharing && manager && <DelegatedAccess {...{ config, t, place, artefact, sharing }} />}
       <section class="forge-panel-card">
         <h3>{copy.outside}</h3>
         <SharingNote config={config} capable={capable} />
         {delegated ? (
-          sharing && manager && <DelegatedAccess {...{ config, t, place, artefact, sharing }} />
+          <p>
+            {readers.outside === 'anyone'
+              ? copy.readers.public
+              : readers.outside
+                ? copy.outsideGroups
+                : copy.noOutsideGroup}{' '}
+            {manager && <a href="#access">{detail.manageAudience}</a>}
+          </p>
         ) : (
           <section>
             <h4>{copy.groups}</h4>

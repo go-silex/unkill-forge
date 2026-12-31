@@ -9,8 +9,9 @@ import {
   createBot,
   revokeApiToken,
 } from '../src/core/admin'
+import { listInactiveOwners } from '../src/core/admin-lists'
 import { startIdentitySession } from '../src/core/admission'
-import { listEligibleOwners, listInactiveOwners, transferArtefact } from '../src/core/artefact-audience'
+import { listEligibleOwners, transferArtefact } from '../src/core/artefact-audience'
 import {
   replaceDirectoryGroupMembers,
   replaceDirectoryMemberGroups,
@@ -222,8 +223,15 @@ describe('delegated trash', () => {
     application.answer = confirm(admin)
     const html = await (await visit(session, '/admin/deleted')).text()
     expect(html).toContain('binned')
-    expect(html).toContain('href="/admin/redirects"')
-    for (const path of ['members', 'bots']) expect(html).not.toContain(`href="/admin/${path}"`)
+    // The entry page offers what delegated mode administers, and nothing the application does.
+    const places = await (await visit(session, '/admin')).text()
+    expect(Array.from(places.matchAll(/<li><a href="([^"]+)"/g), ([, href]) => href)).toEqual([
+      '/admin/owners',
+      '/admin/deleted',
+      '/admin/redirects',
+      '/links',
+      '/admin/access-reset',
+    ])
     expect((await post(session, '/admin/deleted', restore)).status).toBe(303)
     expect(await deletedAt(id)).toBeNull()
 

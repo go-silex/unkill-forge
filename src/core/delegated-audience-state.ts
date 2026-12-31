@@ -2,7 +2,7 @@ import type { DelegatedProjection } from './actor-projection'
 import { accessRankSql, requireArtefactAccess, requireMember } from './artefact-access'
 import { ArtefactError, IdentityRefusal } from './artefact-error'
 import { checkArtefactId, checkSlug, type Visibility } from './artefact-head'
-import { hasActiveShareLinksSql } from './catalogue-consistency'
+import { hasActiveShareLinksSql } from './audience-level'
 import type { StoredGrant } from './delegated-audience-plan'
 
 // What a delegated audience decision reads: the audience of one live document, every grant of the facts'

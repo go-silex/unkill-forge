@@ -69,7 +69,6 @@ test('a delegated change is reviewed and saved inside the Share panel', async ({
   const panel = page.locator('#forge-room-panel-share')
   await noOverflow(page)
   await page.screenshot({ path: info.outputPath('delegated.png') })
-  await panel.locator('.forge-detail__access summary').click()
   await panel.locator('.forge-detail__access button[value="review-groups"]').click()
   await expect(panel.locator('select[name="grant"]').first()).toBeVisible()
   await panel.locator('input[name="shareLink"]').check()

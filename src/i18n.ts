@@ -33,11 +33,13 @@ const en = {
       `The document is removed from the catalogue and its share links stop working. An administrator can restore it for ${days} days, as long as purge hasn’t started.`,
     deleteLabel: 'Delete document',
     purgeTitle: (title: string) => `Purge “${title}”?`,
-    purgeBody:
-      'Purge is irreversible: the document, its revisions and files are permanently removed. It may take several steps.',
+    // The slug is unique, unlike a title: it names what is erased.
+    purgeBody: (slug: string) =>
+      `Document address: ${slug}. Purge is irreversible: the document, its revisions and files are permanently removed. It may take several steps.`,
     purgeLabel: 'Purge permanently',
   },
   detail: {
+    breadcrumb: 'Breadcrumb',
     manageAudience: 'Manage access',
     groupCount: (count: number) => `Group access (${count})`,
     canonicalAddress: 'Team link',
@@ -238,8 +240,12 @@ const en = {
     tagsSaved: 'Tags updated.',
     all: 'All',
     private: 'Private',
-    shared: 'Shared',
+    team: 'Team',
+    internal: 'Internal',
+    client: 'Client',
+    shared: 'Share link',
     public: 'Public',
+    notPublic: 'Not public',
     title: 'Title',
     slug: 'Slug',
     updated: 'Updated',
@@ -314,7 +320,7 @@ const en = {
     verifyAgent: 'After connecting, run the whoami tool to check the instance and your role.',
     firstPublish: 'Publish your first page',
     firstAudience:
-      'New pages are private, but all internal members can read and edit them by default. Only approve this example if that access is right for you.',
+      'New pages are not public, but all internal members can read and edit them by default. Only approve this example if that access is right for you.',
     firstPrompt:
       'Use whoami to show me the Forge instance and my account. Propose a new page with slug hello and one file, index.html: <!doctype html><h1>Hello Forge</h1>. Wait for my confirmation of the content and internal Editor access. Only then call publish with expectedRevision: 0. If hello exists, stop. Do not make it public or create a share link. Verify access with get_artefact and return the page URL.',
     firstOpen: 'Open the URL your agent returns, or choose Read in the catalogue.',
@@ -386,11 +392,12 @@ const fr: typeof en = {
       `Le document quitte le catalogue et ses liens de partage cessent de fonctionner. Un administrateur peut le restaurer pendant ${days} jours, tant que la purge n’a pas commencé.`,
     deleteLabel: 'Supprimer le document',
     purgeTitle: (title: string) => `Purger « ${title} » ?`,
-    purgeBody:
-      'La purge est irréversible : le document, ses versions et ses fichiers disparaissent définitivement. Elle peut prendre plusieurs étapes.',
+    purgeBody: (slug: string) =>
+      `Adresse du document : ${slug}. La purge est irréversible : le document, ses versions et ses fichiers disparaissent définitivement. Elle peut prendre plusieurs étapes.`,
     purgeLabel: 'Purger définitivement',
   },
   detail: {
+    breadcrumb: 'Fil d’Ariane',
     manageAudience: 'Gérer les accès',
     groupCount: (count) => `Accès par groupe (${count})`,
     canonicalAddress: 'Lien pour l’équipe',
@@ -597,8 +604,12 @@ const fr: typeof en = {
     tagsSaved: 'Tags mis à jour.',
     all: 'Toutes',
     private: 'Privé',
-    shared: 'Partagé',
+    team: 'Équipe',
+    internal: 'Interne',
+    client: 'Client',
+    shared: 'Lien de partage',
     public: 'Public',
+    notPublic: 'Non public',
     title: 'Titre',
     slug: 'Identifiant',
     updated: 'Mis à jour',
@@ -673,7 +684,7 @@ const fr: typeof en = {
     verifyAgent: 'Une fois connecté, lancez l’outil whoami pour vérifier l’instance et votre rôle.',
     firstPublish: 'Publier votre première page',
     firstAudience:
-      'Les nouvelles pages sont privées, mais tous les membres internes peuvent les lire et les modifier par défaut. Ne validez cet exemple que si ces accès vous conviennent.',
+      'Les nouvelles pages ne sont pas publiques, mais tous les membres internes peuvent les lire et les modifier par défaut. Ne validez cet exemple que si ces accès vous conviennent.',
     firstPrompt:
       'Utilise whoami pour me montrer l’instance Forge et mon compte. Propose une page avec l’identifiant hello et un seul fichier, index.html : <!doctype html><h1>Hello Forge</h1>. Attends ma confirmation du contenu et de l’accès Éditeur des membres internes avant d’appeler publish avec expectedRevision: 0. Si hello existe, arrête-toi. Ne rends pas la page publique et ne crée pas de lien de partage. Vérifie les accès avec get_artefact et donne-moi l’URL de la page.',
     firstOpen: 'Ouvrez l’URL renvoyée par votre agent ou choisissez Lire dans le catalogue.',

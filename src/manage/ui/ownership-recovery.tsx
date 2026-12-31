@@ -36,10 +36,8 @@ const recoveryPage = operationBrowser(
               const name = title.trim() || slug
               const recorded = (
                 <>
-                  {owner.name && <strong dir="auto">{owner.name}</strong>}
-                  <div class="forge-member-identity">
-                    <code>{owner.reference}</code>
-                  </div>
+                  {/* Without a name, the reference is what finds the person in the application. */}
+                  {owner.name ? <strong dir="auto">{owner.name}</strong> : <code>{owner.reference}</code>}
                 </>
               )
               const status = <Badge variant={variants[state]}>{labels.states[state]}</Badge>

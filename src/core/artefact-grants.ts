@@ -1,3 +1,4 @@
+import type { Config } from '../config'
 import {
   type ArtefactAccess,
   artefactAccessValues,
@@ -23,7 +24,6 @@ export type GroupGrant = SlugGrant & {
   binding: DirectoryGroupKey | null
 }
 export type Audience = { internalAccess?: InternalAccess; groups?: GrantInput[] }
-export type AudiencePreset = 'private' | 'internal' | 'groups' | 'public'
 export type PreparedAudience = {
   internalAccess: InternalAccess | null
   groupsJson: string | null
@@ -31,13 +31,20 @@ export type PreparedAudience = {
 }
 type AudienceWrite = { id: string; actorId: string; now: number }
 
-export function prepareAudience({
-  internalAccess,
-  groups,
-  visibility,
-}: Audience & { visibility?: Visibility }): PreparedAudience {
+type InternalPolicy = Pick<Config, 'requireInternalAccess'>
+type AudienceInput = Audience & { visibility?: Visibility }
+
+// Every requested audience passes here, whether it creates a document or changes one, so this is the one
+// place that refuses `none`. The types demand the policy from any caller that can carry an internal level.
+export function prepareAudience(input: Omit<AudienceInput, 'internalAccess'>): PreparedAudience
+export function prepareAudience(input: AudienceInput, policy: InternalPolicy): PreparedAudience
+export function prepareAudience(
+  { internalAccess, groups, visibility }: AudienceInput,
+  policy?: InternalPolicy,
+): PreparedAudience {
   if (internalAccess !== undefined && !internalAccessValues.includes(internalAccess))
     throw new ArtefactError('invalid_input', 'Invalid internal access')
+  if (internalAccess === 'none' && policy?.requireInternalAccess) throw new InternalAccessRequiredError()
   if (visibility !== undefined && visibility !== 'private' && visibility !== 'public')
     throw new ArtefactError('invalid_input', 'Invalid visibility')
   let groupsJson = null
@@ -67,16 +74,6 @@ export function prepareAudience({
     )
   }
   return { internalAccess: internalAccess ?? null, groupsJson, visibility: visibility ?? null }
-}
-
-// The grants that can apply to the actor make a Groups audience: local groups standalone, and with a
-// delegated actor's `facts` only references of their instance. A reference of another instance, or a
-// local group in delegated mode, never classifies a document.
-export function hasGroupGrantsSql(artefact: string, facts?: string) {
-  return facts === undefined
-    ? `EXISTS (SELECT 1 FROM artefact_grants WHERE artefact_id = ${artefact}.id AND group_id IS NOT NULL)`
-    : `EXISTS (SELECT 1 FROM artefact_grants WHERE artefact_id = ${artefact}.id AND group_id IS NULL
-      AND delegated_instance = json_extract(${facts}, '$.instance'))`
 }
 
 const boundGroupJoin = 'LEFT JOIN group_bindings b ON b.group_id = g.id'
@@ -139,20 +136,6 @@ export function requestedGroupGrantsSql(input: string) {
   )
 }
 
-export function audiencePreset({
-  visibility,
-  internalAccess,
-  hasGroups,
-}: {
-  visibility: Visibility
-  internalAccess?: InternalAccess
-  hasGroups: number | boolean
-}): AudiencePreset {
-  if (visibility === 'public') return 'public'
-  if (hasGroups) return 'groups'
-  return internalAccess === undefined || internalAccess === 'none' ? 'private' : 'internal'
-}
-
 const auditAudienceSql = `WITH audiences AS MATERIALIZED (
     SELECT a.internal_access, `.concat(
   groupGrantsSql('a'),
@@ -211,6 +194,15 @@ export function replaceGroupGrants(db: D1Database, { id, actorId, now }: Audienc
     db.prepare(upsertGroupGrantsSql).bind(id, groupsJson, actorId, now),
     db.prepare(pruneGroupGrantsSql).bind(id, groupsJson),
   ]
+}
+
+export class InternalAccessRequiredError extends ArtefactError {
+  constructor() {
+    super(
+      'invalid_input',
+      'Every document on this instance is open to its internal members, so internal access cannot be none. Nothing was changed. Choose reader, editor or manager, or omit internalAccess.',
+    )
+  }
 }
 
 export class GroupGrantWriteError extends ArtefactError {

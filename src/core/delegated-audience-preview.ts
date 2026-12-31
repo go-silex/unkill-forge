@@ -14,6 +14,8 @@ import { reviewLinks } from './reviewed-links'
 export type AudiencePreview = {
   audience: DelegatedAudience
   visibility: Visibility
+  // Null for a document without a context, whose ranks nobody inherits.
+  inheritsAccess: boolean | null
   // False when the change names no group: they all stay, and none was described.
   namesGroups: boolean
   removed: string[]
@@ -39,6 +41,7 @@ export function previewDelegatedAudience(
     return {
       audience: await present(runtime, actor, current, described),
       visibility: asked.visibility ?? current.visibility,
+      inheritsAccess: current.context === null ? null : (change.inheritsAccess ?? !!current.inheritsAccess),
       namesGroups: asked.namesGroups,
       removed: decided.removed,
       written: decided.writes.map(({ reference, affiliation, access }) => {

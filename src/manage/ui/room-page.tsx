@@ -109,12 +109,7 @@ export async function roomPage(
               <div class="forge-room__heading" title={artefact.title}>
                 <PageTitle>{artefact.title}</PageTitle>
                 <span class="forge-room__access">
-                  <AudienceBadges
-                    config={config}
-                    scope={readers.scope}
-                    shared={readers.shared}
-                    t={adminMessages(config.locale)}
-                  />
+                  <AudienceBadges level={readers.level} t={adminMessages(config.locale)} />
                 </span>
               </div>
               <nav

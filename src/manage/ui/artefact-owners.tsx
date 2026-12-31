@@ -1,5 +1,5 @@
 import type { Config } from '../../config'
-import type { EligibleOwner, InactiveOwnerArtefact } from '../../core/artefacts'
+import type { EligibleOwner, OwnedArtefact } from '../../core/artefacts'
 import { time } from '../../dates'
 import { type AdminTranslate, messages } from '../../i18n'
 import { artefactLabels } from './artefact-labels'
@@ -26,7 +26,7 @@ export function OwnerTransfer({
 }: {
   config: Config
   t: AdminTranslate
-  artefact: Pick<InactiveOwnerArtefact, 'id' | 'slug' | 'owner'>
+  artefact: Pick<OwnedArtefact, 'id' | 'slug' | 'owner'>
   owners: readonly EligibleOwner[]
   query: string
   params: URLSearchParams
@@ -98,7 +98,7 @@ export function InactiveOwners({
 }: {
   config: Config
   t: AdminTranslate
-  artefacts: readonly InactiveOwnerArtefact[]
+  artefacts: readonly OwnedArtefact[]
   selected: string | undefined
   owners: readonly EligibleOwner[]
   query: string

@@ -174,7 +174,7 @@ export function registerOwnerAndDeletedPages(app: Hono<{ Bindings: Runtime }>) {
                             ? undefined
                             : {
                                 title: confirmation.purgeTitle(entry.title?.trim() || entry.slug),
-                                body: confirmation.purgeBody,
+                                body: confirmation.purgeBody(entry.slug),
                                 label: confirmation.purgeLabel,
                                 cancel: confirmation.cancel,
                               }

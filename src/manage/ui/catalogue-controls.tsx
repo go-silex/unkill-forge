@@ -1,11 +1,11 @@
 import type { Config } from '../../config'
 import { artefactTagMaxLength } from '../../core/artefact-tags'
-import type { CatalogueAccess, CatalogueCounts, CatalogueSort } from '../../core/catalogue'
+import type { AudienceFilter } from '../../core/audience-level'
+import type { CatalogueCounts, CatalogueSort } from '../../core/catalogue'
 import type { CatalogueFacets } from '../../core/catalogue-facets'
 import { catalogueQueryLimit } from '../../core/catalogue-search'
 import type { GalleryView } from '../../gallery'
 import { type AdminTranslate, messages } from '../../i18n'
-import { audienceLabel } from './artefact-labels'
 import { catalogueLabels } from './catalogue-labels'
 import { catalogueViewPath } from './catalogue-view'
 import { groupKindLabel } from './group-labels'
@@ -23,6 +23,7 @@ export function CatalogueControls({
   counts,
   tag,
   facets,
+  folder,
   group,
   options,
   clear,
@@ -40,11 +41,13 @@ export function CatalogueControls({
   mine: boolean
   // Only internal members own documents.
   ownable: boolean
-  access: CatalogueAccess | undefined
-  choices: readonly CatalogueAccess[]
+  access: AudienceFilter | undefined
+  choices: readonly AudienceFilter[]
   counts: CatalogueCounts | null
   tag: string
   facets: string[]
+  // The open folder, kept by every filter: only a link leaves it.
+  folder: string | null | undefined
   group: string
   options: CatalogueFacets
   clear: string | undefined
@@ -58,8 +61,9 @@ export function CatalogueControls({
   const number = new Intl.NumberFormat(config.locale)
   const groupNames = options.groups.length ? Map.groupBy(options.groups, (group) => group.name) : undefined
   const controlLabels = catalogueLabels(config)
+  const families = config.catalogueFacets.length > 0
   const activeFilters = [
-    access && audienceLabel(config, t, access),
+    access && t(access),
     tag && `${t('tagFilter')}: ${tag}`,
     ...options.families.flatMap((family) => {
       const selected = facets.find((facet) => facet.startsWith(family.prefix))
@@ -72,7 +76,7 @@ export function CatalogueControls({
     <>
       <search>
         <form
-          class={`forge-action forge-catalogue-controls${options.families.length ? ' forge-catalogue-controls--facets' : ''}`}
+          class={`forge-action forge-catalogue-controls${families ? ' forge-catalogue-controls--facets' : ''}`}
           action={path}
           method="get"
         >
@@ -100,6 +104,8 @@ export function CatalogueControls({
             </label>
           </div>
           {explicitView && <input type="hidden" name="view" value={explicitView} />}
+          {folder && <input type="hidden" name="facet" value={folder} />}
+          {folder === null && <input type="hidden" name="unfiled" value="1" />}
           <button class="forge-button forge-button--primary" type="submit">
             {t('catalogueApply')}
           </button>
@@ -113,8 +119,7 @@ export function CatalogueControls({
                 {t('catalogueAccess')}
                 <select name="visibility">
                   {(['all', ...choices] as const).map((choice) => {
-                    const label =
-                      choice === 'all' ? t('catalogueAllAccess') : audienceLabel(config, t, choice)
+                    const label = t(choice === 'all' ? 'catalogueAllAccess' : choice)
                     return (
                       <option value={choice === 'all' ? '' : choice} selected={choice === (access ?? 'all')}>
                         {counts ? `${label} (${number.format(counts[choice])})` : label}
@@ -123,7 +128,7 @@ export function CatalogueControls({
                   })}
                 </select>
               </label>
-              {!options.families.length ? (
+              {!families ? (
                 <label>
                   {t('tagFilter')}
                   <input
@@ -205,7 +210,7 @@ export function CatalogueControls({
               )}
             </div>
           </details>
-          {!options.families.length && (
+          {!families && (
             <span id="catalogue-tag-error" role="alert">
               {t('catalogueTagHint')}
             </span>

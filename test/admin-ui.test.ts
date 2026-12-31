@@ -232,7 +232,7 @@ it('refuses every browser mutation without the manage origin and refuses insuffi
   }
   for (const [path, values] of adminOnly)
     expect((await publisher.post(path, values)).status, `publisher ${path} ${values.action}`).toBe(403)
-  for (const path of [deleted, redirects, members, bots]) {
+  for (const path of ['/admin', deleted, redirects, members, bots]) {
     expect((await viewer.request(path)).status).toBe(403)
     expect((await publisher.request(path)).status).toBe(403)
   }
@@ -245,7 +245,7 @@ it('refuses every browser mutation without the manage origin and refuses insuffi
   for (const [browser, name, role, expected] of [
     [viewer, 'viewer', /Member.*External/, ['/artefacts', '/artefacts?favourites=1']],
     [publisher, 'publisher', /Member.*Internal/, internalEntries],
-    [owner, admin, /Admin.*Internal/, [...internalEntries, members]],
+    [owner, admin, /Admin.*Internal/, [...internalEntries, '/admin']],
   ] as const) {
     const catalogue = await html(browser, '/artefacts')
     const menus = [...catalogue.matchAll(/<nav class="forge-nav"[^>]*>(.*?)<\/nav>/gs)]
@@ -293,9 +293,9 @@ it('refuses every browser mutation without the manage origin and refuses insuffi
       )
     }
   }
-  const sections =
-    /<nav class="forge-sections"[^>]*>(.*?)<\/nav>/s.exec(await html(owner, '/groups'))?.[1] ?? ''
-  expect([...sections.matchAll(/href="([^"]+)"/g)].map(([, href]) => href)).toEqual([
+  const places = /<ul class="forge-places"[^>]*>(.*?)<\/ul>/s.exec(await html(owner, '/admin'))?.[1] ?? ''
+  expect(places).not.toContain('forge-badge')
+  expect([...places.matchAll(/href="([^"]+)"/g)].map(([, href]) => href)).toEqual([
     members,
     '/groups',
     bots,
@@ -303,18 +303,19 @@ it('refuses every browser mutation without the manage origin and refuses insuffi
     deleted,
     redirects,
   ])
-  expect(await html(publisher, '/groups')).not.toContain('class="forge-sections"')
+  const back = '<nav class="forge-breadcrumb" aria-label="Breadcrumb"><a href="/admin">'
+  expect(await html(owner, '/groups')).toContain(back)
+  expect(await html(publisher, '/groups')).not.toContain(back)
   const pendingId = crypto.randomUUID()
   await db
     .prepare(`INSERT INTO members (id, kind, name, role, status, created_at)
     VALUES (?, 'human', 'Dana', 'viewer', 'pending', ?)`)
     .bind(pendingId, Date.now())
     .run()
-  const pendingDot = new RegExp(
-    `<a class="forge-nav__link" href="${members}" aria-current="true">(?:(?!</a>).)*<span class="forge-nav__pending" role="img" aria-label="Access requests waiting"></span></a>`,
-    'gs',
-  )
+  const pendingDot =
+    /<a class="forge-nav__link" href="\/admin" aria-current="true">(?:(?!<\/a>).)*<span class="forge-nav__pending" role="img" aria-label="Access requests waiting"><\/span><\/a>/gs
   expect((await html(owner, deleted)).match(pendingDot)).toHaveLength(2)
+  expect(await html(owner, '/admin')).toContain('Requests waiting: 1')
   expect(await html(publisher, '/artefacts')).not.toContain('forge-nav__pending')
   expect(
     await post(owner, members, { action: 'admit', id: pendingId, role: 'member', affiliation: 'internal' }),
@@ -376,7 +377,7 @@ it('omits the account menu email when the identity provider has none', async () 
 
 it('serves every Manage shell page in standards mode', async () => {
   const owner = await mockProvider().signedIn(runtime(), admin)
-  for (const path of ['/artefacts', members, bots, tokens, redirects, deleted, '/connect']) {
+  for (const path of ['/artefacts', '/admin', members, bots, tokens, redirects, deleted, '/connect']) {
     expect((await html(owner, path)).startsWith('<!doctype html><html'), path).toBe(true)
   }
   expect((await html(owner, '/missing-page', 404)).startsWith('<!doctype html><html')).toBe(true)
@@ -1054,7 +1055,7 @@ async function groupSearchContinuation(
     )
     .bind(candidate)
     .run()
-  const settings = { q: 'score', sort, visibility: 'groups', tag: 'finance', view: 'list' }
+  const settings = { q: 'score', sort, visibility: 'team', tag: 'finance', view: 'list' }
   const first = await html(reader.browser, `/artefacts?${new URLSearchParams(settings)}`)
   expect(first.match(/href="\/view\/item-\d+-score"/g)).toHaveLength(50)
   expect(first).not.toContain(`href="/view/${candidate}"`)
@@ -1249,7 +1250,7 @@ it('filters shared artefacts independently of their audience and counts only rea
   const viewer = await idp.signedIn(send, 'catalogue-reader')
   const list = await html(viewer, '/artefacts?view=list')
   const grid = await html(viewer, '/artefacts?view=grid')
-  for (const state of ['Internal', 'Shared', 'Public']) {
+  for (const state of ['Internal', 'Share link', 'Public']) {
     expect(grid).toContain(`>${state}</span>`)
     expect(list).toContain(`>${state}</span>`)
   }
@@ -1262,16 +1263,20 @@ it('filters shared artefacts independently of their audience and counts only rea
   expect(filters).toEqual([
     ['', false, 'All access', 2],
     ['private', false, 'Private', 0],
+    ['team', false, 'Team', 0],
     ['internal', false, 'Internal', 1],
-    ['groups', false, 'Groups', 0],
-    ['shared', true, 'Shared', 2],
+    ['client', false, 'Client', 0],
+    ['shared', true, 'Share link', 2],
     ['public', false, 'Public', 1],
   ])
   expect(formValue(filtered, 'q')).toBe('open')
   expect(formValue(filtered, 'view')).toBe('list')
   expect(filtered).toContain('data-catalogue-count="">1</span>')
   expect(grid).not.toContain('Archived deck')
-  expect((await viewer.request('/artefacts?visibility=unknown')).status).toBe(400)
+  // An address saved before an upgrade keeps its other filters.
+  const retired = await html(viewer, '/artefacts?visibility=groups&sort=title&cursor=old')
+  expect(retired).toMatch(/<option value="" selected/)
+  expect(retired).toMatch(/<option value="title" selected/)
   const guest = new Browser(send)
   const login = await guest.request('/artefacts')
   expect(location(login).pathname).toBe('/login')
@@ -1308,7 +1313,7 @@ it('filters shared artefacts independently of their audience and counts only rea
   await post(owner, '/artefacts/deck', { action: 'revoke-share', id: shareId, ...deck })
   expect(await titles('visibility=shared')).toEqual([])
   expect(await titles('visibility=internal')).toEqual(['Shared deck'])
-  expect(await html(viewer, '/artefacts')).toContain('>Shared (0)</option>')
+  expect(await html(viewer, '/artefacts')).toContain('>Share link (0)</option>')
 
   // An older shared artefact still appears on the first page when newer artefacts are not shared.
   await post(owner, '/artefacts/deck', { action: 'create-share', label: 'Readers again', ...deck })
@@ -1582,7 +1587,7 @@ it('finds sparse matches beyond the first candidate window without a continuatio
   expect(page).not.toContain('cursor=')
 })
 
-it('offers a Groups continuation after a full scan budget without matches', async () => {
+it('offers a Client continuation after a full scan budget without matches', async () => {
   const send = runtime()
   const owner = await mockProvider().signedIn(send, admin)
   await publish(send, await issueToken(owner, 'Sparse catalogue fixture'), 'weekly-report', 'Weekly report')
@@ -1600,12 +1605,12 @@ it('offers a Groups continuation after a full scan budget without matches', asyn
     SELECT id, ?, 'reader', created_by, created_at FROM artefacts`)
     .bind(groupId)
     .run()
-  const first = await html(owner, '/artefacts?q=report&view=list&visibility=groups')
+  const first = await html(owner, '/artefacts?q=report&view=list&visibility=client')
   expect(first).not.toContain('href="/view/weekly-report"')
   const next = /href="([^"]*cursor=[^"]+)"/.exec(first)?.[1]?.replaceAll('&amp;', '&')
   if (!next) throw new Error('Expected catalogue continuation')
   const nextUrl = new URL(next, manage)
-  expect(nextUrl.searchParams.get('visibility')).toBe('groups')
+  expect(nextUrl.searchParams.get('visibility')).toBe('client')
   nextUrl.searchParams.set('visibility', 'shared')
   await html(owner, nextUrl, 400)
   const second = await html(owner, next)
@@ -1749,10 +1754,10 @@ it('uses bounded index seeks for missing and sparse matches in a large catalogue
   expect(
     [
       ...oversized.matchAll(
-        /<option value="(?:|private|internal|groups|shared|public)"[^>]*>([^<]+)<\/option>/g,
+        /<option value="(?:|private|team|internal|client|shared|public)"[^>]*>([^<]+)<\/option>/g,
       ),
     ].map(([, label]) => label),
-  ).toEqual(['All access', 'Private', 'Internal', 'Groups', 'Shared', 'Public'])
+  ).toEqual(['All access', 'Private', 'Team', 'Internal', 'Client', 'Share link', 'Public'])
   const emptyReads = totalReads
   const emptySearchReads = searchReads
   expect(emptySearchReads).toBeGreaterThan(0)
@@ -2171,7 +2176,7 @@ it('confirms deletion and purge with separate forms for each deleted artefact', 
     const panel = openedSheet(row, 'Purger…', deleted)
     expect(panel.action).toBe('purge')
     expect(panel.contents).toContain(`Purger « ${name} » ?`)
-    expect(panel.contents).toContain('La purge est irréversible')
+    expect(panel.contents).toContain(`Adresse du document : ${name}. La purge est irréversible`)
     expect(panel.form).toContain('>Purger définitivement</button>')
     expect(formValue(panel.form, 'slug')).toBe(name)
     const restore = directAction(row, 'restore', deleted)
@@ -2681,6 +2686,31 @@ it('localizes share creation metadata and keeps one visible copy of folded table
     [fold(created, 'Supprimé le'), status],
     [column(created), column(status)],
   )
+
+  // Four documents share one title, and two of their purges were interrupted: every row and every
+  // confirmation still names its own document.
+  for (const address of ['second', 'third', 'fourth'])
+    await db
+      .prepare(`INSERT INTO artefacts (id, slug, title, visibility, current_revision, created_by, created_at,
+          updated_at, owner_id, deleted_at)
+        SELECT ?1, ?1, title, visibility, current_revision, created_by, created_at, updated_at, owner_id,
+          deleted_at FROM artefacts WHERE id = ?2`)
+      .bind(address, artefactIdValue)
+      .run()
+  await db
+    .prepare(
+      "INSERT INTO artefact_purges (slug, artefact_id) VALUES ('third', 'third'), ('fourth', 'fourth')",
+    )
+    .run()
+  const rows = bodyRows(await html(owner, deleted)).filter((entry) => entry.includes(title))
+  expect(rows).toHaveLength(4)
+  for (const entry of rows)
+    expect(entry).toContain(`<code class="forge-admin-meta">${formValue(entry, 'slug')}</code>`)
+  expect(rows.filter((entry) => entry.includes('Reprendre la purge'))).toHaveLength(2)
+  const confirmations = rows.flatMap(sheets)
+  expect(confirmations).toHaveLength(2)
+  for (const { form, contents } of confirmations)
+    expect(contents).toContain(`Adresse du document : ${formValue(form, 'slug')}. La purge est irréversible`)
 })
 
 it.each(['en', 'fr'] as const)(
