@@ -1,6 +1,6 @@
 import type { Runtime } from '../config'
 import type { ContextFacts } from './actor-confirmation'
-import { type ContextualProjection, inheritsRank } from './actor-projection'
+import { type DelegatedProjection, inheritsRank } from './actor-projection'
 import { type ArtefactAccess, type InternalAccess, shownInternalAccess } from './artefact-access'
 import { ArtefactError } from './artefact-error'
 import { prepareAudience } from './artefact-grants'
@@ -126,7 +126,7 @@ export async function prepareCreation(
 // still be published is decided by `stageFiles` before it stores anything, and by the batch.
 async function preparedContext(
   db: D1Database,
-  actor: ContextualProjection,
+  actor: DelegatedProjection,
   slug: string,
   uploaded: Receipt[],
 ): Promise<string | undefined> {
@@ -146,7 +146,7 @@ async function preparedContext(
 }
 
 // With inherited ranks a new document is always open to its context, even when its author inherits none.
-function requireInherited(actor: ContextualProjection, facts: ContextFacts) {
+function requireInherited(actor: DelegatedProjection, facts: ContextFacts) {
   if (inheritsRank(actor)) requirePower(facts, 'internal')
 }
 
@@ -155,7 +155,7 @@ function requireInherited(actor: ContextualProjection, facts: ContextFacts) {
 // version 3 the document stores no level: it always keeps `none`. Groups are decided afterwards, on their
 // description.
 function initialAudience(
-  actor: ContextualProjection,
+  actor: DelegatedProjection,
   facts: ContextFacts,
   requested: Omit<InitialAudience, 'groups'>,
 ) {

@@ -5,7 +5,6 @@ import { internalAccessValues } from '../../core/artefact-access'
 import { ArtefactError } from '../../core/artefact-error'
 import { GroupGrantWriteError, maxGroupGrants } from '../../core/artefact-grants'
 import { arrivalId } from '../../core/artefact-head'
-import { publicAudience } from '../../core/artefact-view'
 import { prepareInContext, publishInContext } from '../../core/contextual-publication'
 import { setDelegatedAudience } from '../../core/delegated-audience'
 import { StaleAudience } from '../../core/delegated-audience-plan'
@@ -129,7 +128,7 @@ export function contextualGroupsTool(runtime: Runtime, caller: McpCaller) {
   )
 }
 
-// What a contextual version changes for the caller of a tool it shares with version 1.
+// What delegated mode changes for the caller of a tool it shares with standalone.
 export const contextualDescriptions: Record<string, string> = {
   get_artefact:
     'Inspect the head, owner, your access, tags, files and entry URL. Internal members also see whether the head has speaker notes. sharing gives the context, when you are attached to it, and independent facts about you there: receivesInternal, and openings to its internal audience, to identified external groups and to anonymous readers. They are no right on the artefact: only a Manager can use an opening. Managers also see internal access, whether groups have access (never which: see set_audience) and keyless share-link metadata. Keep the revision for conditional writes.',
@@ -194,4 +193,9 @@ export function contextualAudienceTool(runtime: Runtime, caller: McpCaller) {
         }
       }),
   )
+}
+
+// The audience as MCP returns it. `presentation` is what `set_audience` needs to change grants.
+function publicAudience({ internalAccess, groups, hidden, presentation }: DelegatedAudience) {
+  return { internalAccess, groups, hiddenGroups: hidden, presentation }
 }

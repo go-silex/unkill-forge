@@ -1,10 +1,8 @@
 import type { Runtime } from '../config'
-import { actorFacts, isContextual, isDelegated } from './actor-projection'
+import { type Actor, actorFacts, isDelegated } from './actor-projection'
 import { accessRankSql, requireMember } from './artefact-access'
 import { ArtefactError } from './artefact-error'
 import { visibleGroupSql } from './group-access'
-import { describeGroups } from './group-query'
-import type { OperationContext } from './operation'
 
 type Choice = { tag: string; count: number }
 type FacetRow =
@@ -50,30 +48,19 @@ const groupChoices = [
   '>= 1 GROUP BY g.slug ORDER BY g.slug',
 ].join(' ')
 
-// The group a delegated actor filters by. Only a discoverable, active group selects anything or is
-// named, so a filter never tells which documents carry a hidden group's grant. Under a contextual contract a
-// catalogue page asks the directory nothing (contextual-authority-v2 §9), so no group is known to be
-// discoverable and none selects.
-async function selectedGroup({ actor, groups: query }: OperationContext, ref: string) {
+// Whether a page's group filter selects nothing. A delegated catalogue page asks the directory nothing
+// (contextual-authority-v2 §9), so no group is known to be discoverable: naming one never tells which
+// documents carry a hidden group's grant.
+export function hidesGroup(actor: Actor, ref: string | undefined): boolean {
+  if (!isDelegated(actor) || ref === undefined) return false
   if (!ref) throw new ArtefactError('invalid_input', 'Invalid group filter')
-  if (isContextual(actor)) return undefined
-  const [group] = await describeGroups(query, [ref])
-  return group.discoverable && group.active ? group : undefined
+  return true
 }
 
-export async function selectableGroup(context: OperationContext, ref: string) {
-  return (await selectedGroup(context, ref)) !== undefined
-}
-
-// `selected` is a delegated page's group filter. The operation's one description names it and says
-// whether it selects: `groups` is empty when it does not. Only internal actors filter by a group
-// (`catalogueFilterSql`), so an external one's selection is neither described nor named.
 export async function catalogueFacets(
   { config, env: { DB: db } }: Runtime,
-  context: OperationContext,
-  selected?: string,
+  actor: Actor,
 ): Promise<CatalogueFacets> {
-  const { actor } = context
   requireMember(actor)
   const { catalogueFacets: definitions, locale } = config
   const facts = actorFacts(actor)
@@ -100,10 +87,6 @@ export async function catalogueFacets(
       if (row.family !== null) families[row.family].values.push({ tag: row.value, count: row.total })
       else groups.push({ slug: row.value, name: row.name, kind: row.kind, count: row.total })
     }
-  }
-  if (isDelegated(actor) && actor.delegated.affiliation === 'internal' && selected !== undefined) {
-    const group = await selectedGroup(context, selected)
-    if (group) groups.push({ slug: selected, name: group.label, kind: group.kind })
   }
   return { families, groups }
 }

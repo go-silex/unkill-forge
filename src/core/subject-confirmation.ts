@@ -1,12 +1,11 @@
 import { z } from 'zod'
 import {
-  type ContextualActorQuery,
+  type ActorQuery,
   type ContextualFacts,
   type ContextualQuery,
   correlate,
   type Mismatch,
   type ProviderAnswer,
-  type RecipientPage,
   reference,
   type Unavailable,
   unavailable,
@@ -40,6 +39,11 @@ type SubjectDescriptor = z.output<typeof hiddenSubject> | z.output<typeof visibl
 export type SubjectDescription =
   { outcome: 'described'; subjects: SubjectDescriptor[] } | Mismatch | Unavailable
 
+export type RecipientPage =
+  | { outcome: 'found'; recipients: { subject: string; label: string }[]; next: string | null }
+  | Mismatch
+  | Unavailable
+
 export const pairKey = ({ subject, context }: SubjectPair) => JSON.stringify([subject, context])
 
 // Whether the visibility of a descriptor is the one this actor's facts call for. An administrator sees
@@ -57,7 +61,7 @@ function consistent(
 // One descriptor for each requested pair, in request order. A missing, duplicate, extra or inconsistent
 // descriptor makes the whole answer unavailable: it says nothing about anyone's eligibility.
 export function describedSubjects(
-  query: ContextualActorQuery,
+  query: ActorQuery,
   pairs: readonly SubjectPair[],
   facts: Pick<ContextualFacts, 'administration' | 'contexts'>,
   answer: ProviderAnswer,

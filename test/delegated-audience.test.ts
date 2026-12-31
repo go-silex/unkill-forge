@@ -6,7 +6,6 @@ import { setAudience } from '../src/core/artefact-audience'
 import { ArtefactError } from '../src/core/artefact-error'
 import {
   type DelegatedAudienceChange,
-  delegatedAudience,
   type GroupDescriber,
   setDelegatedAudience,
 } from '../src/core/delegated-audience'
@@ -28,6 +27,7 @@ import {
   unit,
 } from './actor-projection-helpers'
 import { configuredEnv, setupStorage } from './http'
+import { presentedAudience } from './presented-audience'
 
 setupStorage()
 
@@ -164,13 +164,13 @@ async function change(actor: DelegatedProjection, input: DelegatedAudienceChange
   })
 }
 const present = async (actor: DelegatedProjection, slug = 'doc', directory = team) =>
-  delegatedAudience(runtime, actor, application(directory).describer, slug)
+  presentedAudience(runtime, actor, application(directory).describer, slug)
 
 describe('presenting a delegated audience', () => {
   it('shows visible grants with this operation’s labels and hidden grants only as counts', async () => {
-    const { manager, id } = await setup()
+    const { manager } = await setup()
     const { calls, describer } = application(team)
-    const view = await delegatedAudience(runtime, manager, describer, 'doc', id)
+    const view = await presentedAudience(runtime, manager, describer, 'doc')
     expect(calls).toHaveLength(1)
     expect(view).toMatchObject({
       visibility: 'private',
@@ -208,7 +208,7 @@ describe('presenting a delegated audience', () => {
     await artefact({ slug: 'doc' })
     await grantReference(await artefact({ slug: 'other' }), 'grp-board', 'reader')
     const { calls, describer } = application({})
-    const empty = await delegatedAudience(runtime, admin, describer, 'doc')
+    const empty = await presentedAudience(runtime, admin, describer, 'doc')
     expect(empty).toMatchObject({ preset: 'private', groups: [], hidden: { active: 0, inactive: 0 } })
     expect(calls).toEqual([])
     expect(await present(admin, 'other')).toMatchObject({
@@ -226,7 +226,7 @@ describe('presenting a delegated audience', () => {
     ] as const
     for (const [refused, answer] of answers) {
       const error = await refusal(
-        delegatedAudience(runtime, manager, { describe: async () => answer }, 'doc'),
+        presentedAudience(runtime, manager, { describe: async () => answer }, 'doc'),
       )
       expect(error).toBeInstanceOf(refused)
     }
@@ -737,7 +737,7 @@ describe('a replacement grant whatever its recorded time', () => {
         '3',
       )
       if (!actor) throw new Error('Expected a projected actor')
-      const { presentation } = await delegatedAudience(runtime, actor, application(hidden).describer, 'doc')
+      const { presentation } = await presentedAudience(runtime, actor, application(hidden).describer, 'doc')
       const concurrent = application(hidden, () => regrant(manager, clock, gone, at))
       const audited = (await audits()).length
       const error = await refusal(

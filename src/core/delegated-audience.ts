@@ -1,5 +1,5 @@
 import type { Runtime } from '../config'
-import { contextFacts, type DelegatedProjection, inheritsRank, isContextual } from './actor-projection'
+import { contextFacts, type DelegatedProjection, inheritsRank } from './actor-projection'
 import { accessRankSql, type InternalAccess } from './artefact-access'
 import { ArtefactError } from './artefact-error'
 import { prepareAudience } from './artefact-grants'
@@ -55,13 +55,13 @@ import { changedSinceReview, reviewedLinksGuard } from './reviewed-links'
 // guard refuses it whole if authority, the audience or any grant of the instance changed since it was
 // read. Grants of other instances and local group grants are never read or written here.
 
-// The operation's group query: one description, after the actor lookup (`lookupActor`).
+// The operation's group query: one description, after the actor lookup.
 export type GroupDescriber = Pick<GroupQuery, 'describe'>
 
 export type DelegatedAudienceChange = RequestedChange & {
   internalAccess?: InternalAccess
   visibility?: Visibility
-  // Contract version 2 only: also creates one share link, in the same batch.
+  // Also creates one share link, in the same batch.
   shareLink?: true
   // What a review showed, `links` being the mark of the share links (`reviewed-links.ts`): the change is
   // refused once any of it is no longer current.
@@ -84,23 +84,7 @@ const guardSql = `UPDATE artefacts AS a
 const auditSql = `INSERT INTO audit_log (id, at, member_id, action, artefact_id, detail_json)
   VALUES (?1, ?2, ?3, ?4, ?5, CASE WHEN changes() = 1 THEN ?6 END)`
 
-// The audience a Manager may edit, for one operation and its one group description.
-export async function delegatedAudience(
-  runtime: Runtime,
-  actor: DelegatedProjection,
-  describer: GroupDescriber | null,
-  slug: string,
-  expectedId?: string,
-  choice?: string,
-): Promise<OfferedAudience> {
-  const current = await readState(runtime.env.DB, actor, slug, expectedId)
-  const refs = new Set(current.stored.map(({ reference }) => reference))
-  if (choice !== undefined) refs.add(choice)
-  const described = await describeByReference(describer, [...refs])
-  return withChoice(await present(runtime, actor, current, described), described, choice)
-}
-
-// What a version 2 change that names no group knows about the stored grants: it asks nothing about them
+// What a change that names no group knows about the stored grants: it asks nothing about them
 // (contextual-authority-v2 §9), keeps them and only counts them.
 const undisclosed = (refs: string[]) =>
   new Map<string, Descriptor>(refs.map((ref) => [ref, { ref, discoverable: false, active: true }]))
@@ -108,7 +92,7 @@ const undisclosed = (refs: string[]) =>
 type Decision = Awaited<ReturnType<typeof decide>>
 
 // Decides a change on the document as it is now, then finishes with it: the write, or the review of what
-// the write would do. Under a contextual contract the outcome of both is released as one
+// the write would do. The outcome of both is released as one
 // (`releaseToManager`); `written` says that finishing commits.
 export async function decideAudience<T>(
   runtime: Runtime,
@@ -121,8 +105,6 @@ export async function decideAudience<T>(
   written = false,
 ): Promise<T> {
   const db = runtime.env.DB
-  if (change.shareLink && !isContextual(actor))
-    throw new Error('A combined share link requires a contextual version')
   const asked = prepareAudience({
     // Refused below whatever it holds, once the actor is known to manage the document.
     internalAccess: inheritsRank(actor) ? undefined : change.internalAccess,
@@ -131,7 +113,7 @@ export async function decideAudience<T>(
   if (change.groups) checkRequestedGrants(change.groups)
   const current = await readState(db, actor, slug, expectedId)
   const work = async () => finish(await decide(runtime, actor, describer, change, current, asked))
-  return isContextual(actor) ? releaseToManager(db, actor, { slug, id: current.id }, work, written) : work()
+  return releaseToManager(db, actor, { slug, id: current.id }, work, written)
 }
 
 // Everything a change is refused for before it is written, and what it would write otherwise.
@@ -153,20 +135,18 @@ async function decide(
   const { instance } = actor.delegated
   // The Manage form always sends both lists; empty, they name no group.
   const listed = change.removed ? change.groups?.length || change.removed.length : change.groups
-  const asks = !isContextual(actor) || !!listed || !!change.removeHidden
+  const asks = !!listed || !!change.removeHidden
   const grants: DelegatedAudienceChange = asks ? change : {}
-  if (isContextual(actor)) {
-    // What is refused without the application is refused before it is asked anything (§6.3).
-    const added = grants.groups && { instance, writes: JSON.stringify(grants.groups) }
-    const known = {
-      visibility,
-      internalAccess,
-      link: change.shareLink,
-      ...(added && { delegatedGroups: added }),
-    }
-    await requireExternalOpening(runtime.env.DB, runtime.config, actor, current.id, known)
-    if (asks && current.context === null) throw new ContextRefusal('unbound_context')
+  // What is refused without the application is refused before it is asked anything (§6.3).
+  const added = grants.groups && { instance, writes: JSON.stringify(grants.groups) }
+  const known = {
+    visibility,
+    internalAccess,
+    link: change.shareLink,
+    ...(added && { delegatedGroups: added }),
   }
+  await requireExternalOpening(runtime.env.DB, runtime.config, actor, current.id, known)
+  if (asks && current.context === null) throw new ContextRefusal('unbound_context')
   const refs = [...new Set([...current.stored, ...(grants.groups ?? [])].map((grant) => grant.reference))]
   const described = asks ? await describeForChange(actor, describer, refs, grants.groups) : undisclosed(refs)
   const decided = await plan(
@@ -175,11 +155,9 @@ async function decide(
     current.stored,
     described,
     grants,
-    (added) => {
-      if (isContextual(actor)) requireIdentifiedPower(contextFacts(actor, current.context ?? ''), added)
-    },
+    (added) => requireIdentifiedPower(contextFacts(actor, current.context ?? ''), added),
   ).catch(async (error: unknown) => {
-    if (!isContextual(actor) || !(error instanceof StaleAudience)) throw error
+    if (!(error instanceof StaleAudience)) throw error
     const audience = await present(runtime, actor, current, described)
     const granted = new Set(audience.groups.map(({ reference }) => reference))
     const added = grants.groups?.find(({ reference }) => !granted.has(reference))?.reference

@@ -1,22 +1,13 @@
 import type { Config } from '../../config'
 import { artefactAccessValues } from '../../core/artefact-access'
-import type { ArtefactDetails } from '../../core/artefacts'
 import type { OfferedAudience } from '../../core/delegated-audience-view'
-import { type AdminTranslate, messages } from '../../i18n'
+import { messages } from '../../i18n'
 import { artefactLabels } from './artefact-labels'
-import { AudienceFields } from './audience-fields'
 import { grantField, grantValue } from './delegated-access-form'
 import { delegatedAccessLabels } from './delegated-access-labels'
 import { groupKindLabel } from './group-labels'
-import { Action, Badge } from './page'
+import { Badge } from './page'
 
-type AccessProps = {
-  config: Config
-  artefact: ArtefactDetails
-  audience: OfferedAudience
-  path: string
-  t: AdminTranslate
-}
 type Group = NonNullable<OfferedAudience['offered']>
 
 export function GroupName({ config, group }: { config: Config; group: Group }) {
@@ -24,8 +15,8 @@ export function GroupName({ config, group }: { config: Config; group: Group }) {
     <span>
       <strong dir="auto">{group.label}</strong> · {groupKindLabel(config, group.kind)} ·{' '}
       <code>{group.reference}</code>
-      {/* Under contract version 2, each affiliation is opened under a rule of its own. */}
-      {config.contractVersion !== '1' && ` · ${messages(config).affiliations[group.affiliation]}`}
+      {/* Each affiliation is opened under a rule of its own. */}
+      {` · ${messages(config).affiliations[group.affiliation]}`}
     </span>
   )
 }
@@ -35,7 +26,7 @@ function levels(group: Group) {
 }
 
 // One choice per visible or offered group, and one for all the hidden grants together.
-export function GroupChoices({ config, audience }: Pick<AccessProps, 'config' | 'audience'>) {
+export function GroupChoices({ config, audience }: { config: Config; audience: OfferedAudience }) {
   const copy = artefactLabels(config)
   const labels = delegatedAccessLabels(config)
   const { groups, offered, hidden } = audience
@@ -87,54 +78,6 @@ export function GroupChoices({ config, audience }: Pick<AccessProps, 'config' | 
           </p>
         </>
       )}
-    </>
-  )
-}
-
-// The access form over the application's groups (ADR-0002 §3). It names only groups the actor may see;
-// the others appear as one count, kept unless the collective removal is checked.
-export function DelegatedAccess({ config, artefact, audience, path, t }: AccessProps) {
-  const copy = artefactLabels(config)
-  const labels = delegatedAccessLabels(config)
-  const { groups, offered, hidden, choiceLost } = audience
-  const hiddenCount = hidden.active + hidden.inactive
-  const summary = hiddenCount > 0 && <p>{labels.hidden(hiddenCount, hidden.active, hidden.inactive)}</p>
-  return (
-    <>
-      <p>{groups.length || hiddenCount ? copy.groupGrants : copy.noGroupGrants}</p>
-      {groups.length > 0 && (
-        <ul class="forge-group-grants">
-          {groups.map((group) => (
-            <li>
-              <GroupName config={config} group={group} /> · {copy.levels[group.access]}{' '}
-              {!group.active && <Badge variant="warn">{copy.archivedGrant}</Badge>}
-            </li>
-          ))}
-        </ul>
-      )}
-      {summary}
-      {choiceLost && <p role="alert">{labels.choiceLost}</p>}
-      <details
-        class="forge-detail__disclosure forge-detail__access"
-        id="access"
-        open={offered !== undefined || choiceLost}
-      >
-        <summary>{messages(config).detail.manageAudience}</summary>
-        <p>
-          <a href={`/groups?artefact=${artefact.slug}`}>{labels.find}</a>
-        </p>
-        <p class="forge-audience-help">{labels.findHelp}</p>
-        <Action
-          action="access"
-          label={messages(config).detail.save}
-          variant="primary"
-          path={path}
-          fields={{ artefactId: artefact.id, presentation: audience.presentation }}
-        >
-          <AudienceFields config={config} artefact={artefact} t={t} changesOnly />
-          <GroupChoices config={config} audience={audience} />
-        </Action>
-      </details>
     </>
   )
 }

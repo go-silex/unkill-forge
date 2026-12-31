@@ -5,7 +5,6 @@ import { activeMember, type Member } from '../../core'
 import { setAudience } from '../../core/artefacts'
 import { McpCredentialRevoked } from '../../core/mcp-authority'
 import type { OperationCaller } from '../../core/operation'
-import { delegatedAudienceTools } from './audience'
 import { listArtefactsTool, listGroupsTool } from './catalogue'
 import { commentTools } from './comments'
 import {
@@ -49,13 +48,7 @@ export async function handleMcp(
   const { tools, allowed } =
     runtime.config.authority.mode !== 'delegated' && member
       ? memberTools(runtime, caller, member, ctx)
-      : {
-          tools:
-            runtime.config.contractVersion === '1'
-              ? operationTools(runtime, caller, ctx)
-              : contextualTools(runtime, caller, ctx),
-          allowed: () => true,
-        }
+      : { tools: contextualTools(runtime, caller, ctx), allowed: () => true }
   server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: tools.map((tool) => tool.definition) }))
   server.setRequestHandler(CallToolRequestSchema, ({ params }) => {
     const entry = tools.find((tool) => tool.definition.name === params.name)
@@ -67,25 +60,9 @@ export async function handleMcp(
   return serveMcp(request, prepared)
 }
 
-// The tools of delegated mode under contract version 1: every call is one operation. Standalone shares all
-// but the audience tools, whose references and presentations only an application's groups have.
-function operationTools(runtime: Runtime, caller: McpCaller, ctx: ExecutionContext) {
-  return [
-    listArtefactsTool(runtime, caller, cursor, tag),
-    ...commentTools(runtime, caller),
-    ...revisionTools(runtime, caller, ctx),
-    ...notesTools(runtime, caller, ctx),
-    ...settingsTools(runtime, caller),
-    ...shareLinkTools(runtime, caller),
-    ...delegatedAudienceTools(runtime, caller),
-    redirectsTool(runtime, caller),
-    ...(runtime.config.shortOrigin ? shortLinkTools(runtime, caller) : []),
-  ]
-}
-
-// The same under a contextual version. Its own tools replace those that create, or that describe or search
-// groups in the context of a document. The others keep their schema, with what an opening needs. Version 3
-// describes in its own words what an inherited rank changes.
+// The tools of delegated mode: every call is one operation. Its own tools replace those that create, or that
+// describe or search groups in the context of a document. Standalone shares the others, which keep their
+// schema, with what an opening needs. Version 3 describes in its own words what an inherited rank changes.
 function contextualTools(runtime: Runtime, caller: McpCaller, ctx: ExecutionContext) {
   const own = [
     ...publicationTools(runtime, caller, ctx),
@@ -93,9 +70,16 @@ function contextualTools(runtime: Runtime, caller: McpCaller, ctx: ExecutionCont
     contextualGroupsTool(runtime, caller),
   ]
   const replaced = new Set(own.map(({ definition }) => definition.name))
-  const shared = operationTools(runtime, caller, ctx).filter(
-    ({ definition }) => !replaced.has(definition.name),
-  )
+  const shared = [
+    listArtefactsTool(runtime, caller, cursor, tag),
+    ...commentTools(runtime, caller),
+    ...revisionTools(runtime, caller, ctx),
+    ...notesTools(runtime, caller, ctx),
+    ...settingsTools(runtime, caller),
+    ...shareLinkTools(runtime, caller),
+    redirectsTool(runtime, caller),
+    ...(runtime.config.shortOrigin ? shortLinkTools(runtime, caller) : []),
+  ].filter(({ definition }) => !replaced.has(definition.name))
   const descriptions =
     runtime.config.contractVersion === '3'
       ? { ...contextualDescriptions, ...inheritedDescriptions }

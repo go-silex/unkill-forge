@@ -73,7 +73,7 @@ export async function readState(
   return state(row)
 }
 
-// Where a decision under contract version 2 ends. Whatever was read or asked meanwhile, its result or its
+// Where a delegated decision ends. Whatever was read or asked meanwhile, its result or its
 // refusal reaches only who is still a Manager of that same document, checked after everything else. A
 // `written` result was already decided by the guard of its batch, and may have lowered the actor's own rank.
 // An ended identity gets its own refusal without another read, and a failure that is no refusal says nothing

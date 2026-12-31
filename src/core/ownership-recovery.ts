@@ -1,5 +1,5 @@
 import type { Runtime } from '../config'
-import { isContextual } from './actor-projection'
+import { isDelegated } from './actor-projection'
 import { requireMember } from './artefact-access'
 import { artefactSlug } from './artefact-head'
 import { usable } from './group-query'
@@ -36,7 +36,7 @@ export async function ownershipRecovery(
   { actor, subjects }: OperationContext,
   cursor = '',
 ) {
-  if (!isContextual(actor) || !subjects) throw new Error('A contextual operation has its subject query')
+  if (!isDelegated(actor) || !subjects) throw new Error('A delegated operation has its subject query')
   requireMember(actor, 'admin')
   const { results } = await db
     .prepare(pageSql)

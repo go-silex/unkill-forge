@@ -1,6 +1,6 @@
 import type { Runtime } from '../config'
 import type { InheritedRank } from './actor-confirmation'
-import { type ContextualProjection, contextFacts, inheritsRank } from './actor-projection'
+import { contextFacts, type DelegatedProjection, inheritsRank } from './actor-projection'
 import { type InternalAccess, shownInternalAccess } from './artefact-access'
 import type { Visibility } from './artefact-head'
 import { contextualRefusalSql, type Openings, openings } from './contextual-opening'
@@ -23,14 +23,14 @@ export type DocumentSharing = {
 
 export async function documentSharing(
   runtime: Runtime,
-  actor: ContextualProjection,
+  actor: DelegatedProjection,
   id: string,
 ): Promise<DocumentSharing> {
   return sharingIn(actor, await documentContext(runtime, { id }))
 }
 
 // The same facts for a document whose stored context the operation already read.
-export function sharingIn(actor: ContextualProjection, stored: string | null): DocumentSharing {
+export function sharingIn(actor: DelegatedProjection, stored: string | null): DocumentSharing {
   const facts = stored === null ? null : contextFacts(actor, stored)
   const inherited = facts && 'inherited_rank' in facts ? facts.inherited_rank : 'none'
   const received = facts !== null && 'receive_internal' in facts && facts.receive_internal
@@ -66,7 +66,7 @@ type StoredAccess = Omit<RestoredAccess, 'internalAccess' | 'hasGroups' | 'group
 
 // That access on the row `a`, as one SQL expression, so that a listing reads it with the deletion it lists.
 // Its refusal is the rule of the restore itself, groups aside.
-export function restoredAccessSql(actor: ContextualProjection, bind: (value: unknown) => string) {
+export function restoredAccessSql(actor: DelegatedProjection, bind: (value: unknown) => string) {
   const instance = bind(actor.delegated.instance)
   const refusal = contextualRefusalSql(actor, { restore: true, inactive: 'all' }, bind) ?? 'NULL'
   return `json_object('visibility', a.visibility, 'internalAccess', a.internal_access,
@@ -83,7 +83,7 @@ export function restoredAccessSql(actor: ContextualProjection, bind: (value: unk
   )
 }
 
-export function readRestoredAccess(actor: ContextualProjection, stored: string): RestoredAccess {
+export function readRestoredAccess(actor: DelegatedProjection, stored: string): RestoredAccess {
   const { groups, context, internalAccess, ...access } = JSON.parse(stored) as StoredAccess
   const groupsMayRefuse = groups > 0 && !access.refusal && !openings(actor, context).identified
   const shown = shownInternalAccess(actor, internalAccess)

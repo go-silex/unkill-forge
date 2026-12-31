@@ -1,4 +1,4 @@
-import type { ContextualVersion } from '../../core/actor-confirmation'
+import type { ContractVersion } from '../../core/actor-confirmation'
 import { inheritedAudienceRule } from './inherited'
 
 /**
@@ -27,7 +27,7 @@ const contextualAudienceRule =
   '- The audience is a separate decision. By default the artefact is private with no groups or links, and internal access is Editor for that context only, if the person both receives its internal documents and may open documents to it internally; otherwise none. Any other audience needs explicit approval. power_missing means the context does not allow that access.'
 
 // Contextual versions: publication and sharing by context. Complete on its own, within the same limit.
-export const contextualInstructions = (manageOrigin: string, version: ContextualVersion) =>
+export const contextualInstructions = (manageOrigin: string, version: ContractVersion) =>
   `Forge hosts static artefacts: each slug holds files served under a canonical URL.
 
 Rules:
@@ -47,10 +47,9 @@ Workflow for a new artefact:
 
 const shortLinkRule = `- Short links are public, even to a share URL: create, update or delete one only with explicit approval.`
 
-const applicationGroupRule = `- set_audience replaces visible group grants: pass every group to keep, by reference, with audience.presentation from get_artefact. hiddenGroups counts grants you cannot see: they stay unless removeHiddenGroups removes them all, which needs explicit approval of that count.`
-
-// Both rules together stay within the limit above.
-export function mcpInstructions(shortLinks: boolean, delegated: boolean) {
-  const rules = [...(delegated ? [applicationGroupRule] : []), ...(shortLinks ? [shortLinkRule] : [])]
-  return MCP_INSTRUCTIONS.replace('\n\nWorkflow:', ['', ...rules].join('\n').concat('\n\nWorkflow:'))
+// The rule stays within the limit above.
+export function mcpInstructions(shortLinks: boolean) {
+  return shortLinks
+    ? MCP_INSTRUCTIONS.replace('\n\nWorkflow:', `\n${shortLinkRule}\n\nWorkflow:`)
+    : MCP_INSTRUCTIONS
 }

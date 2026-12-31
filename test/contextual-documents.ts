@@ -1,7 +1,7 @@
 import {
   actorQuery,
   type ContextFacts,
-  type ContextualVersion,
+  type ContractVersion,
   confirmContextualActor,
 } from '../src/core/actor-confirmation'
 import { projectContextualActor } from '../src/core/actor-projection'
@@ -32,7 +32,7 @@ export async function contextualActor(
   who: string | DelegatedActor,
   facts: Partial<Facts> = {},
   at = instance,
-  version: ContextualVersion = '3',
+  version: ContractVersion = '3',
 ) {
   const actor = typeof who === 'string' ? { kind: 'human' as const, subject: who } : who
   const bound = { instance: at, actor }

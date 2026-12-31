@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { InheritedRank } from '../src/core/actor-confirmation'
-import type { ContextualProjection } from '../src/core/actor-projection'
+import type { DelegatedProjection } from '../src/core/actor-projection'
 import { accessLevel } from '../src/core/artefact-access'
 import { head } from '../src/core/artefact-head'
 import { getArtefactDetails } from '../src/core/artefact-queries'
@@ -33,7 +33,7 @@ const at = (ref: string, inherited_rank: InheritedRank) => inheriting(ref, { inh
 
 // The rank of each document as the actor gets it. The head, the rank SQL, the list, the catalogue page, its
 // counts, the detail page and a guarded write must all agree.
-async function decided(actor: ContextualProjection, slugs: readonly string[]) {
+async function decided(actor: DelegatedProjection, slugs: readonly string[]) {
   const listed = (await listArtefacts(runtime, actor, {})).artefacts
   const page = await searchArtefacts(runtime, actor, new URLSearchParams())
   const counts = await catalogueCounts(runtime, actor)

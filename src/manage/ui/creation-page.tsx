@@ -2,7 +2,7 @@ import type { Hono } from 'hono'
 import { z } from 'zod'
 import type { Runtime } from '../../config'
 import type { BrowserSession } from '../../core'
-import type { ContextualProjection } from '../../core/actor-projection'
+import type { DelegatedProjection } from '../../core/actor-projection'
 import { previewCreation } from '../../core/contextual-creation'
 import { ContextRefusal, type CreationOption, creationChoice } from '../../core/creation-context'
 import { messages } from '../../i18n'
@@ -126,7 +126,7 @@ export function registerCreationPage(app: Hono<{ Bindings: Runtime }>) {
       if (input instanceof Response) return input
       const { config } = c.env
       const labels = creationLabels(config)
-      let actor: ContextualProjection | undefined
+      let actor: DelegatedProjection | undefined
       return run('manage.prepare_creation', (operation) => {
         actor = operation.actor
         const { ref, kind, audience } = previewCreation(operation, input.context)

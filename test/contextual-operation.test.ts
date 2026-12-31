@@ -5,7 +5,7 @@ import actors2 from '../docs/proposals/contextual-authority-v2/fixtures/actor-an
 import creation2 from '../docs/proposals/contextual-authority-v2/fixtures/creation.json'
 import sharing2 from '../docs/proposals/contextual-authority-v2/fixtures/sharing.json'
 import type { ContextFacts } from '../src/core/actor-confirmation'
-import { type ContextualProjection, contextFacts } from '../src/core/actor-projection'
+import { contextFacts, type DelegatedProjection } from '../src/core/actor-projection'
 import { hashSecret } from '../src/core/index'
 import { sessionRuntime } from '../src/core/mcp-authority'
 import { type OperationCaller, runContextualOperation } from '../src/core/operation'
@@ -61,7 +61,7 @@ async function play(entry: Scenario, version: '2' | '3', authority: (instance: s
     runtime,
     authority(request.instance),
   )
-  let seen: ContextualProjection | undefined
+  let seen: DelegatedProjection | undefined
   const result = await outcome(
     runContextualOperation(
       target,

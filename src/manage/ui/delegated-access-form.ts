@@ -8,7 +8,7 @@ import type { Visibility } from '../../core/artefact-head'
 export const grantField = 'grant'
 const maxRows = maxGroupGrants + 1
 const removal = 'remove'
-export const reference = z.string().min(1).max(256)
+const reference = z.string().min(1).max(256)
 // Every grant and one new group must fit: a UTF-16 unit takes at most nine bytes once encoded.
 export const accessFormLimit = maxRows * (256 * 9 + 64) + 1024
 export const decoded = z.string().transform((value, context): unknown => {
@@ -31,7 +31,8 @@ export function grantValue(ref: string, access: (typeof artefactAccessValues)[nu
 const fields = {
   action: z.literal('access'),
   artefactId: id,
-  presentation: z.string().min(1).max(64),
+  // No page that a read shows presents the groups, so a form that names none carries no presentation.
+  presentation: z.string().min(1).max(64).optional(),
   visibility: z.enum(['', 'private', 'public']),
   internalAccess: z.enum(['', ...internalAccessValues]),
   [grantField]: z
@@ -40,12 +41,10 @@ const fields = {
     .default([]),
   removeHidden: z.literal('all').optional(),
 }
-type Submitted = Omit<z.output<z.ZodObject<typeof fields>>, 'action' | 'presentation' | 'internalAccess'> & {
-  presentation?: string
+type Submitted = Omit<z.output<z.ZodObject<typeof fields>>, 'action' | 'internalAccess'> & {
   internalAccess?: z.output<typeof fields.internalAccess>
 }
 const submitted = (form: Submitted) => ({
-  action: 'delegated-access' as const,
   artefactId: form.artefactId,
   change: {
     visibility: form.visibility || undefined,
@@ -58,12 +57,9 @@ const submitted = (form: Submitted) => ({
     removeHidden: form.removeHidden && (true as const),
   },
 })
-export const delegatedAccess = z.strictObject(fields).transform(submitted)
-// Contextual versions: `shareLink=create` also creates a share link, in the same write. No page that a read
-// shows presents the groups, so a form that names none carries no presentation.
+// `shareLink=create` also creates a share link, in the same write.
 const reviewFields = {
   ...fields,
-  presentation: fields.presentation.optional(),
   shareLink: z.literal('create').optional(),
   // What the review showed, sent back by its confirmation.
   fromVisibility: z.enum(['private', 'public']).optional(),

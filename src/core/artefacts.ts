@@ -1,6 +1,6 @@
 import type { Runtime } from '../config'
 import { MAX_ARTEFACT_FILES } from '../settings'
-import { type Actor, actorFacts, isContextual, isDelegated } from './actor-projection'
+import { type Actor, actorFacts, isDelegated } from './actor-projection'
 import { activeInternalSql, requireArtefactAccess, requireMember } from './artefact-access'
 import { ArtefactError, HiddenArtefactError } from './artefact-error'
 import { type Audience, checkGrantWrite, prepareAudience } from './artefact-grants'
@@ -207,7 +207,7 @@ export async function publish(
         blobs,
         pending,
         config.maxBlobWritesPerCall,
-        isContextual(actor) ? 'every' : 'new',
+        isDelegated(actor) ? 'every' : 'new',
         { memberId: actor.id, slug: input.slug, target: uploadTarget(actor, id), uploaded },
       )
       pending.length = 0
@@ -277,8 +277,8 @@ function checkPublishAccess(
 ) {
   if (!artefact) {
     // A slug freed since the request arrived answers like one a hidden document holds.
-    // Under a contextual contract only `contextual-creation.ts` creates a document, with its context.
-    if ((expectedId !== undefined && expectedId !== noDocument) || isContextual(actor))
+    // Delegated, only `contextual-creation.ts` creates a document, with its context.
+    if ((expectedId !== undefined && expectedId !== noDocument) || isDelegated(actor))
       throw new HiddenArtefactError()
     requireMember(actor, 'internal')
     return
@@ -414,7 +414,7 @@ export async function editFile(
 
 export const deletedRetentionMs = 30 * 24 * 60 * 60 * 1_000
 
-// Under contract version 2, each document that can be restored comes with the access this would bring back,
+// Delegated, each document that can be restored comes with the access this would bring back,
 // read with its deletion in one statement: a page never shows the date of one and the access of another.
 export async function listDeletedArtefacts(
   { env: { DB: db } }: Runtime,
@@ -425,7 +425,7 @@ export async function listDeletedArtefacts(
   requireMember(actor, 'admin')
   const guarded = guardedActor(actor, 'a', 3)
   const values: unknown[] = [after, now - deletedRetentionMs, ...guarded.values]
-  const access = isContextual(actor) ? restoredAccessSql(actor, (value) => `?${values.push(value)}`) : 'NULL'
+  const access = isDelegated(actor) ? restoredAccessSql(actor, (value) => `?${values.push(value)}`) : 'NULL'
   const { results: artefacts } = await db
     .prepare(
       `SELECT a.id, a.slug, a.title, a.deleted_at AS deletedAt,
@@ -461,13 +461,13 @@ export async function listDeletedArtefacts(
       purging: !!row.purging,
       restorable: !!row.restorable,
       access:
-        isContextual(actor) && row.restorable && row.access ? readRestoredAccess(actor, row.access) : null,
+        isDelegated(actor) && row.restorable && row.access ? readRestoredAccess(actor, row.access) : null,
     })),
     nextCursor: last?.slug,
   }
 }
 
-// `describer` is the operation's group query, which only contract version 2 uses here.
+// `describer` is the operation's group query, which only a delegated operation uses.
 export async function restoreDeletedArtefact(
   { env: { DB: db }, config }: Runtime,
   actor: Actor,

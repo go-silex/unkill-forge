@@ -202,7 +202,7 @@ export function registerOwnerAndDeletedPages(app: Hono<{ Bindings: Runtime }>) {
       const cursor = c.req.query('cursor')
       const path = cursor ? `${deletedPath}?${new URLSearchParams({ cursor })}` : deletedPath
       const schema: z.ZodType<DeletedAction> =
-        c.env.config.contractVersion !== '1' ? contextualDeletedAction : deletedAction
+        c.env.config.authority.mode === 'delegated' ? contextualDeletedAction : deletedAction
       const input = await readAction(c, t, schema)
       if (input instanceof Response) return input
       return settleAction(c, session, path, () =>

@@ -1,4 +1,4 @@
-import type { ContextFacts, ContextualVersion } from '../src/core/actor-confirmation'
+import type { ContextFacts, ContractVersion } from '../src/core/actor-confirmation'
 import { inheriting } from './actor-projection-helpers'
 import { attached } from './contextual-documents'
 import { contextual, type Facts, instance, type Sent } from './contextual-operation-harness'
@@ -18,7 +18,7 @@ type Pair = { kind: 'human'; subject: string; context: string }
 type Reply = { status?: number; body: Record<string, unknown> }
 export type Directory = {
   // Contract version 3 unless named.
-  version?: ContextualVersion
+  version?: ContractVersion
   people: Record<string, Person>
   // Runs while Forge waits for the facts of the actor.
   confirming?: () => Promise<unknown>

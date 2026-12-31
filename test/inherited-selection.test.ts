@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { configuration, type Env, type Runtime } from '../src/config'
 import type { ContextFacts } from '../src/core/actor-confirmation'
-import { type ContextualProjection, contextFacts } from '../src/core/actor-projection'
+import { contextFacts, type DelegatedProjection } from '../src/core/actor-projection'
 import { editNotes, setVisibility } from '../src/core/artefacts'
 import { transferToRecipient } from '../src/core/delegated-transfer'
 import {
@@ -38,8 +38,6 @@ const inherited = {
   application: 'https://app.example',
   identitySource: 'team',
 }
-const receiving = { ...inherited, mode: 'contextual', contractVersion: '2' }
-const legacy = { ...inherited, mode: 'delegated', contractVersion: undefined }
 const [source] = JSON.parse(String(environment.AUTH_PROVIDERS))
 
 type Query = { path: string; body: Record<string, unknown> & { search?: { cursor?: string } } }
@@ -121,50 +119,38 @@ describe('a configuration that asks for contract version 3', () => {
   })
 })
 
-describe('an application and an installation of versions 1, 2 and 3', () => {
-  const factsOf: Record<string, object> = {
-    '1': { ...person, external_sharing: true },
-    '2': { ...person, contexts: [attached(a, { ...powers, receive_internal: true })] },
-    '3': { ...person, contexts: [inheriting(a, { ...powers, inherited_rank: 'manager' })] },
-  }
-  // An application answers a query of a version it does not serve with a missing path, or in its own version.
+describe('an application that serves other contract versions', () => {
+  // It answers a query of a version it does not serve with a missing path, or in its own version. Its facts are
+  // usable either way: only the version can refuse them.
+  const facts = { ...person, contexts: [inheriting(a, { ...powers, inherited_rank: 'manager' })] }
   const serving =
     (served: string[], otherwise: 'missing' | 'its own version'): Reply =>
     ({ path, body }) => {
       const asked = path.split('/')[2].slice(1)
       if (!served.includes(asked) && otherwise === 'missing') return new Response(null, { status: 404 })
       const version = served.includes(asked) ? asked : served[0]
-      return Response.json({ ...body, contract_version: version, facts: factsOf[version] })
+      return Response.json({ ...body, contract_version: version, facts })
     }
 
-  it.each(
-    [
-      { version: '1', setting: legacy },
-      { version: '2', setting: receiving },
-      { version: '3', setting: inherited },
-    ].flatMap(({ version, setting }) =>
-      [
-        ...['1', '2', '3'].flatMap((served) => [
-          { served: [served], otherwise: 'missing' as const },
-          { served: [served], otherwise: 'its own version' as const },
-        ]),
-        { served: ['1', '2', '3'], otherwise: 'missing' as const },
-      ].map((app) => ({ version, setting, ...app })),
-    ),
-  )('version $version, served $served, otherwise $otherwise', async (row) => {
-    const { version, setting, served, otherwise } = row
-    const forge = installation(serving(served, otherwise), { AUTHORITY: JSON.stringify(setting) })
+  it.each([
+    ...['1', '2', '3'].flatMap((served) => [
+      { served: [served], otherwise: 'missing' as const },
+      { served: [served], otherwise: 'its own version' as const },
+    ]),
+    { served: ['1', '2', '3'], otherwise: 'missing' as const },
+  ])('serves $served, otherwise $otherwise', async ({ served, otherwise }) => {
+    const forge = installation(serving(served, otherwise), { AUTHORITY: JSON.stringify(inherited) })
     const browser = await mockProvider().signedIn(forge.send, 'user-ada')
     // Rights that a fallback to local rules would find.
     await localAdministrator()
     const before = await state()
     const asked = forge.calls.length
     const page = await browser.request('/artefacts', { headers: navigation })
-    expect(page.status).toBe(served.includes(version) ? 200 : 503)
+    expect(page.status).toBe(served.includes('3') ? 200 : 503)
     expect(await state()).toEqual(before)
     // One attempt, on its own path and in its own version.
     expect(forge.calls.slice(asked).map(({ path, body }) => [path, body.contract_version])).toEqual([
-      [`/forge-authority/v${version}/actor`, version],
+      ['/forge-authority/v3/actor', '3'],
     ])
   })
 
@@ -249,7 +235,7 @@ async function operate<T>(
 // What the operation did with the facts, and how it was recorded.
 async function decided(reply: Reply, caller?: OperationCaller) {
   await db.prepare('DELETE FROM audit_log').run()
-  let seen: ContextualProjection | undefined
+  let seen: DelegatedProjection | undefined
   const { result, sent } = await operate(
     reply,
     async ({ actor }) => {
@@ -422,7 +408,7 @@ describe('the facts of contract version 3', () => {
     expect(await editing('reader', 1)).toBe('refused: forbidden')
     expect(await editing('editor', 1)).toBe('confirmed')
     const before = await written()
-    const routes: ((actor: ContextualProjection, target: Runtime) => Promise<unknown>)[] = [
+    const routes: ((actor: DelegatedProjection, target: Runtime) => Promise<unknown>)[] = [
       (actor, target) => setVisibility(target, actor, 'guide', 'public'),
       (actor, target) => createShareLink(target, actor, { slug: 'guide' }),
     ]

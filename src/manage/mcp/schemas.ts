@@ -36,27 +36,6 @@ export const audienceFields = {
 export const groupReferences = z.array(
   z.strictObject({ reference: z.string().min(1).max(256), access: groupAccess }),
 )
-export const delegatedAudienceFields = {
-  visibility: z.enum(['private', 'public']).optional(),
-  internalAccess: z.enum(internalAccessValues).optional(),
-  groups: groupReferences
-    .max(maxGroupGrants)
-    .optional()
-    .describe(
-      'The complete list of visible groups to keep or add, by reference from get_artefact or list_groups; a visible group left out loses its grant. Omit to keep every grant. Hidden grants are never listed and stay. New or changed grants require active groups; external groups are Reader only.',
-    ),
-  removeHiddenGroups: z
-    .literal(true)
-    .optional()
-    .describe(
-      'Remove all the hidden grants get_artefact counted, active and inactive. Only with explicit approval of that count.',
-    ),
-  presentation: z
-    .string()
-    .max(64)
-    .optional()
-    .describe('audience.presentation from get_artefact; required with groups or removeHiddenGroups'),
-}
 export const path = z.string().describe('Relative POSIX file path; no hidden or empty segments')
 export const cursor = z.string().optional().describe('Cursor from the previous page')
 export const revision = z.int().positive()

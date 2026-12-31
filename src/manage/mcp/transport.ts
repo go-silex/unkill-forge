@@ -103,9 +103,9 @@ export async function prepareMcpRequest(request: Request, config: Runtime['confi
     {
       capabilities: { tools: {} },
       instructions:
-        config.contractVersion !== '1'
-          ? contextualInstructions(config.manageOrigin, config.contractVersion)
-          : mcpInstructions(config.shortOrigin !== undefined, config.authority.mode === 'delegated'),
+        config.contractVersion === undefined
+          ? mcpInstructions(config.shortOrigin !== undefined)
+          : contextualInstructions(config.manageOrigin, config.contractVersion),
     },
   )
   return { server, parsedBody }

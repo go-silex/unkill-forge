@@ -8,8 +8,8 @@ test('a person prepares a creation choice with the keyboard, and a withdrawn cho
   page,
   forge,
 }, testInfo) => {
-  await forge.demo('contextual')
-  forge.mode('contextual')
+  await forge.demo('delegated-choices')
+  forge.mode('delegated')
   const french = testInfo.project.name === 'mobile'
   const shot = (name: string) => page.screenshot({ path: testInfo.outputPath(`${name}.png`), fullPage: true })
   const radios = page.getByRole('radio')
@@ -34,15 +34,18 @@ test('a person prepares a creation choice with the keyboard, and a withdrawn cho
   await focused(radios.first(), page)
   await page.keyboard.press('ArrowDown')
   await expect(radios.nth(1)).toBeChecked()
-  await contrast(page.locator('.forge-choice fieldset > p'))
+  for (const hint of await page.locator('.forge-choice fieldset > p').all()) await contrast(hint)
   await shot('chosen')
   await page.keyboard.press('Enter')
   await expect(page.locator('h1')).toHaveText(french ? 'Vérifier votre choix' : 'Review your choice')
   const review = page.locator('.forge-choice__review')
   await expect(review.locator('section').first().locator('code')).toHaveText('ctx-unit-a')
-  await expect(review.locator('section').nth(1)).toContainText(
-    french ? 'Accès interne : Éditeur' : 'Internal access: Editor',
-  )
+  // The context gives internal access: nothing asks for a level, and the review says so.
+  const rule = french
+    ? 'Les personnes internes ont le rang qu’elles détiennent actuellement'
+    : 'Internal people have the rank they currently hold'
+  await expect(page.locator('main')).toContainText(rule)
+  await expect(review.locator('section').nth(1)).not.toContainText(french ? 'Éditeur' : 'Editor')
   await expect(review.locator('pre')).toContainText('ctx-unit-a')
   await noOverflow(page)
   await shot('review')
@@ -53,18 +56,21 @@ test('a person prepares a creation choice with the keyboard, and a withdrawn cho
     .focus()
   await page.keyboard.press('Enter')
   await expect(page.getByRole('radio', { checked: true })).toHaveCount(0)
+  // The second unit cannot be opened internally: refused, and nothing is chosen instead.
   await radios.nth(2).focus()
   await page.keyboard.press('Space')
   await page.keyboard.press('Enter')
-  await expect(review.locator('section').nth(1)).toContainText(
-    french ? 'Accès interne : aucun' : 'Internal access: none',
+  await expect(alert).toContainText(
+    french ? 'vous n’avez pas le pouvoir de le leur ouvrir' : 'you do not have the power to open it to them',
   )
+  await expect(radios).toHaveCount(3)
+  await expect(page.getByRole('radio', { checked: true })).toHaveCount(0)
   await noOverflow(page)
-  await shot('review-restricted')
+  await shot('refused')
 
   // The first unit is withdrawn while the form is open.
   await page.goto(form)
-  await forge.demo('contextual-withdrawn')
+  await forge.demo('delegated-withdrawn')
   await radios.nth(1).focus()
   await page.keyboard.press('Space')
   await page.keyboard.press('Enter')
@@ -95,13 +101,13 @@ test('a person prepares a creation choice with the keyboard, and a withdrawn cho
   await expect(review).toBeVisible()
   await cancelled()
 
-  await forge.demo('contextual-none')
+  await forge.demo('delegated-none')
   await page.goto(form)
   await expect(alert).toContainText(french ? 'dans aucun contexte' : 'in any context')
   await expect(page.locator('.forge-choice')).toHaveCount(0)
   await shot('none')
 
-  await forge.demo('contextual-outage')
+  await forge.demo('delegated-outage')
   await page.goto(form)
   await expect(radios).toHaveCount(0)
   await expect(page.locator('body')).not.toContainText(french ? 'dans aucun contexte' : 'in any context')

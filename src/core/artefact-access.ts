@@ -28,20 +28,18 @@ export function requireMember(actor: Actor, minimum: MemberRequirement = 'member
   }
 }
 
-// Whether the facts reach the artefact's stored context (docs/proposals/contextual-authority-v2 §6.2):
-// always under contract version 1, whose facts name no context, and under a contextual version only when
-// `list` names that very context in the facts' instance. An artefact without a context is then never
-// reached. The list is an uncorrelated subquery, built once per statement like the groups below.
+// Whether the facts reach the artefact's stored context (docs/proposals/contextual-authority-v2 §6.2): only
+// when `list` names that very context in the facts' instance. An artefact without a context, or facts
+// without that list, are never reached. The list is an uncorrelated subquery, built once per statement like the groups below.
 type ContextList = 'owns' | 'receives' | `inherits.${ArtefactAccess}`
 function inContextSql(artefact: string, facts: string, list: ContextList): string {
-  return `(json_type(${facts}, '$.${list}') IS NULL
-    OR (${artefact}.context_instance IS json_extract(${facts}, '$.instance')
-      AND ${artefact}.context_ref IN (SELECT value FROM json_each(${facts}, '$.${list}'))))`
+  return `(${artefact}.context_instance IS json_extract(${facts}, '$.instance')
+    AND ${artefact}.context_ref IN (SELECT value FROM json_each(${facts}, '$.${list}')))`
 }
 
 // The internal access level that applies to the actor. Under contract version 3 it is their own rank in the
 // artefact's context, and the level the artefact stores counts for nobody; otherwise it is that stored
-// level, limited under version 2 to the contexts whose internal audience the actor receives.
+// level, limited to the contexts whose internal audience the actor receives.
 function receivedLevelSql(artefact: string, facts?: string): string {
   if (facts === undefined) return `${artefact}.internal_access`
   const inherited = artefactAccessValues
@@ -58,7 +56,7 @@ export function shownInternalAccess(actor: Actor, stored: InternalAccess): Inter
 }
 
 // Whether the actor owns the artefact. Delegated, only a delegated reference row owns for the actor,
-// never a local row with an equal ID, and under a contextual version only while the actor is attached to
+// never a local row with an equal ID, and only while the actor is attached to
 // the artefact's context. `owner_id` never changes when that attachment ends or returns.
 export function ownsSql(artefact: string, memberId: string, facts?: string): string {
   const owned = `${artefact}.owner_id = ${memberId}`

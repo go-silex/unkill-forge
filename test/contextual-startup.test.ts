@@ -23,7 +23,6 @@ const authority = {
   application: 'https://app.example',
   identitySource: 'team',
 }
-const legacy = { ...authority, mode: 'delegated', contractVersion: undefined }
 const [source] = JSON.parse(String(environment.AUTH_PROVIDERS))
 
 type Query = { path: string; body: Record<string, unknown> }
@@ -181,22 +180,15 @@ describe('an application and an installation of different versions', () => {
       return Response.json({ ...body, contract_version: version, facts: factsOf[version] })
     }
 
-  it.each(
-    [
-      { version: '1', setting: legacy },
-      { version: '2', setting: authority },
-    ].flatMap(({ version, setting }) =>
-      [
-        { served: ['1'], otherwise: 'missing' as const },
-        { served: ['1'], otherwise: 'its own version' as const },
-        { served: ['2'], otherwise: 'missing' as const },
-        { served: ['2'], otherwise: 'its own version' as const },
-        { served: ['1', '2'], otherwise: 'missing' as const },
-      ].map((app) => ({ version, setting, ...app })),
-    ),
-  )('version $version, served $served, otherwise $otherwise', async (row) => {
-    const { version, setting, served, otherwise } = row
-    const forge = installation(serving(served, otherwise), { AUTHORITY: JSON.stringify(setting) })
+  it.each([
+    { served: ['1'], otherwise: 'missing' as const },
+    { served: ['1'], otherwise: 'its own version' as const },
+    { served: ['2'], otherwise: 'missing' as const },
+    { served: ['2'], otherwise: 'its own version' as const },
+    { served: ['1', '2'], otherwise: 'missing' as const },
+  ])('asks for version 2 only, served $served, otherwise $otherwise', async ({ served, otherwise }) => {
+    const version = authority.contractVersion
+    const forge = installation(serving(served, otherwise))
     const browser = await mockProvider().signedIn(forge.send, 'user-ada')
     // Rights that a fallback to local rules would find.
     await localAdministrator()

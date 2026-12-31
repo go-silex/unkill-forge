@@ -34,8 +34,9 @@ const navGroups = [
   ],
 ] as const
 
-// Local administration that the application owns instead in delegated mode.
-const localOnly = new Set<string>(['members', 'bots', 'owners'])
+// Local administration that the application owns instead in delegated mode, and the group search, which
+// needs the context of a document there.
+const localOnly = new Set<string>(['members', 'bots', 'groups'])
 
 export function ManageShell({
   config,
@@ -76,12 +77,7 @@ export function ManageShell({
                 (minimum === 'admin' && member.role === 'admin')) &&
               (label !== 'short' || config.shortOrigin) &&
               (label !== 'reset' || config.authority.mode === 'delegated') &&
-              (config.authority.mode !== 'delegated' ||
-                !localOnly.has(label) ||
-                // A contextual version can ask the application about the owners of one page.
-                (label === 'owners' && config.contractVersion !== '1')) &&
-              // A contextual group search needs the context of a document or a creation.
-              (config.contractVersion === '1' || label !== 'groups'),
+              (config.authority.mode !== 'delegated' || !localOnly.has(label)),
           )
           return (
             visible.length > 0 && (
@@ -101,7 +97,7 @@ export function ManageShell({
                       ? t.short.manage.title
                       : label === 'groups'
                         ? t.groups.title
-                        : label === 'owners' && config.contractVersion !== '1'
+                        : label === 'owners' && config.authority.mode === 'delegated'
                           ? delegatedOwnerLabels(config).recovery.title
                           : label === 'reset'
                             ? accessResetLabels(config).title

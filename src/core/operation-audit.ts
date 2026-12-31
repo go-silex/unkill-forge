@@ -1,9 +1,9 @@
 import type { ContractVersion } from './actor-confirmation'
-import { ArtefactError, HiddenArtefactError } from './artefact-error'
+import { ArtefactError } from './artefact-error'
 import { unguarded } from './mcp-authority'
 import { AuthorityUnavailable } from './operation'
 
-// `failed`: the operation ended after its decision for another reason, such as invalid input.
+// `failed`: the operation ended after its decision for another reason, such as a failed write.
 export type Outcome = 'allowed' | 'denied' | 'unavailable' | 'failed'
 // What the application said about the identity, whatever the facts then decide.
 export type Confirmation = 'unbound' | 'confirmed' | 'refused' | 'unavailable'
@@ -31,15 +31,8 @@ export function record(
 }
 
 // The operation's outcome, distinct from the confirmation: confirmed facts can still be refused by
-// the document policy, which answers forbidden or, for an artefact without access, not found. Contextual
-// versions also count invalid input and a stale audience as denied (contextual-authority-v2 §7).
-export function outcomeOf(error: unknown, version: ContractVersion): Outcome {
+// the document policy, as can the request itself, invalid or stale.
+export function outcomeOf(error: unknown): Outcome {
   if (error instanceof AuthorityUnavailable) return 'unavailable'
-  if (version !== '1' && error instanceof ArtefactError) return 'denied'
-  if (
-    error instanceof HiddenArtefactError ||
-    (error instanceof ArtefactError && (error.code === 'forbidden' || error.code === 'not_found'))
-  )
-    return 'denied'
-  return 'failed'
+  return error instanceof ArtefactError ? 'denied' : 'failed'
 }

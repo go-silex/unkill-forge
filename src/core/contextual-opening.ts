@@ -1,5 +1,5 @@
 import type { ContextFacts } from './actor-confirmation'
-import { type Actor, type ContextualProjection, contextFacts, inheritsRank } from './actor-projection'
+import { type Actor, contextFacts, type DelegatedProjection, inheritsRank } from './actor-projection'
 import { rankSql } from './artefact-access'
 import { ContextRefusal } from './creation-context'
 import { type Descriptor, mayReceive } from './delegated-audience-plan'
@@ -31,7 +31,7 @@ export function refuseInternalLevel(actor: Actor, asked: { internalAccess?: unkn
 // What the actor may open in `context`, for an interface to explain. It authorizes nothing: a write decides
 // again, and only for a Manager of the document.
 export type Openings = Record<Route, boolean>
-export function openings(actor: ContextualProjection, context: string | null): Openings {
+export function openings(actor: DelegatedProjection, context: string | null): Openings {
   const facts = context === null || actor.delegated.service ? null : contextFacts(actor, context)
   const held = (route: Route) => facts?.[powers[route]] ?? false
   return { internal: held('internal'), identified: held('identified'), anonymous: held('anonymous') }
@@ -47,7 +47,7 @@ export function requireIdentifiedPower(facts: ContextFacts | null, added: Iterab
 // Why the actor cannot add this group to a document of `context`, in the order a write refuses it, or null.
 export type RecipientRefusal = 'ceiling_route' | 'power_missing' | 'target_not_eligible'
 export function recipientRefusal(
-  actor: ContextualProjection,
+  actor: DelegatedProjection,
   context: string | null,
   group: Descriptor,
 ): RecipientRefusal | null {
@@ -98,7 +98,7 @@ function openedRoutes(
 // Why `opening` is refused on the live document `a`, as one SQL expression, or NULL when it is not; null
 // when nothing requested can open a route.
 export function contextualRefusalSql(
-  actor: ContextualProjection,
+  actor: DelegatedProjection,
   opening: Opening,
   bind: (value: unknown) => string,
 ): string | null {

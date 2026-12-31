@@ -15,9 +15,22 @@ export type Mode =
   | 'atlas-directory'
   | 'press-publication'
   | 'delegated'
-  | 'contextual'
   | 'sharing'
   | Theme
+// What the application answers about the signed-in person (`delegated-journey.ts`).
+export type DelegatedSample =
+  | 'delegated-choices'
+  | 'delegated-withdrawn'
+  | 'delegated-none'
+  | 'delegated-owner'
+  | 'delegated-detached'
+  | 'delegated-sharing'
+  | 'delegated-reduced'
+  | 'delegated-outage'
+  | 'delegated-scoped'
+  | 'delegated-external'
+  | 'delegated-opening'
+  | 'delegated-admin'
 // The agent that calls a tool: the person's API token, or a connection they consented to.
 export type Agent = 'token' | 'connection'
 export type Command =
@@ -31,22 +44,7 @@ export type Command =
         | 'facets'
         | 'paginated'
         | 'bindings'
-        | 'delegated'
-        | 'delegated-admin'
-        | 'delegated-opening'
-        | 'delegated-member'
-        | 'delegated-outage'
-        | 'contextual'
-        | 'contextual-withdrawn'
-        | 'contextual-none'
-        | 'contextual-outage'
-        | 'contextual-owner'
-        | 'contextual-detached'
-        | 'contextual-admin'
-        | 'contextual-sharing'
-        | 'contextual-reduced'
-        | 'inherited'
-        | 'inherited-admin'
+        | DelegatedSample
         | 'sharing'
     }
   | { op: 'first-use'; identity: 'publisher' | 'reader' }

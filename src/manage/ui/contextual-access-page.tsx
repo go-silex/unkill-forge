@@ -1,7 +1,7 @@
 import type { Hono } from 'hono'
 import type { Runtime } from '../../config'
 import type { BrowserSession } from '../../core'
-import { type ContextualProjection, isContextual } from '../../core/actor-projection'
+import { type DelegatedProjection, isDelegated } from '../../core/actor-projection'
 import { ArtefactError } from '../../core/artefact-error'
 import { currentAccess } from '../../core/artefact-queries'
 import { type GroupDescriber, setDelegatedAudience } from '../../core/delegated-audience'
@@ -32,7 +32,7 @@ import { Notice, page, pageLink, type UiContext } from './page'
 const accessPage = `${cataloguePath}/:slug/access`
 
 // The audience a Manager has to look at before changing groups, from the refusal that wrote nothing.
-type Current = { audience: OfferedAudience; sharing: DocumentSharing; actor: ContextualProjection }
+type Current = { audience: OfferedAudience; sharing: DocumentSharing; actor: DelegatedProjection }
 type Request = {
   c: UiContext
   session: BrowserSession
@@ -49,14 +49,14 @@ async function changeOrCurrent<T>(
   { run }: Request,
   operation: string,
   artefactId: string,
-  decide: (runtime: Runtime, actor: ContextualProjection, groups: GroupDescriber | null) => Promise<T>,
+  decide: (runtime: Runtime, actor: DelegatedProjection, groups: GroupDescriber | null) => Promise<T>,
 ): Promise<Settled<T>> {
   let current: Current | undefined
   try {
     const done = await run(
       operation,
       async ({ actor, groups }, runtime) => {
-        if (!isContextual(actor)) throw new Error('This form requires a contextual version')
+        if (!isDelegated(actor)) throw new Error('This form requires delegated mode')
         try {
           return await decide(runtime, actor, groups)
         } catch (error) {
@@ -125,7 +125,7 @@ export function registerContextualAccessPage(app: Hono<{ Bindings: Runtime }>) {
   // The steps answer a form; an address opened again starts from the document.
   app.get(accessPage, (c) => {
     const target = slug.safeParse(c.req.param('slug'))
-    if (c.env.config.contractVersion === '1' || !target.success) return c.notFound()
+    if (c.env.config.authority.mode !== 'delegated' || !target.success) return c.notFound()
     return c.redirect(`${cataloguePath}/${target.data}#access`, 303)
   })
 
@@ -134,7 +134,7 @@ export function registerContextualAccessPage(app: Hono<{ Bindings: Runtime }>) {
     sessionOperation(async (c, session, t, run) => {
       const { config } = c.env
       const target = slug.safeParse(c.req.param('slug'))
-      if (config.contractVersion === '1' || !target.success)
+      if (!config.contractVersion || !target.success)
         return manageError(config, 404, t('not_found'), { home: cataloguePath })
       const step = contextualStep[config.contractVersion]
       const input = await readAction(c, t, step, grantField, accessFormLimit)
@@ -156,7 +156,7 @@ export function registerContextualAccessPage(app: Hono<{ Bindings: Runtime }>) {
       }
       const labels = contextualAccessLabels(config)
       const path = `${cataloguePath}/${target.data}`
-      let reviewed: Settled<{ actor: ContextualProjection; preview: AudiencePreview }>
+      let reviewed: Settled<{ actor: DelegatedProjection; preview: AudiencePreview }>
       try {
         reviewed = await changeOrCurrent(
           request,
@@ -201,7 +201,7 @@ export async function saveContextualAccess(request: Request, { artefactId, chang
   const path = `${cataloguePath}/${slug}`
   const save = async (
     runtime: Runtime,
-    actor: ContextualProjection,
+    actor: DelegatedProjection,
     query: GroupDescriber | null,
   ): Promise<ActionResult> => {
     const { shareLink } = await setDelegatedAudience(runtime, actor, query, slug, change, artefactId)

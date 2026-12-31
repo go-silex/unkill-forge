@@ -74,7 +74,8 @@ const delegatedConfig = {
       { id: 'app', type: 'oidc', label: 'App', issuer: 'https://id.fixture.example', clientId: 'forge' },
     ]),
     AUTHORITY: JSON.stringify({
-      mode: 'delegated',
+      mode: 'contextual-inherited',
+      contractVersion: '3',
       instance: 'forge-fixture',
       application: 'https://app.fixture.example',
       identitySource: 'app',
@@ -327,7 +328,8 @@ const refused: [name: string, config: object, problem: string][] = [
       vars: {
         ...privateConfig.vars,
         AUTHORITY: JSON.stringify({
-          mode: 'delegated',
+          mode: 'contextual-inherited',
+          contractVersion: '3',
           instance: 'forge-fixture',
           application: 'https://app.fixture.example',
           identitySource: 'github',
@@ -348,12 +350,8 @@ const refused: [name: string, config: object, problem: string][] = [
   ],
 ]
 
-const contextual = {
-  ...JSON.parse(delegatedConfig.vars.AUTHORITY),
-  mode: 'contextual',
-  contractVersion: '2',
-}
-const inherited = { ...contextual, mode: 'contextual-inherited', contractVersion: '3' }
+const inherited = JSON.parse(delegatedConfig.vars.AUTHORITY)
+const contextual = { ...inherited, mode: 'contextual', contractVersion: '2' }
 const deployContextual = (authority: object, vars = {}) =>
   deploy(
     JSON.stringify({
@@ -505,12 +503,6 @@ test.each<[string, object, object, string]>([
     { services },
     unsupported,
   ],
-  [
-    'the option under version 1',
-    { ...privateAuthority, mode: 'delegated', contractVersion: undefined },
-    { services },
-    unsupported,
-  ],
   ['the option in standalone', { mode: 'standalone', service: 'example-authority' }, {}, unsupported],
   [
     'an invalid service',
@@ -615,7 +607,12 @@ test.each<[string, object, object, string]>([
     {},
     'vars.AUTHORITY.contractVersion: ',
   ],
-  ['version 2 in delegated mode', { ...contextual, mode: 'delegated' }, {}, 'vars.AUTHORITY: '],
+  [
+    'the removed mode of version 1',
+    { ...inherited, mode: 'delegated', contractVersion: undefined },
+    {},
+    'vars.AUTHORITY.mode: "delegated" is no longer supported; use "contextual-inherited" with contractVersion "3"',
+  ],
   ['version 2 with external sharing', contextual, restricted, 'vars.EXTERNAL_SHARING: Must be omitted'],
   [
     'the mode of version 2 with version 3',
@@ -639,21 +636,21 @@ test.each<[string, object, object, string]>([
 
 test('deploy refuses a file that declares its authority, or what holds it, twice', () => {
   const channel = { binding: 'AUTHORITY_CHANNEL', certificate_id: '00000000-0000-4000-8000-000000000000' }
-  const { AUTHORITY: legacy, ...vars } = delegatedConfig.vars
-  const contextual = JSON.stringify({ ...JSON.parse(legacy), mode: 'contextual', contractVersion: '2' })
+  const { AUTHORITY: current, ...vars } = delegatedConfig.vars
+  const other = JSON.stringify({ mode: 'standalone' })
   const declared = (value: string) => `"AUTHORITY": ${JSON.stringify(value)}`
   const others = JSON.stringify(vars).slice(1, -1)
   const file = (sections: string) =>
     JSON.stringify({ ...privateConfig, vars: undefined, mtls_certificates: [channel] })
       .slice(0, -1)
       .concat(', /* "vars": {} */ ', sections, ' // "vars"\n}')
-  const alone = `"vars": { ${others}, ${declared(contextual)} }`
+  const alone = `"vars": { ${others}, ${declared(current)} }`
 
   const accepted = deploy(file(alone))
   expect(accepted.status, accepted.stderr).toBe(0)
   for (const [sections, key] of [
-    [`"vars": { ${others}, ${declared(contextual)}, ${declared(legacy)} }`, 'AUTHORITY'],
-    [`"vars": { ${others}, ${declared(legacy)}, ${declared(contextual)} }`, 'AUTHORITY'],
+    [`"vars": { ${others}, ${declared(current)}, ${declared(other)} }`, 'AUTHORITY'],
+    [`"vars": { ${others}, ${declared(other)}, ${declared(current)} }`, 'AUTHORITY'],
     [`${alone}, "vars": ${JSON.stringify(bootstrapVars)}`, 'vars'],
   ]) {
     const refused = deploy(file(sections))

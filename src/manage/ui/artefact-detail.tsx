@@ -3,7 +3,6 @@ import type { Config } from '../../config'
 import type { ArtefactGroupOption } from '../../core/artefact-group-options'
 import type { RevisionSummary } from '../../core/artefact-queries'
 import type { ArtefactDetails, EligibleOwner } from '../../core/artefacts'
-import type { OfferedAudience } from '../../core/delegated-audience-view'
 import type { DocumentSharing } from '../../core/document-sharing'
 import { time } from '../../dates'
 import { type AdminTranslate, messages } from '../../i18n'
@@ -15,7 +14,6 @@ import { RevisionFiles, RevisionMessage } from './artefact-revisions'
 import { AccessSettings, ManagerSettings, ShareLinks, TagSettings } from './artefact-settings'
 import { ContextualAccess } from './contextual-access'
 import { CopyField } from './copy'
-import { DelegatedAccess } from './delegated-access'
 import { DocumentContext } from './document-context'
 import { groupKindLabel } from './group-labels'
 import { inheritedLabels } from './inherited-labels'
@@ -32,14 +30,12 @@ type DetailProps = {
   delegated?: boolean
   // Whether a Manager may open external access; null when nothing restricts it.
   capable: boolean | null
-  // The audience a delegated Manager may edit.
-  audience?: OfferedAudience
-  // Contextual versions: the document's context and what the actor may open in it.
+  // Delegated: the document's context and what the actor may open in it.
   sharing?: DocumentSharing
 }
 
 function EffectiveAudience(props: DetailProps) {
-  const { config, artefact, delegated, audience, capable, sharing } = props
+  const { config, artefact, delegated, capable, sharing } = props
   const { detail: labels } = messages(config)
   const copy = artefactLabels(config)
   const grants = (
@@ -82,7 +78,6 @@ function EffectiveAudience(props: DetailProps) {
         ))}
       <SharingNote config={config} capable={capable} />
       {!delegated && <AccessSettings {...props} />}
-      {audience && <DelegatedAccess {...props} audience={audience} />}
       {sharing && artefact.access === 'manager' && <ContextualAccess {...props} sharing={sharing} />}
     </section>
   )
@@ -141,7 +136,6 @@ export function ArtefactDetail({
   groupOptions,
   delegated,
   capable,
-  audience: grantable,
   sharing,
 }: DetailProps & {
   // The cover's address, as the page's decision issued it.
@@ -259,7 +253,7 @@ export function ArtefactDetail({
         {sharing && (
           <DocumentContext config={config} sharing={sharing} manager={artefact.access === 'manager'} />
         )}
-        <EffectiveAudience {...settings} delegated={delegated} audience={grantable} sharing={sharing} />
+        <EffectiveAudience {...settings} delegated={delegated} sharing={sharing} />
         <section class="forge-panel-card">
           <h2>{labels.canonicalAddress}</h2>
           <p>{artefact.visibility === 'public' ? labels.canonicalPublic : labels.canonicalRestricted}</p>

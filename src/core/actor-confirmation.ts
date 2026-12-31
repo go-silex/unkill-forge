@@ -7,28 +7,21 @@ import { randomSecret } from './index'
 // queries; this module alone decides what an answer establishes.
 // An installation speaks exactly one contract version: the query fixes it, and an answer in any other
 // version establishes nothing.
-export type ContractVersion = '1' | '2' | '3'
 // Versions 2 and 3 share everything but one field of each context: version 2 says whether the actor
 // receives the internal level a document stores, version 3 the actor's own internal rank there.
-export type ContextualVersion = Exclude<ContractVersion, '1'>
-export type ActorQuery<V extends ContractVersion = '1'> = {
-  contract_version: V
+export type ContractVersion = '2' | '3'
+export type ActorQuery = {
+  contract_version: ContractVersion
   instance: string
   operation_id: string
   actor: DelegatedActor
 }
 // A contextual group query concerns exactly one context; an answer about any other establishes nothing.
-export type ContextualActorQuery = ActorQuery<ContextualVersion>
-export type ContextualQuery = ContextualActorQuery & { context: string }
-type DirectoryQuery = ActorQuery | ContextualQuery
+export type ContextualQuery = ActorQuery & { context: string }
 // A timeout, transport or mutual-authentication failure, or an answer past the deadline, is `failure`.
 export type ProviderAnswer = { status: number; body: unknown } | { failure: true }
 export type Unavailable = { outcome: 'unavailable' }
 export type Mismatch = { outcome: 'refused'; reason: 'identity_mismatch' }
-export type Confirmation =
-  | { outcome: 'confirmed'; facts: ActorFacts }
-  | { outcome: 'refused'; reason: 'identity_mismatch' | 'inactive' | 'service_administration' }
-  | Unavailable
 export type ContextualConfirmation =
   | { outcome: 'confirmed'; facts: ContextualFacts }
   | { outcome: 'refused'; reason: 'identity_mismatch' | 'inactive' | 'ceiling_violation' }
@@ -53,9 +46,7 @@ const factsSchema = z.object({
   affiliation: z.enum(['internal', 'external']),
   administration: z.object({ global: z.boolean(), scopes: z.array(reference) }),
   groups: z.array(reference),
-  external_sharing: z.boolean(),
 })
-type ActorFacts = z.output<typeof factsSchema>
 
 // Contract version 2 (docs/proposals/contextual-authority-v2 §5.1): each context the actor is attached
 // to, with its own powers. Being listed is the attachment; no power implies another.
@@ -76,7 +67,7 @@ const inheritingContext = z.strictObject({
 })
 export type InheritedRank = z.output<typeof inheritingContext>['inherited_rank']
 export type ContextFacts = z.output<typeof receivingContext> | z.output<typeof inheritingContext>
-// The binary version 1 fact has no contextual meaning, so its presence invalidates the facts.
+// One binary fact cannot stand for powers by context, so its presence invalidates the facts.
 const contextualFacts = <T extends typeof receivingContext | typeof inheritingContext>(context: T) =>
   factsSchema.extend({
     external_sharing: z.never().optional(),
@@ -89,17 +80,12 @@ const contextualFactsSchemas = {
   '2': contextualFacts(receivingContext),
   '3': contextualFacts(inheritingContext),
 }
-export type ContextualFacts = Omit<ActorFacts, 'external_sharing'> & { contexts: ContextFacts[] }
+export type ContextualFacts = z.output<typeof factsSchema> & { contexts: ContextFacts[] }
 
 export const unavailable: Unavailable = { outcome: 'unavailable' }
 const mismatch: Mismatch = { outcome: 'refused', reason: 'identity_mismatch' }
 
-export function actorQuery(bound: BoundActor): ActorQuery
-export function actorQuery<V extends ContractVersion>(bound: BoundActor, version: V): ActorQuery<V>
-export function actorQuery(
-  { instance, actor }: BoundActor,
-  version: ContractVersion = '1',
-): ActorQuery<ContractVersion> {
+export function actorQuery({ instance, actor }: BoundActor, version: ContractVersion): ActorQuery {
   return { contract_version: version, instance, operation_id: `op-${randomSecret()}`, actor }
 }
 
@@ -108,7 +94,7 @@ export function actorQuery(
 // Only a correlated 403 `identity_mismatch` is definitive; anything else but a correlated 200 is
 // unavailable.
 export function correlate(
-  query: ActorQuery<ContractVersion> & { context?: string },
+  query: ActorQuery & { context?: string },
   answer: ProviderAnswer,
 ): { body: z.output<typeof echo> } | Mismatch | Unavailable {
   if ('failure' in answer) return unavailable
@@ -123,32 +109,17 @@ export function correlate(
   )
     return unavailable
   if (answer.status === 403 && body.data.error?.class === 'identity_mismatch') {
-    // Contextual: an error beside facts, groups or subjects contradicts itself, so it settles nothing.
+    // An error beside facts, groups or subjects contradicts itself, so it settles nothing.
     const contradicted = ['facts', 'groups', 'subjects'].some((answered) => answered in body.data)
-    return query.contract_version !== '1' && contradicted ? unavailable : mismatch
+    return contradicted ? unavailable : mismatch
   }
   if (answer.status !== 200 || body.data.error) return unavailable
   return { body: body.data }
 }
 
-export function confirmActor(query: ActorQuery, answer: ProviderAnswer): Confirmation {
-  const correlated = correlate(query, answer)
-  if ('outcome' in correlated) return correlated
-  const facts = factsSchema.safeParse(correlated.body.facts)
-  if (!facts.success) return unavailable
-  const { administration, status } = facts.data
-  if (query.actor.kind === 'service' && (administration.global || administration.scopes.length))
-    return { outcome: 'refused', reason: 'service_administration' }
-  if (status === 'inactive') return { outcome: 'refused', reason: 'inactive' }
-  return { outcome: 'confirmed', facts: facts.data }
-}
-
 // Contextual facts: a complete set, or nothing. A context missing from a valid set is a detachment; an
 // invalid set proves nothing about any context.
-export function confirmContextualActor(
-  query: ContextualActorQuery,
-  answer: ProviderAnswer,
-): ContextualConfirmation {
+export function confirmContextualActor(query: ActorQuery, answer: ProviderAnswer): ContextualConfirmation {
   const correlated = correlate(query, answer)
   if ('outcome' in correlated) return correlated
   const facts = contextualFactsSchemas[query.contract_version].safeParse(correlated.body.facts)
@@ -184,29 +155,24 @@ function exceedsCeiling(
 // A group the actor may not discover carries only its reference and whether it is active; an
 // unknown or deleted reference is hidden and inactive.
 const hiddenGroup = z.strictObject({ ref: reference, discoverable: z.literal(false), active: z.boolean() })
-const visibleGroup = z.strictObject({
-  ref: reference,
-  discoverable: z.literal(true),
-  active: z.boolean(),
-  label: z.string().min(1),
-  kind: z.string().min(1),
-  affiliation: z.enum(['internal', 'external']),
-})
-// Contextual versions also say whether a visible group may become a new recipient in the context of the query. An
-// inactive group never may.
-const targetGroup = visibleGroup
-  .extend({ eligible: z.boolean() })
+const visibleGroup = z
+  .strictObject({
+    ref: reference,
+    discoverable: z.literal(true),
+    active: z.boolean(),
+    label: z.string().min(1),
+    kind: z.string().min(1),
+    affiliation: z.enum(['internal', 'external']),
+    // Whether it may become a new recipient in the context of the query. An inactive group never may.
+    eligible: z.boolean(),
+  })
   .refine(({ active, eligible }) => active || !eligible)
-// `eligible` is present exactly in contextual versions: version 1 answers with it, and contextual answers
-// without it, are unavailable.
-export type GroupDescriptor = z.output<typeof hiddenGroup> | VisibleGroup
-type VisibleGroup = z.output<typeof visibleGroup> & { eligible?: boolean }
-const groupAnswers = (visible: typeof visibleGroup | typeof targetGroup) => ({
-  described: z.object({ groups: z.array(z.discriminatedUnion('discoverable', [hiddenGroup, visible])) }),
-  found: z.object({ groups: z.array(visible), next_cursor: reference.nullable() }),
+type GroupDescriptor = z.output<typeof hiddenGroup> | VisibleGroup
+type VisibleGroup = z.output<typeof visibleGroup>
+const describedAnswer = z.object({
+  groups: z.array(z.discriminatedUnion('discoverable', [hiddenGroup, visibleGroup])),
 })
-const contextualGroups = groupAnswers(targetGroup)
-const groupSchemas = { '1': groupAnswers(visibleGroup), '2': contextualGroups, '3': contextualGroups }
+const foundAnswer = z.object({ groups: z.array(visibleGroup), next_cursor: reference.nullable() })
 
 export type Description = { outcome: 'described'; groups: GroupDescriptor[] } | Mismatch | Unavailable
 export type SearchPage =
@@ -215,13 +181,13 @@ export type SearchPage =
 // One descriptor for each requested reference, in request order. A missing, duplicate or extra
 // descriptor makes the whole answer unavailable, so no grant can drop out of a partial answer.
 export function describedGroups(
-  query: DirectoryQuery,
+  query: ContextualQuery,
   refs: readonly string[],
   answer: ProviderAnswer,
 ): Description {
   const correlated = correlate(query, answer)
   if ('outcome' in correlated) return correlated
-  const body = groupSchemas[query.contract_version].described.safeParse(correlated.body)
+  const body = describedAnswer.safeParse(correlated.body)
   if (!body.success) return unavailable
   const byRef = new Map(body.data.groups.map((group) => [group.ref, group]))
   if (byRef.size !== body.data.groups.length || byRef.size !== refs.length) return unavailable
@@ -229,54 +195,11 @@ export function describedGroups(
   return groups.every((group) => group !== undefined) ? { outcome: 'described', groups } : unavailable
 }
 
-// The third query (ADR-0002 §3): people who may receive a document's ownership. The application alone
-// decides that another person is an active internal human whom the actor may discover.
-const recipientPage = z.object({
-  recipients: z.array(z.strictObject({ subject: reference, label: z.string().min(1) })),
-  next_cursor: reference.nullable(),
-})
-const recipientVerdict = z.object({
-  recipient: z.strictObject({ subject: reference, eligible: z.boolean() }),
-})
-
-export type RecipientPage =
-  | { outcome: 'found'; recipients: z.output<typeof recipientPage>['recipients']; next: string | null }
-  | Mismatch
-  | Unavailable
-export type RecipientVerdict = { outcome: 'answered'; eligible: boolean } | Mismatch | Unavailable
-
-export function foundRecipients(query: ActorQuery, limit: number, answer: ProviderAnswer): RecipientPage {
-  const correlated = correlate(query, answer)
-  if ('outcome' in correlated) return correlated
-  const body = recipientPage.safeParse(correlated.body)
-  if (!body.success) return unavailable
-  const { recipients, next_cursor } = body.data
-  if (
-    recipients.length > limit ||
-    new Set(recipients.map(({ subject }) => subject)).size !== recipients.length
-  )
-    return unavailable
-  return { outcome: 'found', recipients, next: next_cursor }
-}
-
-// A verdict about any other person than the one asked about confirms nothing.
-export function confirmedRecipient(
-  query: ActorQuery,
-  subject: string,
-  answer: ProviderAnswer,
-): RecipientVerdict {
-  const correlated = correlate(query, answer)
-  if ('outcome' in correlated) return correlated
-  const body = recipientVerdict.safeParse(correlated.body)
-  if (!body.success || body.data.recipient.subject !== subject) return unavailable
-  return { outcome: 'answered', eligible: body.data.recipient.eligible }
-}
-
 // A search lists discoverable groups only: one hidden entry makes the page unavailable.
-export function foundGroups(query: DirectoryQuery, limit: number, answer: ProviderAnswer): SearchPage {
+export function foundGroups(query: ContextualQuery, limit: number, answer: ProviderAnswer): SearchPage {
   const correlated = correlate(query, answer)
   if ('outcome' in correlated) return correlated
-  const body = groupSchemas[query.contract_version].found.safeParse(correlated.body)
+  const body = foundAnswer.safeParse(correlated.body)
   if (!body.success) return unavailable
   const { groups, next_cursor } = body.data
   if (groups.length > limit || new Set(groups.map((group) => group.ref)).size !== groups.length)

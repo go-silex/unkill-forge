@@ -4,7 +4,6 @@ import { type DelegatedProjection, projectContextualActor } from '../src/core/ac
 import { createShareLink, setRedirects } from '../src/core/artefacts'
 import { createShortLink, deleteShortLink, updateShortLink } from '../src/core/short-links'
 import { resolveShortLink } from '../src/core/short-redirect'
-import { mcpInstructions } from '../src/manage/mcp/instructions'
 import { artefact, bound, confirmation, db, delegated, grantReference } from './actor-projection-helpers'
 import {
   application,
@@ -253,13 +252,6 @@ describe('delegated short links over MCP', () => {
     expect(await call(bearer, 'delete_short_link', { code: 'deck' })).toMatchObject({
       value: { error: 'not_found' },
     })
-  })
-
-  it('keeps both rules in instructions that clients do not cut', () => {
-    const instructions = mcpInstructions(true, true)
-    expect(instructions).toContain('Short links are public')
-    expect(instructions).toContain('hiddenGroups')
-    expect(instructions.length).toBeLessThanOrEqual(4000)
   })
 })
 

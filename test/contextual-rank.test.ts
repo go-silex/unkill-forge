@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import access from '../docs/authority-contract/fixtures/access-and-ownership.json'
-import type { ContextualProjection } from '../src/core/actor-projection'
+import type { DelegatedProjection } from '../src/core/actor-projection'
 import { accessLevel } from '../src/core/artefact-access'
 import { head, noDocument } from '../src/core/artefact-head'
 import { getArtefactDetails } from '../src/core/artefact-queries'
@@ -18,7 +18,7 @@ import {
 } from '../src/core/artefacts'
 import { attributionReference } from '../src/core/attribution'
 import { type CatalogueAccess, catalogueCounts, searchArtefacts } from '../src/core/catalogue'
-import { catalogueFacets, selectableGroup } from '../src/core/catalogue-facets'
+import { catalogueFacets, hidesGroup } from '../src/core/catalogue-facets'
 import { addComment, deleteComment, setCommentStatus } from '../src/core/comment-writes'
 import { listComments } from '../src/core/comments'
 import { prepareInContext, publishInContext } from '../src/core/contextual-publication'
@@ -67,7 +67,7 @@ const state = async () =>
   ).map(({ results }) => results)
 
 // The rank of one document as each reader of the policy decides it. They must agree.
-async function decided(actor: ContextualProjection, slug: string) {
+async function decided(actor: DelegatedProjection, slug: string) {
   const row = await head(db, slug, actor)
   const listed = (await listArtefacts(runtime, actor, {})).artefacts.find((entry) => entry.slug === slug)
   const catalogue = await searchArtefacts(runtime, actor, new URLSearchParams())
@@ -178,7 +178,7 @@ describe('roles held in two contexts', () => {
     const inA = await contextualActor('user-1', { contexts: [inheriting(a, { inherited_rank: 'reader' })] })
     const inB = await contextualActor('user-1', { contexts: [inheriting(b, { inherited_rank: 'reader' })] })
     const search = async (
-      actor: ContextualProjection,
+      actor: DelegatedProjection,
       query = '',
       preset?: CatalogueAccess,
       cursor?: string,
@@ -320,7 +320,7 @@ describe('guarded writes', () => {
       status: (by) => setCommentStatus(db, by, { slug: 'owned', id: commentId, status: 'resolved' }),
       moderate: (by) => deleteComment(db, by, { slug: 'owned', id: commentId }),
       favourite: (by) => setFavourite(runtime, by, id, true),
-    } satisfies Record<string, (by: ContextualProjection) => Promise<unknown>>
+    } satisfies Record<string, (by: DelegatedProjection) => Promise<unknown>>
   }
 
   it('refuse a detached owner everything, change nothing and tell nothing apart', async () => {
@@ -400,11 +400,11 @@ describe('guarded writes', () => {
     const by = await contextualActor('owner', { contexts: [inheriting(a, { open_anonymous: true })] })
     // No directory exchange: a query would fail on the missing one.
     const context = { actor: by, groups: null }
-    const { artefact, audience } = await artefactView(runtime, context, 'owned')
-    expect([artefact.scope, audience]).toEqual(['groups', undefined])
+    const { artefact } = await artefactView(runtime, context, 'owned')
+    expect(artefact.scope).toBe('groups')
     expect(JSON.stringify(await getArtefact(runtime, context, 'owned'))).not.toContain('grp-team')
-    expect((await catalogueFacets(runtime, context, 'grp-team')).groups).toEqual([])
-    expect(await selectableGroup(context, 'grp-team')).toBe(false)
+    expect((await catalogueFacets(runtime, by)).groups).toEqual([])
+    expect(hidesGroup(by, 'grp-team')).toBe(true)
     const change = (input: object) => setDelegatedAudience(runtime, by, null, 'owned', input)
     for (const visibility of ['public', 'private'])
       expect(await change({ visibility })).toMatchObject({ visibility, groups: [] })
@@ -432,7 +432,7 @@ describe('guarded writes', () => {
 
 describe('one publication by slug', () => {
   // The operation of one call, with the context its audit entry would name.
-  function operating(actor: ContextualProjection) {
+  function operating(actor: DelegatedProjection) {
     const bound: { context: string | null } = { context: null }
     const bindContext = (ref: string) => {
       expect([null, ref]).toContain(bound.context)

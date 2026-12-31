@@ -1,6 +1,6 @@
 # ADR-0002: Delegate Actor Facts to the Application, Keep Document Policy in Forge
 
-**Status:** Accepted. Forge implements contract version 1 and starts a complete delegated configuration (go-silex/unkill-forge#312). That is a capability of the engine: it qualifies no application and no installation, each of which first meets §9. Standalone stays the default, and [ADR-0001](0001-directory-sync-and-group-bindings.md) remains the valid design for it. Now that version 1 can be enabled, a change to what it requires of an application needs a new version.
+**Status:** Accepted, then superseded for the wire contract. Forge no longer speaks contract version 1, whose three queries this text fixes: contract version 3 is the one to use ([Contract version 3](../delegated-operations.md#contract-version-3)). The split of responsibilities and the operation boundary still hold. No engine capability qualifies an application or an installation, each of which first meets §9. Standalone stays the default.
 
 ## Context
 

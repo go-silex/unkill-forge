@@ -1,5 +1,5 @@
 import type { Runtime } from '../config'
-import type { ContextualProjection } from './actor-projection'
+import type { DelegatedProjection } from './actor-projection'
 import { type ArtefactAccess, type InternalAccess, shownInternalAccess } from './artefact-access'
 import type { Visibility } from './artefact-head'
 import { type DelegatedAudienceChange, decideAudience, type GroupDescriber } from './delegated-audience'
@@ -25,7 +25,7 @@ export type AudiencePreview = {
 
 export function previewDelegatedAudience(
   runtime: Runtime,
-  actor: ContextualProjection,
+  actor: DelegatedProjection,
   describer: GroupDescriber | null,
   slug: string,
   change: DelegatedAudienceChange,

@@ -31,8 +31,8 @@ export type RequestedChange = {
   // The `presentation` of the audience this change was decided on; required to change grants.
   presentation?: string
 }
-// A grant change confirmed on another audience than the current one. Under a contextual contract no read
-// presents an audience to change (§9), so the refusal carries the current one.
+// A grant change confirmed on another audience than the current one. No read presents
+// an audience to change (contextual-authority-v2 §9), so the refusal carries the current one.
 export class StaleAudience<T = unknown> extends ArtefactError {
   constructor(
     readonly current?: T,
@@ -65,13 +65,13 @@ export function classify(grants: StoredGrant[], described: Map<string, Descripto
   return { visible, hidden, summary }
 }
 
-// Whether a group may become a new recipient: visible to this actor, active and, under contract version
-// 2, eligible in the context of the description. A group the actor may see is not always one they may
+// Whether a group may become a new recipient: visible to this actor, active and
+// eligible in the context of the description. A group the actor may see is not always one they may
 // add. An existing grant never needs it (contextual-authority-v2 §4, S8).
 export function mayReceive(
   descriptor: Descriptor,
 ): descriptor is Extract<Descriptor, { discoverable: true }> {
-  return descriptor.discoverable && descriptor.active && descriptor.eligible !== false
+  return descriptor.discoverable && descriptor.eligible
 }
 
 // A presentation is a MAC over the grants shown for one artefact to one acting identity, each with what
@@ -132,7 +132,7 @@ export async function plan(
   described: Map<string, Descriptor>,
   { groups: requested, removeHidden, removed: named, presentation: token }: RequestedChange,
   // The caller's own check of the groups not granted yet: after the presentation, before any eligibility.
-  checkAdded: (added: Descriptor[]) => void = () => {},
+  checkAdded: (added: Descriptor[]) => void,
 ): Promise<Plan> {
   const classified = classify(grants, described)
   const { visible, hidden } = classified

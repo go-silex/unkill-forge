@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { Runtime } from '../src/config'
-import type { ContextualProjection } from '../src/core/actor-projection'
+import type { DelegatedProjection } from '../src/core/actor-projection'
 import type { Visibility } from '../src/core/artefact-head'
 import {
   createShareLink,
@@ -10,11 +10,7 @@ import {
   restoreRevision,
   setVisibility,
 } from '../src/core/artefacts'
-import {
-  type DelegatedAudienceChange,
-  delegatedAudience,
-  setDelegatedAudience,
-} from '../src/core/delegated-audience'
+import { type DelegatedAudienceChange, setDelegatedAudience } from '../src/core/delegated-audience'
 import type { DelegatedActor } from '../src/core/delegated-identity'
 import { hashSecret } from '../src/core/index'
 import { runContextualOperation } from '../src/core/operation'
@@ -47,6 +43,7 @@ import {
   visit,
 } from './delegated-operation-harness'
 import { setupStorage } from './http'
+import { presentedAudience } from './presented-audience'
 
 // The routes a write opens on an existing document under a contextual authority: the published examples,
 // then every power through the real channels.
@@ -214,7 +211,7 @@ describe('the adopted examples of an opening, through the real writes', () => {
         group,
         { affiliation, hidden: !presented.has(group) },
       ])
-      presentation = (await delegatedAudience(runtime, by, describer(Object.fromEntries(shown)), slug))
+      presentation = (await presentedAudience(runtime, by, describer(Object.fromEntries(shown)), slug))
         .presentation
     }
     for (const { group, access, affiliation } of late)
@@ -222,7 +219,7 @@ describe('the adopted examples of an opening, through the real writes', () => {
 
     const replay = await replayOf(wire)
     const { target, sent } = contextual(replay.reply)
-    const write = (by: ContextualProjection, groups: GroupQuery): Promise<unknown> => {
+    const write = (by: DelegatedProjection, groups: GroupQuery): Promise<unknown> => {
       switch (operation) {
         case 'artefact.create_share_link':
           return createShareLink(target, by, { slug }, id)
@@ -587,7 +584,7 @@ describe('identities and races', () => {
     const id = await contextualDocument({ slug: 'doc', context: a, owner: 'user-1' })
     const by = await contextualActor('user-1', every)
     const groups = describer(directory)
-    const { presentation } = await delegatedAudience(runtime, by, groups, 'doc')
+    const { presentation } = await presentedAudience(runtime, by, groups, 'doc')
     for (let link = 0; link < 100; link++) await seedLink(id, `synthetic-share-key-1${link}`)
     const before = await state()
     const change = { groups: [others], shareLink: true as const, presentation }
@@ -668,7 +665,7 @@ describe('identities and races', () => {
     const by = await contextualActor('user-1', every)
     await createShortLink(runtime, by, { code: 'moving', target: url(first) })
     const without = await contextualActor('user-1', { contexts: [inheriting(a), inheriting(b, powers)] })
-    const move = (actor: ContextualProjection, target: string) =>
+    const move = (actor: DelegatedProjection, target: string) =>
       verdict(updateShortLink(runtime, actor, { code: 'moving', target }))
     expect(await move(without, url(second))).toBe('power_missing')
     expect(await move(without, url(first))).toBe('allowed')
@@ -701,7 +698,7 @@ describe('Manage', () => {
     expect(await submit(added)).toBe(409)
     expect(await granted()).toEqual([])
     const by = await contextualActor('user-1', app.facts)
-    const { presentation } = await delegatedAudience(target, by, describer(directory), 'doc')
+    const { presentation } = await presentedAudience(target, by, describer(directory), 'doc')
     expect(await submit({ ...added, presentation })).toBe(303)
     expect(await granted()).toEqual(['grp-others'])
     expect(exchanges()).toEqual(['actor', 'groups', 'actor', 'groups'])
@@ -716,7 +713,7 @@ describe('Manage', () => {
     const { app, target, exchanges, sent } = installed()
     const id = await contextualDocument({ slug: 'doc', context: a, owner: 'user-1' })
     const by = await contextualActor('user-1', { contexts: [inheriting(a)] })
-    const { presentation } = await delegatedAudience(target, by, describer(directory), 'doc')
+    const { presentation } = await presentedAudience(target, by, describer(directory), 'doc')
     const form = (more: Record<string, string> = {}) =>
       post({
         action: 'access',

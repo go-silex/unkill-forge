@@ -15,7 +15,7 @@ installation. First establish the [prerequisites](#provider-prerequisites-and-re
   "vars": {
     "ADMIN_EMAILS": "",
     "AUTH_PROVIDERS": "[{\"id\":\"app\",\"type\":\"oidc\",\"label\":\"App\",\"issuer\":\"https://id.example\",\"clientId\":\"forge\"}]",
-    "AUTHORITY": "{\"mode\":\"delegated\",\"instance\":\"forge-example\",\"application\":\"https://app.example\",\"identitySource\":\"app\"}"
+    "AUTHORITY": "{\"mode\":\"contextual-inherited\",\"contractVersion\":\"3\",\"instance\":\"forge-example\",\"application\":\"https://app.example\",\"identitySource\":\"app\"}"
   },
   "mtls_certificates": [{ "binding": "AUTHORITY_CHANNEL", "certificate_id": "<certificate ID>" }]
 }
@@ -34,17 +34,18 @@ installation. First establish the [prerequisites](#provider-prerequisites-and-re
 
 What this release supports:
 
-- **One contract version**, fixed by `mode`: `delegated` speaks version 1, `contextual`
-  [version 2](#starting-contract-version-2) and `contextual-inherited` [version 3](#contract-version-3).
-  Forge sends that version only and treats an answer in another one as unavailable.
+- **One contract version**, fixed by `mode`: `contextual-inherited` speaks [version 3](#contract-version-3)
+  and `contextual` [version 2](#starting-contract-version-2). Forge sends that version only and treats an
+  answer in another one as unavailable.
+- **Not version 1.** Its mode, `"delegated"`, is refused by the Worker and by `bun run deploy`, with a message
+  that names `contextual-inherited` and `contractVersion` `"3"`. Nothing starts until the operator chooses.
 - **A new, empty installation.** Forge has no tool to map the owners, grants, members or robots of a
   standalone installation to the application, and does not detect them. Do not add `AUTHORITY` to an
   installation in use.
 - **One direction.** Forge does not record that an installation was delegated. Removing `AUTHORITY`, or
   setting it to standalone, starts standalone with its local rules: never do it to work around an outage.
-- **External sharing** under version 1 is not restricted unless `EXTERNAL_SHARING` says so. It then takes
-  `{"restricted":true}` without a group ([External sharing](#external-sharing)). Versions 2 and 3 refuse
-  the setting.
+- **External sharing** depends on powers the application gives in each context. `EXTERNAL_SHARING` is a
+  standalone setting and must be omitted.
 - **Audience history.** Reading or changing a document's audience as a Manager counts that document's past
   audience changes, so its cost grows with the document's audit entries
   ([measures](#cost-of-the-audience-history)).
@@ -67,21 +68,19 @@ the provider and the mutual TLS binding are those above:
 }
 ```
 
-- **Both keys are required.** Without `contractVersion`, with another value, or with `"mode":"delegated"`
-  beside it, nothing starts. A deployment that needs version 2 therefore cannot lose one key and run
-  version 1.
+- **Both keys are required.** Without `contractVersion`, or with another value, nothing starts.
 - **`EXTERNAL_SHARING` must be omitted**, even `{"restricted":false}`. One switch cannot stand for
   `open_identified` and `open_anonymous`, which the application gives separately for each context and which
-  no setting turns off. Every other local source of rights is refused as under version 1.
+  no setting turns off. Every other local source of rights is refused too.
 - **On the wire**, Forge calls only the paths `actor`, `groups` and `subjects` under `/forge-authority/v2/`,
-  with `contract_version: "2"`. An application that serves only version 1 leaves every operation
-  unavailable; one that serves both gets version 2 only.
+  with `contract_version: "2"`. An application that serves only another version leaves every
+  operation unavailable.
 - **The Worker starts without asking the application**, so a start does not show that it speaks version 2.
   The first protected operation does: its audit entry has `contract_version` `"2"` and `confirmation`
   `confirmed`.
 - **Prerequisites.** A new, empty installation with every D1 migration applied and an `instance` of its own.
   Do not switch an installation in use between versions: Forge neither converts it nor detects it, and its
-  existing documents have no context. As in version 1, removing `AUTHORITY` altogether starts standalone.
+  existing documents have no context. Removing `AUTHORITY` altogether starts standalone.
 
 This describes what the engine accepts. It qualifies no build, application or installation:
 go-silex/unkill-forge#341 owns that evidence.
@@ -91,27 +90,27 @@ go-silex/unkill-forge#341 owns that evidence.
 [`runOperation`](../src/core/operation.ts) runs one protected operation:
 
 1. Binds the caller from the credential Forge authenticated (`bindIdentity`).
-2. Makes one fresh actor lookup through the `AUTHORITY_CHANNEL` binding (`lookupOperation`).
-3. Projects the confirmed facts (`projectDelegatedActor`).
+2. Makes one fresh actor lookup through the `AUTHORITY_CHANNEL` binding (`lookupContextualOperation`).
+3. Projects the confirmed facts (`projectContextualActor`).
 4. Records one `authority.lookup` audit entry.
 
 Every document decision of the operation uses that one `Actor`; it can make at most one
-second query, of groups (`OperationContext.groups`) or of transfer recipients
-(`OperationContext.recipients`). The context caches, replays and falls back to nothing. An unavailable
+second query, of groups (`OperationContext.groups`) or of people
+(`OperationContext.subjects`). The context caches, replays and falls back to nothing. An unavailable
 lookup is a temporary refusal: HTTP 503 with `Retry-After`, or MCP `unavailable` with
 `retryable: true`.
 
 Each audit entry is an `audit_log` row with `member_id` and `artefact_id` NULL. Its detail holds
 `operation_id`, `subject` (`instance`, `subject` and, for an agent, `represents`), `kind`,
-`operation`, `confirmation`, `outcome` and `contract_version`; the row's `at` is the time of the
+`operation`, `confirmation`, `outcome`, `contract_version`, `context` and `directory`; the row's `at` is the time of the
 lookup. Entries never contain credentials, grant or token IDs, groups, scopes, labels or other facts.
 
 The confirmation is what the application said about the identity: `unbound` (Forge could not bind
 the credential), `refused` (identity mismatch), `unavailable`, or `confirmed`, even when the facts
 then deny, such as an inactive status. The outcome is the operation's own result: `allowed`,
-`denied` (the facts or the document policy refused it, including a slug answered as unavailable
-because the caller cannot see its artefact), `unavailable`, or `failed` (it ended after the decision
-for another reason, such as invalid input or a revision conflict). If the entry of a completed
+`denied` (the facts, the document policy or the request itself refused it, including a slug answered as
+unavailable because the caller cannot see its artefact), `unavailable`, or `failed` (it ended after the
+decision for another reason, such as a failed write). If the entry of a completed
 operation cannot be stored, Forge logs its operation ID and still returns the result: a committed write
 is never reported as a failure to repeat. The entry bypasses the MCP
 credential guard: a credential revoked after the operation's writes committed neither loses the
@@ -149,19 +148,9 @@ In delegated mode, local `status`, `role` and `affiliation` never authenticate a
 never decide an operation. Sign-in and revalidation record the verified identity without local
 admission; only a removed local row, like any revocation, ends its sessions.
 
-A delegated group filter names the application's opaque reference. It goes through the operation's
-group query, which on a Manage page describes the selected group alone, to name it. A hidden,
-inactive or unknown group selects nothing and is shown as unavailable, so a filter never tells which
-documents carry its grant.
-
-At any size, the delegated catalogue lists no groups by itself. References are chosen before the
-application says which are visible, so with more granted groups than one description holds, hidden
-ones could displace a visible choice. Internal members use **Find a group** instead. It opens
-`/groups` with the current filters. Each page of results is its own operation, with one actor lookup
-and one search of at most 20 groups. Only an active group can be chosen, and it returns to the
-catalogue in the page address, which is no authorization. The choice does not depend on grants: a
-group may have no document the reader can see, and no count is shown. Over MCP, `list_groups` finds
-the reference that `list_artefacts` takes.
+A catalogue page and `list_artefacts` ask the application nothing about groups, so a delegated group
+filter selects nothing: it never tells which documents carry a hidden group's grant. Groups are searched
+in the context of one document, from its access section or with `list_groups`.
 
 ## Revisions, reads and comments
 
@@ -310,7 +299,7 @@ version 2 only and treats an answer in version 1 as unavailable.
 
 - The callback receives every context the actor is attached to. `contextFacts` returns the facts of one
   context, or nothing when the actor is not attached to it.
-- The contextual actor is a separate variant of `Actor`: version 1 facts never stand for it. The document
+- The contextual actor is a separate variant of `Actor`. The document
   rules are described [below](#existing-documents).
 - [`creation-context.ts`](../src/core/creation-context.ts) alone chooses the context of a new document:
   the explicit choice if it may be used, otherwise the sole unit where the person may create. Several
@@ -397,7 +386,7 @@ and again in its batch. Manage, MCP and the API add no rule.
   `open_anonymous`. Each external group not granted yet needs `open_identified`, then its own eligibility in
   the context; replacing one group with another is new, even at the same count. A new internal group needs
   eligibility only.
-- **Nothing stands in for a power**: not ownership, a Manager grant, administration, a version 1 capability
+- **Nothing stands in for a power**: not ownership, a Manager grant, administration
   or the same power in another context. An agent has those of its person. A service opens no route, not even
   to an internal group. A document without a context is never opened. Its visibility, internal access and
   links can be reduced; its groups cannot be described, so they cannot change.
@@ -413,7 +402,7 @@ and again in its batch. Manage, MCP and the API add no rule.
   refused before anything is stored.
 
 A refusal names its `reason`: `power_missing`, `ceiling_route` for a service, `unbound_context` without a
-context. An ineligible, hidden, archived or unknown group gets the same refusal as in version 1, which does
+context. An ineligible, hidden, archived or unknown group gets one same refusal, which does
 not say which one it was; MCP adds the `reason` `target_not_eligible` to all of them alike. A service that names any of them gets `ceiling_route`, whether or not the group
 already holds a hidden grant. During an outage of the group directory, a service that names any group, even a
 visible one it only keeps, gets that same refusal: `unavailable` would tell that the group holds a grant. This is
@@ -423,7 +412,7 @@ group, is told of the outage.
 
 **One write for everything.** `setDelegatedAudience` changes visibility, internal access and groups, and with
 `shareLink` also creates one share link, in a single batch: a missing power for any of them leaves none. The
-Manage access form asks for it with the field `shareLink=create`, which version 1 refuses as malformed. The
+Manage access form asks for it with the field `shareLink=create`. The
 document's page then gives the URL as after a link created alone, unless the change ended the person's Manager access: only its creation is then reported. MCP keeps
 `create_share_link` apart.
 
@@ -513,23 +502,18 @@ Each of these is one operation, from the MCP tool call or from the submitted Man
 audience ([spec §6](spec.md#6-access-model)). Three kinds of operation use it
 (go-silex/unkill-forge#354):
 
-- **Reading.** A Manager's document detail (Manage) and `get_artefact` (MCP) describe the stored
-  groups once and return the visible grants, the count of hidden ones and the presentation. When
-  the application cannot confirm the groups, the whole operation is unavailable. Nobody else
-  triggers a group query.
-- **Changing.** The Manage access form and MCP `set_audience` change visibility, internal access and
-  grants in one guarded batch, after one description of the stored and requested groups. Omitted MCP
-  values stay unchanged. In the form, visibility and internal access are submitted only when the
-  Manager picks another value, so an old form never restores what someone else changed; a form whose
-  grants are no longer the ones shown is refused as a conflict. Each visible grant is submitted with
-  its choice: one that is neither kept nor explicitly removed refuses the save. Hidden grants go only with
-  the collective checkbox or `removeHiddenGroups`, against the presentation that counted them.
-- **Finding groups.** MCP `list_groups` and the read-only Manage `/groups` page make one search each;
-  every page of results is a new operation. A group chosen there for a document, one at a time, returns to the
-  document's form in the page address. That address is no authorization: the form's page describes the choice with the
-  stored groups, offers it only when it is discoverable and active, and preselects no level. A choice
-  that cannot be offered gets one message, whether the group is hidden, archived, unknown or already
-  holds a hidden grant.
+- **Reading.** A Manager's document detail (Manage) and `get_artefact` (MCP) name no group: they only
+  say whether groups hold access. Seeing them is the first step of a change.
+- **Changing.** The Manage access forms and MCP `set_audience` change visibility and grants in one guarded
+  batch, after one description of the stored and requested groups. Omitted values stay unchanged; a form
+  or call whose grants are no longer the ones shown is refused as a conflict and shows the current ones.
+  Each visible grant is submitted with its choice: one that is neither kept nor explicitly removed refuses
+  the save. Hidden grants go only with the collective checkbox or `removeHiddenGroups`, against the
+  presentation that counted them.
+- **Finding groups.** MCP `list_groups` and the read-only Manage `/groups` page make one search each, in
+  the context of one document; every page of results is a new operation. A choice is no authorization: the
+  next step describes it with the stored groups, offers it only when it may receive the document, and
+  preselects no level.
 
 After a save, the operation's own facts choose the next page: the document, or the catalogue when the
 actor removed their own last access. That page is a new operation. If the acknowledgement of a write
@@ -717,20 +701,19 @@ Standalone, the read origin and retention are unchanged.
 ## External sharing
 
 With `EXTERNAL_SHARING` restricted ([spec §6](spec.md#6-access-model), go-silex/unkill-forge#302),
-[`external-sharing.ts`](../src/core/external-sharing.ts) alone decides whether an operation opens a
-new external route. Delegated, the capability is the operation's `external_sharing` fact, from the
-same single lookup: no second lookup, group query or local group.
+[`external-sharing.ts`](../src/core/external-sharing.ts) alone decides whether a standalone operation
+opens a new external route. Delegated, the same guard applies the powers of the document's context
+instead, always and for internal access too ([opening a document](#opening-an-existing-document)).
 
 - **Where.** The guard is one statement of the operation's own batch, so it reads the live artefact
-  and, standalone, the live designated group. It covers `set_visibility`, `set_audience` and the
+  and the live designated group. It covers `set_visibility`, `set_audience` and the
   Manage access form, `publish` with an audience, share-link creation, short-link creation or a
   move to another share link, and restoring from trash.
 - **Order.** The ordinary checks of the operation keep their answers: a lost rank answers
   `not_found` or `forbidden`, and a revision or link that changed answers as a conflict, before the
   capability is reported.
 - **Refusal.** Without the capability, the whole batch aborts: no revision, grant, visibility,
-  link, audit entry or attribution reference. The operation answers `forbidden`, and its lookup
-  entry records `denied`. The guard writes no entry of its own; an allowed operation keeps the
+  link or audit entry. The operation answers `forbidden`. The guard writes no entry of its own; an allowed operation keeps the
   entries it already writes.
 
 ## Ownership transfer
@@ -798,12 +781,10 @@ only records the identity: `startIdentitySession` ignores every bootstrap, invit
 admission and claimed affiliation it receives.
 
 - **Trash** (`/admin/deleted`) stays, for a current global administrator: one operation per page or
-  form. With external sharing restricted, a restore that keeps a grant to an external application
-  group needs the capability whatever that group's current state, which Forge does not know.
+  form.
 - **Your access** (`/account`) shows the signed-in person the facts of that one operation, read-only and
   with the application as their source: identity, affiliation, global administration, administered
-  groups, own groups and External sharing. One description query names the groups; those the person may
-  not see appear as a count, and at most 100 are described. A scope is shown as administration in the
+  groups and own groups. Groups appear as a count, since this page has no context to describe them in. A scope is shown as administration in the
   application, never as a right in Forge. Forge stores none of it.
 - **Own connections** (`/connections`): one line per OAuth consent. Listing and revoking make no lookup,
   like tokens. A revocation is recorded in D1 first, which alone ends the connection; if that fails,

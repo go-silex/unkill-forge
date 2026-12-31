@@ -81,12 +81,12 @@ function refusal(c: UiContext, t: AdminTranslate, error: unknown, hideForbidden:
   }
   if (error instanceof ContextRefusal && isOpeningRefusal(error.reason))
     return manageError(config, 403, messages(config).sharing.contextual[error.reason], { home: '/artefacts' })
-  if (error instanceof GroupGrantWriteError && config.contractVersion !== '1')
+  if (error instanceof GroupGrantWriteError && credentials)
     return manageError(config, 400, messages(config).sharing.recipientRefused, { home: '/artefacts' })
   // Contract version 3 refuses a whole request that names a collective level; the page says why.
   if (error instanceof ContextRefusal && error.reason === 'inherited_access_fixed')
     return manageError(config, 400, inheritedLabels(config).refused, { home: '/artefacts' })
-  // So is any other refusal about a context (contextual versions).
+  // So is any other refusal about a context.
   const hidden = hideForbidden && error.code === 'forbidden' && !(error instanceof ContextRefusal)
   const status =
     error.code === 'not_found' || hidden
@@ -182,7 +182,7 @@ export function sessionOperation(
   }, hideForbidden)
 }
 
-// The same under a contextual version. In any other installation the page does not exist.
+// The same for an operation that resolves its context itself, delegated only. In any other installation the page does not exist.
 export function contextualBrowser(
   handler: (
     c: UiContext,
@@ -198,7 +198,7 @@ export function contextualBrowser(
       ),
     false,
   )
-  return (c: UiContext) => (c.env.config.contractVersion !== '1' ? route(c) : c.notFound())
+  return (c: UiContext) => (c.env.config.authority.mode === 'delegated' ? route(c) : c.notFound())
 }
 
 export function operationBrowser(

@@ -30,7 +30,7 @@ export type DelegatedAudience = {
 export type OfferedAudience = DelegatedAudience & {
   offered?: ShownGroup
   choiceLost: boolean
-  // Contextual versions only: the choice is refused for the actor's own missing power, not for the group.
+  // The choice is refused for the actor's own missing power, not for the group.
   powerMissing?: true
 }
 

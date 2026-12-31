@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { Runtime } from '../src/config'
-import { type ContextualProjection, contextFacts, projectContextualActor } from '../src/core/actor-projection'
+import { contextFacts, type DelegatedProjection, projectContextualActor } from '../src/core/actor-projection'
 import type { ArtefactAccess } from '../src/core/artefact-access'
 import { ArtefactError } from '../src/core/artefact-error'
-import { delegatedAudience, setDelegatedAudience } from '../src/core/delegated-audience'
+import { setDelegatedAudience } from '../src/core/delegated-audience'
 import { type Descriptor, planInitialGrants } from '../src/core/delegated-audience-plan'
 import { checkRequestedGrants, upsertDelegatedGrants } from '../src/core/delegated-grants'
 import { describeByReference, discoverTargets } from '../src/core/group-query'
@@ -23,6 +23,7 @@ import {
 } from './contextual-operation-harness'
 import { audits, racing, setupDelegatedOperations } from './delegated-operation-harness'
 import { setupStorage } from './http'
+import { presentedAudience } from './presented-audience'
 
 setupStorage()
 setupDelegatedOperations()
@@ -90,7 +91,7 @@ async function present(reply: Reply, subject: string, slug: string, context = un
   const { target } = contextual(reply)
   const actor = await manager(subject)
   return run(target, 'artefact.read', context, subject, ({ groups }) =>
-    delegatedAudience(target, actor, groups, slug, undefined, choice),
+    presentedAudience(target, actor, groups, slug, choice),
   )
 }
 
@@ -700,7 +701,7 @@ describe('a retained grant', () => {
     const look = async (name: string) => {
       const { reply, conforms, audit, actor } = await example(name)
       const { target, sent } = contextual(reply)
-      const read = (operation: { actor: ContextualProjection }) => Promise.resolve(operation.actor)
+      const read = (operation: { actor: DelegatedProjection }) => Promise.resolve(operation.actor)
       const reader = await run(target, 'artefact.read', unitA, actor.subject, read, callerFor(actor))
       await conforms(sent)
       expect(await lastAudit()).toEqual({ ...audit, outcome: 'allowed' })

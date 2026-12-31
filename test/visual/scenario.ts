@@ -7,11 +7,11 @@ import { apiAccess, forgeTools } from '../audience-fixtures'
 import { createGroup } from '../groups-helpers'
 import { admin, Browser, type Handle, listedId, manage, provider, read, runtime } from '../http'
 import { mockProvider } from '../oidc'
-import { contextualJourney } from './contextual-journey'
 import { delegatedJourney } from './delegated-journey'
 import { internal, publications } from './demo-content'
 import horizonsHtml from './horizons.html?raw'
 import horizonsImage from './horizons.jpg?inline'
+import type { DelegatedSample } from './protocol'
 import { type Agent, type Command, longTitle, type Mode } from './protocol'
 import terrainImage from './terrain.jpg?inline'
 
@@ -31,11 +31,9 @@ const image = (content: string) => ({
 export async function scenario() {
   const common = { FORGE_NAME: 'Forge', MAX_INLINE_BYTES: '500000' }
   const directoryToken = 'a'.repeat(32)
-  const delegated = delegatedJourney((path, init) => transports.default(path, init))
-  const contextual = contextualJourney()
+  const delegated = delegatedJourney()
   const transports: Record<Mode, Handle> = {
     delegated: delegated.send,
-    contextual: contextual.send,
     // Restricted external sharing without a designated group, until the `sharing` sample names one.
     sharing: runtime({ ...common, EXTERNAL_SHARING: JSON.stringify({ restricted: true }) }),
     bindings: runtime({
@@ -90,29 +88,9 @@ export async function scenario() {
   let member = owner
 
   async function seed(sample: Extract<Command, { op: 'seed' }>['sample']) {
-    if (sample === 'delegated-opening') {
+    if (sample.startsWith('delegated-')) {
       mode = 'delegated'
-      return delegated.seedOpening()
-    }
-    if (sample === 'delegated') return delegated.seed('scoped')
-    if (sample === 'delegated-admin') return delegated.seed('global')
-    if (sample === 'delegated-member') return delegated.seed('member')
-    if (sample === 'delegated-outage') return delegated.seed('outage')
-    if (
-      sample === 'contextual' ||
-      sample === 'contextual-withdrawn' ||
-      sample === 'contextual-none' ||
-      sample === 'contextual-outage' ||
-      sample === 'contextual-owner' ||
-      sample === 'contextual-detached' ||
-      sample === 'contextual-admin' ||
-      sample === 'contextual-sharing' ||
-      sample === 'contextual-reduced' ||
-      sample === 'inherited' ||
-      sample === 'inherited-admin'
-    ) {
-      mode = 'contextual'
-      return contextual.seed(sample)
+      return delegated.seed(sample as DelegatedSample)
     }
     if (sample === 'bindings') {
       mode = 'bindings'
@@ -327,8 +305,7 @@ export async function scenario() {
     ).toMatchObject({ revision: expectedRevision + 1, url: `${read}/a/${slug}/` })
   }
   async function tool(name: string, args: object, agent: Agent = 'token'): Promise<unknown> {
-    if (mode === 'delegated') return delegated.lookups()
-    if (mode === 'contextual') return contextual.tool(name, args, agent)
+    if (mode === 'delegated') return delegated.tool(name, args, agent)
     ownerToken ??= await apiAccess(owner)
     return forgeTools(send, ownerToken)(name, args)
   }

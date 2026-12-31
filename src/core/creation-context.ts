@@ -1,6 +1,6 @@
 import type { Runtime } from '../config'
 import type { ContextFacts } from './actor-confirmation'
-import { type ContextualProjection, contextFacts } from './actor-projection'
+import { contextFacts, type DelegatedProjection } from './actor-projection'
 import { activeInternalSql, ownsSql } from './artefact-access'
 import { ArtefactError } from './artefact-error'
 import type { ContextualOperation } from './operation'
@@ -46,13 +46,13 @@ function single(named: ContextChoice): string {
   throw new ContextRefusal('context_not_single')
 }
 
-function creationOptions({ delegated }: ContextualProjection): CreationOption[] {
+function creationOptions({ delegated }: DelegatedProjection): CreationOption[] {
   return delegated.contexts.filter(({ create }) => create).map(({ ref, kind }) => ({ ref, kind }))
 }
 
 // Every context the actor may create in, and the one chosen without an explicit choice: only a sole
 // creatable unit; an aggregate never is, even alone.
-export function creationChoice(actor: ContextualProjection) {
+export function creationChoice(actor: DelegatedProjection) {
   const contexts = creationOptions(actor)
   if (contexts.length === 0) throw new ContextRefusal('no_creation_context')
   const units = contexts.filter(({ kind }) => kind === 'unit')
@@ -62,7 +62,7 @@ export function creationChoice(actor: ContextualProjection) {
 // `named` is the caller's explicit choice; `prepared` is what the preparation settled, which wins and is
 // never replaced. A refusal carries the choices that remain, and chooses none of them.
 export function creationContext(
-  actor: ContextualProjection,
+  actor: DelegatedProjection,
   named?: ContextChoice,
   prepared?: string,
 ): ContextFacts {

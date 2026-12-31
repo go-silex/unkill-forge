@@ -1,10 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import {
-  type Actor,
-  externalSharingSql,
-  isDelegated,
-  projectContextualActor,
-} from '../src/core/actor-projection'
+import { type Actor, externalSharingSql, projectContextualActor } from '../src/core/actor-projection'
 import type { ArtefactAccess } from '../src/core/artefact-access'
 import { requireMember } from '../src/core/artefact-access'
 import type { Affiliation } from '../src/core/index'
@@ -224,11 +219,11 @@ describe('one actor projection for the document rank', () => {
 describe('external-sharing capability', () => {
   const capability = async (actor: Actor, group: string | null) =>
     db
-      .prepare('SELECT '.concat(externalSharingSql(actor, '?1', '?2'), ' AS allowed'))
-      .bind(...(isDelegated(actor) ? [] : [actor.id, group]))
+      .prepare('SELECT '.concat(externalSharingSql('?1', '?2'), ' AS allowed'))
+      .bind(actor.id, group)
       .first<number>('allowed')
 
-  it('uses the designated active internal group standalone, and no group delegated', async () => {
+  it('uses the designated active internal group, and no other', async () => {
     await seedFounder()
     const sharer = await localMember('sharer')
     const outsider = await localMember('outsider')
@@ -241,7 +236,5 @@ describe('external-sharing capability', () => {
     expect(await capability(sharer, 'former')).toBe(0)
     expect(await capability(sharer, null)).toBe(0)
     expect(await capability(sharer, 'missing')).toBe(0)
-    // Delegated: membership of a local or provider group named like the designated one is irrelevant.
-    expect(await capability(await delegated('sharer', { groups: ['sharing'] }), 'sharing')).toBe(0)
   })
 })

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Breaking, delegated mode only:** Forge no longer starts with contract version 1. The Worker and `bun run deploy` refuse `AUTHORITY` with `"mode":"delegated"` and name the mode to use: `"contextual-inherited"` with `"contractVersion":"3"` ([contract version 3](docs/delegated-operations.md#contract-version-3)). Forge never switches by itself, and an installation in use cannot change version: start a new, empty one. Standalone installations are unchanged.
+
 ## v2.30.0 — 2026-12-30
 
 - `GET /health` on the read origin lets a monitor confirm that a hostname is served by a live Forge engine. It does not check storage or sign-in: the [spec](docs/spec.md#7-read-host) describes the response and its limits.
