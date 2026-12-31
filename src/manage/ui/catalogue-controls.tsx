@@ -17,6 +17,7 @@ export function CatalogueControls({
   q,
   favourites,
   mine,
+  archived,
   ownable,
   access,
   choices,
@@ -39,6 +40,7 @@ export function CatalogueControls({
   q: string
   favourites: boolean
   mine: boolean
+  archived: boolean
   // Only internal members own documents.
   ownable: boolean
   access: AudienceFilter | undefined
@@ -63,6 +65,7 @@ export function CatalogueControls({
   const controlLabels = catalogueLabels(config)
   const families = config.catalogueFacets.length > 0
   const activeFilters = [
+    archived && controlLabels.archived,
     access && t(access),
     tag && `${t('tagFilter')}: ${tag}`,
     ...options.families.flatMap((family) => {
@@ -115,6 +118,15 @@ export function CatalogueControls({
               {activeFilters.length ? `: ${activeFilters.join(' · ')}` : ''}
             </summary>
             <div class="forge-catalogue-filters__fields">
+              <label>
+                {controlLabels.state}
+                <select name="archived">
+                  <option value="">{controlLabels.active}</option>
+                  <option value="1" selected={archived}>
+                    {controlLabels.archived}
+                  </option>
+                </select>
+              </label>
               <label>
                 {t('catalogueAccess')}
                 <select name="visibility">

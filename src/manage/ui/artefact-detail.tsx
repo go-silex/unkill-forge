@@ -3,7 +3,6 @@ import { deletedRetentionMs } from '../../core/artefacts'
 import type { DocumentSharing } from '../../core/document-sharing'
 import { time } from '../../dates'
 import { messages } from '../../i18n'
-import { TagChips } from '../../tag-chips'
 import { nextPage } from './admin-browser'
 import { artefactLabels } from './artefact-labels'
 import { OwnerTransfer } from './artefact-owners'
@@ -11,6 +10,10 @@ import { RevisionFiles, RevisionMessage } from './artefact-revisions'
 import { contextRankLabels } from './context-rank-labels'
 import { creationLabels } from './creation-labels'
 import { delegatedAccessLabels } from './delegated-access-labels'
+import { ArchiveSettings } from './document-archive'
+import { DocumentFields, otherTags } from './document-fields'
+import { OutsideHistory } from './document-history'
+import { lifecycleLabels } from './document-lifecycle-labels'
 import type { DocumentView } from './document-view'
 import { Action, Badge, pageLink } from './page'
 
@@ -69,22 +72,24 @@ function RevisionHistory({ config, t, place, artefact, people, delegated, histor
   )
 }
 
-function TagSettings({ artefact, place, t }: DocumentView) {
+function TagSettings(view: DocumentView) {
+  const { config, artefact, place, t } = view
+  const label = config.catalogueFacets.length ? lifecycleLabels(config).otherTags : t('tags')
   return (
     <section class="forge-panel-card">
-      <h3>{t('tags')}</h3>
+      <h3>{label}</h3>
       <p id="forge-tags-help">{t('tagsHelp')}</p>
       <Action action="tags" label={t('saveTags')} fields={{ artefactId: artefact.id }} path={place.action}>
         <label>
-          {t('tags')}{' '}
-          <input name="tags" value={artefact.tags.join(', ')} aria-describedby="forge-tags-help" />
+          {label} <input name="tags" value={otherTags(view).join(', ')} aria-describedby="forge-tags-help" />
         </label>
       </Action>
     </section>
   )
 }
 
-function ManagerSettings({ config, artefact, place, t }: DocumentView) {
+function ManagerSettings(view: DocumentView) {
+  const { config, artefact, place, t } = view
   const { confirmation, detail: labels } = messages(config)
   const fields = { artefactId: artefact.id }
   return (
@@ -109,6 +114,7 @@ function ManagerSettings({ config, artefact, place, t }: DocumentView) {
           </label>
         </Action>
       </section>
+      <ArchiveSettings {...view} />
       <section class="forge-panel-card">
         <h3>{t('delete')}</h3>
         <p>{t('deleteHelp')}</p>
@@ -182,6 +188,7 @@ export function DocumentDetails(view: DocumentView) {
   const params = new URLSearchParams(place.params)
   if (cursors.files) params.set('files', cursors.files)
   if (cursors.revisions) params.set('revisions', cursors.revisions)
+  if (cursors.sharing) params.set('sharing', cursors.sharing)
   const paged = new URLSearchParams(params)
   if (query && artefact.canTransfer) paged.set('ownerQuery', query)
   return (
@@ -201,7 +208,7 @@ export function DocumentDetails(view: DocumentView) {
           <code>{artefact.slug}</code>
         </dd>
       </dl>
-      <TagChips tags={artefact.tags} />
+      <DocumentFields {...view} />
       <section class="forge-panel-card forge-detail__current">
         <h3>{t('currentRevision')}</h3>
         <strong>{labels.version(artefact.revision)}</strong>
@@ -230,6 +237,7 @@ export function DocumentDetails(view: DocumentView) {
         <RevisionFiles {...{ artefact, readBase: `${config.readOrigin}/a/${artefact.slug}/`, labels, t }} />
         {nextPage(place.path, artefact.nextCursor, t('nextFiles'), paged, 'files')}
       </details>
+      <OutsideHistory view={view} params={paged} />
       {(artefact.access !== 'reader' || sharing?.context) && (
         <details class="forge-detail__disclosure" open={!!query}>
           <summary>{labels.settings}</summary>

@@ -275,9 +275,9 @@ document, whatever became of it. An outage stays `unavailable`, except for the s
 Each of these is one operation, from the MCP tool call or from the submitted Manage form
 (go-silex/unkill-forge#353):
 
-- **Visibility alone** (MCP `set_visibility`), **title** (`set_artefact_title`), **tags**
+- **Visibility alone** (MCP `set_visibility`), **title** (`set_artefact_title`, detail form), **tags**
   (`set_artefact_tags`, detail form), **rename** (`rename_artefact`, detail form), **archiving**
-  (`set_artefact_archived`) and **deletion** (`delete_artefact`, detail form).
+  (`set_artefact_archived`, detail form) and **deletion** (`delete_artefact`, detail form).
   The decision reads the head with the operation's facts. The guarded write checks again, in its
   own statement and with the same facts, the artefact ID, slug, liveness and the required rank
   (Editor for title and tags, Manager otherwise). A refusal aborts the whole batch, so neither the change,

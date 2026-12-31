@@ -5,10 +5,13 @@ import { audienceFilterSql } from './audience-level'
 // The one rule for every list, count, filter and gallery of documents `a`. Direct access ignores
 // archiving, and so do the administrator's trash and ownership lists.
 export const listedSql = 'a.deleted_at IS NULL AND a.archived_at IS NULL'
+// The catalogue also lists the archived documents alone, by the same rule reversed.
+export const catalogueListSql = (archived: boolean) =>
+  archived ? 'a.deleted_at IS NULL AND a.archived_at IS NOT NULL' : listedSql
 
 // `facts` is the delegated actor's facts parameter; standalone SQL has none.
-export function catalogueEligibleSql(facts?: string) {
-  return `${listedSql} AND ${accessRankSql('a', '?1', facts)} >= 1 AND ${audienceFilterSql('?7', facts)}`
+export function catalogueEligibleSql(archived: boolean, facts?: string) {
+  return `${catalogueListSql(archived)} AND ${accessRankSql('a', '?1', facts)} >= 1 AND ${audienceFilterSql('?7', facts)}`
 }
 
 async function digest(value: unknown) {

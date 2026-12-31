@@ -16,6 +16,7 @@ import { DocumentAccess } from './artefact-sharing'
 import { cataloguePath } from './catalogue-page'
 import { CommentsPanel } from './comments-panel'
 import { copyScript } from './copy'
+import { ArchivedNotice } from './document-archive'
 import { documentPlace } from './document-place'
 import type { DocumentFacts } from './document-view'
 import { FlashNotice } from './flash-notice'
@@ -157,6 +158,7 @@ export async function roomPage(
               </button>
             </header>
             {!open && notice}
+            <ArchivedNotice {...view} place={documentPlace(slug, open ?? 'details')} />
             <div class="forge-room__body">
               <main class="forge-room__document">
                 <div class="forge-room__loading">

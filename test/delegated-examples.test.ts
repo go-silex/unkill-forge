@@ -370,7 +370,7 @@ describe('a published example that names a form Manage does not have', () => {
   // Every form these pages may post, by address and action: none publishes or restores a revision.
   const known = [
     ...['/_forge/scheme', '/_forge/language', '/_forge/catalogue-view', '/logout', '/artefacts', '/create'],
-    ...['tags', 'rename', 'delete'].map((action) => `/artefacts/:slug ${action}`),
+    ...['title', 'tags', 'rename', 'archive', 'delete'].map((action) => `/artefacts/:slug ${action}`),
     '/artefacts/:slug/access review-access',
   ]
 

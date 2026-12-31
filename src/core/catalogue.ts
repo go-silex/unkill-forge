@@ -10,7 +10,7 @@ import {
   audienceLevel,
   audienceLevelColumns,
 } from './audience-level'
-import { catalogueEligibleSql, catalogueState, listedSql } from './catalogue-consistency'
+import { catalogueEligibleSql, catalogueListSql, catalogueState, listedSql } from './catalogue-consistency'
 import { encodeCatalogueCursor, readCatalogueContinuation } from './catalogue-cursor'
 import { catalogueFilterSql, checked, manageFilters } from './catalogue-filter'
 import { catalogueCountLimit, catalogueSearch, scanCataloguePage } from './catalogue-search'
@@ -34,6 +34,7 @@ const orderedCandidates = (
   tagCount: number,
   favourites: boolean,
   mine: boolean,
+  archived: boolean,
   delegated: boolean,
   without: boolean,
 ) => {
@@ -50,7 +51,7 @@ const orderedCandidates = (
         ? `FROM artefacts a INDEXED BY artefacts_owner_${title ? 'title' : 'recent'} WHERE`
         : `FROM artefacts a INDEXED BY artefacts_catalogue_${title ? 'title_seek' : 'recent'} WHERE`,
     mine ? 'a.owner_id = ?1 AND' : '',
-    catalogueEligibleSql(facts),
+    catalogueEligibleSql(archived, facts),
     'AND',
     catalogueFilterSql('?1', '?5', delegated ? 10 : 9, tagCount, delegated, without),
     title ? 'AND (a.display_title_key, a.id) > (?3, ?4)' : 'AND (updated_at, id) < (?3, ?4)',
@@ -78,7 +79,7 @@ export type CatalogueEntry = Pick<Row, 'id' | 'slug' | 'revision' | 'updatedAt'>
   tags: string[]
 }
 
-export async function catalogueCounts({ env: { DB: db } }: Runtime, actor: Actor) {
+export async function catalogueCounts({ env: { DB: db } }: Runtime, actor: Actor, archived = false) {
   requireMember(actor)
   const facts = actorFacts(actor)
   const factsSql = facts === undefined ? undefined : '?3'
@@ -89,7 +90,7 @@ export async function catalogueCounts({ env: { DB: db } }: Runtime, actor: Actor
         'SELECT scope, client, shared, COUNT(*) AS total FROM ( SELECT',
         audienceLevelColumns(factsSql),
         `FROM artefacts a INDEXED BY artefacts_catalogue_recent WHERE`,
-        listedSql,
+        catalogueListSql(archived),
         'AND',
         accessRankSql('a', '?1', factsSql),
         `>= 1 LIMIT ?2
@@ -174,6 +175,8 @@ export async function searchArtefacts(
   )
   const favourites = checked(params, 'favourites')
   const mine = checked(params, 'mine')
+  // A menu, whose first choice is empty.
+  const archived = params.get('archived') !== '' && checked(params, 'archived')
   const sort = params.get('sort') || 'recent'
   if (sort !== 'recent' && sort !== 'title')
     throw new ArtefactError('invalid_input', 'Invalid catalogue sort')
@@ -186,6 +189,7 @@ export async function searchArtefacts(
     filter: filter.key,
     favourites,
     mine,
+    archived,
   } as const
   const after = await readCatalogueContinuation(config, cursor, settings)
   const result = {
@@ -197,6 +201,7 @@ export async function searchArtefacts(
     folder,
     favourites,
     mine,
+    archived,
     continued: after !== undefined,
   } as const
   if (filter.tags.length > 10 || hiddenGroup)
@@ -214,7 +219,15 @@ export async function searchArtefacts(
         ? ['private', 'public']
         : ['private']
   const statement = db.prepare(
-    orderedCandidates(sort, filter.tags.length, favourites, mine, facts !== undefined, !!filter.without),
+    orderedCandidates(
+      sort,
+      filter.tags.length,
+      favourites,
+      mine,
+      archived,
+      facts !== undefined,
+      !!filter.without,
+    ),
   )
   const { artefacts, next } = await scanCataloguePage(
     search,

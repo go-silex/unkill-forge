@@ -16,7 +16,7 @@ import { catalogueLabels } from './catalogue-labels'
 import { CatalogueResults } from './catalogue-results'
 import { catalogueScrollScript } from './catalogue-scroll'
 import { catalogueView, isCatalogueView } from './catalogue-view'
-import { FolderCards, folderName } from './folders'
+import { FolderCards, folderHref, folderName } from './folders'
 import { Notice, page, pageLink, type UiContext } from './page'
 
 export const cataloguePath = '/artefacts'
@@ -46,6 +46,8 @@ export async function cataloguePage(
   const explicitView = isCatalogueView(rawView) ? rawView : undefined
   const view = catalogueView(c.req.raw, explicitView)
   const hiddenGroup = hidesGroup(actor, searchParams.get('group') || undefined)
+  // `searchArtefacts` refuses any other value.
+  const archived = searchParams.get('archived') === '1'
   const [
     {
       artefacts,
@@ -66,14 +68,15 @@ export async function cataloguePage(
     folders,
   ] = await Promise.all([
     searchArtefacts(runtime, actor, searchParams, selected, cursor, hiddenGroup),
-    catalogueCounts(runtime, actor),
-    catalogueFacets(runtime, actor),
-    readableFolders(runtime, actor),
+    catalogueCounts(runtime, actor, archived),
+    catalogueFacets(runtime, actor, { archived }),
+    readableFolders(runtime, actor, archived),
   ])
-  const narrowed = !!(q || selected || tag || facets.some((facet) => facet !== folder) || group)
+  const searched = !!(q || selected || tag || facets.some((facet) => facet !== folder) || group)
+  const narrowed = searched || archived
   const filtered = favourites || mine || narrowed
   const inFolder = folder !== undefined
-  const cards = filtered || inFolder || continued || changed ? [] : folders
+  const cards = searched || favourites || mine || inFolder || continued || changed ? [] : folders
   // Every cover of the page comes from this decision, never from one lookup per image.
   const previews = await pagePreviews(runtime, session, operation, [
     ...artefacts,
@@ -93,6 +96,7 @@ export async function cataloguePage(
   if (tag) params.set('tag', tag)
   for (const facet of facets) params.append('facet', facet)
   if (group) params.set('group', group)
+  if (archived) params.set('archived', '1')
   if (mine) params.set('mine', '1')
   if (favourites) params.set('favourites', '1')
   const viewParams = new URLSearchParams(params)
@@ -134,7 +138,9 @@ export async function cataloguePage(
         ? labels.unavailableFolder
         : list
           ? labels[list]
-          : t('artefacts')
+          : archived
+            ? labels.archived
+            : t('artefacts')
   return page(
     c,
     session,
@@ -151,6 +157,7 @@ export async function cataloguePage(
         tag={tag}
         favourites={favourites}
         mine={mine}
+        archived={archived}
         ownable={internal || mine}
         facets={facets}
         folder={folder}
@@ -205,7 +212,7 @@ export async function cataloguePage(
       actor,
       folders,
       scope: inFolder ? { folder } : list,
-      beforeTitle: inFolder && pageLink(cataloguePath, labels.allFolders),
+      beforeTitle: inFolder && pageLink(folderHref({ archived }), labels.allFolders),
     },
   )
 }

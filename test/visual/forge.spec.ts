@@ -48,7 +48,7 @@ test('first publication from an empty catalogue', async ({ page, forge }, testIn
   await expect(firstPublish).toContainText('index.html')
   await expect(firstPublish).toContainText('<!doctype html><h1>Hello Forge</h1>')
   await expect(firstPublish).toContainText(/expectedRevision["']?\s*:\s*0/)
-  await expect(firstPublish).toContainText(/private|privé/i)
+  await expect(firstPublish).toContainText(/not public|pas publiques/i)
   await expect(firstPublish).toContainText(/internal|interne/i)
   await expect(firstPublish).toContainText(/editor|édit/i)
   await noOverflow(page)
