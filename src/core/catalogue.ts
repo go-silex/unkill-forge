@@ -22,7 +22,7 @@ const favourite =
 const columns = (facts?: string) =>
   [
     'id, slug, catalogue_title AS displayTitle,',
-    audienceLevelColumns('?1', facts),
+    audienceLevelColumns(facts),
     `, (SELECT group_concat(tag, ',' ORDER BY tag) FROM artefact_tags WHERE artefact_id = a.id) AS tagList,
   current_revision AS revision, updated_at AS updatedAt`,
   ].join(' ')
@@ -82,7 +82,7 @@ export async function catalogueCounts({ env: { DB: db } }: Runtime, actor: Actor
     .prepare(
       [
         'SELECT scope, client, shared, COUNT(*) AS total FROM ( SELECT',
-        audienceLevelColumns('?1', factsSql),
+        audienceLevelColumns(factsSql),
         `FROM artefacts a INDEXED BY artefacts_catalogue_recent WHERE`,
         listedSql,
         'AND',

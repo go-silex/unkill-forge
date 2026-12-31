@@ -114,21 +114,29 @@ describe('the level of a document', () => {
     expect(await levels(administrator)).toEqual({ ...all, unbound: complete({ scope: 'private' }) })
   })
 
-  it('tells a delegated reader nothing of a grant they cannot know', async () => {
+  it('tells every delegated person inside the same, and a client nothing of a team inside', async () => {
     await seed()
-    // Through the context: a client is never mentioned.
+    // Through the context, as an Editor: a client is mentioned, as in the room's comment form.
     const inside = await delegated('inside', {
-      contexts: [inheriting(context, { inherited_rank: 'reader' })],
+      contexts: [inheriting(context, { inherited_rank: 'editor' })],
     })
     expect(await levels(inside)).toEqual({
       'open-inside': complete({ scope: 'internal' }),
       'open-to-team-too': complete({ scope: 'internal' }),
-      'open-to-client-too': complete({ scope: 'internal' }),
+      'open-to-client-too': complete({ scope: 'internal', client: true }),
       world: complete({ scope: 'public' }),
     })
-    // Through their team: nor is it there.
+    const { results } = await db.prepare('SELECT id, slug FROM artefacts').all<{ id: string; slug: string }>()
+    const outside = async (name: string) =>
+      (await documentReaders(db, inside, results.find(({ slug }) => slug === name)!.id)).outside
+    expect(await Promise.all(['open-to-client-too', 'open-to-team-too', 'world'].map(outside))).toEqual([
+      'groups',
+      null,
+      'anyone',
+    ])
+    // Through their team: so it is there.
     const teammate = await levels(await delegated('teammate', { groups: ['grp-internal'] }))
-    expect(teammate['closed-both']).toEqual(teammate['closed-team'])
+    expect(teammate['closed-both']).toEqual(complete({ scope: 'team', client: true }))
     expect(teammate['closed-team']).toEqual(complete({ scope: 'team' }))
     // From outside: whether a team also reads it stays unsaid, and is not called private.
     const client = await levels(

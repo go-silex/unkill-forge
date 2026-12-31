@@ -16,15 +16,14 @@ export type DocumentReaders = { level: AudienceLevel; outside: OutsideReaders | 
 
 const readersSql = (facts?: string) =>
   'SELECT a.visibility, '.concat(
-    audienceLevelColumns('?2', facts),
+    audienceLevelColumns(facts),
     ', ',
     facts === undefined
       ? `(SELECT json_group_array(g.name ORDER BY g.name) FROM artefact_grants ag JOIN groups g ON g.id = ag.group_id
         WHERE ag.artefact_id = a.id AND g.affiliation = 'external' AND g.status = 'active'
         AND EXISTS (SELECT 1 FROM group_members gm JOIN members m ON m.id = gm.member_id
           WHERE gm.group_id = g.id AND m.affiliation = 'external' AND m.status = 'active'))`
-      : `(SELECT json_group_array(1) FROM artefact_grants ag WHERE ag.artefact_id = a.id AND ag.group_id IS NULL
-        AND ag.delegated_instance = json_extract(${facts}, '$.instance') AND ag.delegated_affiliation = 'external')`,
+      : `'[]'`,
     ' AS outside FROM artefacts a WHERE a.id = ?1 AND a.deleted_at IS NULL AND ',
     accessRankSql('a', '?2', facts),
     ' >= 1',
@@ -41,9 +40,10 @@ export async function documentReaders(db: D1Database, actor: Actor, id: string):
     .first<AudienceLevelRow & { visibility: Visibility; outside: string }>()
   if (!row) throw new ArtefactError('not_found', 'Artefact not found')
   const groups = JSON.parse(row.outside) as string[]
-  const outside = groups.length === 0 ? null : facts === undefined ? groups : 'groups'
+  const level = audienceLevel(row)
+  const outside = facts !== undefined && level.client ? 'groups' : groups.length === 0 ? null : groups
   return {
-    level: audienceLevel(row),
+    level,
     outside: row.visibility === 'public' ? 'anyone' : outside,
   }
 }

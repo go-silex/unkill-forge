@@ -1,6 +1,5 @@
 // Who can read a document, in the words people are shown. This describes stored facts and authorizes
 // nothing: `accessRankSql` alone decides access.
-import { accessRankSql } from './artefact-access'
 import type { Affiliation } from './index'
 
 // Everyone, everyone inside, only the chosen people and groups inside, or nobody else inside.
@@ -18,10 +17,10 @@ export const audienceFilters = ['private', 'team', 'internal', 'client', 'shared
 export type AudienceFilter = (typeof audienceFilters)[number]
 export type AudienceLevelRow = { scope: AudienceScope | null; client: number; shared: number }
 
-// The level of artefact `a` for an actor who can read it. Standalone, every reader is shown every grant.
-// Delegated, only a Manager may know them all: anyone else reads through the context or through a group
-// of their own affiliation, so only a group of the other affiliation could be news to them.
-function levelSql(memberId: string, facts?: string) {
+// The level of artefact `a` for an actor who can read it. Everyone inside learns that a group inside or
+// outside has access, never which one (ADR-0002). An external person reads a document that is not public
+// only through a group outside, so `client` tells them nothing new.
+function levelSql(facts?: string) {
   const granted = (affiliation: Affiliation) =>
     facts === undefined
       ? `EXISTS (SELECT 1 FROM artefact_grants ag CROSS JOIN groups g ON g.id = ag.group_id
@@ -29,32 +28,30 @@ function levelSql(memberId: string, facts?: string) {
       : `EXISTS (SELECT 1 FROM artefact_grants ag WHERE ag.artefact_id = a.id AND ag.group_id IS NULL
           AND ag.delegated_instance = json_extract(${facts}, '$.instance')
           AND ag.delegated_affiliation = '${affiliation}')`
-  const external = `json_extract(${facts}, '$.affiliation') = 'external'`
-  const [inherited, unknown, known] =
+  const [inherited, unknown] =
     facts === undefined
-      ? [`a.internal_access <> 'none'`, '', '']
+      ? [`a.internal_access <> 'none'`, '']
       : [
           `(a.inherits_access = 1 AND a.context_instance IS json_extract(${facts}, '$.instance'))`,
-          `WHEN ${external} THEN NULL`,
-          `AND (${external} OR ${accessRankSql('a', memberId, facts)} = 3)`,
+          `WHEN json_extract(${facts}, '$.affiliation') = 'external' THEN NULL`,
         ]
   return {
     scope: `CASE WHEN a.visibility = 'public' THEN 'public' WHEN ${inherited} THEN 'internal' ${unknown}
       WHEN ${granted('internal')} THEN 'team' ELSE 'private' END`,
-    client: `(a.visibility = 'private' AND ${granted('external')} ${known})`,
+    client: `(a.visibility = 'private' AND ${granted('external')})`,
     shared: `EXISTS (SELECT 1 FROM share_links INDEXED BY share_links_active_artefact
       WHERE artefact_id = a.id AND revoked_at IS NULL)`,
   }
 }
 
-export function audienceLevelColumns(memberId: string, facts?: string) {
-  const { scope, client, shared } = levelSql(memberId, facts)
+export function audienceLevelColumns(facts?: string) {
+  const { scope, client, shared } = levelSql(facts)
   return `${scope} AS scope, ${client} AS client, ${shared} AS shared`
 }
 
 // Whether the document answers the filter bound to `selected`; NULL keeps every document.
-export function audienceFilterSql(selected: string, memberId: string, facts?: string) {
-  const { scope, client, shared } = levelSql(memberId, facts)
+export function audienceFilterSql(selected: string, facts?: string) {
+  const { scope, client, shared } = levelSql(facts)
   return `CASE WHEN ${selected} IS NULL THEN 1 WHEN ${selected} = 'client' THEN ${client}
     WHEN ${selected} = 'shared' THEN ${shared} ELSE ${scope} IS ${selected} END`
 }

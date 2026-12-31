@@ -87,7 +87,7 @@ function detailQuery(facts?: string) {
     grants,
     ' FROM (SELECT ',
     detailHead,
-    audienceLevelColumns('?2', facts),
+    audienceLevelColumns(facts),
     ', ',
     artefactOwnerColumns,
     ', ',

@@ -80,7 +80,9 @@ never decide an operation. Sign-in and revalidation record the verified identity
 admission; only a removed local row, like any revocation, ends its sessions.
 
 A catalogue page and `list_artefacts` ask the application nothing about groups, so a delegated group
-filter selects nothing: it never tells which documents carry a hidden group's grant. Groups are searched
+filter selects nothing: it never tells which documents carry a hidden group's grant. The
+[access level](spec.md#access-levels) and its filter tell every internal reader that an internal or an
+external group has access, never which one, its role or how many there are. Groups are searched
 in the context of one document, from its access section or with `list_groups`.
 
 ## Revisions, reads and comments

@@ -8,7 +8,7 @@ export const listedSql = 'a.deleted_at IS NULL AND a.archived_at IS NULL'
 
 // `facts` is the delegated actor's facts parameter; standalone SQL has none.
 export function catalogueEligibleSql(facts?: string) {
-  return `${listedSql} AND ${accessRankSql('a', '?1', facts)} >= 1 AND ${audienceFilterSql('?7', '?1', facts)}`
+  return `${listedSql} AND ${accessRankSql('a', '?1', facts)} >= 1 AND ${audienceFilterSql('?7', facts)}`
 }
 
 async function digest(value: unknown) {
