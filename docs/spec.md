@@ -367,6 +367,10 @@ The public gallery and the paginated Manage catalogue use cover files published 
 
 Supplying a cover is optional. When cover generation is enabled, committing a revision starts background capture of its HTML entry if no valid cover was supplied. A scheduled pass retries failed captures and fills missing covers for already-published artefacts. Forge uses the generated JPEG only for that exact live head. This does not change the revision, its files, visibility or share links.
 
+A deck gets a landscape cover of its first slide. Forge recognizes a deck in a 1280 × 720 window when it marks its slides (`data-forge-slide`, `section.slide` or Reveal), hides its overflow, uses scroll snapping, or fills the window without scrolling. Any other document gets a portrait cover of its first page, in A4 proportions. Every cover frame is 16:9 and shows the whole image.
+
+When no missing cover is due, the scheduled pass replaces at most one cover made by an earlier renderer. The earlier cover stays until its replacement is ready. If the replacement fails, Forge tries it again in the next pass over the library, which starts at least a day after the previous one ends.
+
 Unknown artefacts, unauthorized share requests and missing files return the same 404, but a missing file in a private artefact only returns 404 to a reader with access. An active member without access gets that 404 whether or not the artefact or file exists; anonymous and pending readers get the handoff or pending response regardless of whether the file exists.
 
 Response headers:

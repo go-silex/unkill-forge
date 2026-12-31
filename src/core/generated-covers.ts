@@ -10,8 +10,10 @@ const maxRenderFiles = 128
 const leaseMs = 120_000
 const inactiveDelayMs = 3_600_000
 const intervalMs = 300_000
+const refreshPassMs = 86_400_000
 
-type Job = { artefactId: string; revision: number; attempts: number; leaseUntil: number }
+type Head = { artefactId: string; revision: number }
+type Job = Head & { attempts: number; leaseUntil: number }
 type RenderFile = { path: string; sha256: string; size: number; type: string }
 type Render = (entryPath: string, files: readonly RenderFile[]) => Promise<Uint8Array<ArrayBuffer>>
 type CoverStorage = Pick<Runtime['env'], 'DB' | 'BLOBS'>
@@ -107,13 +109,56 @@ function settle(
   jpeg: Uint8Array<ArrayBuffer> | null = null,
 ) {
   return db
-    .prepare(`UPDATE generated_covers SET retry_at = ?, jpeg = ?
+    .prepare(`UPDATE generated_covers SET retry_at = ?, jpeg = ?,
+        attempts = CASE WHEN ? THEN 0 ELSE attempts END
       WHERE artefact_id = ? AND revision = ? AND attempts = ? AND retry_at = ? AND ${live}`)
-    .bind(retryAt, jpeg, job.artefactId, job.revision, job.attempts, job.leaseUntil)
+    .bind(retryAt, jpeg, Number(jpeg !== null), job.artefactId, job.revision, job.attempts, job.leaseUntil)
     .run()
 }
 
-async function renderInput(db: D1Database, job: Job) {
+async function renderJpeg(render: Render, { entry, files }: { entry: string; files: RenderFile[] }) {
+  const jpeg = await render(entry, files)
+  if (jpeg.byteLength > maxCoverBytes || !isJpeg(jpeg)) throw new Error('Invalid JPEG')
+  return jpeg
+}
+
+// A stored cover has zero attempts. Earlier renderers cropped documents and left at least one attempt,
+// so that count identifies the covers to replace. Each pass tries them once, one per event, and the next
+// pass starts a day later. The old cover stays until its replacement is ready.
+async function refreshCover(db: D1Database, render: Render, now: number) {
+  const cursor = await db
+    .prepare("SELECT id, position AS startsAt FROM maintenance_cursors WHERE task = 'cover-refresh'")
+    .first<{ id: string; startsAt: number }>()
+  if (cursor && cursor.startsAt > now) return
+  const head = await db
+    .prepare(`SELECT c.artefact_id AS artefactId, c.revision FROM generated_covers AS c
+      JOIN artefacts AS a ON a.id = c.artefact_id AND a.current_revision = c.revision
+      WHERE c.artefact_id > ? AND c.jpeg IS NOT NULL AND c.attempts > 0 AND a.deleted_at IS NULL
+      ORDER BY c.artefact_id LIMIT 1`)
+    .bind(cursor?.id ?? '')
+    .first<Head>()
+  // Move on before rendering, so a document that fails or times out cannot hold up the others.
+  await db
+    .prepare(`INSERT INTO maintenance_cursors (task, id, position) VALUES ('cover-refresh', ?, ?)
+      ON CONFLICT(task) DO UPDATE SET id = excluded.id, position = excluded.position`)
+    .bind(head?.artefactId ?? '', head ? 0 : now + refreshPassMs)
+    .run()
+  if (!head) return
+  try {
+    const input = await renderInput(db, head)
+    if (!input) return
+    // A new revision resets the row, so the revision and the stored cover identify what is replaced.
+    await db
+      .prepare(`UPDATE generated_covers SET jpeg = ?, attempts = 0
+        WHERE artefact_id = ? AND revision = ? AND jpeg IS NOT NULL`)
+      .bind(await renderJpeg(render, input), head.artefactId, head.revision)
+      .run()
+  } catch {
+    console.warn('Forge cover replacement failed; previous cover kept')
+  }
+}
+
+async function renderInput(db: D1Database, job: Head) {
   const entry = await revisionEntry(db, job.artefactId, job.revision, { cache: false })
   if (entry === null) throw new Error('Cover entry unavailable')
   const { results: files } = await db
@@ -146,7 +191,7 @@ export async function generateCovers(
   // Checking supplied cover signatures is cheap. Acquire at most one browser per event.
   for (let i = 0; i < inspectionsPerRun; i++) {
     const job = await claim(db, now)
-    if (!job) return
+    if (!job) return refreshCover(db, render, now)
     if (await processCover(db, bucket, job, render, now)) return
   }
 }
@@ -166,8 +211,7 @@ async function processCover(db: D1Database, bucket: R2Bucket, job: Job, render: 
     const input = supplied ? null : await renderInput(db, job)
     if (input) {
       rendered = true
-      jpeg = await render(input.entry, input.files)
-      if (jpeg.byteLength > maxCoverBytes || !isJpeg(jpeg)) throw new Error('Invalid JPEG')
+      jpeg = await renderJpeg(render, input)
     }
   } catch {
     // No URLs, artefact names or provider diagnostics in logs.

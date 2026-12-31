@@ -441,6 +441,74 @@ it('renders at most one missing HTML cover per pass and leaves non-HTML entries 
   expect((await send(`${read}/_forge/preview/text`)).status).toBe(404)
 })
 
+it('replaces earlier covers one per pass and keeps each until its replacement succeeds', async () => {
+  const { call, generate, send } = await fixture()
+  const slugs = ['first', 'second', 'third']
+  for (const slug of slugs) {
+    await call('publish', {
+      slug,
+      mode: 'replace',
+      files: [{ path: `${slug}.html`, content: '<h1>Report</h1>' }],
+    })
+    await call('set_visibility', { slug, visibility: 'public' })
+  }
+  const { DB: db } = configuredEnv()
+  await db
+    .prepare(`INSERT INTO generated_covers (artefact_id, revision, retry_at, attempts, jpeg)
+      SELECT id, current_revision, NULL, 1, ? FROM artefacts`)
+    .bind(jpeg)
+    .run()
+  const cover = async (slug: string) =>
+    new Uint8Array(await (await send(`${read}/_forge/preview/${slug}`)).arrayBuffer())
+
+  const now = Date.now()
+  const failed: string[] = []
+  const render = vi.fn<Renderer>(async (entry) => {
+    if (failed.length > 0) return newerJpeg
+    failed.push(entry.replace('.html', ''))
+    throw new Error('Test renderer failed')
+  })
+  for (let pass = 1; pass <= slugs.length; pass++) {
+    await generate(render, now + pass)
+    expect(render).toHaveBeenCalledTimes(pass)
+  }
+  expect(render.mock.calls.map(([entry]) => entry).sort()).toEqual(slugs.map((slug) => `${slug}.html`))
+  for (const slug of slugs) expect(await cover(slug)).toEqual(failed.includes(slug) ? jpeg : newerJpeg)
+
+  // The end of the pass, then a wait of a day before the failed document is tried again.
+  await generate(render, now + 10)
+  await generate(render, now + 60 * 60 * 1000)
+  expect(render).toHaveBeenCalledTimes(3)
+  await generate(render, now + 25 * 60 * 60 * 1000)
+  expect(render).toHaveBeenCalledTimes(4)
+  expect(await cover(failed[0])).toEqual(newerJpeg)
+  await generate(render, now + 26 * 60 * 60 * 1000)
+  await generate(render, now + 72 * 60 * 60 * 1000)
+  expect(render).toHaveBeenCalledTimes(4)
+})
+
+it('discards a replacement that finishes after a new revision', async () => {
+  const { call, core, generate, send } = await fixture()
+  const publish = (content: string) =>
+    call('publish', { slug, mode: 'replace', files: [{ path: 'index.html', content }] })
+  await publish('<h1>Old head</h1>')
+  await call('set_visibility', { slug, visibility: 'public' })
+  await generate(async () => jpeg)
+  await core.env.DB.prepare('UPDATE generated_covers SET attempts = 1').run()
+  const now = Date.now()
+  await generate(async () => {
+    await call('publish', {
+      slug,
+      mode: 'replace',
+      expectedRevision: 1,
+      files: [{ path: 'index.html', content: '<h1>New head</h1>' }],
+    })
+    await generate(async () => jpeg, now + 1)
+    return newerJpeg
+  }, now)
+  await expectImage(await send(publicPreview), jpeg)
+})
+
 it('advances through more than one page of soft-deleted due jobs to render a live head', async () => {
   const { call, generate, send } = await fixture()
   await call('publish', {

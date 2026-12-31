@@ -11,6 +11,23 @@ const maxFileBytes = 4 * MiB
 const maxResponseBytes = 16 * MiB // Count every fulfillment, including repeated reads of the same blob.
 const maxConcurrentReads = 4 // Bound buffers and their CDP base64 copies as well as R2 calls.
 
+const deckViewport = { width: 1280, height: 720, deviceScaleFactor: 1 }
+const sheet = { width: 794, height: 1123, deviceScaleFactor: 1 } // A4 at 96 dpi.
+
+// A deck marks its slides, hides its overflow, snaps, or fills the window without scrolling. Anything
+// else is a page, long or short. The 32 px allow for a full-height slide inside default body margins.
+const readsAsPage = `(() => {
+  const root = document.documentElement
+  if (document.querySelector('[data-forge-slide], section.slide, .reveal .slides')) return false
+  for (const element of [root, document.body]) {
+    const { overflowY, scrollSnapType } = getComputedStyle(element)
+    if (/hidden|clip/.test(overflowY) || scrollSnapType !== 'none') return false
+  }
+  return root.scrollHeight > innerHeight + 32 ||
+    !Array.from(document.querySelectorAll('body, body *')).some(
+      (element) => element.getBoundingClientRect().height >= innerHeight * 0.9)
+})()`
+
 // This is a response header, not a removable sandbox attribute. Same-origin is needed for local modules.
 const documentPolicy = [
   'sandbox allow-scripts allow-same-origin',
@@ -180,7 +197,7 @@ async function capture(
     }
   })
 
-  await page.setViewport({ width: 1280, height: 720, deviceScaleFactor: 1 })
+  await page.setViewport(deckViewport)
   await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }])
   await page.setBypassServiceWorker(true)
   await page.setRequestInterception(true)
@@ -188,10 +205,25 @@ async function capture(
   if (!entryServed || !entryCommitted || !response?.ok()) throw new Error('Cover entry failed to load')
 
   // Let local scripts initialize the first slide and let layout settle; never click or advance the deck.
-  await page.waitForNetworkIdle({ idleTime: 350, timeout: 2_000, signal })
-  await frame
-    .isolatedRealm()
-    .evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
+  const settle = async () => {
+    await page.waitForNetworkIdle({ idleTime: 350, timeout: 2_000, signal })
+    await frame
+      .isolatedRealm()
+      .evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
+  }
+  await settle()
+  if (await frame.isolatedRealm().evaluate(readsAsPage)) {
+    await page.setViewport(sheet)
+    await settle()
+    // Widen the sheet for a fixed layout that does not fit, up to the deck width.
+    const content = Number(await frame.isolatedRealm().evaluate('document.documentElement.scrollWidth'))
+    const width = Math.min(content, deckViewport.width)
+    if (width > sheet.width) {
+      const height = Math.round((width * sheet.height) / sheet.width)
+      await page.setViewport({ width, height, deviceScaleFactor: 1 })
+      await settle()
+    }
+  }
   for (const quality of [82, 60, 40]) {
     signal.throwIfAborted()
     const jpeg = await page.screenshot({ type: 'jpeg', quality })
