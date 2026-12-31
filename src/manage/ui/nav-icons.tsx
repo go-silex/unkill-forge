@@ -12,6 +12,7 @@ const paths = {
   comment: 'M2.5 3h11v7.5H7L4 13.5v-3H2.5Z',
   details: 'M8 14A6 6 0 1 0 8 2a6 6 0 0 0 0 12Z M8 7.5v3.5 M8 5v.1',
   fullscreen: 'M2.5 6V2.5H6 M10 2.5h3.5V6 M13.5 10v3.5H10 M6 13.5H2.5V10',
+  next: 'M6.5 3l5 5-5 5',
   present: 'M2 3h12v7.5H2Z M8 10.5V13 M5.5 13.5h5',
   search: 'M7 11.5a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9Z M10.25 10.25 13.5 13.5',
 } as const

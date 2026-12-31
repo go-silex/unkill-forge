@@ -20,9 +20,10 @@ export function startBar(
     const url = new URL(window.location.href)
     if (open) url.searchParams.set('panel', 'comments')
     else url.searchParams.delete('panel')
-    window.history.replaceState(window.history.state, '', url)
+    window.history.replaceState(window.history.state, '', url.href)
     panel.hidden = !open
     comment.setAttribute('aria-expanded', String(open))
+    url.searchParams.set('panel', 'comments')
     comment.href = open ? close.href : url.href
     if (open) document.getElementById('forge-room-panel-title')!.focus()
     else comment.focus()
@@ -30,6 +31,13 @@ export function startBar(
   comment.addEventListener('click', toggle)
   close.addEventListener('click', toggle)
 
+  // A browser that shows only video full screen, as on iPhone, gets no button.
+  fullscreen.hidden = !document.fullscreenEnabled
+  fullscreen.addEventListener('click', () => {
+    void frame.requestFullscreen().then(focusDocument)
+  })
+
+  // Last: a browser that denies storage throws here, and only loses the way back.
   const saved = window.sessionStorage.getItem(cataloguePlace)
   if (saved) {
     const place = JSON.parse(saved) as CataloguePlace
@@ -38,10 +46,4 @@ export function startBar(
       window.sessionStorage.setItem(cataloguePlace, JSON.stringify({ ...place, returning: true }))
     })
   }
-
-  // A browser that shows only video full screen, as on iPhone, gets no button.
-  fullscreen.hidden = !document.fullscreenEnabled
-  fullscreen.addEventListener('click', () => {
-    void frame.requestFullscreen().then(focusDocument)
-  })
 }

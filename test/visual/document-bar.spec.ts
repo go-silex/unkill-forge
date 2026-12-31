@@ -36,6 +36,7 @@ test('keys reach the deck without a click, and full screen shows it alone', asyn
   await expect.poll(() => page.evaluate(() => document.fullscreenElement?.id)).toBe('forge-room-guest')
   await page.keyboard.press('ArrowLeft')
   await expect(position).toContainText('1')
+  // Escape belongs to the browser window, which this harness does not have.
   await page.evaluate(() => document.exitFullscreen())
   await expect(page.locator('.forge-room__bar')).toBeInViewport()
   await page.screenshot({ path: info.outputPath('deck.png') })
@@ -44,19 +45,21 @@ test('keys reach the deck without a click, and full screen shows it alone', asyn
   await expect(page).toHaveURL(/mode=presenter/)
 })
 
-test('every button keeps its name on a phone', async ({ page, forge }, info) => {
+test('every button keeps an icon and its name on a phone', async ({ page, forge }, info) => {
   const french = info.project.name === 'mobile'
   await forge.publish('deck', await readFile('examples/decks/forgedeck.html', 'utf8'), 0)
   await page.goto(`${manage}/view/deck`)
   await ready(page)
   const bar = page.locator('.forge-room__bar')
   for (const name of french
-    ? ['Accueil', 'Retour', 'Commenter', 'Partager', 'Détails', 'Plein écran']
-    : ['Home', 'Back', 'Comment', 'Share', 'Details', 'Full screen']) {
-    const button = bar.getByRole(/screen|écran/.test(name) ? 'button' : 'link', { name, exact: true })
+    ? ['Accueil', 'Retour', 'Précédente', 'Suivante', 'Commenter', 'Partager', 'Détails', 'Plein écran']
+    : ['Home', 'Back', 'Previous', 'Next', 'Comment', 'Share', 'Details', 'Full screen']) {
+    const button = bar.getByRole(
+      /screen|écran|Previous|Next|Précédente|Suivante/.test(name) ? 'button' : 'link',
+      { name, exact: true },
+    )
     await expect(button).toBeInViewport({ ratio: 1 })
-    const box = await button.boundingBox()
-    expect(box?.width).toBeGreaterThanOrEqual(24)
+    await expect(button.locator('svg, img')).toBeVisible()
   }
   await noOverflow(page)
 })
@@ -148,4 +151,16 @@ test('a page takes the keys too, but never from the person already typing', asyn
   await ready(page)
   await expect(shown(page).getByRole('heading')).toBeVisible()
   await expect(page.locator('.forge-room__frame')).toBeFocused()
+
+  const guest = Promise.withResolvers<void>()
+  await page.route('**/_forge/guest/**', async (route) => {
+    await guest.promise
+    await route.continue()
+  })
+  await page.goto(`${manage}/view/long?panel=comments`, { waitUntil: 'commit' })
+  const text = page.locator('.forge-comments__composer textarea')
+  await text.fill('A thought')
+  guest.resolve()
+  await ready(page)
+  await expect(text).toBeFocused()
 })

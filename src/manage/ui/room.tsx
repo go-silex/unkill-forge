@@ -143,7 +143,7 @@ roomPages.get(
                   hidden
                 >
                   <button type="button" class="forge-room__button" id="forge-room-previous" disabled>
-                    {presenter.previous}
+                    <ButtonContent icon="back">{presenter.previous}</ButtonContent>
                   </button>
                   <span
                     id="forge-room-position"
@@ -153,7 +153,7 @@ roomPages.get(
                     {presenter.unknown}
                   </span>
                   <button type="button" class="forge-room__button" id="forge-room-next" disabled>
-                    {presenter.next}
+                    <ButtonContent icon="next">{presenter.next}</ButtonContent>
                   </button>
                 </nav>
                 <noscript>

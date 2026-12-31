@@ -38,7 +38,6 @@ export function startRoom(window: Window, document: Document) {
   }
   if (room) {
     loading()
-    startBar(window, document, frame, focusDocument)
     retry.addEventListener('click', () => {
       loading()
       // biome-ignore lint/correctness/noSelfAssign: The src setter reloads the iframe.
@@ -85,4 +84,5 @@ export function startRoom(window: Window, document: Document) {
   const url = new URL(window.location.href)
   url.searchParams.delete(roomSessionMarker)
   window.history.replaceState(window.history.state, '', url)
+  if (room) startBar(window, document, frame, focusDocument)
 }

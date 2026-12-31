@@ -52,7 +52,7 @@ it('offers to show a comment outside only while someone outside can read, and na
   const owner = forgeTools(fixture.send, await apiAccess(fixture.owner))
   const guest = await addMember(fixture, 'readers-guest')
   const partners = await createGroup(fixture.owner, 'partners', 'Partners')
-  await createGroup(fixture.owner, 'board', 'Board')
+  const board = await createGroup(fixture.owner, 'board', 'Board')
   await createGroup(fixture.owner, 'design', 'Design', 'internal')
   await groupChange(fixture.owner, partners, 'add-member', { memberId: guest.id })
   const share = (...groups: string[]) =>
@@ -67,6 +67,11 @@ it('offers to show a comment outside only while someone outside can read, and na
   expect(await room(fixture.owner)).toMatchObject(alone)
   await share('design')
   expect(await room(fixture.owner)).toMatchObject(alone)
+
+  // A group without anyone in it brings no reader.
+  await share('design', 'board')
+  expect(await room(fixture.owner)).toMatchObject(alone)
+  await groupChange(fixture.owner, board, 'add-member', { memberId: guest.id })
 
   await share('design', 'partners', 'board')
   expect(await room(fixture.owner)).toMatchObject({
@@ -105,10 +110,12 @@ it('opens one panel from the address, ignores an unknown one and links straight 
 
 it('knows, delegated, that an outside group of this instance reads, but never which one', async () => {
   await seedFounder()
-  const actor = await delegated('user-readers')
+  const actor = await delegated('user-readers', { groups: ['grp-team'] })
   const id = await artefact({ slug: 'delegated-review' })
   const outside = async (): Promise<DocumentReaders['outside']> =>
     (await documentReaders(db, actor, id)).outside
+  // The audience is never told to someone who cannot read the document.
+  await expect(outside()).rejects.toMatchObject({ code: 'not_found' })
   await grantReference(id, 'grp-team', 'reader')
   expect(await outside()).toBeNull()
   await grantReference(id, 'grp-elsewhere', 'reader', 'external', 'another-instance')
