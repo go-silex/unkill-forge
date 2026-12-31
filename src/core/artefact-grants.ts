@@ -23,7 +23,6 @@ export type GroupGrant = SlugGrant & {
   binding: DirectoryGroupKey | null
 }
 export type Audience = { internalAccess?: InternalAccess; groups?: GrantInput[] }
-export type AudiencePreset = 'private' | 'internal' | 'groups' | 'public'
 export type PreparedAudience = {
   internalAccess: InternalAccess | null
   groupsJson: string | null
@@ -67,16 +66,6 @@ export function prepareAudience({
     )
   }
   return { internalAccess: internalAccess ?? null, groupsJson, visibility: visibility ?? null }
-}
-
-// The grants that can apply to the actor make a Groups audience: local groups standalone, and with a
-// delegated actor's `facts` only references of their instance. A reference of another instance, or a
-// local group in delegated mode, never classifies a document.
-export function hasGroupGrantsSql(artefact: string, facts?: string) {
-  return facts === undefined
-    ? `EXISTS (SELECT 1 FROM artefact_grants WHERE artefact_id = ${artefact}.id AND group_id IS NOT NULL)`
-    : `EXISTS (SELECT 1 FROM artefact_grants WHERE artefact_id = ${artefact}.id AND group_id IS NULL
-      AND delegated_instance = json_extract(${facts}, '$.instance'))`
 }
 
 const boundGroupJoin = 'LEFT JOIN group_bindings b ON b.group_id = g.id'
@@ -137,20 +126,6 @@ export function requestedGroupGrantsSql(input: string) {
     boundGroupJoin,
     ')',
   )
-}
-
-export function audiencePreset({
-  visibility,
-  internalAccess,
-  hasGroups,
-}: {
-  visibility: Visibility
-  internalAccess?: InternalAccess
-  hasGroups: number | boolean
-}): AudiencePreset {
-  if (visibility === 'public') return 'public'
-  if (hasGroups) return 'groups'
-  return internalAccess === undefined || internalAccess === 'none' ? 'private' : 'internal'
 }
 
 const auditAudienceSql = `WITH audiences AS MATERIALIZED (

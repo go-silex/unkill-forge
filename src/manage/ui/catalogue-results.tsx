@@ -40,7 +40,7 @@ export function CatalogueResults({
     href: roomPath(entry.slug),
     preview: previews.get(entry.slug),
     updated: time(config, entry.updatedAt),
-    badge: <AudienceBadges config={config} scope={entry.visibility} shared={entry.shared} t={t} />,
+    badge: <AudienceBadges level={entry.level} t={t} />,
     actions: (
       <div class="forge-catalogue-actions">
         <button

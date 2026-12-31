@@ -3,6 +3,7 @@ import { z } from 'zod'
 import type { Runtime } from '../../config'
 import { isDelegated } from '../../core/actor-projection'
 import { ArtefactError } from '../../core/artefact-error'
+import { audienceFilters } from '../../core/audience-level'
 import { catalogueCounts, searchArtefacts } from '../../core/catalogue'
 import { catalogueFacets, hidesGroup } from '../../core/catalogue-facets'
 import { hasReadableFavourites } from '../../core/favourites'
@@ -18,7 +19,7 @@ import { catalogueView, isCatalogueView } from './catalogue-view'
 import { Notice, page, pageLink, type UiContext } from './page'
 
 export const cataloguePath = '/artefacts'
-const access = z.enum(['private', 'internal', 'groups', 'shared', 'public'])
+const access = z.enum(audienceFilters)
 const url = (params: URLSearchParams) => (params.size ? `${cataloguePath}?${params}` : cataloguePath)
 
 // One catalogue page is one operation: its single actor decides every row, count, facet and the
@@ -34,9 +35,7 @@ export async function cataloguePage(
   const { config } = c.env
   const { searchParams } = new URL(c.req.url)
   const visibility = searchParams.get('visibility')
-  // No delegated document stores an internal level, so nothing is ever `internal`.
-  const choices = access.options.filter((choice) => !isDelegated(actor) || choice !== 'internal')
-  const { data: selected, success } = z.enum(choices).safeParse(visibility)
+  const { data: selected, success } = access.safeParse(visibility)
   if (visibility && !success) throw new ArtefactError('invalid_input', 'Invalid catalogue access')
   const cursor = searchParams.get('cursor') ?? undefined
   const rawView = searchParams.get('view')
@@ -98,7 +97,6 @@ export async function cataloguePage(
         t={t}
         q={q}
         access={selected}
-        choices={choices}
         counts={changed ? null : counts}
         tag={tag}
         favourites={favourites}

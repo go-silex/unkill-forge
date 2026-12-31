@@ -64,14 +64,16 @@ describe('catalogue from the page facts', () => {
     await grantLocal(local, 'grp-local', 'reader')
     await grantReference(await artefact({ slug: 'hidden' }), 'grp-1', 'reader', 'internal', 'forge-other')
 
-    const groups = await searchArtefacts(core(), actor, new URLSearchParams(), 'groups')
-    expect(slugs(groups)).toEqual(['by-reference'])
+    // Without inherited access, only a grant of the actor's source makes a team.
+    await db.prepare('UPDATE artefacts SET inherits_access = 0 WHERE slug = ?').bind('by-reference').run()
+    const team = await searchArtefacts(core(), actor, new URLSearchParams(), 'team')
+    expect(slugs(team)).toEqual(['by-reference'])
     expect(slugs(await searchArtefacts(core(), actor, new URLSearchParams(), 'internal'))).toEqual([
       'local',
       'foreign',
     ])
-    expect(await catalogueCounts(core(), actor)).toMatchObject({ all: 3, groups: 1, internal: 2 })
-    expect(slugs(await searchArtefacts(core(), member, new URLSearchParams(), 'groups'))).toEqual(['local'])
+    expect(await catalogueCounts(core(), actor)).toMatchObject({ all: 3, team: 1, internal: 2 })
+    expect(slugs(await searchArtefacts(core(), member, new URLSearchParams(), 'team'))).toEqual([])
     // A group filter reads local groups for a member, and selects nothing for a delegated actor.
     const filtered = async (reader: Actor, group: string) =>
       slugs(await searchArtefacts(core(), reader, new URLSearchParams({ group })))
@@ -79,7 +81,7 @@ describe('catalogue from the page facts', () => {
     expect(await filtered(actor, 'grp-local')).toEqual([])
     expect(await filtered(member, 'grp-local')).toEqual(['local'])
     expect(await filtered(member, 'grp-1')).toEqual([])
-    expect(await catalogueCounts(core(), member)).toMatchObject({ all: 2, groups: 1, internal: 1 })
+    expect(await catalogueCounts(core(), member)).toMatchObject({ all: 2, team: 0, internal: 2 })
   })
 
   it('restarts pagination when authority changes, not for order or duplicate groups', async () => {

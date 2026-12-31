@@ -77,7 +77,7 @@ const style = `
   :where(.forge-facts) .forge-badge { max-inline-size: 100%; white-space: normal }
   .forge-badge:where(:not(:empty))::before { content: ''; inline-size: .42em; block-size: .42em; border-radius: 50%; background: currentColor }
   .forge-badge--private { color: var(--forge-muted) }
-  .forge-badge--groups, .forge-badge--shared { color: var(--forge-link) }
+  .forge-badge--team, .forge-badge--client, .forge-badge--shared { color: var(--forge-link) }
   .forge-badge--internal { color: light-dark(#375789, #adc9ff) }
   .forge-badge--public { color: light-dark(#146350, #8bd4b0) }
   .forge-badge--ok { color: light-dark(#226446, #9ae6ba) }

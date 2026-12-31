@@ -1,21 +1,23 @@
 import { type Actor, actorFacts } from './actor-projection'
-import { accessRankSql, type InternalAccess } from './artefact-access'
+import { accessRankSql } from './artefact-access'
 import { ArtefactError } from './artefact-error'
-import { type AudiencePreset, audiencePreset, hasGroupGrantsSql } from './artefact-grants'
 import type { Visibility } from './artefact-head'
-import { hasActiveShareLinksSql } from './catalogue-consistency'
+import {
+  type AudienceLevel,
+  type AudienceLevelRow,
+  audienceLevel,
+  audienceLevelColumns,
+} from './audience-level'
 
 // Who reads a document's shared comments from outside the team: anyone who signs in, the named groups with an active member, or
 // groups that this read cannot name, because delegated mode keeps no label. Share links never show comments.
 export type OutsideReaders = 'anyone' | 'groups' | string[]
-export type DocumentReaders = { scope: AudiencePreset; shared: boolean; outside: OutsideReaders | null }
+export type DocumentReaders = { level: AudienceLevel; outside: OutsideReaders | null }
 
 const readersSql = (facts?: string) =>
-  'SELECT a.visibility, a.internal_access AS internalAccess, '.concat(
-    hasGroupGrantsSql('a', facts),
-    ' AS hasGroups, ',
-    hasActiveShareLinksSql('a'),
-    ' AS shared, ',
+  'SELECT a.visibility, '.concat(
+    audienceLevelColumns('?2', facts),
+    ', ',
     facts === undefined
       ? `(SELECT json_group_array(g.name ORDER BY g.name) FROM artefact_grants ag JOIN groups g ON g.id = ag.group_id
         WHERE ag.artefact_id = a.id AND g.affiliation = 'external' AND g.status = 'active'
@@ -36,19 +38,12 @@ export async function documentReaders(db: D1Database, actor: Actor, id: string):
   const row = await db
     .prepare(facts === undefined ? standaloneSql : delegatedSql)
     .bind(id, actor.id, ...(facts === undefined ? [] : [facts]))
-    .first<{
-      visibility: Visibility
-      internalAccess: InternalAccess
-      hasGroups: number
-      shared: number
-      outside: string
-    }>()
+    .first<AudienceLevelRow & { visibility: Visibility; outside: string }>()
   if (!row) throw new ArtefactError('not_found', 'Artefact not found')
   const groups = JSON.parse(row.outside) as string[]
   const outside = groups.length === 0 ? null : facts === undefined ? groups : 'groups'
   return {
-    scope: audiencePreset(row),
-    shared: row.shared === 1,
+    level: audienceLevel(row),
     outside: row.visibility === 'public' ? 'anyone' : outside,
   }
 }

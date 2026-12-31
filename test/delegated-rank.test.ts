@@ -17,7 +17,8 @@ import {
   setVisibility,
 } from '../src/core/artefacts'
 import { attributionReference } from '../src/core/attribution'
-import { type CatalogueAccess, catalogueCounts, searchArtefacts } from '../src/core/catalogue'
+import type { AudienceFilter } from '../src/core/audience-level'
+import { catalogueCounts, searchArtefacts } from '../src/core/catalogue'
 import { catalogueFacets, hidesGroup } from '../src/core/catalogue-facets'
 import { addComment, deleteComment, setCommentStatus } from '../src/core/comment-writes'
 import { listComments } from '../src/core/comments'
@@ -180,18 +181,18 @@ describe('roles held in two contexts', () => {
     const search = async (
       actor: DelegatedProjection,
       query = '',
-      preset?: CatalogueAccess,
+      filter?: AudienceFilter,
       cursor?: string,
     ) => {
-      const found = await searchArtefacts(runtime, actor, new URLSearchParams(query), preset, cursor)
+      const found = await searchArtefacts(runtime, actor, new URLSearchParams(query), filter, cursor)
       return { ...found, slugs: found.artefacts.map(({ slug }) => slug) }
     }
     // Naming a group selects nothing, not even a document the reader opens anyway.
     expect((await search(inA, 'group=grp-team')).slugs).toEqual([])
     expect((await search(inB, 'group=grp-team')).slugs).toEqual([])
     expect((await listArtefacts(runtime, inB, { group: 'grp-team' })).artefacts).toEqual([])
-    expect(await catalogueCounts(runtime, inA)).toMatchObject({ all: 52, groups: 0 })
-    expect(await catalogueCounts(runtime, inB)).toMatchObject({ all: 1, groups: 1 })
+    expect(await catalogueCounts(runtime, inA)).toMatchObject({ all: 52, internal: 52 })
+    expect(await catalogueCounts(runtime, inB)).toMatchObject({ all: 1, internal: 1 })
     const first = await search(inA)
     expect(first.nextCursor).toBeDefined()
     expect((await search(inA, '', undefined, first.nextCursor)).slugs).toHaveLength(2)
@@ -402,7 +403,7 @@ describe('guarded writes', () => {
     // No directory exchange: a query would fail on the missing one.
     const context = { actor: by, groups: null }
     const { artefact } = await artefactView(runtime, context, 'owned')
-    expect(artefact.scope).toBe('groups')
+    expect(artefact.level.scope).toBe('internal')
     expect(JSON.stringify(await getArtefact(runtime, context, 'owned'))).not.toContain('grp-team')
     expect((await catalogueFacets(runtime, by)).groups).toEqual([])
     expect(hidesGroup(by, 'grp-team')).toBe(true)

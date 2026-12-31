@@ -1,4 +1,5 @@
 import type { Config } from '../../config'
+import type { Visibility } from '../../core/artefact-head'
 import type { ArtefactDetails } from '../../core/artefacts'
 import type { AudiencePreview } from '../../core/delegated-audience-preview'
 import type { OfferedAudience } from '../../core/delegated-audience-view'
@@ -142,6 +143,7 @@ export function AccessReview({
   const { audience, namesGroups, written, removed, activeLinks } = preview
   const effect = (before: string, after: string) =>
     before === after ? labels.unchanged(before) : labels.change(before, after)
+  const shown = (visibility: Visibility) => t(visibility === 'public' ? 'public' : 'notPublic')
   const changes = new Map(written.map((group) => [group.reference, group.access]))
   const gone = new Set(removed)
   const current = new Set(audience.groups.map(({ reference }) => reference))
@@ -156,7 +158,7 @@ export function AccessReview({
       <Table columns={[labels.item, labels.effect]}>
         <tr>
           <th scope="row">{labels.visibility}</th>
-          <td>{effect(t(audience.visibility), t(preview.visibility))}</td>
+          <td>{effect(shown(audience.visibility), shown(preview.visibility))}</td>
         </tr>
         {audience.groups.map((group) => (
           <tr>

@@ -1,13 +1,12 @@
 import type { Runtime } from '../config'
 import { isDelegated } from './actor-projection'
-import { audiencePreset } from './artefact-grants'
 import { type ArtefactDetails, getArtefactDetails } from './artefact-queries'
 import { type DocumentSharing, documentSharing } from './document-sharing'
 import type { OperationContext } from './operation'
 
 type ViewOptions = { cursor?: string; ctx?: ExecutionContext; ui?: boolean }
 
-// The document detail of one operation. Delegated, a read asks the directory nothing: no grant is named, only counted in the scope.
+// The document detail of one operation. Delegated, a read asks the directory nothing: no grant is named, a Manager only learns that there are some.
 export async function artefactView(
   runtime: Runtime,
   { actor }: OperationContext,
@@ -20,17 +19,16 @@ export async function artefactView(
   // Only a Manager learns that a context they are not attached to, or none, limits the document.
   if (artefact.access !== 'manager')
     return sharing.attachment === 'attached' ? { artefact, sharing } : { artefact }
-  const { visibility, internalAccess, id } = artefact
+  const { internalAccess, id } = artefact
   const granted = await runtime.env.DB.prepare(
     'SELECT 1 FROM artefact_grants WHERE artefact_id = ? AND delegated_instance = ? LIMIT 1',
   )
     .bind(id, actor.delegated.instance)
     .first()
-  const scope = audiencePreset({ visibility, internalAccess, hasGroups: granted !== null })
   const shown = { internalAccess, hasGroups: granted !== null }
   // Nobody can own a document without a context, so nobody can receive it.
   const canTransfer = artefact.canTransfer && sharing.attachment !== 'none'
-  return { artefact: { ...artefact, scope, audience: shown, canTransfer }, sharing }
+  return { artefact: { ...artefact, audience: shown, canTransfer }, sharing }
 }
 
 export async function getArtefact(
@@ -49,7 +47,7 @@ export async function getArtefact(
     entryPath: _entryPath,
     revisionMeta: _revisionMeta,
     canTransfer: _canTransfer,
-    scope: _scope,
+    level: _level,
     internalAccess: _internalAccess,
     groups: _groups,
     activeShareLinks: _activeShareLinks,

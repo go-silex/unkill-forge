@@ -1,11 +1,11 @@
 import type { Config } from '../../config'
 import { artefactTagMaxLength } from '../../core/artefact-tags'
-import type { CatalogueAccess, CatalogueCounts, CatalogueSort } from '../../core/catalogue'
+import { type AudienceFilter, audienceFilters } from '../../core/audience-level'
+import type { CatalogueCounts, CatalogueSort } from '../../core/catalogue'
 import type { CatalogueFacets } from '../../core/catalogue-facets'
 import { catalogueQueryLimit } from '../../core/catalogue-search'
 import type { GalleryView } from '../../gallery'
 import { type AdminTranslate, messages } from '../../i18n'
-import { audienceLabel } from './artefact-labels'
 import { catalogueLabels } from './catalogue-labels'
 import { catalogueViewPath } from './catalogue-view'
 import { groupKindLabel } from './group-labels'
@@ -17,7 +17,6 @@ export function CatalogueControls({
   q,
   favourites,
   access,
-  choices,
   counts,
   tag,
   facets,
@@ -35,8 +34,7 @@ export function CatalogueControls({
   t: AdminTranslate
   q: string
   favourites: boolean
-  access: CatalogueAccess | undefined
-  choices: readonly CatalogueAccess[]
+  access: AudienceFilter | undefined
   counts: CatalogueCounts | null
   tag: string
   facets: string[]
@@ -54,7 +52,7 @@ export function CatalogueControls({
   const groupNames = options.groups.length ? Map.groupBy(options.groups, (group) => group.name) : undefined
   const controlLabels = catalogueLabels(config)
   const activeFilters = [
-    access && audienceLabel(config, t, access),
+    access && t(access),
     tag && `${t('tagFilter')}: ${tag}`,
     ...options.families.flatMap((family) => {
       const selected = facets.find((facet) => facet.startsWith(family.prefix))
@@ -99,9 +97,8 @@ export function CatalogueControls({
               <label>
                 {t('catalogueAccess')}
                 <select name="visibility">
-                  {(['all', ...choices] as const).map((choice) => {
-                    const label =
-                      choice === 'all' ? t('catalogueAllAccess') : audienceLabel(config, t, choice)
+                  {(['all', ...audienceFilters] as const).map((choice) => {
+                    const label = t(choice === 'all' ? 'catalogueAllAccess' : choice)
                     return (
                       <option value={choice === 'all' ? '' : choice} selected={choice === (access ?? 'all')}>
                         {counts ? `${label} (${number.format(counts[choice])})` : label}

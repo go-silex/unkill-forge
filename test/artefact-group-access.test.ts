@@ -88,12 +88,12 @@ it('gives an external group reader precisely its private artefact and keeps exis
       })
     ).status,
   ).toBe(404)
-  expect(listed(await page(owner, catalogue('visibility=groups&q=brief')))).toEqual([hidden, slug])
-  for (const filter of ['visibility=groups', 'visibility=shared', 'visibility=groups&q=brief']) {
+  expect(listed(await page(owner, catalogue('visibility=client&q=brief')))).toEqual([hidden, slug])
+  for (const filter of ['visibility=client', 'visibility=shared', 'visibility=client&q=brief']) {
     expect(listed(await page(guest.browser, catalogue(filter)))).toEqual([slug])
   }
   expect(listed(await page(guest.browser, catalogue('visibility=internal')))).toEqual([])
-  expect(listed(await page(ordinary.browser, catalogue('visibility=groups')))).toEqual([])
+  expect(listed(await page(ordinary.browser, catalogue('visibility=client')))).toEqual([])
   expect(await (await signInToRead(guest.browser, slug)).text()).toBe(content)
   await signInToRead(ordinary.browser, slug, 404)
 
@@ -199,7 +199,7 @@ it('gives an external group reader precisely its private artefact and keeps exis
   await checkGuest(true)
   expect((await setAccess({ groups: '', grantSnapshot: await grantSnapshot() })).status).toBe(303)
   await checkGuest(false)
-  expect(listed(await page(owner, catalogue('visibility=groups')))).toEqual([hidden])
+  expect(listed(await page(owner, catalogue('visibility=client')))).toEqual([hidden])
   expect(listed(await page(owner, catalogue('visibility=shared')))).toEqual([hidden, slug])
   expectEntryBody(await (await send(share.url)).text(), content)
   const partnerGrant = 'partner-review reader'
@@ -229,7 +229,7 @@ it('gives an external group reader precisely its private artefact and keeps exis
     audience: { internalAccess: 'none', groups: [] },
   })
   await checkGuest(false)
-  expect(listed(await page(guest.browser, catalogue('visibility=groups')))).toEqual([])
+  expect(listed(await page(guest.browser, catalogue('visibility=client')))).toEqual([])
   expectEntryBody(await (await send(share.url)).text(), content)
   expect((await grantPartner(replacement.groupId)).status).toBe(303)
   await checkGuest(true)

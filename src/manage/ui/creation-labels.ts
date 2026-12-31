@@ -31,7 +31,7 @@ const en = {
   contextHelp:
     'The document will belong to it for good. Internal people who have a role in this context can open it, with that role.',
   audience: 'Access at the start',
-  private: 'Private: no public access, group or share link.',
+  private: 'No public access, group or share link.',
   audienceHelp:
     'This is a separate decision. To start with public access or groups, tell your assistant; Forge refuses what this context does not allow. The access inherited from the context cannot be changed.',
   handOff: 'Pass the choice to your assistant',
@@ -68,7 +68,7 @@ const fr: typeof en = {
   contextHelp:
     'Le document y restera définitivement. Les personnes internes qui ont un rôle dans ce contexte pourront l’ouvrir, avec ce rôle.',
   audience: 'Accès au départ',
-  private: 'Privé : ni accès public, ni groupe, ni lien de partage.',
+  private: 'Ni accès public, ni groupe, ni lien de partage.',
   audienceHelp:
     'C’est une décision distincte. Pour commencer avec un accès public ou des groupes, dites-le à votre assistant ; Forge refuse ce que ce contexte ne permet pas. L’accès hérité du contexte ne se modifie pas.',
   handOff: 'Transmettre le choix à votre assistant',

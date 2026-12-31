@@ -1044,7 +1044,7 @@ async function groupSearchContinuation(
     )
     .bind(candidate)
     .run()
-  const settings = { q: 'score', sort, visibility: 'groups', tag: 'finance', view: 'list' }
+  const settings = { q: 'score', sort, visibility: 'team', tag: 'finance', view: 'list' }
   const first = await html(reader.browser, `/artefacts?${new URLSearchParams(settings)}`)
   expect(first.match(/href="\/artefacts\/item-\d+-score"/g)).toHaveLength(50)
   expect(first).not.toContain(`href="/artefacts/${candidate}"`)
@@ -1239,7 +1239,7 @@ it('filters shared artefacts independently of their audience and counts only rea
   const viewer = await idp.signedIn(send, 'catalogue-reader')
   const list = await html(viewer, '/artefacts?view=list')
   const grid = await html(viewer, '/artefacts?view=grid')
-  for (const state of ['Internal', 'Shared', 'Public']) {
+  for (const state of ['Internal', 'Share link', 'Public']) {
     expect(grid).toContain(`>${state}</span>`)
     expect(list).toContain(`>${state}</span>`)
   }
@@ -1252,9 +1252,10 @@ it('filters shared artefacts independently of their audience and counts only rea
   expect(filters).toEqual([
     ['', false, 'All access', 2],
     ['private', false, 'Private', 0],
+    ['team', false, 'Team', 0],
     ['internal', false, 'Internal', 1],
-    ['groups', false, 'Groups', 0],
-    ['shared', true, 'Shared', 2],
+    ['client', false, 'Client', 0],
+    ['shared', true, 'Share link', 2],
     ['public', false, 'Public', 1],
   ])
   expect(formValue(filtered, 'q')).toBe('open')
@@ -1298,7 +1299,7 @@ it('filters shared artefacts independently of their audience and counts only rea
   await post(owner, '/artefacts/deck', { action: 'revoke-share', id: shareId, ...deck })
   expect(await titles('visibility=shared')).toEqual([])
   expect(await titles('visibility=internal')).toEqual(['Shared deck'])
-  expect(await html(viewer, '/artefacts')).toContain('>Shared (0)</option>')
+  expect(await html(viewer, '/artefacts')).toContain('>Share link (0)</option>')
 
   // An older shared artefact still appears on the first page when newer artefacts are not shared.
   await post(owner, '/artefacts/deck', { action: 'create-share', label: 'Readers again', ...deck })
@@ -1568,7 +1569,7 @@ it('finds sparse matches beyond the first candidate window without a continuatio
   expect(page).not.toContain('cursor=')
 })
 
-it('offers a Groups continuation after a full scan budget without matches', async () => {
+it('offers a Client continuation after a full scan budget without matches', async () => {
   const send = runtime()
   const owner = await mockProvider().signedIn(send, admin)
   await publish(send, await issueToken(owner, 'Sparse catalogue fixture'), 'weekly-report', 'Weekly report')
@@ -1586,12 +1587,12 @@ it('offers a Groups continuation after a full scan budget without matches', asyn
     SELECT id, ?, 'reader', created_by, created_at FROM artefacts`)
     .bind(groupId)
     .run()
-  const first = await html(owner, '/artefacts?q=report&view=list&visibility=groups')
+  const first = await html(owner, '/artefacts?q=report&view=list&visibility=client')
   expect(first).not.toContain('href="/artefacts/weekly-report"')
   const next = /href="([^"]*cursor=[^"]+)"/.exec(first)?.[1]?.replaceAll('&amp;', '&')
   if (!next) throw new Error('Expected catalogue continuation')
   const nextUrl = new URL(next, manage)
-  expect(nextUrl.searchParams.get('visibility')).toBe('groups')
+  expect(nextUrl.searchParams.get('visibility')).toBe('client')
   nextUrl.searchParams.set('visibility', 'shared')
   await html(owner, nextUrl, 400)
   const second = await html(owner, next)
@@ -1733,10 +1734,10 @@ it('uses bounded index seeks for missing and sparse matches in a large catalogue
   expect(
     [
       ...oversized.matchAll(
-        /<option value="(?:|private|internal|groups|shared|public)"[^>]*>([^<]+)<\/option>/g,
+        /<option value="(?:|private|team|internal|client|shared|public)"[^>]*>([^<]+)<\/option>/g,
       ),
     ].map(([, label]) => label),
-  ).toEqual(['All access', 'Private', 'Internal', 'Groups', 'Shared', 'Public'])
+  ).toEqual(['All access', 'Private', 'Team', 'Internal', 'Client', 'Share link', 'Public'])
   const emptyReads = totalReads
   const emptySearchReads = searchReads
   expect(emptySearchReads).toBeGreaterThan(0)

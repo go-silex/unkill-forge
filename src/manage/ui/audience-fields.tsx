@@ -34,7 +34,7 @@ export function AudienceFields({
             value={submitted('private', artefact.visibility)}
             selected={artefact.visibility === 'private'}
           >
-            {t('private')}
+            {t('notPublic')}
           </option>
           <option
             value={submitted('public', artefact.visibility)}

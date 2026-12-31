@@ -174,7 +174,6 @@ describe('presenting a delegated audience', () => {
     expect(calls).toHaveLength(1)
     expect(view).toMatchObject({
       visibility: 'private',
-      preset: 'groups',
       groups: [
         {
           reference: 'grp-design',
@@ -209,10 +208,9 @@ describe('presenting a delegated audience', () => {
     await grantReference(await artefact({ slug: 'other' }), 'grp-board', 'reader')
     const { calls, describer } = application({})
     const empty = await presentedAudience(runtime, admin, describer, 'doc')
-    expect(empty).toMatchObject({ preset: 'private', groups: [], hidden: { active: 0, inactive: 0 } })
+    expect(empty).toMatchObject({ groups: [], hidden: { active: 0, inactive: 0 } })
     expect(calls).toEqual([])
     expect(await present(admin, 'other')).toMatchObject({
-      preset: 'groups',
       groups: [],
       hidden: { active: 1, inactive: 0 },
     })
@@ -508,7 +506,7 @@ describe('changing a delegated audience', () => {
     const { manager, id } = await setup()
     const grants = await grantRows(id)
     const view = await change(manager, { visibility: 'public' })
-    expect(view).toMatchObject({ visibility: 'public', preset: 'public' })
+    expect(view).toMatchObject({ visibility: 'public' })
     expect(await documentRow(id)).toMatchObject({ visibility: 'public', internal_access: 'reader' })
     expect(await grantRows(id)).toEqual(grants)
     expect(await links()).toEqual([{ id: 'link-1', revoked_at: null }])

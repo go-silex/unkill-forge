@@ -1,7 +1,4 @@
-import type { Config } from '../../config'
-import type { CatalogueAccess } from '../../core/catalogue'
-import type { AdminTranslate, Locale } from '../../i18n'
-import { contextRankLabels } from './context-rank-labels'
+import type { Locale } from '../../i18n'
 
 const en = {
   readingRoom: 'Reading room',
@@ -19,8 +16,7 @@ const en = {
   roomUnavailable: 'The document is taking longer than expected to load.',
   roomRetry: 'Try again',
   roomEmpty: 'No comments yet.',
-  internal: 'Internal',
-  groups: 'Groups',
+  privateReaders: 'Inside, only the owner and administrators can read this document.',
   groupGrants: 'Group access',
   noGroupGrants: 'No group has access.',
   groupGrantsHelp: (max: number) =>
@@ -74,8 +70,7 @@ const fr: typeof en = {
   roomUnavailable: 'Le chargement du document prend plus de temps que prévu.',
   roomRetry: 'Réessayer',
   roomEmpty: 'Aucun commentaire pour le moment.',
-  internal: 'Interne',
-  groups: 'Groupes',
+  privateReaders: 'En interne, seuls le propriétaire et les administrateurs peuvent lire ce document.',
   groupGrants: 'Accès par groupe',
   noGroupGrants: 'Aucun groupe n’a accès.',
   groupGrantsHelp: (max) =>
@@ -115,18 +110,4 @@ const fr: typeof en = {
 
 export function artefactLabels({ locale }: { locale: Locale }) {
   return locale === 'fr' ? fr : en
-}
-
-export function audienceLabel(
-  config: Config,
-  t: AdminTranslate,
-  scope: CatalogueAccess | 'all',
-  // Whether the scope was decided with the document's grants: its page checks them for a Manager only.
-  groupsKnown = true,
-) {
-  // This category holds documents neither public nor granted to a group. In delegated mode they are
-  // still open to their context, so the label says only that.
-  if (scope === 'private' && config.authority.mode === 'delegated')
-    return contextRankLabels(config)[groupsKnown ? 'notPublicNoGroups' : 'notPublic']
-  return scope === 'internal' || scope === 'groups' ? artefactLabels(config)[scope] : t(scope)
 }

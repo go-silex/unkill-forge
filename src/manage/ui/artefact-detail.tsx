@@ -51,6 +51,7 @@ function EffectiveAudience(props: DetailProps) {
   return (
     <section class="forge-panel-card">
       <h2>{labels.effectiveAudience}</h2>
+      {artefact.level.scope === 'private' && <p>{copy.privateReaders}</p>}
       <dl class="forge-detail__audience">
         {artefact.internalAccess !== undefined && (
           <>
@@ -159,13 +160,7 @@ export function ArtefactDetail({
   return (
     <div class="forge-detail">
       <div class="forge-detail__meta">
-        <AudienceBadges
-          config={config}
-          scope={artefact.scope}
-          shared={artefact.activeShareLinks > 0}
-          t={t}
-          groupsKnown={artefact.access === 'manager'}
-        />
+        <AudienceBadges level={artefact.level} t={t} />
         <span>
           {audience.owner}: {artefact.owner.name}{' '}
           {artefact.owner.active === false && <Badge variant="warn">{audience.inactive}</Badge>}
