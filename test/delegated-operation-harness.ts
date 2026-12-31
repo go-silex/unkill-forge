@@ -223,13 +223,15 @@ export function visit(session: { cookie: string }, path: string, init: RequestIn
   return enter(request, target, () => manageUi.request(request, undefined, target))
 }
 
-export async function mcp(
+export const mcp = (
   bearer: string,
   name: string,
   args: object = {},
   method = 'tools/call',
   target = runtime,
-) {
+) => rpc(bearer, method, { name, arguments: args }, target)
+
+export async function rpc(bearer: string, method: string, params: object, target = runtime) {
   const request = new Request(`${manage}/mcp`, {
     method: 'POST',
     headers: {
@@ -238,7 +240,7 @@ export async function mcp(
       'mcp-protocol-version': '2025-03-26',
       authorization: `Bearer ${bearer}`,
     },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params: { name, arguments: args } }),
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
   })
   return enter(request, target, (ctx) => oauthFetch(request, target, ctx))
 }

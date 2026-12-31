@@ -1,3 +1,5 @@
+import type { Config } from '../../config'
+
 /**
  * Returned on `initialize`, so every MCP client gets the publishing guardrails without a plugin skill.
  * Clients truncate long instructions (OMP at 4,000 characters, Claude Code at 4,096, older Claude Code at 2,048):
@@ -21,7 +23,7 @@ Workflow:
 6. With get_artefact, verify head, entry URL, visibility, internal access and group grants against the approved result. A new slug must have no links; an existing slug must retain the approved link IDs. Report a mismatch as a verification failure, not a publication. Otherwise report the entry URL and revision. If uncertain, check get_artefact or list_revisions before retrying.`
 
 // Delegated mode: publication and sharing by context. Complete on its own, within the same limit.
-export const delegatedInstructions = (manageOrigin: string) =>
+const delegatedInstructions = (manageOrigin: string) =>
   `Forge hosts static artefacts: each slug holds files served under a canonical URL.
 
 Rules:
@@ -42,8 +44,7 @@ Workflow for a new artefact:
 const shortLinkRule = `- Short links are public, even to a share URL: create, update or delete one only with explicit approval.`
 
 // The rule stays within the limit above.
-export function mcpInstructions(shortLinks: boolean) {
-  return shortLinks
-    ? MCP_INSTRUCTIONS.replace('\n\nWorkflow:', `\n${shortLinkRule}\n\nWorkflow:`)
-    : MCP_INSTRUCTIONS
+export function mcpInstructions({ authority, manageOrigin, shortOrigin }: Config) {
+  const text = authority.mode === 'delegated' ? delegatedInstructions(manageOrigin) : MCP_INSTRUCTIONS
+  return shortOrigin === undefined ? text : text.replace('\n\nWorkflow', `\n${shortLinkRule}\n\nWorkflow`)
 }

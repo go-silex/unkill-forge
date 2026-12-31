@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Breaking, delegated mode only:** Forge speaks one [authority contract](docs/authority-contract/README.md), version 3. Versions 1 and 2 are removed. The Worker and `bun run deploy` refuse `AUTHORITY` with `"mode":"delegated"` or `"mode":"contextual"` and name the configuration to use: `"contextual-inherited"` with `"contractVersion":"3"`. Forge never switches by itself, and an installation in use does not change version: keep it on its current release until the application answers version 3, then start a new, empty one ([upgrade note](docs/authority-contract/README.md#upgrading-from-contract-version-1-or-2)). Standalone installations are unchanged.
+- In delegated mode, the MCP instructions now tell agents that short links are public and need explicit approval, as in standalone.
 
 ## v2.30.0 — 2026-12-30
 

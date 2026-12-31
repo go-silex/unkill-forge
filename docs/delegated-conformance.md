@@ -157,7 +157,7 @@ The Manage cursor does not carry the filters.
 
 Both cursors are refused when cut or used with another tag selection or query. They confer nothing:
 under changed facts the listing restarts, and an MCP cursor rewritten with the digest of the current facts lists only what
-those facts allow. A stale cursor is recorded as `failed` for MCP and `allowed` for Manage, whose page offers to
+those facts allow. A stale cursor is recorded as `denied` for MCP and `allowed` for Manage, whose page offers to
 restart. In a group search, the cursor belongs to the application, and Forge passes it whole.
 
 ## What the provider must prove
