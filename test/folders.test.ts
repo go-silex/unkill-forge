@@ -17,7 +17,7 @@ const png = 'iVBORw0KGgoAAAANBw=='
 
 const decoded = (value: string) => value.replaceAll('&amp;', '&')
 const slugs = (html: string) =>
-  Array.from(html.matchAll(/href="\/artefacts\/([^/"?]+)"/g), ([, slug]) => slug).sort()
+  [...new Set(Array.from(html.matchAll(/href="\/view\/([^/"?#]+)"/g), ([, slug]) => slug))].sort()
 const cards = (html: string) =>
   Array.from(html.matchAll(/<a class="forge-folder" href="([^"]+)">(.*?)<\/a>/gs), ([, href, card]) => ({
     href: decoded(href),

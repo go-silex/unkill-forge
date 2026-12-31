@@ -8,6 +8,7 @@ import { roomPath } from '../../reading-room/paths'
 import { TagChips } from '../../tag-chips'
 import { artefactLabels } from './artefact-labels'
 import { catalogueLabels } from './catalogue-labels'
+import { roomPanelPath } from './document-place'
 import { AudienceBadges } from './page'
 
 export function CatalogueResults({
@@ -37,7 +38,11 @@ export function CatalogueResults({
   clear?: string
 }) {
   const labels = catalogueLabels(config)
-  const details = artefactLabels(config).roomDetails
+  const { roomShare, roomDetails } = artefactLabels(config)
+  const panels = [
+    ['share', roomShare],
+    ['details', roomDetails],
+  ] as const
   const entries = artefacts.map((entry, index) => ({
     ...entry,
     href: roomPath(entry.slug),
@@ -67,9 +72,11 @@ export function CatalogueResults({
             />
           </svg>
         </button>
-        <a href={`/artefacts/${entry.slug}`} aria-label={`${details} — ${entry.title}`}>
-          {details}
-        </a>
+        {panels.map(([panel, label]) => (
+          <a href={roomPanelPath(entry.slug, panel)} aria-label={`${label} — ${entry.title}`}>
+            {label}
+          </a>
+        ))}
       </div>
     ),
   }))

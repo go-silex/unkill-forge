@@ -57,7 +57,7 @@ for (const locale of ['en', 'fr'] as const) {
     expect(filter).toContain('other-team')
     expect(filter).toContain('label="other"')
     expect(filter).not.toContain('former-team')
-    expect(await page(owner, '/artefacts?group=former-team')).not.toContain('href="/artefacts/picker-report"')
+    expect(await page(owner, '/artefacts?group=former-team')).not.toContain('href="/view/picker-report"')
   })
 }
 

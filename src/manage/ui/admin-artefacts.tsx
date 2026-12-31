@@ -1,15 +1,11 @@
 import type { Hono } from 'hono'
 import type { Runtime } from '../../config'
 import { type Actor, isDelegated } from '../../core/actor-projection'
-import { artefactGroupOptions } from '../../core/artefact-group-options'
 import {
-  artefactView,
   canReadArtefact,
   createShareLink,
   deleteArtefact,
   getShareLink,
-  listEligibleOwners,
-  listRevisions,
   renameArtefact,
   restoreRevision,
   revokeAllShareLinks,
@@ -18,15 +14,14 @@ import {
   setAudience,
   transferArtefact,
 } from '../../core/artefacts'
-import { externalSharingCapability } from '../../core/external-sharing'
 import type { Member } from '../../core/index'
 import { pagePreviews } from '../../core/page-previews'
 import { readForm } from '../../http'
 import { messages } from '../../i18n'
+import { roomPanel } from '../../reading-room/room-marker'
 import { manageError } from '../access'
 import {
   type ActionResult,
-  nextPage,
   operationBrowser,
   readAction,
   sessionOperation,
@@ -35,13 +30,12 @@ import {
 import { artefactAction, delegatedAction, id, shareCopyFields, slug } from './artefact-actions'
 import { ArtefactDetail } from './artefact-detail'
 import { artefactLabels } from './artefact-labels'
-import { ownerQuery } from './artefact-owners'
 import { cataloguePath } from './catalogue-page'
 import { accessFormLimit, grantField } from './delegated-access-form'
 import { saveDelegatedAccess } from './delegated-access-page'
+import { type DocumentPlace, documentPlace } from './document-place'
+import { documentView } from './document-view'
 import { page } from './page'
-
-const detailPath = (slug: string) => `${cataloguePath}/${slug}`
 
 // The local member for actions that delegated mode does not serve yet.
 function localMember(actor: Actor): Member {
@@ -50,9 +44,15 @@ function localMember(actor: Actor): Member {
 }
 
 // Where the actor lands after changing who has access, on the facts of the operation that changed it.
-async function afterAccessChange(runtime: Runtime, actor: Actor, slug: string, artefactId: string) {
+async function afterAccessChange(
+  runtime: Runtime,
+  actor: Actor,
+  slug: string,
+  artefactId: string,
+  place: DocumentPlace,
+) {
   try {
-    return (await canReadArtefact(runtime, actor, slug, artefactId)) ? detailPath(slug) : cataloguePath
+    return (await canReadArtefact(runtime, actor, slug, artefactId)) ? place.view : cataloguePath
   } catch (error) {
     // The change is already recorded; a failed redirect lookup must not invite a second submission.
     console.error('Forge redirect access check unavailable', error instanceof Error ? error.name : 'unknown')
@@ -67,65 +67,32 @@ export function registerArtefactPages(app: Hono<{ Bindings: Runtime }>) {
       'manage.artefact',
       'member',
       async (c, session, operation, t, runtime) => {
-        const actor = operation.actor
-        const delegated = isDelegated(actor)
+        const { actor } = operation
         const slugValue = slug.safeParse(c.req.param('slug'))
         if (!slugValue.success) return manageError(c.env.config, 404, t('not_found'), { home: '/artefacts' })
         const currentSlug = slugValue.data
-        const path = detailPath(currentSlug)
-        const fileCursor = c.req.query('files')
-        const revisionCursor = c.req.query('revisions')
-        const { artefact, sharing } = await artefactView(runtime, operation, currentSlug, {
-          cursor: fileCursor,
-        })
-        const query = ownerQuery(c.req.query('ownerQuery'))
-        const [history, [preview], eligible, groupOptions, capable] = await Promise.all([
-          listRevisions(runtime, actor, currentSlug, revisionCursor, artefact.id),
-          pagePreviews(runtime, session, operation, [artefact]),
-          !delegated && artefact.canTransfer
-            ? listEligibleOwners(c.env, actor, currentSlug, artefact.id, query)
-            : undefined,
-          !delegated && artefact.grantSnapshot !== null ? artefactGroupOptions(c.env, actor) : [],
-          artefact.access === 'manager' && !delegated
-            ? externalSharingCapability(runtime.env.DB, c.env.config, actor)
-            : null,
-        ])
-        const { config } = c.env
-        const { detail: labels } = messages(config)
-        const params = new URLSearchParams()
-        if (fileCursor) params.set('files', fileCursor)
-        if (revisionCursor) params.set('revisions', revisionCursor)
-        const pageParams = query && artefact.canTransfer ? new URLSearchParams(params) : params
-        if (pageParams !== params) pageParams.set('ownerQuery', query)
-        return page(
+        const view = await documentView(
           c,
-          session,
-          artefact.title,
-          <ArtefactDetail
-            {...{ config, artefact, path, t, params, query }}
-            preview={preview}
-            delegated={delegated}
-            sharing={sharing}
-            revisions={history.revisions}
-            filesNext={nextPage(path, artefact.nextCursor, t('nextFiles'), pageParams, 'files')}
-            revisionsNext={nextPage(path, history.nextCursor, t('nextRevisions'), pageParams, 'revisions')}
-            eligibleOwners={eligible?.owners}
-            groupOptions={groupOptions}
-            capable={capable}
-            customKeys={delegated ? actor.delegated.admin : actor.role === 'admin'}
-          />,
-          {
-            flashArtefactId: artefact.id,
-            actor,
-            beforeTitle: (
-              <nav class="forge-breadcrumb" aria-label={labels.breadcrumb}>
-                <a href={cataloguePath}>{t('artefacts')}</a>
-                <span aria-hidden="true"> › </span>
-                <span aria-current="page">{currentSlug}</span>
-              </nav>
-            ),
-          },
+          operation,
+          t,
+          runtime,
+          currentSlug,
+          documentPlace(currentSlug, null),
         )
+        const { artefact, config } = view
+        const [preview] = await pagePreviews(runtime, session, operation, [artefact])
+        const { detail: labels } = messages(config)
+        return page(c, session, artefact.title, <ArtefactDetail {...view} preview={preview} />, {
+          flashArtefactId: artefact.id,
+          actor,
+          beforeTitle: (
+            <nav class="forge-breadcrumb" aria-label={labels.breadcrumb}>
+              <a href={cataloguePath}>{t('artefacts')}</a>
+              <span aria-hidden="true"> › </span>
+              <span aria-current="page">{currentSlug}</span>
+            </nav>
+          ),
+        })
       },
       true,
     ),
@@ -149,23 +116,39 @@ export function registerArtefactPages(app: Hono<{ Bindings: Runtime }>) {
     }, true),
   )
 
+  // The share address itself, in a tab of its own: its key alone decides what that page shows.
+  app.get(
+    '/artefacts/:slug/share-links/:id/open',
+    sessionOperation(async (c, _session, t, run) => {
+      const currentSlug = slug.safeParse(c.req.param('slug'))
+      const shareId = id.safeParse(c.req.param('id'))
+      if (!currentSlug.success || !shareId.success)
+        return manageError(c.env.config, 404, t('not_found'), { home: cataloguePath })
+      const { url } = await run('manage.open_share_link', ({ actor }, runtime) =>
+        getShareLink(runtime, actor, shareId.data, currentSlug.data),
+      )
+      return c.redirect(url, 302)
+    }, true),
+  )
+
   app.post(
     '/artefacts/:slug',
     sessionOperation(async (c, session, t, run) => {
       const slugValue = slug.safeParse(c.req.param('slug'))
       if (!slugValue.success) return manageError(c.env.config, 404, t('not_found'), { home: cataloguePath })
       const currentSlug = slugValue.data
+      const place = documentPlace(currentSlug, roomPanel(c.req.query('panel')))
       const copy = artefactLabels(c.env.config)
       const input = await (c.env.config.authority.mode === 'delegated'
         ? readAction(c, t, delegatedAction, grantField, accessFormLimit)
         : readAction(c, t, artefactAction))
       if (input instanceof Response) return input
       if (input.action === 'delegated-access')
-        return saveDelegatedAccess({ c, session, t, run, slug: currentSlug }, input)
+        return saveDelegatedAccess({ c, session, t, run, slug: currentSlug, place }, input)
       return settleAction(
         c,
         session,
-        detailPath(currentSlug),
+        place.view,
         () =>
           run('manage.artefact_action', async ({ actor: operationActor }, runtime): Promise<ActionResult> => {
             switch (input.action) {
@@ -180,7 +163,11 @@ export function registerArtefactPages(app: Hono<{ Bindings: Runtime }>) {
                 return { message: 'tagsSaved', actor: operationActor }
               case 'rename':
                 await renameArtefact(runtime, operationActor, currentSlug, input.slug, input.artefactId)
-                return { message: 'artefactRenamed', path: detailPath(input.slug), actor: operationActor }
+                return {
+                  message: 'artefactRenamed',
+                  path: documentPlace(input.slug, place.panel).view,
+                  actor: operationActor,
+                }
               case 'delete':
                 await deleteArtefact(runtime, operationActor, currentSlug, input.artefactId)
                 return { message: 'artefactDeleted', path: cataloguePath, actor: operationActor }
@@ -237,7 +224,7 @@ export function registerArtefactPages(app: Hono<{ Bindings: Runtime }>) {
                 const path =
                   actor.role === 'admin'
                     ? undefined
-                    : await afterAccessChange(c.env, actor, currentSlug, input.artefactId)
+                    : await afterAccessChange(c.env, actor, currentSlug, input.artefactId, place)
                 return { message: 'accessSaved', path }
               }
               case 'transfer':
@@ -251,7 +238,7 @@ export function registerArtefactPages(app: Hono<{ Bindings: Runtime }>) {
                 )
                 return {
                   notice: copy.ownershipTransferred,
-                  path: await afterAccessChange(c.env, actor, currentSlug, input.artefactId),
+                  path: await afterAccessChange(c.env, actor, currentSlug, input.artefactId, place),
                 }
               case 'restore-revision':
                 await restoreRevision(c.env, actor, currentSlug, input.revision, undefined, input.artefactId)

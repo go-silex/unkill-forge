@@ -5,6 +5,7 @@ import { time } from '../../dates'
 import { messages } from '../../i18n'
 import { manageError } from '../access'
 import { sessionOperation } from './admin-browser'
+import { roomPanelPath } from './document-place'
 import { page, pageLink } from './page'
 import { VisitStats, visitWindow } from './visit-stats'
 
@@ -39,7 +40,7 @@ shareLinkPages.get(
           )}
           <VisitStats link={link} labels={short.manage} path={c.req.path} />
         </>,
-        { actor, beforeTitle: pageLink(`/artefacts/${slug}`, shareVisits.back) },
+        { actor, beforeTitle: pageLink(roomPanelPath(slug, 'share'), shareVisits.back) },
       )
     })
   }, true),

@@ -192,7 +192,10 @@ describe('a Manage continuation under the longest selection', () => {
   const decode = (value: string) => value.replaceAll('&amp;', '&')
   const documents = (html: string) => [
     ...new Set(
-      Array.from(html.matchAll(/href="\/artefacts\/([a-z0-9-]+)" aria-label="Details/g), ([, s]) => s),
+      Array.from(
+        html.matchAll(/href="\/view\/([a-z0-9-]+)\?panel=details" aria-label="Details/g),
+        ([, s]) => s,
+      ),
     ),
   ]
   const next = (html: string) => decode(/href="(\/artefacts\?[^"]*cursor=[^"]*)"/.exec(html)?.[1] ?? '')

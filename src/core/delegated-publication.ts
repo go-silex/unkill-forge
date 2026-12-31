@@ -5,9 +5,14 @@ import { checkArtefactId, checkSlug, head, noDocument } from './artefact-head'
 import { publish } from './artefacts'
 import { refuseInternalLevel } from './context-powers'
 import { type ContextChoice, checkStoredContext, documentContext } from './creation-context'
-import { createArtefact, type NewDocument, prepareCreation } from './delegated-creation'
+import {
+  createArtefact,
+  type NewDocument,
+  prepareCreation,
+  type UploadPreparation,
+} from './delegated-creation'
 import type { DelegatedOperation } from './operation'
-import { createUploads, type UploadRequest } from './uploads'
+import { createUploads } from './uploads'
 
 // Writes that name their target by slug in delegated mode, where the slug may name a document or
 // be free. A document the actor can read is revised, under the ordinary rules and in the context it
@@ -30,12 +35,8 @@ async function revised(
   checkSlug(slug)
   const { DB: db } = runtime.env
   const artefact = await head(db, slug, operation.actor)
-  if (artefact === null) {
-    // Its slug was freed since the request arrived: the request meant that document, not a new one.
-    if (arrivedHeld(expectedId)) throw new HiddenArtefactError()
-    return undefined
-  }
-  if (artefact.deletedAt !== null || artefact.rank === 0) return undefined
+  // A slug freed since the request arrived meant that document: the creation never uses it.
+  if (artefact === null || artefact.deletedAt !== null || artefact.rank === 0) return undefined
   checkArtefactId(artefact, expectedId)
   // The audit entry names the context of a document the actor can read, also when they may not edit it.
   const stored = await documentContext(runtime, { id: artefact.id })
@@ -44,6 +45,12 @@ async function revised(
   const context = await checkStoredContext(db, operation, artefact.id, named)
   return { id: artefact.id, context, rank: artefact.rank }
 }
+
+const revisionKeepsAudience = () =>
+  new ArtefactError(
+    'invalid_input',
+    'A revision keeps the visibility, inherited access and groups of its artefact',
+  )
 
 export async function publishInContext(
   runtime: Runtime,
@@ -67,8 +74,12 @@ export async function publishInContext(
     requireArtefactAccess(target.rank, 'manager')
     refuseInternalLevel(audience)
   }
-  if (audience?.visibility !== undefined || audience?.groups !== undefined)
-    throw new ArtefactError('invalid_input', 'A revision keeps the visibility and groups of its artefact')
+  if (
+    audience?.visibility !== undefined ||
+    audience?.groups !== undefined ||
+    audience?.inheritsAccess !== undefined
+  )
+    throw revisionKeepsAudience()
   const revision = await publish(runtime, operation.actor, { ...content, mode }, ctx, expectedId)
   return { ...revision, context: target.context }
 }
@@ -76,12 +87,13 @@ export async function publishInContext(
 export async function prepareInContext(
   runtime: Runtime,
   operation: DelegatedOperation,
-  input: { slug: string; context?: ContextChoice; files: UploadRequest[] },
+  input: UploadPreparation,
   expectedId?: string,
 ) {
   const { slug, files, context: named } = input
   const target = await revised(runtime, operation, slug, named, expectedId)
   if (target === undefined) return prepareCreation(runtime, operation, input, arrivedHeld(expectedId))
+  if (input.inheritsAccess !== undefined) throw revisionKeepsAudience()
   return {
     context: target.context,
     ...(await createUploads(runtime, operation.actor, { slug, files }, target)),

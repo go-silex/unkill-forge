@@ -34,7 +34,7 @@ for (const theme of ['atlas', 'press'] as const) {
     await expect(page.locator('a[href*="rapport-t3"]')).toHaveCount(0)
     const row = results.locator('tr').filter({ hasText: longTitle })
     await expect(row.locator('.forge-catalogue-access')).toBeVisible()
-    await expect(row.locator('.forge-catalogue-action a')).toBeVisible()
+    await expect(row.locator('.forge-catalogue-action a').last()).toBeVisible()
     // Desktop rows expand their ellipsized title on keyboard focus.
     const title = row.locator('.forge-catalogue-title')
     if (!mobile) await focused(title, page)

@@ -472,6 +472,7 @@ describe('the initial audience', () => {
     expect(await state()).toEqual(before)
     expect((await create(by, 'doc', { context: B.ref, audience })).audience).toEqual({
       visibility: 'public',
+      inheritsAccess: true,
       groups: [],
     })
     expect(await document('doc')).toMatchObject({ visibility: 'public', internal_access: 'none' })

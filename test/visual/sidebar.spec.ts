@@ -85,6 +85,32 @@ test('a long list keeps administration and the account in view', async ({ page, 
   await page.screenshot({ path: testInfo.outputPath('long-list.png') })
 })
 
+test('the list keeps every title readable and every action inside beside the sidebar', async ({
+  page,
+  forge,
+}, testInfo) => {
+  test.skip(testInfo.project.name === 'mobile')
+  await forge.seed()
+  await page.goto(`${catalogue}?view=list`)
+  const rows = page.locator('.forge-catalogue-table tbody tr')
+  for (const width of [730, 970, 1210, 1290]) {
+    await page.setViewportSize({ width, height: 900 })
+    const table = await page.locator('.forge-catalogue-table').boundingBox()
+    for (const row of await rows.all()) {
+      const title = await row.locator('.forge-catalogue-title').boundingBox()
+      expect.soft(title?.width, `title at ${width}`).toBeGreaterThan(100)
+      for (const part of await row.locator('.forge-catalogue-actions > *').all()) {
+        const box = await part.boundingBox()
+        expect
+          .soft((box?.x ?? 0) + (box?.width ?? 0), `actions at ${width}`)
+          .toBeLessThanOrEqual((table?.x ?? 0) + (table?.width ?? 0))
+      }
+    }
+    await noOverflow(page)
+    await page.screenshot({ path: testInfo.outputPath(`list-${width}.png`) })
+  }
+})
+
 test('the grid fills a wide screen beside the named view switch', async ({ page, forge }, testInfo) => {
   const mobile = testInfo.project.name === 'mobile'
   await forge.seed()

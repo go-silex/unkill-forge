@@ -3,7 +3,7 @@ import type { Locale } from '../../i18n'
 // What Manage says in delegated mode, where internal access is each person's current rank in the
 // document's context and no document stores a level. The core decides; this copy never does.
 const en = {
-  rule: 'Internal people have the role they currently hold in the document’s context. Private means not public and does not remove that access. Adding or removing groups and share links does not remove it either.',
+  rule: 'Internal people have the role they currently hold in the document’s context. This does not apply to a document whose inherited access is off. Private means not public and does not remove that access. Adding or removing groups and share links does not remove it either.',
   // The catalogue's name for a private document without groups: its context still opens it.
   notPublicNoGroups: 'Not public, no groups',
   notPublic: 'Not public',
@@ -22,7 +22,7 @@ const en = {
 }
 
 const fr: typeof en = {
-  rule: 'Les personnes internes ont le rôle qu’elles détiennent actuellement dans le contexte du document. « Privé » veut dire non public et ne retire pas cet accès. Ajouter ou retirer des groupes ou des liens de partage ne le retire pas non plus.',
+  rule: 'Les personnes internes ont le rôle qu’elles détiennent actuellement dans le contexte du document. Cela ne vaut pas pour un document dont l’accès hérité est désactivé. « Privé » veut dire non public et ne retire pas cet accès. Ajouter ou retirer des groupes ou des liens de partage ne le retire pas non plus.',
   notPublicNoGroups: 'Non public, sans groupe',
   notPublic: 'Non public',
   rank: 'Votre rôle',
