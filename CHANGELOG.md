@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Cards show the whole cover in the same frame, never cropped. An automatic cover of a page to read is now a portrait view of its first page; a slide deck keeps a landscape cover. Forge replaces existing automatic covers in the background, one at a time, without republishing.
+- **Upgrade:** apply [D1 migration 0033](docs/self-hosting.md#upgrades-maintenance-and-backups) before activating the new Worker. It marks existing automatic covers for replacement; documents, supplied covers and access are unchanged.
+
 ## v2.30.0 — 2026-12-30
 
 - `GET /health` on the read origin lets a monitor confirm that a hostname is served by a live Forge engine. It does not check storage or sign-in: the [spec](docs/spec.md#7-read-host) describes the response and its limits.
