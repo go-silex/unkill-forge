@@ -214,13 +214,7 @@ export function ArtefactDetail({ preview, ...view }: DocumentView & { preview?: 
     <div class="forge-detail-page">
       <ArchivedNotice view={view} place={view.place} />
       <div class="forge-detail__meta">
-        <AudienceBadges
-          config={config}
-          scope={artefact.scope}
-          shared={artefact.activeShareLinks > 0}
-          t={t}
-          groupsKnown={artefact.access === 'manager'}
-        />
+        <AudienceBadges level={artefact.level} t={t} />
       </div>
       <div class="forge-detail__actions">
         <a class="forge-button forge-button--primary" href={roomPath(artefact.slug)}>

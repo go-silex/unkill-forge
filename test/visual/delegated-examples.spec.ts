@@ -1,6 +1,6 @@
 import { expect } from '@playwright/test'
 import { manage, test } from './fixture'
-import { focused, noOverflow, pick } from './theme-checks'
+import { noOverflow, pick } from './theme-checks'
 
 // One signed-in person in Chromium, their consented connection and their API token, on one installation of
 // the delegated contract: what one changes the others read, and one withdrawal reaches them all. English on
@@ -41,8 +41,6 @@ test('a browser, a connection and a token share one authority, one document and 
   expect((await read()).value).toMatchObject({ access: 'manager', visibility: 'private' })
   await page.goto(document)
   const access = page.locator('.forge-detail__access')
-  await focused(access.locator('summary'), page)
-  await page.keyboard.press('Enter')
   await pick(page, access.locator('select[name="visibility"]'), /^Public/)
   await shot('before')
   await access.locator('button[value="review-access"]').focus()
@@ -72,7 +70,6 @@ test('a browser, a connection and a token share one authority, one document and 
   expect(refused.value).toMatchObject({ error: 'forbidden', reason: 'power_missing' })
   expect(refused.decisions.at(-1)).toEqual(['mcp.set_visibility', 'denied', unit, 'agent'])
   await page.goto(document)
-  await page.locator('.forge-detail__access summary').click()
   await expect(page.locator('.forge-detail__access option[value="public"]')).toBeDisabled()
   await shot('reduced')
 

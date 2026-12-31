@@ -1,13 +1,17 @@
+import type { RemainingAccess } from '../../core/delegated-audience'
 import type { Locale } from '../../i18n'
 
 // How Manage explains access to a document in delegated mode. The core decides; this copy never does.
+const list = (locale: Locale, kinds: RemainingAccess[], names: Record<RemainingAccess, string>) =>
+  new Intl.ListFormat(locale, { type: 'conjunction' }).format(kinds.map((kind) => names[kind]))
+
 const en = {
   context: 'Context',
   detached:
     'This document belongs to a context you are not attached to, so you have no role on it. You cannot open it to external groups or to anyone. You can still give access to an internal group available for it.',
   none: 'This document has no context. You can reduce its access but not open it, and its groups cannot change.',
   independent:
-    'Your place in this context comes from the application. Your role applies to this document only if its inherited access is on; each other line is independent and gives you no rights on it.',
+    'Your place in this context comes from the application. Your role applies to this document only if it is open to everyone inside; each other line is independent and gives you no rights on it.',
   internal:
     'You can open documents to its internal people, one of the powers needed to create or restore one',
   identified: 'You can open documents to external groups',
@@ -20,6 +24,15 @@ const en = {
   changeGroups: 'See and change groups',
   findGroup: 'Find a group to add',
   groupsSeparate: 'To change groups as well, start with one of these. Choices made below are not kept.',
+  inside: 'Access inside',
+  everyoneInside: 'Everyone inside, with usual rights',
+  chosenInside: 'Only the people and groups chosen here',
+  insideHelp:
+    'With either choice, the administrators and the owner, while attached to the context, can still read the document.',
+  insideClosed:
+    'You cannot open this document to everyone inside: this needs the power to open documents to the internal people of its context.',
+  remaining: (kinds: RemainingAccess[]) =>
+    `The document is still open through ${list('en', kinds, { public: 'public access', groups: 'groups', share_links: 'share links' })}.`,
   publicClosed: 'You cannot make this document public: this needs the power to open documents to anyone.',
   linkClosed: 'You cannot create a share link: this needs the power to open documents to anyone.',
   createLink:
@@ -103,7 +116,7 @@ const fr: typeof en = {
     'Ce document appartient à un contexte auquel vous n’êtes pas rattaché : vous n’y avez aucun rôle. Vous ne pouvez pas l’ouvrir à des groupes externes ni à tout le monde. Vous pouvez encore donner accès à un groupe interne disponible pour lui.',
   none: 'Ce document n’a pas de contexte. Vous pouvez réduire ses accès, mais pas l’ouvrir, et ses groupes ne peuvent pas changer.',
   independent:
-    'Votre place dans ce contexte vient de l’application. Votre rôle ne s’applique à ce document que si son accès hérité est actif ; chaque autre ligne est indépendante et ne vous donne aucun droit sur lui.',
+    'Votre place dans ce contexte vient de l’application. Votre rôle ne s’applique à ce document que s’il est ouvert à toutes les personnes internes ; chaque autre ligne est indépendante et ne vous donne aucun droit sur lui.',
   internal:
     'Vous pouvez ouvrir des documents à ses personnes internes, l’un des pouvoirs exigés pour en créer ou en restaurer un',
   identified: 'Vous pouvez ouvrir des documents à des groupes externes',
@@ -118,6 +131,15 @@ const fr: typeof en = {
   findGroup: 'Rechercher un groupe à ajouter',
   groupsSeparate:
     'Pour modifier aussi les groupes, commencez par l’une de ces actions. Les choix faits ci-dessous ne sont pas conservés.',
+  inside: 'Accès en interne',
+  everyoneInside: 'Tous en interne, droits habituels',
+  chosenInside: 'Personnes et groupes choisis ici',
+  insideHelp:
+    'Dans les deux cas, les administrateurs et le propriétaire, tant qu’il est rattaché au contexte, peuvent toujours lire le document.',
+  insideClosed:
+    'Vous ne pouvez pas ouvrir ce document à toutes les personnes internes : il faut pouvoir ouvrir des documents aux personnes internes de son contexte.',
+  remaining: (kinds) =>
+    `Le document reste ouvert par ${list('fr', kinds, { public: 'l’accès public', groups: 'des groupes', share_links: 'des liens de partage' })}.`,
   publicClosed:
     'Vous ne pouvez pas rendre ce document public : il faut pouvoir ouvrir des documents à tout le monde.',
   linkClosed:

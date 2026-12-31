@@ -1,35 +1,29 @@
 import type { Runtime } from '../config'
 import { type Actor, actorFacts, isDelegated } from './actor-projection'
-import { accessRankSql, type InternalAccess, requireMember } from './artefact-access'
+import { accessRankSql, requireMember } from './artefact-access'
 import { ArtefactError } from './artefact-error'
-import { type AudiencePreset, audiencePreset, hasGroupGrantsSql } from './artefact-grants'
 import { unpackArtefactTags } from './artefact-tags'
 import {
-  catalogueEligibleSql,
-  catalogueListSql,
-  catalogueState,
-  hasActiveShareLinksSql,
-  listedSql,
-} from './catalogue-consistency'
+  type AudienceFilter,
+  type AudienceLevel,
+  type AudienceLevelRow,
+  audienceLevel,
+  audienceLevelColumns,
+} from './audience-level'
+import { catalogueEligibleSql, catalogueListSql, catalogueState, listedSql } from './catalogue-consistency'
 import { encodeCatalogueCursor, readCatalogueContinuation } from './catalogue-cursor'
 import { catalogueFilterSql, checked, manageFilters } from './catalogue-filter'
 import { catalogueCountLimit, catalogueSearch, scanCataloguePage } from './catalogue-search'
 import { cacheRevisionEntries, computeRevisionEntry, entryUrl, type RevisionEntry } from './revision-entry'
 
-const shared = hasActiveShareLinksSql('a')
-// `facts` is the delegated actor's facts parameter; standalone SQL has none.
-const groupsColumn = (facts?: string) =>
-  "CASE a.visibility WHEN 'private' THEN ".concat(hasGroupGrantsSql('a', facts), ' ELSE 0 END AS hasGroups')
 const favourite =
   'EXISTS (SELECT 1 FROM artefact_favourites f WHERE f.member_id = ?1 AND f.artefact_id = a.id)'
+// `facts` is the delegated actor's facts parameter; standalone SQL has none.
 const columns = (facts?: string) =>
   [
-    'id, slug, catalogue_title AS displayTitle, visibility, internal_access AS internalAccess,',
-    groupsColumn(facts),
-    ',',
-    shared,
-    `AS shared,
-  (SELECT group_concat(tag, ',' ORDER BY tag) FROM artefact_tags WHERE artefact_id = a.id) AS tagList,
+    'id, slug, catalogue_title AS displayTitle,',
+    audienceLevelColumns(facts),
+    `, (SELECT group_concat(tag, ',' ORDER BY tag) FROM artefact_tags WHERE artefact_id = a.id) AS tagList,
   current_revision AS revision, updated_at AS updatedAt`,
   ].join(' ')
 // Seek the member's saved IDs first for sparse favourites, then the documents they own in order.
@@ -67,26 +61,20 @@ const orderedCandidates = (
     ? `${candidate} AND visibility IN (?2, ?8) ${order}`
     : `${candidate} AND visibility = ?2 UNION ALL ${candidate} AND visibility = ?8 ${order}`
 }
-export type CatalogueAccess = AudiencePreset | 'shared'
 export type CatalogueSort = 'recent' | 'title'
-export type CatalogueCounts = Record<CatalogueAccess | 'all', number>
-type Row = {
+export type CatalogueCounts = Record<AudienceFilter | 'all', number>
+type Row = AudienceLevelRow & {
   id: string
   slug: string
   displayTitle: string
   tagList: string | null
-  visibility: 'private' | 'public'
-  internalAccess: InternalAccess
-  hasGroups: number
-  shared: number
   favourite: number
   revision: number
   updatedAt: number
 }
 export type CatalogueEntry = Pick<Row, 'id' | 'slug' | 'revision' | 'updatedAt'> & {
   title: string
-  visibility: AudiencePreset
-  shared: boolean
+  level: AudienceLevel
   favourite: boolean
   tags: string[]
 }
@@ -99,25 +87,30 @@ export async function catalogueCounts({ env: { DB: db } }: Runtime, actor: Actor
   const { results } = await db
     .prepare(
       [
-        `SELECT visibility, internalAccess, hasGroups, shared, COUNT(*) AS total FROM (
-        SELECT visibility, internal_access AS internalAccess,`,
-        groupsColumn(factsSql),
-        ',',
-        shared,
-        `AS shared
-        FROM artefacts a INDEXED BY artefacts_catalogue_recent WHERE`,
+        'SELECT scope, client, shared, COUNT(*) AS total FROM ( SELECT',
+        audienceLevelColumns(factsSql),
+        `FROM artefacts a INDEXED BY artefacts_catalogue_recent WHERE`,
         catalogueListSql(archived),
         'AND',
         accessRankSql('a', '?1', factsSql),
         `>= 1 LIMIT ?2
-      ) GROUP BY visibility, internalAccess, hasGroups, shared`,
+      ) GROUP BY scope, client, shared`,
       ].join(' '),
     )
     .bind(actor.id, catalogueCountLimit + 1, ...(facts === undefined ? [] : [facts]))
-    .all<Pick<Row, 'visibility' | 'internalAccess' | 'hasGroups' | 'shared'> & { total: number }>()
-  const counts: CatalogueCounts = { all: 0, private: 0, internal: 0, groups: 0, shared: 0, public: 0 }
+    .all<AudienceLevelRow & { total: number }>()
+  const counts: CatalogueCounts = {
+    all: 0,
+    private: 0,
+    team: 0,
+    internal: 0,
+    client: 0,
+    shared: 0,
+    public: 0,
+  }
   for (const row of results) {
-    counts[audiencePreset(row)] += row.total
+    if (row.scope) counts[row.scope] += row.total
+    if (row.client) counts.client += row.total
     if (row.shared) counts.shared += row.total
     counts.all += row.total
   }
@@ -168,7 +161,7 @@ export async function searchArtefacts(
   { env: { DB: db }, config }: Runtime,
   member: Actor,
   params: URLSearchParams,
-  access?: CatalogueAccess,
+  access?: AudienceFilter,
   cursor?: string,
   // Delegated: the operation's group query found the selected group hidden or inactive.
   hiddenGroup = false,
@@ -222,9 +215,9 @@ export async function searchArtefacts(
   const [scope, otherScope] =
     access === 'public'
       ? ['public']
-      : access === 'private' || access === 'internal' || access === 'groups'
-        ? ['private']
-        : ['private', 'public']
+      : access === undefined || access === 'shared'
+        ? ['private', 'public']
+        : ['private']
   const statement = db.prepare(
     orderedCandidates(
       sort,
@@ -263,8 +256,7 @@ export async function searchArtefacts(
       slug: row.slug,
       title: row.displayTitle,
       tags,
-      visibility: audiencePreset(row),
-      shared: row.shared === 1,
+      level: audienceLevel(row),
       favourite: row.favourite === 1,
       revision: row.revision,
       updatedAt: row.updatedAt,

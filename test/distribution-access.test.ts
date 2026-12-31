@@ -59,7 +59,8 @@ it('filters and counts only readable artefacts with sharing independent of their
     all: 3,
     private: 1,
     internal: 1,
-    groups: 0,
+    team: 0,
+    client: 0,
     public: 1,
     shared: 3,
   })
@@ -67,14 +68,15 @@ it('filters and counts only readable artefacts with sharing independent of their
     all: 2,
     private: 0,
     internal: 1,
-    groups: 0,
+    team: 0,
+    client: 0,
     public: 1,
     shared: 2,
   })
   const browse = await searchArtefacts(core, colleague, new URLSearchParams(), 'shared')
-  expect(browse.artefacts.map(({ visibility }) => visibility).sort()).toEqual(['internal', 'public'])
+  expect(browse.artefacts.map(({ level }) => level.scope).sort()).toEqual(['internal', 'public'])
   const search = await searchArtefacts(core, colleague, new URLSearchParams({ q: 'sample' }), 'shared')
-  expect(search.artefacts.map(({ slug, visibility, shared }) => [slug, visibility, shared]).sort()).toEqual([
+  expect(search.artefacts.map(({ slug, level }) => [slug, level.scope, level.shared]).sort()).toEqual([
     ['sample-internal', 'internal', true],
     ['sample-public', 'public', true],
   ])
@@ -98,7 +100,8 @@ it('filters and counts only readable artefacts with sharing independent of their
     all: 1,
     private: 0,
     internal: 0,
-    groups: 0,
+    team: 0,
+    client: 0,
     public: 1,
     shared: 1,
   })

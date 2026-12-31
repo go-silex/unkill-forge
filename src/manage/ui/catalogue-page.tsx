@@ -2,7 +2,7 @@ import { raw } from 'hono/html'
 import { z } from 'zod'
 import type { Runtime } from '../../config'
 import { isDelegated } from '../../core/actor-projection'
-import { ArtefactError } from '../../core/artefact-error'
+import { audienceFilters } from '../../core/audience-level'
 import { catalogueCounts, searchArtefacts } from '../../core/catalogue'
 import { catalogueFacets, hidesGroup } from '../../core/catalogue-facets'
 import { hasReadableFavourites } from '../../core/favourites'
@@ -20,7 +20,6 @@ import { FolderCards, folderName } from './folders'
 import { Notice, page, pageLink, type UiContext } from './page'
 
 export const cataloguePath = '/artefacts'
-const access = z.enum(['private', 'internal', 'groups', 'shared', 'public'])
 const url = (params: URLSearchParams) => (params.size ? `${cataloguePath}?${params}` : cataloguePath)
 
 // One catalogue page is one operation: its single actor decides every row, count, facet and the
@@ -35,18 +34,14 @@ export async function cataloguePage(
   const { actor } = operation
   const { config } = c.env
   const { searchParams } = new URL(c.req.url)
-  // No delegated document stores an internal level, so nothing is ever `internal`. Where a level is
-  // required, the documents restricted before are for administrators to review, on their own page.
-  const absent = isDelegated(actor) ? 'internal' : config.requireInternalAccess ? 'private' : undefined
-  const choices = access.options.filter((choice) => choice !== absent)
-  // An address saved before a level was required still opens the catalogue, without that filter
-  // or the cursor bound to it.
+  // Where internal access is required, the documents restricted before are for administrators to review, on
+  // their own page.
+  const choices = audienceFilters.filter((choice) => choice !== 'private' || !config.requireInternalAccess)
   const saved = searchParams.get('visibility')
-  const retired = config.requireInternalAccess && saved === 'private'
-  const visibility = retired ? null : saved
-  const { data: selected, success } = z.enum(choices).safeParse(visibility)
-  if (visibility && !success) throw new ArtefactError('invalid_input', 'Invalid catalogue access')
-  const cursor = (!retired && searchParams.get('cursor')) || undefined
+  const { data: selected } = z.enum(choices).safeParse(saved)
+  // The reading room and bookmarks keep addresses from before an upgrade or a new setting: a level no longer
+  // offered stops filtering, and the cursor bound to it goes with it.
+  const cursor = (selected || !saved ? searchParams.get('cursor') : null) ?? undefined
   const rawView = searchParams.get('view')
   const explicitView = isCatalogueView(rawView) ? rawView : undefined
   const view = catalogueView(c.req.raw, explicitView)
