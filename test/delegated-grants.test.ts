@@ -83,7 +83,7 @@ it('creates, reads, updates and removes grants by reference, attributed to a del
         affiliation: 'internal',
         administration: { global: false, scopes: [] },
         groups: [],
-        external_sharing: false,
+        contexts: [],
       },
     },
   })

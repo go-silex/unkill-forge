@@ -9,7 +9,8 @@ import { canPublish } from '../../core/creation-context'
 import { type AdminTranslate, messages } from '../../i18n'
 import { audienceLabel } from './artefact-labels'
 import { avatarInitials } from './avatar'
-import { CopyField, copyScript } from './copy'
+import { copyScript } from './copy'
+import { FlashNotice } from './flash-notice'
 import { managedGroupsLink, navigationFlash, pendingBadge } from './page-navigation'
 import { searchScript } from './search-script'
 import { ManageShell, type PageHead } from './shell'
@@ -235,7 +236,6 @@ export async function page(
   } = {},
 ) {
   const { config, env } = c.env
-  const t = messages(config)
   // Delegated, the shell shows the operation's facts, not the local row. Approvals and local group
   // management decide with the local member, so they are not shown there; a notice binds only the
   // session, and that of a new share link also this page's own decision (`takeUiFlash`).
@@ -259,7 +259,6 @@ export async function page(
           pendingBadge(env.DB, member),
           managedGroupsLink(env.DB, member),
         ])
-  const secret = notice?.secret
   return c.html(
     html`<!doctype html>${(
       <ManageShell
@@ -274,17 +273,7 @@ export async function page(
         beforeTitle={beforeTitle}
         {...head}
       >
-        {notice && (
-          <aside
-            class="forge-notice"
-            role="status"
-            aria-label={t.notice}
-            data-secret-flash={secret === undefined ? undefined : ''}
-          >
-            <p>{notice.message}</p>
-            {secret !== undefined && <CopyField value={secret} labels={t} flash />}
-          </aside>
-        )}
+        {notice && <FlashNotice notice={notice} config={config} />}
         {children}
         <script>{raw(copyScript)}</script>
         {member.status === 'active' && <script>{raw(searchScript)}</script>}

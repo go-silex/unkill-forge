@@ -6,7 +6,7 @@ test('a scoped administrator reads their rights, then revokes one connection wit
   page,
   forge,
 }, testInfo) => {
-  await forge.demo('delegated')
+  await forge.demo('delegated-scoped')
   forge.mode('delegated')
   const french = testInfo.project.name === 'mobile'
   const shot = (name: string) => page.screenshot({ path: testInfo.outputPath(`${name}.png`), fullPage: true })
@@ -14,8 +14,9 @@ test('a scoped administrator reads their rights, then revokes one connection wit
   await page.goto(`${manage}/account`)
   const facts = page.locator('.forge-facts')
   await expect(page.locator('h1')).toHaveText(french ? 'Vos droits' : 'Your access')
-  await expect(facts).toContainText('Editorial team')
-  await expect(facts).not.toContainText('grp-hidden')
+  // Groups and scopes are counted, never named: this page has no context to describe them in.
+  await expect(facts.locator('dd').last()).toContainText(french ? '2 de plus' : '2 more')
+  await expect(facts).not.toContainText('grp-')
   await expect(facts).not.toContainText(french ? 'Administrateur global' : 'Global administrator')
   await contrast(facts.locator('.forge-admin-meta').first())
   await noOverflow(page)
@@ -58,6 +59,7 @@ test('a scoped administrator reads their rights, then revokes one connection wit
   )
   await expect(rows).toHaveCount(1)
   await page.goto(`${manage}/tokens`)
+  await expect(page.locator('.forge-account__role')).toHaveCount(0)
   await noOverflow(page)
   await shot('tokens')
 })
@@ -78,13 +80,13 @@ test('an external member sees their rights, and a refusal that still leads to th
   page,
   forge,
 }, testInfo) => {
-  await forge.demo('delegated-member')
+  await forge.demo('delegated-external')
   forge.mode('delegated')
   const french = testInfo.project.name === 'mobile'
   const facts = page.locator('.forge-facts')
   await page.goto(`${manage}/account`)
   await expect(facts).toContainText(french ? 'Externe' : 'External')
-  await expect(facts).toContainText('Partner reviewers')
+  await expect(facts.locator('dd').last()).toContainText(french ? '1 de plus' : '1 more')
   await noOverflow(page)
   await page.screenshot({ path: testInfo.outputPath('member-access.png'), fullPage: true })
   await page.goto(`${manage}/admin/deleted`)
@@ -100,6 +102,8 @@ test('an outage says so, and leaves revocation available with the keyboard', asy
   page,
   forge,
 }, testInfo) => {
+  // Signed in while the application answered, then it goes down.
+  await forge.demo('delegated-scoped')
   await forge.demo('delegated-outage')
   forge.mode('delegated')
   const french = testInfo.project.name === 'mobile'

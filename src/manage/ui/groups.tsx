@@ -84,8 +84,7 @@ groupPages.get(
     if (actor.affiliation === 'external' && !groups.length && !(await hasManagedGroups(db, actor.id)))
       return groupError(c, 403)
     const { externalSharing: policy } = config
-    const designated =
-      canCreate && policy.restricted ? await designatedSharingGroup(db, policy.group, actor) : null
+    const designated = canCreate && policy.restricted ? await designatedSharingGroup(db, policy.group) : null
     return page(
       c,
       session,

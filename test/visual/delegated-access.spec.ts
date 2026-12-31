@@ -1,214 +1,14 @@
 import { expect } from '@playwright/test'
 import { manage, test } from './fixture'
-import { contrast, focused, noOverflow, pick } from './theme-checks'
+import { focused, noOverflow } from './theme-checks'
 
-const guide = `${manage}/artefacts/field-guide`
-
-test('a delegated Manager finds a group and saves the audience with the keyboard', async ({
-  page,
-  forge,
-}, testInfo) => {
-  await forge.demo('delegated')
-  forge.mode('delegated')
-  const french = testInfo.project.name === 'mobile'
-  const shot = (name: string) => page.screenshot({ path: testInfo.outputPath(`${name}.png`), fullPage: true })
-
-  await page.goto(guide)
-  await expect(page.locator('html')).toHaveAttribute('lang', french ? 'fr' : 'en')
-  const access = page.locator('.forge-detail__access')
-  const summary = access.locator('summary')
-  await focused(summary, page)
-  await page.keyboard.press('Enter')
-  await expect(access.locator('select[name="grant"]')).toHaveCount(3)
-  await expect(page.locator('.forge-detail')).not.toContainText('grp-hidden')
-  await noOverflow(page)
-  await shot('audience')
-
-  // Finding a group is another page and grants nothing.
-  await focused(access.getByRole('link'), page)
-  await page.keyboard.press('Enter')
-  await expect(page).toHaveURL((url) => url.pathname === '/groups')
-  const search = page.locator('.forge-content input[type="search"]:not([data-forge-search])')
-  await search.focus()
-  await page.keyboard.type('reviewers')
-  await page.keyboard.press('Enter')
-  await expect(page.locator('.forge-table tbody tr')).toHaveCount(2)
-  await noOverflow(page)
-  await shot('directory')
-  await page.getByRole('link', { name: 'Partner reviewers' }).focus()
-  await page.keyboard.press('Enter')
-
-  await expect(page).toHaveURL((url) => url.pathname === '/artefacts/field-guide')
-  await expect(access).toHaveAttribute('open')
-  const rows = access.locator('select[name="grant"]')
-  await expect(rows).toHaveCount(4)
-  const partner = access.locator('label', { hasText: 'Partner reviewers' }).locator('select')
-  const save = access.locator('button[value="access"]')
-  // Without a level, the browser keeps the form open and focuses the choice.
-  await save.focus()
-  await page.keyboard.press('Enter')
-  await expect(partner).toBeFocused()
-  await pick(page, partner, french ? 'Lecteur' : 'Reader')
-  await pick(page, access.locator('select[name="internalAccess"]'), french ? 'Éditeur' : 'Editor')
-  await noOverflow(page)
-  await shot('choice')
-  await save.focus()
-  await page.keyboard.press('Enter')
-  const notice = page.locator('.forge-notice[role="status"]')
-  await expect(notice).toHaveText(french ? 'Accès mis à jour.' : 'Access updated.')
-  await expect(page.locator('.forge-group-grants > li')).toHaveCount(4)
-
-  // Hidden grants go only with the checkbox, in one collective removal.
-  await summary.focus()
-  await page.keyboard.press('Enter')
-  const removal = access.locator('input[name="removeHidden"]')
-  await expect(removal).not.toBeChecked()
-  await contrast(access.locator('label', { has: page.locator('input[name="removeHidden"]') }))
-  await removal.focus()
-  await page.keyboard.press('Space')
-  await expect(removal).toBeChecked()
-  await save.focus()
-  await page.keyboard.press('Enter')
-  await expect(notice).toBeVisible()
-  await expect(removal).toHaveCount(0)
-
-  // A form left open elsewhere restores no value it did not change, and is refused once grants changed.
-  const stale = await page.context().newPage()
-  await stale.goto(guide)
-  const staleNotice = stale.locator('.forge-notice[role="status"]')
-  const submitStale = async () => {
-    await stale.locator('.forge-detail__access summary').click()
-    await stale.locator('.forge-detail__access button[value="access"]').click()
-  }
-  await summary.click()
-  await pick(page, access.locator('select[name="internalAccess"]'), french ? 'Aucun' : 'None')
-  await save.press('Enter')
-  await expect(notice).toBeVisible()
-  await submitStale()
-  await expect(staleNotice).toHaveText(french ? 'Accès mis à jour.' : 'Access updated.')
-  await expect(stale.locator('select[name="internalAccess"] option:checked')).toHaveText(
-    french ? 'Aucun' : 'None',
-  )
-  await summary.click()
-  await pick(
-    page,
-    access.locator('label', { hasText: 'Partner reviewers' }).locator('select'),
-    french ? /^Retirer/ : /^Remove/,
-  )
-  await save.press('Enter')
-  await expect(page.locator('.forge-group-grants > li')).toHaveCount(3)
-  await submitStale()
-  await expect(staleNotice).toContainText(
-    french ? 'incompatible avec l’état actuel' : 'conflicts with the current state',
-  )
-  await stale.close()
-
-  // Removing the actor's own last grant lands in the catalogue, which no longer lists the document.
-  await summary.click()
-  const own = access.locator('label', { hasText: 'Editorial team' }).locator('select')
-  await pick(page, own, french ? /^Retirer/ : /^Remove/)
-  await save.press('Enter')
-  await expect(page).toHaveURL((url) => url.pathname === '/artefacts')
-  await expect(notice).toHaveText(french ? 'Accès mis à jour.' : 'Access updated.')
-  await expect(page.locator('.forge-content')).not.toContainText('Field guide')
-  await noOverflow(page)
-  await shot('after-own-removal')
-})
-
-test('a delegated reader finds a group to filter the catalogue with the keyboard', async ({
-  page,
-  forge,
-}, testInfo) => {
-  await forge.demo('delegated')
-  forge.mode('delegated')
-  const french = testInfo.project.name === 'mobile'
-  const shot = (name: string) => page.screenshot({ path: testInfo.outputPath(`${name}.png`), fullPage: true })
-  const filters = page.locator('.forge-catalogue-filters')
-  const find = filters.getByRole('button', { name: french ? 'Rechercher un groupe' : 'Find a group' })
-  const choose = (label: string) =>
-    page.getByRole('link', { name: `${french ? 'Filtrer' : 'Filter'} ${label}`, exact: true })
-  const group = filters.locator('select[name="group"]')
-  const guideRow = page.locator('[data-artefact-id]', { hasText: 'Field guide' })
-  const search = async () => {
-    if (!(await find.isVisible())) await filters.locator('summary').press('Enter')
-    await focused(find, page)
-    await noOverflow(page)
-  }
-
-  await page.goto(`${manage}/artefacts`)
-  await expect(guideRow).toBeVisible()
-  await page.locator('input[name="q"]').focus()
-  await page.keyboard.type('field')
-  await expect(page).toHaveURL((url) => url.searchParams.get('q') === 'field')
-  await search()
-  await expect(group).toHaveCount(0)
-  await shot('catalogue')
-  await page.keyboard.press('Enter')
-
-  // The search keeps the filters; an archived group is listed without a choice.
-  await expect(page).toHaveURL((url) => url.pathname === '/groups' && url.searchParams.get('q') === 'field')
-  await expect(choose('Editorial team')).toBeVisible()
-  await noOverflow(page)
-  await shot('groups')
-  const next = page.locator('.forge-page-link[href*="cursor="], .forge-page-link a[href*="cursor="]')
-  await focused(next, page)
-  await page.keyboard.press('Enter')
-  await expect(page.locator('.forge-table tbody tr', { hasText: 'Archived reviewers' })).toBeVisible()
-  await expect(choose('Archived reviewers')).toHaveCount(0)
-  await shot('groups-next')
-
-  // A visible group may have no document to read.
-  await focused(choose('Partner reviewers'), page)
-  await page.keyboard.press('Enter')
-  await expect(page).toHaveURL(
-    (url) => url.searchParams.get('group') === 'grp-1f20' && url.searchParams.get('q') === 'field',
-  )
-  await expect(filters.locator('summary')).toContainText('Partner reviewers')
-  await expect(guideRow).toHaveCount(0)
-  await search()
-  await expect(group.locator('option:checked')).toHaveText('Partner reviewers')
-  await shot('empty')
-
-  await page.keyboard.press('Enter')
-  const field = page.locator('.forge-content input[name="query"]')
-  await field.focus()
-  await page.keyboard.type('editorial')
-  await page.keyboard.press('Enter')
-  await expect(page.locator('.forge-table tbody tr')).toHaveCount(1)
-  await focused(choose('Editorial team'), page)
-  await page.keyboard.press('Enter')
-  await expect(guideRow).toBeVisible()
-  await search()
-  await expect(group.locator('option:checked')).toHaveText('Editorial team')
-  await shot('filtered')
-
-  await pick(page, group, french ? 'Tous les groupes' : 'All groups')
-  await expect(page).toHaveURL(
-    (url) => !url.searchParams.has('group') && url.searchParams.get('q') === 'field',
-  )
-  await expect(guideRow).toBeVisible()
-  await expect(group).toHaveCount(0)
-
-  // A refresh keeps an opaque reference exactly, even one that differs by a space.
-  await page.goto(`${manage}/groups?for=catalogue&query=survey`)
-  await focused(choose('Survey crew'), page)
-  await page.keyboard.press('Enter')
-  const notes = page.locator('[data-artefact-id]', { hasText: 'Survey notes' })
-  await expect(notes).toBeVisible()
-  await search()
-  await pick(page, page.locator('.forge-catalogue-display select[name="sort"]'), french ? 'Titre' : 'Title')
-  await expect(page).toHaveURL((url) => url.searchParams.get('sort') === 'title')
-  expect(new URL(page.url()).searchParams.get('group')).toBe('grp-7c41 ')
-  await expect(group.locator('option:checked')).toHaveText('Survey crew')
-  await expect(notes).toBeVisible()
-  await expect(guideRow).toHaveCount(0)
-})
+const guide = `${manage}/artefacts/river-atlas`
 
 test('a delegated Manager creates, copies and revokes a share link with the keyboard', async ({
   page,
   forge,
 }, testInfo) => {
-  await forge.demo('delegated')
+  await forge.demo('delegated-sharing')
   forge.mode('delegated')
   const french = testInfo.project.name === 'mobile'
   const shot = (name: string) => page.screenshot({ path: testInfo.outputPath(`${name}.png`), fullPage: true })
@@ -223,7 +23,7 @@ test('a delegated Manager creates, copies and revokes a share link with the keyb
   await links.locator('input[name="label"]').focus()
   await page.keyboard.type(label)
   await page.keyboard.press('Enter')
-  await expect(notice.locator('code')).toHaveText(/\/s\/field-guide\/[A-Za-z0-9_-]+\/$/)
+  await expect(notice.locator('code')).toHaveText(/\/s\/river-atlas\/[A-Za-z0-9_-]+\/$/)
   const url = await notice.locator('code').textContent()
   await noOverflow(page)
   await shot('share-created')
@@ -262,7 +62,7 @@ test('a delegated Manager creates, copies and revokes a share link with the keyb
   await focused(links.getByRole('link'), page)
   await page.keyboard.press('Enter')
   await expect(page).toHaveURL((address) =>
-    address.pathname.startsWith('/artefacts/field-guide/share-links/'),
+    address.pathname.startsWith('/artefacts/river-atlas/share-links/'),
   )
   await expect(page.locator('h1')).toHaveText(label)
   await noOverflow(page)
@@ -279,7 +79,7 @@ test('a delegated Manager creates, copies and revokes a share link with the keyb
   await shot('share-revoke-all')
   await dialog.locator('button[value="revoke-all"]').focus()
   await page.keyboard.press('Enter')
-  await expect(notice).toContainText(french ? 'ont été révoqués' : 'share links revoked')
+  await expect(notice).toContainText(french ? 'ont été désactivés' : 'share links disabled')
   await expect(links.locator('.forge-share-links')).toHaveCount(0)
 })
 
@@ -331,7 +131,7 @@ test('a delegated administrator manages short links and redirects with the keybo
   await page.locator('input[name="fromPrefix"]').first().focus()
   await page.keyboard.type('/a/itineraires-littoraux-2025/')
   await page.locator('input[name="toPrefix"]').focus()
-  await page.keyboard.type('/a/field-guide/')
+  await page.keyboard.type('/a/field-notes/')
   await page.keyboard.press('Enter')
   await expect(notice).toHaveText(french ? 'Redirection enregistrée.' : 'Redirect saved.')
   await expect(page.locator('.forge-table tbody tr')).toHaveCount(1)

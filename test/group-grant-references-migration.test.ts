@@ -12,6 +12,8 @@ import { reset } from './storage'
 const { DB: db, TEST_MIGRATIONS } = env as typeof env & { DB: D1Database; TEST_MIGRATIONS: D1Migration[] }
 const before = TEST_MIGRATIONS.filter(({ name }) => name < '0030_group_grant_references.sql')
 const through = TEST_MIGRATIONS.filter(({ name }) => name <= '0030_group_grant_references.sql')
+// The catalogue under test is today's: it reads this later column on both sides of the comparison.
+const archive = TEST_MIGRATIONS.filter(({ name }) => name.endsWith('_artefact_archive.sql'))
 
 const reads = [
   'SELECT * FROM members ORDER BY id',
@@ -103,7 +105,7 @@ async function cataloguePlans() {
         .first<Member>()
       if (!member) throw new Error('Expected member')
       await catalogueCounts(core, member)
-      await catalogueFacets(core, { actor: member, groups: null })
+      await catalogueFacets(core, member)
       for (const query of ['', 'group=team', 'tag=client-a', 'q=doc', 'group=team&tag=type-b'])
         await searchArtefacts(core, member, new URLSearchParams(query))
       for (const access of ['groups', 'internal', 'private'] as const)
@@ -135,7 +137,7 @@ it.each([
   'rebuilds grants on a populated database without changing rows, other objects or catalogue plans %s',
   async (_, analyse, refresh) => {
     await reset()
-    await applyD1Migrations(db, before)
+    await applyD1Migrations(db, [...before, ...archive])
     await db.batch(seed.map((sql) => db.prepare(sql)))
     if (analyse) await db.prepare('ANALYZE').run()
     const rows = await snapshot()

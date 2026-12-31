@@ -1,6 +1,5 @@
 import { z } from 'zod'
 import { checkAuthority } from './authority'
-import type { ContractVersion } from './core/actor-confirmation'
 import { directoryTokenPattern } from './directory-token'
 import type { Locale } from './i18n'
 import { directoryTokenSecretName } from './provider-settings'
@@ -58,8 +57,6 @@ export type Env = Record<string, unknown> & {
 }
 export type Config = {
   authority: Authority
-  // The one contract version delegated mode speaks, fixed by `AUTHORITY`. Unused standalone.
-  contractVersion: ContractVersion
   externalSharing: ExternalSharing
   name: string
   locale: Locale
@@ -155,7 +152,6 @@ export function validateConfiguration(env: Env): { config: Config } | { errors: 
   return {
     config: {
       authority: value.AUTHORITY,
-      contractVersion: 'contractVersion' in value.AUTHORITY ? value.AUTHORITY.contractVersion : '1',
       externalSharing: value.EXTERNAL_SHARING,
       name: value.FORGE_NAME,
       locale: value.LOCALE,

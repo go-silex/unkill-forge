@@ -20,21 +20,18 @@ export function managementPlaces(
 ): ManagementPlace[] {
   const t = messages(config)
   const delegated = config.authority.mode === 'delegated'
-  const contextual = config.contractVersion !== '1'
   const admin = member.role === 'admin'
   const internal = member.affiliation === 'internal'
   return [
     // Delegated, the application administers people and robots.
     admin && !delegated && { href: '/admin/members', label: t.members, pending: pendingMembers },
-    // A contextual group search needs the context of a document or a creation.
-    !contextual && (internal || hasManagedGroups) && { href: '/groups', label: t.groups.title },
+    // Delegated, the group search needs the context of a document.
+    !delegated && (internal || hasManagedGroups) && { href: '/groups', label: t.groups.title },
     admin && !delegated && { href: '/admin/bots', label: t.bots },
-    // A contextual version can ask the application about the owners of one page.
-    admin &&
-      (!delegated || contextual) && {
-        href: '/admin/owners',
-        label: contextual ? delegatedOwnerLabels(config).recovery.title : t.owners,
-      },
+    admin && {
+      href: '/admin/owners',
+      label: delegated ? delegatedOwnerLabels(config).recovery.title : t.owners,
+    },
     admin && { href: '/admin/deleted', label: t.deleted },
     admin && { href: '/admin/redirects', label: t.redirects },
     internal && config.shortOrigin && { href: '/links', label: t.short.manage.title },

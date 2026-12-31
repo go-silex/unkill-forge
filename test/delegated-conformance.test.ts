@@ -25,7 +25,6 @@ import {
   application,
   audits,
   type Call,
-  contract,
   lookups,
   mcp,
   putUpload,
@@ -204,8 +203,8 @@ describe('a publication after its preparation', () => {
 })
 
 describe('independent document rights', () => {
-  it('leave an active internal owner a Manager without any group, and internal access as it is', async () => {
-    const app = new SyntheticApplication({ [ada]: person(['grp-team']) })
+  it('leave an active internal owner a Manager without any group, and the collective rank as it is', async () => {
+    const app = new SyntheticApplication({ [ada]: person(['grp-team'], { rank: 'reader' }) })
     const owned = await document('owned', { 'grp-team': 'manager' }, { owner: ada })
     const internal = await document('internal', { 'grp-team': 'manager' }, { internal: 'reader' })
     const clients = await connect(ada)
@@ -445,7 +444,7 @@ it('a lost acknowledgement stays unknown: a retry looks the same whoever wrote t
   expect(retries[0]).toMatchObject({ isError: true, value: { error: 'conflict' } })
   expect(retries[1]).toEqual(retries[0])
   expect(lookups()).toHaveLength(asked + 2)
-  // Version 2 records a refused change, a conflict included, as denied.
-  expect(await lastOutcomes(2)).toEqual(Array(2).fill(contract === '2' ? 'denied' : 'failed'))
+  // A refused change, a conflict included, is recorded as denied.
+  expect(await lastOutcomes(2)).toEqual(['denied', 'denied'])
   expect(await state()).toEqual(before)
 })

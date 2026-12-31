@@ -39,8 +39,9 @@ const ada = 'user-ada'
 type Target = typeof runtime
 type Caller = {
   name: Client['name']
-  // The catalogue filtered by a group: an operation that waits for the application twice.
   list: (target?: Target) => Promise<Response>
+  // The groups of the document: an operation that waits for the application twice.
+  search: () => Promise<Response>
   tag: (tag: string, target?: Target) => Promise<Response>
   revoke: () => Promise<unknown>
 }
@@ -50,14 +51,15 @@ let shared: Document
 let callers: Caller[]
 beforeEach(async () => {
   app = new SyntheticApplication({ [ada]: person(['grp-team']) })
-  shared = await document('shared', { 'grp-team': 'editor' })
+  shared = await document('shared', { 'grp-team': 'manager' })
   const browser = await signIn(ada)
   const session = sessionOf(browser)
   const { access_token } = await consent(browser)
   const bearer = await createToken(browser)
   const agent = (name: 'connection' | 'token', secret: string, revoke: Caller['revoke']): Caller => ({
     name,
-    list: (target) => mcp(secret, 'list_artefacts', { group: 'grp-team' }, undefined, target),
+    list: (target) => mcp(secret, 'list_artefacts', {}, undefined, target),
+    search: () => mcp(secret, 'list_groups', { slug: shared.slug }),
     tag: (tag, target) =>
       mcp(secret, 'set_artefact_tags', { slug: shared.slug, tags: [tag] }, undefined, target),
     revoke,
@@ -65,7 +67,8 @@ beforeEach(async () => {
   callers = [
     {
       name: 'browser',
-      list: (target) => visit(session, '/artefacts?group=grp-team', {}, target),
+      list: (target) => visit(session, '/artefacts', {}, target),
+      search: () => visit(session, `/groups?artefact=${shared.slug}`),
       tag: (tags, target) =>
         post(session, `/artefacts/${shared.slug}`, { action: 'tags', tags, artefactId: shared.id }, target),
       revoke: () => db.prepare('UPDATE sessions SET revoked_at = 1').run(),
@@ -162,7 +165,7 @@ function interruption() {
   }
 }
 
-describe('a credential revoked while the catalogue waits for the application', () => {
+describe('a credential revoked while an operation waits for the application', () => {
   it.each([
     ['browser', 'actor'],
     ['browser', 'groups'],
@@ -171,8 +174,11 @@ describe('a credential revoked while the catalogue waits for the application', (
     ['token', 'actor'],
     ['token', 'groups'],
   ])('ends the %s alone, after the %s answer', async (name, moment) => {
-    for (const caller of callers) expect(await outcome(caller, await caller.list())).toBe('done')
-    expect(asked()).toEqual(['actor', 'groups', 'actor', 'groups', 'actor', 'groups'])
+    // The catalogue waits for the actor only; the group search also for the groups.
+    const operation = moment === 'actor' ? 'list' : 'search'
+    for (const caller of callers) expect(await outcome(caller, await caller[operation]())).toBe('done')
+    const exchange = moment === 'actor' ? ['actor'] : ['actor', 'groups']
+    expect(asked()).toEqual([...exchange, ...exchange, ...exchange])
     const known = (await entries()).length
     const [caller] = callers.filter((candidate) => candidate.name === name)
 
@@ -180,13 +186,13 @@ describe('a credential revoked while the catalogue waits for the application', (
     application.during = async ({ path }) => {
       if (path.endsWith(`/${moment}`)) await caller.revoke()
     }
-    const refused = await caller.list()
+    const refused = await caller[operation]()
     application.during = undefined
     const text = await refused.clone().text()
     expect(await outcome(caller, refused)).toBe('refused')
     expect(text).not.toMatch(/shared|Label/)
     // One attempt. The facts were confirmed; the credential decided.
-    expect(asked()).toEqual(moment === 'actor' ? ['actor'] : ['actor', 'groups'])
+    expect(asked()).toEqual(exchange)
     expect((await entries()).slice(known)).toEqual([
       { operation_id: operationIds()[0], confirmation: 'confirmed', outcome: 'denied' },
     ])

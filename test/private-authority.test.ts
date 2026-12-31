@@ -1,15 +1,15 @@
 import { env as bindings } from 'cloudflare:test'
 import { describe, expect, it, vi } from 'vitest'
 import type { Env } from '../src/config'
-import { lookupContextualOperation } from '../src/core/provider-client'
+import { lookupOperation } from '../src/core/provider-client'
 import { state } from './conformance-fixture'
+import { delegatedConformance, type Policy, privateInstallation } from './delegated-interop'
 import { environment } from './delegated-operation-harness'
 import { navigation, runtime as start } from './http'
-import { inheritedConformance, type Policy, privateInstallation } from './inherited-interop'
 import { mockProvider } from './oidc'
 import type { Bench, Fault } from './private-authority'
 
-// The private channel of contract version 3, SB-01, SB-03 and SB-04, over real Service bindings to a second
+// The private channel of the delegated mode, SB-01, SB-03 and SB-04, over real Service bindings to a second
 // Worker (`private-authority.ts`). SB-02 and SB-05 are in `scripts/deploy.test.ts` and
 // `authority-settings.test.ts`. No binding here leaves the process.
 const service = 'example-authority'
@@ -19,7 +19,7 @@ const {
   ...others
 } = bindings as unknown as Record<string, Fetcher> & { PRIVATE_BENCH: Service<typeof Bench> }
 
-inheritedConformance('a private entrypoint of another Worker', () => ({
+delegatedConformance('a private entrypoint of another Worker', () => ({
   service,
   channel: { fetch: (input, init) => channel.fetch(input as string, init as RequestInit) },
   commit: (policy) => bench.commit(policy),
@@ -59,7 +59,7 @@ describe('the private channel', () => {
     const { instance, application } = privateInstallation(service)
     const confirmed = async () => {
       const bound = { instance, actor: { kind: 'human' as const, subject: 'user-ada' } }
-      const { lookup } = await lookupContextualOperation({ application, channel }, bound, '3')
+      const { lookup } = await lookupOperation({ application, channel }, bound)
       if (lookup.outcome !== 'confirmed') throw new Error(`Expected confirmation, got ${lookup.outcome}`)
       return lookup
     }

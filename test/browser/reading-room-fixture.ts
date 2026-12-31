@@ -44,6 +44,9 @@ export function element(dataset: Record<string, string> = {}) {
     style: {},
     removeAttribute: vi.fn(),
     toggleAttribute: vi.fn(),
+    setAttribute: vi.fn(),
+    focus: vi.fn(),
+    href: '',
   }
 }
 
@@ -61,6 +64,7 @@ export function page(url: string) {
   const document = {
     ...events(),
     visibilityState: 'visible',
+    fullscreenEnabled: false,
     documentElement: { lang: 'en' },
     getElementById: (id: string) => nodes.get(id) ?? null,
     querySelector: (selector: string) => nodes.get(selector) ?? null,
@@ -69,6 +73,7 @@ export function page(url: string) {
     ...events(),
     location: new URL(url),
     history: { state: null, replaceState: vi.fn() },
+    sessionStorage: { getItem: () => null },
     innerWidth: 1280,
     innerHeight: 720,
     opener: {},
@@ -89,6 +94,28 @@ export function page(url: string) {
     },
   }
 }
+
+// The nodes every reading room page renders, unless a test sets its own.
+export function room(url: string, own: Record<string, unknown>) {
+  const view = page(url)
+  for (const id of [
+    '.forge-room',
+    'forge-room-retry',
+    'forge-room-present',
+    'forge-room-navigation',
+    'forge-room-previous',
+    'forge-room-next',
+    'forge-room-panel',
+    'forge-room-panel-close',
+    'forge-room-comment',
+    'forge-room-back',
+    'forge-room-fullscreen',
+  ])
+    view.nodes.set(id, element())
+  for (const [id, node] of Object.entries(own)) view.nodes.set(id, node)
+  return view
+}
+
 export class Channel {
   static instances: Channel[] = []
   onmessage?: (event: { data: unknown }) => void

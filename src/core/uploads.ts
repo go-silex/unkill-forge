@@ -54,9 +54,8 @@ const delegatedReadable = [
   retainedSource('?2', '?3', '?4'),
   'LIMIT 1) AS size FROM json_each(?1) j',
 ].join(' ')
-// The rank for a slug without a live document: an internal actor may create there, except under contract
-// version 2, whose creations prepare their uploads with a context (`contextual-creation.ts`).
-const absentRank = (facts: string) => `CASE WHEN json_type(${facts}, '$.owns') IS NULL THEN 2 ELSE 0 END`
+// A slug without a live document gives no rank: a delegated creation prepares its uploads with a context
+// (`delegated-creation.ts`).
 const issueDelegated = [
   'INSERT INTO uploads (token_hash, upload_id, member_id, slug, path, sha256, size,',
   'content_type, state, expires_at, created_at, member_generation, context_ref)',
@@ -70,9 +69,7 @@ const issueDelegated = [
   activeInternalSql('?4', '?5'),
   'AND COALESCE((SELECT',
   accessRankSql('a', '?4', '?5'),
-  'FROM artefacts a WHERE a.slug = ?1 AND a.deleted_at IS NULL),',
-  absentRank('?5'),
-  ') >= 2 AND (?8 IS NULL OR',
+  'FROM artefacts a WHERE a.slug = ?1 AND a.deleted_at IS NULL), 0) >= 2 AND (?8 IS NULL OR',
   takesUploadsSql({ id: '?8', slug: '?1', instance: '?9', context: '?7' }),
   ')',
 ].join(' ')
@@ -86,9 +83,7 @@ async function checkIssuer(db: D1Database, actor: UploadIssuer, slug: string) {
           [
             'SELECT COALESCE((SELECT',
             accessRankSql('a', '?2', '?3'),
-            'FROM artefacts a WHERE a.slug = ?1 AND a.deleted_at IS NULL),',
-            absentRank('?3'),
-            ') AS rank WHERE',
+            'FROM artefacts a WHERE a.slug = ?1 AND a.deleted_at IS NULL), 0) AS rank WHERE',
             activeInternalSql('?2', '?3'),
           ].join(' '),
         )
@@ -194,7 +189,7 @@ export async function createUploads(
   { env: { DB: db }, config }: Runtime,
   issuer: UploadIssuer,
   { slug, files }: { slug: string; files: UploadRequest[] },
-  // Under contract version 2, the document to revise and its stored context, chosen on arrival.
+  // Delegated, the document to revise and its stored context, chosen on arrival.
   target?: { id: string; context: string | null },
 ) {
   requireMember(issuer, 'internal')

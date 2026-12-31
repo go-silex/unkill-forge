@@ -10,6 +10,7 @@ import {
   presenter,
   readOrigin,
   ready,
+  room,
   setup,
   slide,
 } from './reading-room-fixture'
@@ -102,25 +103,15 @@ test('presenter navigates sections, reuses the audience window, and resets its t
 
 test('room ignores out-of-range slides and disables deck navigation for nonsequential models', () => {
   setup()
-  const r = page(base)
   const guest = frame()
-  const status = element({ loading: 'Loading', ready: 'Ready' })
   const nav = element()
   const positionNode = element({ unknown: 'Unknown', template: '{index}/{total}' })
-  r.nodes.set('forge-room-guest', guest)
-  r.nodes.set('forge-room-status', status)
-  r.nodes.set('forge-room-navigation', nav)
-  r.nodes.set('forge-room-position', positionNode)
-  for (const id of [
-    '.forge-room',
-    'forge-room-retry',
-    'forge-room-present',
-    'forge-room-previous',
-    'forge-room-next',
-    'forge-comments',
-    'forge-room-comments-link',
-  ])
-    r.nodes.set(id, element())
+  const r = room(base, {
+    'forge-room-guest': guest,
+    'forge-room-status': element({ loading: 'Loading', ready: 'Ready' }),
+    'forge-room-navigation': nav,
+    'forge-room-position': positionNode,
+  })
   startRoom(r.window, r.document)
   r.message(guest, ready)
   r.message(guest, slide(4))

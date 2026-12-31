@@ -762,15 +762,15 @@ it('shows the restore boundary without offering restore once a purge starts', as
     )
     expect(namedRow(page, 'One day')).toContain('For 1 more day')
     expect(namedRow(page, 'Almost a day')).toContain('For 23 more hours')
-    expect(lastHour).toContain('Restore artefact')
+    expect(lastHour).toContain('Restore document')
     expect(namedRow(page, 'Nearly expired')).toContain('For less than an hour')
     expect(namedRow(page, 'Expired item')).toContain('forge-badge--muted">Restore period expired')
-    expect(namedRow(page, 'Expired item')).not.toContain('Restore artefact')
+    expect(namedRow(page, 'Expired item')).not.toContain('Restore document')
     const purging = namedRow(page, 'Purging item')
     expect(purging).toContain('forge-badge--warn">Purge started')
     expect(purging).toContain('Resume purge')
     expect(purging).not.toContain('For 30 more days')
-    expect(purging).not.toContain('Restore artefact')
+    expect(purging).not.toContain('Restore document')
   } finally {
     vi.useRealTimers()
   }
@@ -1436,7 +1436,7 @@ it('clears only search and filters, without using the true empty-catalogue state
   const send = runtime()
   const owner = await mockProvider().signedIn(send, admin)
   const firstUse = await html(owner, '/artefacts')
-  expect(firstUse).toContain('No artefacts in your catalogue yet.')
+  expect(firstUse).toContain('No documents in your catalogue yet.')
   expect(firstUse).toContain('<a href="/connect">Connect an agent</a>')
   const filtered = await html(owner, '/artefacts?q=unknown')
   expect(filtered).toContain('No results.')
@@ -1445,7 +1445,7 @@ it('clears only search and filters, without using the true empty-catalogue state
   await publish(send, await issueToken(owner, 'Empty state fixture'), 'sample', 'Sample report')
   for (const filter of ['q=unknown', 'visibility=public', 'tag=missing']) {
     const empty = await html(owner, `/artefacts?${filter}&sort=title&view=list`)
-    expect(empty).not.toContain('No artefacts in your catalogue yet.')
+    expect(empty).not.toContain('No documents in your catalogue yet.')
     expect(empty).toContain('No results.')
     expect(empty).not.toContain('<a href="/connect">Connect an agent</a>')
     const target = /href="([^"]+)">Clear filters<\/a>/.exec(empty)?.[1]?.replaceAll('&amp;', '&')
@@ -1942,7 +1942,7 @@ it('keeps bearer links independent from access and rejects a stale revoke-all co
   expect(await setAccess('private', 'none')).not.toContain('data-secret-flash=""')
   expect(await html(owner, detail)).not.toContain('value="revoke-all"')
   await post(owner, detail, { action: 'create-share', label: 'Review', key, ...identity })
-  const staleForm = openedSheet(await html(owner, detail), 'Revoke all', detail)
+  const staleForm = openedSheet(await html(owner, detail), 'Disable all links', detail)
   const stale = formValue(staleForm.form, 'confirmedCount')
   expect(stale).toBe('1')
   const second = await post(owner, detail, { action: 'create-share', label: 'Archive', ...identity })
@@ -1953,14 +1953,14 @@ it('keeps bearer links independent from access and rejects a stale revoke-all co
   expectEntryBody(await (await send(canonical)).text(), '<h1>Report</h1>')
   expect(await setAccess('private', 'none')).not.toContain('data-secret-flash=""')
   const staleResult = await post(owner, detail, { action: 'revoke-all', confirmedCount: stale, ...identity })
-  expect(staleResult).toContain('No links were revoked. Active share links: 2.')
+  expect(staleResult).toContain('No links were disabled. Active share links: 2.')
   expect(staleResult).toContain('Review')
   expect(staleResult).toContain('Archive')
   expect(staleResult).not.toContain(key)
   for (const url of [firstUrl, secondUrl]) expectEntryBody(await (await send(url)).text(), '<h1>Report</h1>')
 
   await setAccess('public', 'reader')
-  const currentForm = openedSheet(await html(owner, detail), 'Revoke all', detail)
+  const currentForm = openedSheet(await html(owner, detail), 'Disable all links', detail)
   const current = formValue(currentForm.form, 'confirmedCount')
   expect(current).toBe('2')
   await post(owner, detail, { action: 'revoke-all', confirmedCount: current, ...identity })
@@ -1995,7 +1995,7 @@ it('marks the entry and head, restores older versions only, and keeps long messa
     /<code>index\.html<\/code><\/a> <span class="forge-badge forge-badge--entry">Entry page/,
   )
   expect(document).toMatch(
-    /<code>https:\/\/read\.forge\.example\/a\/quarterly\/<\/code><button[^>]*data-copy=""[^>]*hidden="">Copy address/,
+    /<code>https:\/\/read\.forge\.example\/a\/quarterly\/<\/code><button[^>]*data-copy=""[^>]*hidden="">Copy team link/,
   )
   const current = /<section\b[^>]*>\s*<h2>Current revision<\/h2>(.*?)<\/section>/s.exec(document)?.[1]
   expect(current).toBeDefined()
@@ -2049,17 +2049,17 @@ it.each(['en', 'fr'] as const)(
     const canonicalLabel = french ? 'Ouvrir sans commentaires' : 'Open without comments'
     const count = french ? '1 lien de partage actif' : '1 active share link'
     const restricted = french
-      ? 'Seuls les membres connectés qui ont accès à l’artefact peuvent y lire la version courante.'
-      : 'Only signed-in members with access can read the current revision at this address.'
+      ? 'Seules les personnes connectées qui ont accès à ce document peuvent ouvrir ce lien. Il montre la version actuelle.'
+      : 'Only signed-in people who have access to this document can open this link. It shows the current revision.'
     const publicExplanation = french
-      ? 'Tout le monde peut lire la version courante à cette adresse.'
-      : 'Anyone can read the current revision at this address.'
+      ? 'Ce document est public : tout le monde peut ouvrir ce lien et lire la version actuelle.'
+      : 'This document is public: anyone can open this link and read the current revision.'
     for (const document of [manager, nonManager]) {
       expect(document).toMatch(new RegExp(`href="/view/${slug}"[^>]*>${readLabel}</a>`))
       expect(document).toContain(`href="${canonical}">${canonicalLabel}</a>`)
       expect(document).toContain(`<code>${canonical}</code><button`)
-      expect(document).toContain(french ? 'Audience effective' : 'Effective audience')
-      expect(document).toContain(french ? 'Adresse canonique' : 'Canonical address')
+      expect(document).toContain(french ? 'Qui a accès à ce document ?' : 'Who can access this document?')
+      expect(document).toContain(french ? 'Lien pour l’équipe' : 'Team link')
       expect(document).toContain(count)
       expect(document).toContain(french ? 'Votre accès' : 'Your access')
       expect(document).toContain(french ? 'Accès interne' : 'Internal access')
@@ -2074,7 +2074,7 @@ it.each(['en', 'fr'] as const)(
     expect(nonManager).toContain(
       french ? '<dt>Votre accès</dt><dd>Lecteur</dd>' : '<dt>Your access</dt><dd>Reader</dd>',
     )
-    expect(manager).toContain(french ? 'Gérer l’audience' : 'Manage audience')
+    expect(manager).toContain(french ? 'Gérer les accès' : 'Manage access')
     expect(manager).toContain(french ? 'Réglages avancés' : 'Advanced settings')
     expect(manager).toContain(`<strong>${label}</strong>`)
     expect(manager).toContain(french ? 'Copier le lien' : 'Copy link')
@@ -2083,14 +2083,14 @@ it.each(['en', 'fr'] as const)(
     expect(manager).toContain('value="revoke-share"')
     expect(manager).toMatch(
       new RegExp(
-        `<details[^>]*>\\s*<summary>${french ? 'Nouveau lien révocable' : 'New revocable link'}</summary>[\\s\\S]*?value="create-share"`,
+        `<details[^>]*>\\s*<summary>${french ? 'Créer un lien de partage' : 'Create a share link'}</summary>[\\s\\S]*?value="create-share"`,
       ),
     )
     expect(nonManager).not.toContain(label)
     expect(nonManager).not.toMatch(/value="(?:create-share|revoke-share|revoke-all|access)"/)
     expect(nonManager).not.toContain('data-copy-share="')
     expect(nonManager).not.toContain('/share-links/')
-    expect(nonManager).not.toContain(french ? 'Gérer l’audience' : 'Manage audience')
+    expect(nonManager).not.toContain(french ? 'Gérer les accès' : 'Manage access')
 
     await post(owner, detail, {
       action: 'access',
@@ -2209,14 +2209,14 @@ it('continues an interrupted purge after its artefact row has already been remov
   expect(formValue(resume.form, 'id')).toBe(id)
   expect(formValue(resume.form, 'slug')).toBe(slug)
   expect(intermediate).toContain(`<td title="${slug}"><code class="forge-admin-meta">${slug}</code>`)
-  expect(intermediate).not.toContain('Restore artefact')
+  expect(intermediate).not.toContain('Restore document')
   expect((await blobs.list({ prefix: 'blobs/' })).objects).toHaveLength(1)
   const finished = await post(owner, resume.path, {
     action: resume.action,
     id: formValue(resume.form, 'id'),
     slug: formValue(resume.form, 'slug'),
   })
-  expect(finished).toContain('Artefact permanently purged.')
+  expect(finished).toContain('Document permanently purged.')
   expect(finished).not.toContain('Resume purge')
   expect((await blobs.list({ prefix: 'blobs/' })).objects).toHaveLength(0)
 })
@@ -2646,7 +2646,7 @@ it('localizes share creation metadata and keeps one visible copy of folded table
   expect(sharePage).toContain(`<strong>${label}</strong>`)
   expect(sharePage).toContain(`Créé le ${created} par `)
   expect(sharePage).toContain(
-    'Toute personne qui détient le lien peut lire la version courante et ses mises à jour tant que le lien n’est pas révoqué. Ce lien ne donne pas accès aux commentaires.',
+    'Toute personne qui a un lien de partage peut lire le document et ses mises à jour, jusqu’à ce que ce lien soit désactivé. Il ne donne pas accès aux commentaires.',
   )
   const prefix = `<code>${token.slice(0, 12)}…</code>`
   const revoked =
@@ -2715,7 +2715,7 @@ it.each(['en', 'fr'] as const)(
       [pending, '/', 'Pending access', 'Accès en attente'],
       [owner, '/artefacts', 'Search title, slug or tag', 'Rechercher par titre, identifiant ou tag'],
       [owner, detail, 'Read and comment', 'Lire et commenter'],
-      [owner, deleted, 'Deleted artefacts', 'Artefacts supprimés'],
+      [owner, deleted, 'Deleted documents', 'Documents supprimés'],
       [owner, tokens, 'Create a token', 'Créer un jeton'],
       [owner, redirects, 'Source prefix', 'Préfixe source'],
       [owner, members, 'Invitation links', 'Liens d’invitation'],
@@ -2872,12 +2872,12 @@ it.each(['en', 'fr'] as const)(
     expect(sample).toContain('href="/favicon.svg"')
     if (french)
       for (const english of [
-        'Open artefact',
+        'Open document',
         'Files',
         'Current revision',
-        'Create share link',
+        'Create a share link',
         'Sign out',
-        'Delete artefact',
+        'Delete document',
         'New slug',
       ])
         expect(sample).not.toContain(english)
@@ -2885,7 +2885,7 @@ it.each(['en', 'fr'] as const)(
     const publicSend = runtime({ LOCALE: locale, PUBLIC_INDEX: 'true' })
     const emptyIndex = await html(new Browser(publicSend), `${read}/`)
     expect(emptyIndex).toContain(
-      `<p class="forge-empty">${french ? 'Aucun artefact publié pour le moment.' : 'Nothing has been published yet.'}</p>`,
+      `<p class="forge-empty">${french ? 'Aucun document publié pour le moment.' : 'Nothing has been published yet.'}</p>`,
     )
     expect(emptyIndex).toContain(`<a href="/?view=list">${list}</a>`)
     const identity = { artefactId: await artefactId(owner) }
@@ -2900,11 +2900,11 @@ it.each(['en', 'fr'] as const)(
     expect(publicIndex).toContain(
       `<a class="forge-button forge-button--primary" href="${manage}/artefacts">${french ? 'Se connecter' : 'Sign in'}</a></header>`,
     )
-    expect(publicIndex).toContain('<ul class="forge-gallery" role="list" aria-label="Artefacts">')
+    expect(publicIndex).toContain('<ul class="forge-gallery" role="list" aria-label="Documents">')
     expect(publicIndex).toContain('Quarterly report')
     const publicList = await html(new Browser(publicSend), `${read}/?view=list`)
     expect(publicList).toContain(
-      '<ul class="forge-gallery forge-gallery--list" role="list" aria-label="Artefacts">',
+      '<ul class="forge-gallery forge-gallery--list" role="list" aria-label="Documents">',
     )
     expect(publicList).toContain(
       `<a href="/?public=1">${grid}</a><a href="/?view=list" aria-current="page">${list}</a>`,

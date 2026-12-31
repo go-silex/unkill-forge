@@ -1,15 +1,15 @@
 import type { SearchPage } from './actor-confirmation'
-import { type ContextualProjection, type DelegatedProjection, isContextual } from './actor-projection'
+import { type DelegatedProjection, isDelegated } from './actor-projection'
 import { requireMember } from './artefact-access'
-import { ArtefactError, IdentityRefusal } from './artefact-error'
-import { recipientRefusal } from './contextual-opening'
+import { IdentityRefusal } from './artefact-error'
+import { recipientRefusal } from './context-powers'
 import { ContextRefusal } from './creation-context'
 import { readState, releaseToManager } from './delegated-audience-state'
 import type { ShownGroup } from './delegated-audience-view'
 import { AuthorityUnavailable, type OperationContext } from './operation'
 import type { GroupQuery } from './provider-client'
 
-// The one use of an operation's single group or recipient query (ADR-0002 §3). An answer that cannot
+// The one use of an operation's single group or people query (ADR-0002 §3). An answer that cannot
 // be used refuses the operation as a whole; no partial answer is shown.
 export function usable<T extends { outcome: string }>(answer: T) {
   if (answer.outcome === 'unavailable') throw new AuthorityUnavailable()
@@ -18,7 +18,7 @@ export function usable<T extends { outcome: string }>(answer: T) {
 }
 
 // One descriptor for each reference, in request order.
-export async function describeGroups(query: Pick<GroupQuery, 'describe'> | null, refs: readonly string[]) {
+async function describeGroups(query: Pick<GroupQuery, 'describe'> | null, refs: readonly string[]) {
   if (!query) throw new Error('A delegated operation has its group query')
   return usable(await query.describe(refs)).groups
 }
@@ -39,7 +39,7 @@ export async function describeForChange(
   refs: string[],
   named: readonly { reference: string }[] = [],
 ) {
-  const service = isContextual(actor) && actor.delegated.service && named.length > 0
+  const service = actor.delegated.service && named.length > 0
   const described = await describeByReference(query, refs).catch((error: unknown) => {
     if (service && error instanceof AuthorityUnavailable) throw new ContextRefusal('ceiling_route')
     throw error
@@ -47,17 +47,6 @@ export async function describeForChange(
   if (service && named.some(({ reference }) => !described.get(reference)?.discoverable))
     throw new ContextRefusal('ceiling_route')
   return described
-}
-
-// One page of the groups the application lets this actor discover, active or not. Discovery confers
-// nothing: choosing a group still goes through the audience decision, which describes it again.
-export async function discoverGroups({ actor, groups: query }: OperationContext, text = '', cursor?: string) {
-  requireMember(actor, 'internal')
-  // A version 2 search needs the context of a document or a creation (`discoverTargets`).
-  if (isContextual(actor)) throw new ArtefactError('forbidden', 'Group search needs a context')
-  if (!query) throw new Error('A delegated operation has its group query')
-  const { groups, next } = usable(await query.search(text, cursor))
-  return { groups: groups.map(listed), nextCursor: next ?? undefined }
 }
 
 type Found = Extract<SearchPage, { outcome: 'found' }>['groups'][number]
@@ -70,17 +59,18 @@ const listed = ({ ref, label, kind, affiliation, active }: Found): ListedGroup =
   active,
 })
 
-// The same page under a contextual contract, in the context of the operation. A group this actor may see
-// but not add there is listed with `eligible: false`; one hidden from this actor is not listed at all.
+// One page of the groups the application lets this actor discover, active or not, in the context of the
+// operation. Discovery confers nothing: choosing a group still goes through the audience decision, which
+// describes it again. A group this actor may see but not add there is listed with `eligible: false`; one hidden from this actor is not listed at all.
 export async function discoverTargets(
-  { actor, groups: query }: { actor: ContextualProjection; groups: Pick<GroupQuery, 'search'> },
+  { actor, groups: query }: { actor: DelegatedProjection; groups: Pick<GroupQuery, 'search'> },
   text = '',
   cursor?: string,
 ) {
   requireMember(actor, 'internal')
   const { groups, next } = usable(await query.search(text, cursor))
   return {
-    groups: groups.map((group) => ({ ...listed(group), eligible: group.eligible === true })),
+    groups: groups.map((group) => ({ ...listed(group), eligible: group.eligible })),
     nextCursor: next ?? undefined,
   }
 }
@@ -96,7 +86,7 @@ export async function discoverRecipients(
   text?: string,
   cursor?: string,
 ) {
-  if (!isContextual(actor) || !query) throw new Error('A search by document requires a contextual contract')
+  if (!isDelegated(actor) || !query) throw new Error('A search by document requires delegated mode')
   const { id, context } = await readState(db, actor, slug, expectedId)
   return releaseToManager(db, actor, { slug, id }, async () => {
     if (context === null) throw new ContextRefusal('unbound_context')

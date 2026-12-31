@@ -12,6 +12,7 @@ import {
   presenter,
   readOrigin,
   ready,
+  room,
   setup,
   slide,
 } from './reading-room-fixture'
@@ -309,29 +310,24 @@ test.each([true, false])(
   },
 )
 
-test('room retries an unavailable guest, resets navigation and opens comments', () => {
+test('room retries an unavailable guest, and resets navigation', () => {
   setup()
-  const r = page(base)
   const guest = frame()
   const status = element({ loading: 'Loading', unavailable: 'Unavailable', ready: 'Ready' })
   const retry = element()
-  const comments = element()
-  const commentsLink = element()
   const previous = element()
   const next = element()
   const nav = element()
   const positionNode = element({ unknown: 'Unknown', template: '{index}/{total}' })
-  r.nodes.set('forge-room-guest', guest)
-  r.nodes.set('forge-room-status', status)
-  r.nodes.set('forge-room-retry', retry)
-  r.nodes.set('forge-comments', comments)
-  r.nodes.set('forge-room-comments-link', commentsLink)
-  r.nodes.set('forge-room-previous', previous)
-  r.nodes.set('forge-room-next', next)
-  r.nodes.set('forge-room-navigation', nav)
-  r.nodes.set('forge-room-position', positionNode)
-  r.nodes.set('forge-room-present', element())
-  r.nodes.set('.forge-room', element())
+  const r = room(base, {
+    'forge-room-guest': guest,
+    'forge-room-status': status,
+    'forge-room-retry': retry,
+    'forge-room-previous': previous,
+    'forge-room-next': next,
+    'forge-room-navigation': nav,
+    'forge-room-position': positionNode,
+  })
   startRoom(r.window, r.document)
   vi.advanceTimersByTime(12000)
   expect(retry.hidden).toBe(false)
@@ -343,8 +339,6 @@ test('room retries an unavailable guest, resets navigation and opens comments', 
   expect(next.disabled).toBe(true)
   previous.emit('click')
   expect(guest.contentWindow.postMessage).toHaveBeenLastCalledWith(command(2), readOrigin)
-  commentsLink.emit('click')
-  expect(comments.open).toBe(true)
   r.message(guest, { ...ready, drivable: false })
   expect(nav.hidden).toBe(true)
   expect(positionNode.textContent).toBe('Unknown')

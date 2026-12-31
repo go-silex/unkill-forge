@@ -1,7 +1,6 @@
 import type { Hono } from 'hono'
 import { z } from 'zod'
 import type { Runtime } from '../../config'
-import { isContextual } from '../../core/actor-projection'
 import { canReadArtefact } from '../../core/artefacts'
 import { IneligibleRecipient, transferRecipients, transferToRecipient } from '../../core/delegated-transfer'
 import { messages } from '../../i18n'
@@ -10,28 +9,25 @@ import { type ActionResult, nextPage, readAction, sessionOperation, settleAction
 import { id, slug } from './artefact-actions'
 import { artefactLabels } from './artefact-labels'
 import { cataloguePath } from './catalogue-page'
-import { decoded, reference } from './delegated-access-form'
+import { decoded } from './delegated-access-form'
 import { delegatedOwnerLabels } from './delegated-owner-labels'
 import { Action, page, pageLink, Table } from './page'
 
 const ownerPage = `${cataloguePath}/:slug/owner`
 // The owner a form was shown: a delegated reference, or a local owner from before.
 const shown = { artefactId: id, expectedOwnerId: z.string().min(1).max(256) }
-// Contextual versions bound neither their references nor their continuations: what a page offers, the next
-// request must accept.
-const forms = (issued: z.ZodType<string>) => ({
-  search: z.strictObject({
-    query: z.string().max(100).default(''),
-    cursor: issued.optional(),
-    'flash-id': z.string().optional(),
-  }),
-  action: z.discriminatedUnion('action', [
-    z.strictObject({ action: z.literal('transfer'), ...shown, recipient: decoded.pipe(issued) }),
-    z.strictObject({ action: z.literal('recover'), ...shown }),
-  ]),
+// The contract bounds neither its references nor its continuations: what a page offers, the next request
+// must accept.
+const issued = z.string().min(1)
+const search = z.strictObject({
+  query: z.string().max(100).default(''),
+  cursor: issued.optional(),
+  'flash-id': z.string().optional(),
 })
-const contextualForms = forms(z.string().min(1))
-const accepted = { '1': forms(reference), '2': contextualForms, '3': contextualForms }
+const ownerAction = z.discriminatedUnion('action', [
+  z.strictObject({ action: z.literal('transfer'), ...shown, recipient: decoded.pipe(issued) }),
+  z.strictObject({ action: z.literal('recover'), ...shown }),
+])
 
 type Handler = Parameters<typeof sessionOperation>[0]
 
@@ -46,15 +42,13 @@ function delegatedOwner(handler: (slug: string, ...rest: Parameters<Handler>) =>
 }
 
 export function registerDelegatedOwnerPage(app: Hono<{ Bindings: Runtime }>) {
-  // Searches the people the application lets the actor see: the operation's one recipient query, which
-  // the document page, already using its group query, could not make.
+  // Searches the people who may own the document in its context: a page of its own, since a read of the
+  // document page asks the application nothing.
   app.get(
     ownerPage,
     delegatedOwner(async (currentSlug, c, session, t, run) => {
       const { config } = c.env
-      const parsed = accepted[config.contractVersion].search.safeParse(
-        Object.fromEntries(new URL(c.req.url).searchParams),
-      )
+      const parsed = search.safeParse(Object.fromEntries(new URL(c.req.url).searchParams))
       if (!parsed.success) return manageError(config, 400, t('malformed'), { home: cataloguePath })
       const { query, cursor } = parsed.data
       return run('manage.transfer_recipients', async (context, runtime) => {
@@ -65,8 +59,7 @@ export function registerDelegatedOwnerPage(app: Hono<{ Bindings: Runtime }>) {
           query,
           cursor,
         )
-        const common = delegatedOwnerLabels(config)
-        const labels = isContextual(context.actor) ? { ...common, ...common.contextual } : common
+        const labels = delegatedOwnerLabels(config)
         const detail = `${cataloguePath}/${currentSlug}`
         const path = `${detail}/owner`
         const fields = { artefactId: artefact.id, expectedOwnerId: artefact.ownerId }
@@ -147,7 +140,7 @@ export function registerDelegatedOwnerPage(app: Hono<{ Bindings: Runtime }>) {
   app.post(
     ownerPage,
     delegatedOwner(async (currentSlug, c, session, t, run) => {
-      const input = await readAction(c, t, accepted[c.env.config.contractVersion].action)
+      const input = await readAction(c, t, ownerAction)
       if (input instanceof Response) return input
       const detail = `${cataloguePath}/${currentSlug}`
       const { artefactId, expectedOwnerId } = input

@@ -8,6 +8,8 @@ export const catalogueControlsStyle = `
     width: 100%; min-width: 0; min-height: 44px;
   }
   .forge-catalogue-controls > .forge-button { justify-content: center; min-height: 44px }
+  .forge-catalogue-controls > .forge-button[hidden] { display: none }
+  .forge-catalogue-controls:has(> .forge-button[hidden]) { grid-template-columns: minmax(0, 1fr) auto }
   .forge-catalogue-scopes { display: flex; flex-wrap: wrap; column-gap: calc(2 * var(--forge-space)) }
   .forge-catalogue-scopes label { min-height: 44px; cursor: pointer }
   .forge-catalogue-scopes input { width: 1.1rem; height: 1.1rem; margin: 0 }

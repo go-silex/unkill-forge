@@ -32,7 +32,7 @@ test('a global administrator selects one person, cancels, then ends their access
   await subject.fill('user-2001')
   await page.keyboard.press('Enter')
   const target = page.locator('.forge-panel-card')
-  for (const shown of ['Camille Moreau', 'user-2001', 'camille@forge.example', 'forge-example'])
+  for (const shown of ['Camille Moreau', 'user-2001', 'camille@forge.example', 'forge-example-v3'])
     await expect(target).toContainText(shown)
   await contrast(page.locator('#reset-subject-hint'))
   await noOverflow(page)

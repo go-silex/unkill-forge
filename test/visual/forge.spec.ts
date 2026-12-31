@@ -170,7 +170,7 @@ test('visitor journeys across Manage and Read', async ({ page, forge }, testInfo
       .frameLocator('#forge-guest-artefact')
       .getByRole('heading', { name: 'Une année sur le terrain' }),
   ).toBeVisible()
-  await page.getByRole('link', { name: mobile ? 'Retour aux artefacts' : 'Back to artefacts' }).click()
+  await page.getByRole('link', { name: mobile ? 'Retour' : 'Back', exact: true }).click()
   await expect(page).toHaveURL(catalogue)
   await details.click()
   await expect(page).toHaveURL(detail)
@@ -195,6 +195,9 @@ test('visitor journeys across Manage and Read', async ({ page, forge }, testInfo
       .getByRole('heading', { name: 'Une année sur le terrain' }),
   ).toBeVisible()
   const panel = page.locator('.forge-room__panel')
+  await expect(panel).toBeHidden()
+  await screenshot(page, 'room.png')
+  await page.locator('#forge-room-comment').click()
   await expect(panel.locator('.forge-comments__threads')).toContainText('The new opening works well.')
   await expect(panel.locator('.forge-comments__threads time')).toHaveAttribute(
     'datetime',
@@ -208,8 +211,7 @@ test('visitor journeys across Manage and Read', async ({ page, forge }, testInfo
     if (mobile) expect(panelBox.y).toBeGreaterThanOrEqual(documentBox.y + documentBox.height)
     else expect(panelBox.x).toBeGreaterThanOrEqual(documentBox.x + documentBox.width)
   }
-  await page.evaluate(() => window.scrollTo(0, 0))
-  await screenshot(page, 'room.png')
+  await screenshot(page, 'room-comments.png')
 
   forge.mode('themed')
   await page.goto(`${read}/?public=1`)
@@ -219,9 +221,10 @@ test('visitor journeys across Manage and Read', async ({ page, forge }, testInfo
   // An older theme may set a gradient as the page background.
   await expect(page.locator('body')).toHaveCSS('background-image', /linear-gradient/)
   await noOverflow(page)
-  await page.goto(room)
-  await expect(page.locator('#forge-room-status')).toHaveAttribute('data-state', 'ready')
+  await page.goto(catalogue)
   await expect(page.locator('.forge-content')).toHaveCSS('padding-top', '13px')
+  await page.goto(`${room}?panel=comments`)
+  await expect(page.locator('#forge-room-status')).toHaveAttribute('data-state', 'ready')
   await expect(page.locator('.forge-room__panel')).toHaveCSS('border-inline-start-width', '5px')
   await expect(page.locator('.forge-room__panel')).toHaveCSS('border-inline-start-color', 'rgb(255, 0, 0)')
   await noOverflow(page)

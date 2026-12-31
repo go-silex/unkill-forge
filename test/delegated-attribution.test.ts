@@ -30,13 +30,14 @@ const activeFacts = {
   affiliation: 'internal',
   administration: { global: false, scopes: [] },
   groups: ['team-a'],
-  external_sharing: false,
+  contexts: [],
 }
-// The provider's answer as the client hands it over, interpreted by the #296 confirmation.
+// The provider's answer as the client hands it over, interpreted by the confirmation.
 function confirm(bound: BoundActor, answer: { status?: number; facts?: object; error?: object } = {}) {
   const query = actorQuery(bound)
   const { status = 200, facts = activeFacts, error } = answer
-  return confirmActor(query, { status, body: { ...query, facts, ...(error && { error }) } })
+  // An error beside facts contradicts itself: a refusal by the application carries the error alone.
+  return confirmActor(query, { status, body: { ...query, ...(error ? { error } : { facts }) } })
 }
 
 async function reference(bound: BoundActor, confirmation: Confirmation = confirm(bound)) {

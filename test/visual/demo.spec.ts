@@ -94,6 +94,7 @@ for (const mode of modes) {
           }
           await page.locator('.forge-detail__actions a').first().click()
           await expect(page.locator('#forge-room-status')).toHaveAttribute('data-state', 'ready')
+          await page.locator('#forge-room-comment').click()
           await expect(page.locator('.forge-comments__threads')).toContainText(
             'Keep the last stop in the walk. It gives the group time to compare notes.',
           )

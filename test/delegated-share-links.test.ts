@@ -165,8 +165,8 @@ describe('delegated share links over MCP', () => {
       ['mcp.get_share_link', 'denied'],
     ])
     expect(lookups()).toHaveLength(7)
-    // Only the detail describes the audience.
-    expect(groupQueries()).toHaveLength(1)
+    // No read asks the directory about groups.
+    expect(groupQueries()).toEqual([])
     const stored = await state(id)
     expect(stored.entries).toEqual([
       { action: 'share.create', detail_json: JSON.stringify({ id: link }) },
@@ -422,7 +422,7 @@ describe('delegated share links in Manage', () => {
       on,
     )
     expect(await (await open(session, target(revoked), on)).text()).toContain(
-      text('Share link revoked.', 'Lien de partage révoqué.'),
+      text('Share link disabled.', 'Lien de partage désactivé.'),
     )
     expect((await open(session, `${detail}/share-links/${link}`, on)).status).toBe(404)
     expect(await outcomes()).toEqual([

@@ -1,10 +1,11 @@
 import { expect, it } from 'vitest'
 import type { Runtime } from '../src/config'
 import type { DelegatedProjection } from '../src/core/actor-projection'
-import { delegatedAudience, type GroupDescriber, setDelegatedAudience } from '../src/core/delegated-audience'
+import { type GroupDescriber, setDelegatedAudience } from '../src/core/delegated-audience'
 import { artefact, db, delegated, grantReference, localMember, seedFounder } from './actor-projection-helpers'
 import { runtime } from './delegated-operation-harness'
 import { setupStorage } from './http'
+import { presentedAudience } from './presented-audience'
 
 // What an audience read and a guarded edit cost as the history of the document grows (#329), on synthetic
 // D1 rows. The assertions hold on any machine; the measures are test annotations, times included:
@@ -74,6 +75,7 @@ function application() {
         label,
         kind: 'team',
         affiliation: 'internal' as const,
+        eligible: true,
       }))
       lookup.ms += performance.now() - start
       return { outcome: 'described', groups }
@@ -99,7 +101,7 @@ async function observe<T>(
 }
 
 const read = (actor: DelegatedProjection) =>
-  observe((target, describer) => delegatedAudience(target, actor, describer, 'doc'))
+  observe((target, describer) => presentedAudience(target, actor, describer, 'doc'))
 
 // One real grant change, confirmed on a fresh presentation that is not part of the measure.
 async function edit(actor: DelegatedProjection) {
@@ -200,9 +202,12 @@ const workloads: [string, Workload][] = [
 it.for(workloads)('reads and edits an audience with %s', async ([, workload], { annotate }) => {
   const measured = await measure(workload)
   const { grants, ignored, published } = workload
-  // One statement reads; an edit adds one batch. Each asks the application for one description.
-  expect(measured.read.rowsPerStatement).toEqual([[expect.any(Number)]])
-  expect(measured.edit.rowsPerStatement).toEqual([[expect.any(Number)], Array(5).fill(expect.any(Number))])
+  // A read is a change refused for want of a presentation: the audience, the check of what it may open, then
+  // the audience again to release it. An edit is the audience, that check and one batch. Each asks the
+  // application for one description.
+  const one = [expect.any(Number)]
+  expect(measured.read.rowsPerStatement).toEqual([one, one, one])
+  expect(measured.edit.rowsPerStatement).toEqual([one, one, Array(6).fill(expect.any(Number))])
   expect([measured.read.lookups, measured.edit.lookups]).toEqual([1, 1])
   // The version is evaluated by the read, the guard and the result, each through the index entries of the
   // document alone.
@@ -216,7 +221,7 @@ it.for(workloads)('reads and edits an audience with %s', async ([, workload], { 
       expect.stringMatching(/^SEARCH author USING /),
     ])
   const ceiling = 100 + 2 * (grants + ignored + published)
-  expect(measured.read.rows).toBeLessThan(ceiling)
+  expect(measured.read.rows).toBeLessThan(2 * ceiling)
   expect(measured.edit.rows).toBeLessThan(3 * ceiling)
   await annotate(JSON.stringify({ workload, read: measured.read, edit: measured.edit, plans }))
 })

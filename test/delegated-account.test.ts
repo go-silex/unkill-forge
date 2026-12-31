@@ -4,7 +4,6 @@ import {
   application,
   audits,
   confirm,
-  directory,
   groupQueries,
   lookups,
   mcp,
@@ -33,50 +32,30 @@ const post = (session: { cookie: string }, path: string, fields: Record<string, 
     target,
   )
 const french = { ...runtime, config: { ...runtime.config, locale: 'fr' as const } }
-const restricted = (target = runtime) => ({
-  ...target,
-  config: { ...target.config, externalSharing: { restricted: true as const } },
-})
 
 describe('delegated access page', () => {
-  it('shows the current facts and their source, with groups the person may not see as a count', async () => {
+  it('shows the current facts and their source, counting the groups it has no context to describe', async () => {
     const session = await signedIn('scoped', 'user-scoped')
-    application.answer = directory(
-      {
-        groups: ['grp-team', 'grp-secret', 'grp-old'],
-        administration: { global: false, scopes: ['grp-team', 'grp-other', 'grp-veiled'] },
-        external_sharing: true,
-      },
-      {
-        'grp-team': { label: 'Editorial' },
-        'grp-other': { label: 'Print' },
-        'grp-old': { label: 'Former desk', active: false },
-        'grp-secret': {},
-        'grp-veiled': {},
-      },
-    )
-    const html = await (await visit(session, '/account', {}, restricted())).text()
+    application.answer = confirm({
+      groups: ['grp-team', 'grp-secret'],
+      administration: { global: false, scopes: ['grp-team', 'grp-other', 'grp-veiled'] },
+    })
+    const html = await (await visit(session, '/account')).text()
     for (const shown of [
       'app.example',
       'user-scoped',
       'Administrator of these groups:',
-      'Editorial',
-      'Print',
-      'Former desk',
-      'Inactive',
-      '1 group the application does not let you see.',
-      'Yes. You can open new external access',
-      'No group is chosen for it in Forge.',
+      '3 more not shown here.',
+      '2 more not shown here.',
     ])
       expect(html).toContain(shown)
-    expect(html).not.toContain('grp-secret')
-    expect(html).not.toContain('grp-veiled')
-    // A scope is not a rank: no global administration, page or link.
-    expect(html).not.toContain('Global administrator')
-    expect(html).not.toContain('href="/admin/')
+    expect(html).not.toContain('grp-')
+    // A scope is not a rank: no global administration, page or link. Nor is there an instance-wide power.
+    for (const absent of ['Global administrator', 'href="/admin/', '<dt>External sharing</dt>'])
+      expect(html).not.toContain(absent)
     expect(html).not.toMatch(/name="(?:role|affiliation|group)"/)
     expect(lookups()).toHaveLength(1)
-    expect(groupQueries()).toHaveLength(1)
+    expect(groupQueries()).toHaveLength(0)
     expect((await audits()).map(({ detail }) => detail.outcome)).toEqual(['allowed'])
     expect(await db.prepare('SELECT count(*) AS n FROM groups').first('n')).toBe(0)
   })
@@ -84,45 +63,33 @@ describe('delegated access page', () => {
   it('serves an external member and a global administrator, each on their own facts', async () => {
     const session = await signedIn('person', 'user-person')
     application.answer = confirm({ affiliation: 'external' })
-    const member = await (await visit(session, '/account', {}, restricted(french))).text()
-    for (const shown of ['Externe', 'Aucune', 'Aucun groupe.', 'Non. Vous ne pouvez pas ouvrir'])
-      expect(member).toContain(shown)
-    expect(groupQueries()).toHaveLength(0)
+    const member = await (await visit(session, '/account', {}, french)).text()
+    for (const shown of ['Externe', 'Aucune', 'Aucun groupe.']) expect(member).toContain(shown)
+    expect(member).not.toContain('href="/admin/')
     application.answer = confirm({ administration: { global: true, scopes: [] } })
     const admin = await (await visit(session, '/account')).text()
     expect(admin).toContain('Global administrator')
-    expect(admin).toContain('Not restricted on this instance')
-    expect(admin).not.toContain('No group is chosen for it in Forge.')
     expect(admin).toContain('Administration</a>')
     expect(member).not.toContain('Administration</a>')
-    for (const path of ['members', 'bots', 'owners']) expect(admin).not.toContain(`href="/admin/${path}"`)
+    for (const path of ['members', 'bots']) expect(admin).not.toContain(`href="/admin/${path}"`)
+    expect(groupQueries()).toHaveLength(0)
   })
 
   it('tells an outage from a refusal in both languages, naming nothing and offering revocation', async () => {
     const session = await signedIn('person', 'user-person')
-    const outage = [
+    application.answer = () => 'fail'
+    for (const [target, text] of [
       [runtime, 'This is not a refusal.'],
       [french, 'Ce n’est pas un refus.'],
-    ] as const
-    // The actor is confirmed, then its groups are not: no partial page.
-    const partial = directory({ groups: ['grp-secret'] }, { 'grp-secret': { label: 'Secret desk' } })
-    for (const [target, text] of outage)
-      for (const answer of [
-        () => 'fail' as const,
-        (call: Parameters<typeof partial>[0]) =>
-          call.path.endsWith('/groups') ? ('fail' as const) : partial(call),
-      ]) {
-        application.answer = answer
-        const response = await visit(session, '/account', {}, target)
-        const html = await response.text()
-        expect(response.status).toBe(503)
-        expect(response.headers.get('retry-after')).toBe('5')
-        expect(html).toContain(text)
-        expect(html).toContain('href="/connections"')
-        expect(html).toContain('href="/tokens"')
-        expect(html).not.toContain('Secret desk')
-        expect(html).not.toContain('grp-secret')
-      }
+    ] as const) {
+      const response = await visit(session, '/account', {}, target)
+      const html = await response.text()
+      expect(response.status).toBe(503)
+      expect(response.headers.get('retry-after')).toBe('5')
+      expect(html).toContain(text)
+      expect(html).toContain('href="/connections"')
+      expect(html).toContain('href="/tokens"')
+    }
     application.answer = confirm({ status: 'inactive', groups: ['grp-secret'] })
     for (const [target, text] of [
       [runtime, 'This is a refusal, not an outage'],

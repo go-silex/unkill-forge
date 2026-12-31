@@ -12,7 +12,7 @@ import {
 } from '../src/core/delegated-identity'
 import { hashSecret } from '../src/core/index'
 import { createOwnToken, revokeOwnToken } from '../src/core/own-tokens'
-import { lookupActor } from '../src/core/provider-client'
+import { lookupOperation } from '../src/core/provider-client'
 import { configuredEnv, manage, mcpCall, provider, runtime, setupStorage } from './http'
 import { authorize, grantOf, tokens } from './oauth-flow'
 import { mockProvider, setupOidc } from './oidc'
@@ -27,7 +27,8 @@ function delegatedAuthority(instance = 'forge-example') {
       ADMIN_EMAILS: '',
       AUTH_PROVIDERS: JSON.stringify([{ ...provider, autoJoin: false }]),
       AUTHORITY: JSON.stringify({
-        mode: 'delegated',
+        mode: 'contextual-inherited',
+        contractVersion: '3',
         instance,
         application: 'https://app.example',
         identitySource: provider.id,
@@ -95,8 +96,9 @@ describe('consented MCP connections', () => {
         },
       },
     }
-    expect(await lookupActor(application, two)).toEqual({ outcome: 'refused', reason: 'identity_mismatch' })
-    expect(sent).toEqual([{ contract_version: '1', ...two, operation_id: expect.stringMatching(/^op-/) }])
+    const { lookup } = await lookupOperation(application, two)
+    expect(lookup).toEqual({ outcome: 'refused', reason: 'identity_mismatch' })
+    expect(sent).toEqual([{ contract_version: '3', ...two, operation_id: expect.stringMatching(/^op-/) }])
     expect((await mcpCall(send, secondTokens.access_token)).status).not.toBe(401)
 
     expect((await second.revoke(secondTokens.refresh_token)).status).toBe(200)

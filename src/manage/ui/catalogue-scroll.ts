@@ -1,4 +1,6 @@
-export const catalogueScrollScriptSource = "'sha256-v6QOoj0kYBkqTCQu26NS+okOeU8aH5/L4yuG4c6LxmI='"
+import { cataloguePlace } from '../../reading-room/catalogue-place'
+
+export const catalogueScrollScriptSource = "'sha256-9T6HDStyh+D1XWdOt4XxdnFoWil1v0EfuXwU4mn3HAg='"
 
 // The Manage CSP test hashes the exact script emitted in a catalogue response.
 export const catalogueScrollScript = `(() => {
@@ -22,10 +24,17 @@ export const catalogueScrollScript = `(() => {
   let request;
   let timer;
   let generation = 0;
+  let wanted = 0;
+  const restore = () => {
+    if (!wanted) return;
+    scrollTo(0, wanted);
+    if (scrollY > wanted - 2) wanted = 0;
+  };
   const number = new Intl.NumberFormat(document.documentElement.lang || undefined);
   const itemLink = (item) => item?.querySelector('a[href]');
   const cancel = () => {
     generation++;
+    wanted = 0;
     clearTimeout(timer);
     request?.abort();
     observer?.disconnect();
@@ -81,6 +90,7 @@ export const catalogueScrollScript = `(() => {
             shown.set(id, item);
           }
         }
+        restore();
         const count = document.querySelector('[data-catalogue-count]');
         if (count) count.textContent = number.format(shown.size);
         if (document.activeElement === link) {
@@ -210,4 +220,20 @@ export const catalogueScrollScript = `(() => {
   });
   window.addEventListener('popstate', () => { cancel(); location.reload(); });
   watch();
+  // Filters now apply on change. The hidden button still submits the form on Enter.
+  form.querySelector(':scope > button').hidden = true;
+  // A browser that denies storage throws here, and only loses the way back.
+  // Coming back from a document returns to the same place, loading again the rows appended before.
+  const here = () => location.pathname + location.search;
+  const place = JSON.parse(sessionStorage.getItem('${cataloguePlace}') || 'null');
+  if (place && place.url === here() && (place.returning || performance.getEntriesByType('navigation')[0]?.type === 'back_forward')) {
+    wanted = place.scroll;
+    sessionStorage.setItem('${cataloguePlace}', JSON.stringify({ url: place.url, scroll: place.scroll }));
+  }
+  for (const type of ['wheel', 'pointerdown', 'keydown']) addEventListener(type, () => { wanted = 0; }, { passive: true });
+  document.addEventListener('click', (event) => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || !event.target.closest('a[href]')) return;
+    sessionStorage.setItem('${cataloguePlace}', JSON.stringify({ url: here(), scroll: scrollY }));
+  });
+  restore();
 })();`

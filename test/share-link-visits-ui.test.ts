@@ -105,7 +105,7 @@ it('shows lifetime totals and windowed breakdowns without exposing the key or ra
 
   const path = statsPath(link.id)
   const defaults = await html(owner, path, { key })
-  expect(defaults).toContain(`href="${detail}">Back to artefact</a>`)
+  expect(defaults).toContain(`href="${detail}">Back to document</a>`)
   expect(defaults).toContain(`<h1 class="forge-title"><span><span>${label}</span></span></h1>`)
   expect(defaults).toContain(`<dt>First visit</dt><dd><time datetime="${new Date(earlier).toISOString()}"`)
   expect(defaults).toContain('<dt>Last visit</dt><dd><time datetime=')
@@ -158,7 +158,7 @@ it('localizes the artefact summary and the statistics page in French', async () 
   expect(page).toContain(`href="${statsPath(link.id)}">Statistiques</a>`)
 
   const stats = await html(owner, statsPath(unlabeled.id), { key })
-  expect(stats).toContain(`href="${detail}">Retour à l’artefact</a>`)
+  expect(stats).toContain(`href="${detail}">Retour au document</a>`)
   expect(stats).toContain('Statistiques de visite')
   expect(stats).toContain('Aucune visite sur cette période.')
   expect(stats).toContain('<h1 class="forge-title"><span><span>Sans libellé</span></span></h1>')

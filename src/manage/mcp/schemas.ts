@@ -2,11 +2,13 @@ import { z } from 'zod'
 import { artefactAccessValues, internalAccessValues } from '../../core/artefact-access'
 import { maxGroupGrants } from '../../core/artefact-grants'
 import { externalGroupTypePattern } from '../../core/group-metadata'
+import { unlisted } from './tool'
 
 // Argument schemas shared by the MCP tool modules.
 export const slug = z.string().describe('1–64 lowercase letters, digits or internal hyphens')
 export const tag = z.string().describe('1–32 lowercase letters, digits or internal hyphens')
 export const tags = z.array(tag).describe('Up to 10 distinct tags; duplicates are ignored and [] clears them')
+export const title = z.string().max(200)
 const groupAccess = z.enum(artefactAccessValues)
 const externalGroup = z.strictObject({
   source: z.string().min(1).max(64),
@@ -36,27 +38,6 @@ export const audienceFields = {
 export const groupReferences = z.array(
   z.strictObject({ reference: z.string().min(1).max(256), access: groupAccess }),
 )
-export const delegatedAudienceFields = {
-  visibility: z.enum(['private', 'public']).optional(),
-  internalAccess: z.enum(internalAccessValues).optional(),
-  groups: groupReferences
-    .max(maxGroupGrants)
-    .optional()
-    .describe(
-      'The complete list of visible groups to keep or add, by reference from get_artefact or list_groups; a visible group left out loses its grant. Omit to keep every grant. Hidden grants are never listed and stay. New or changed grants require active groups; external groups are Reader only.',
-    ),
-  removeHiddenGroups: z
-    .literal(true)
-    .optional()
-    .describe(
-      'Remove all the hidden grants get_artefact counted, active and inactive. Only with explicit approval of that count.',
-    ),
-  presentation: z
-    .string()
-    .max(64)
-    .optional()
-    .describe('audience.presentation from get_artefact; required with groups or removeHiddenGroups'),
-}
 export const path = z.string().describe('Relative POSIX file path; no hidden or empty segments')
 export const cursor = z.string().optional().describe('Cursor from the previous page')
 export const revision = z.int().positive()
@@ -85,3 +66,7 @@ export const uploadRequest = z.strictObject({
     )
     .optional(),
 })
+
+// In delegated mode nothing sets an internal level. One that is passed, whatever it holds, reaches the core, which refuses the
+// whole request once the caller's rank is known; it is never dropped.
+export const internalLevel = z.unknown().optional().meta(unlisted)

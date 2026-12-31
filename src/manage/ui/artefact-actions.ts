@@ -4,7 +4,7 @@ import { maxGroupGrants } from '../../core/artefact-grants'
 import { groupSlug } from '../../core/groups'
 import { artefactPath } from '../../core/read-path'
 import { maxShareLabelLength } from './artefact-settings'
-import { contextualAccess, delegatedAccess } from './delegated-access-form'
+import { delegatedAccess } from './delegated-access-form'
 
 // The forms of the Manage document detail.
 export const id = z.uuid()
@@ -89,8 +89,4 @@ const delegatedForms = [
   revokeShareForm,
   revokeAllForm,
 ] as const
-export const delegatedAction = {
-  '1': z.discriminatedUnion('action', [delegatedAccess, ...delegatedForms]),
-  '2': z.discriminatedUnion('action', [contextualAccess['2'], ...delegatedForms]),
-  '3': z.discriminatedUnion('action', [contextualAccess['3'], ...delegatedForms]),
-}
+export const delegatedAction = z.discriminatedUnion('action', [delegatedAccess, ...delegatedForms])

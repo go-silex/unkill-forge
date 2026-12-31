@@ -1,20 +1,18 @@
 import { z } from 'zod'
 import {
-  type ContextualActorQuery,
-  type ContextualFacts,
-  type ContextualQuery,
+  type ActorFacts,
+  type ActorQuery,
   correlate,
+  type DirectoryQuery,
   type Mismatch,
   type ProviderAnswer,
-  type RecipientPage,
   reference,
   type Unavailable,
   unavailable,
 } from './actor-confirmation'
 
-// What the application says about other people in one context, under contract versions 2 and 3
-// (docs/proposals/contextual-authority-v2 §5.3): only who may own a document there, for a transfer or a
-// recovery. It never grants access, and a label is a name as the application supplies it.
+// What the application says about other people in one context: only who may own a document
+// there, for a transfer or a recovery. It never grants access, and a label is a name as the application supplies it.
 export type SubjectPair = { subject: string; context: string }
 const pair = { kind: z.literal('human'), subject: reference, context: reference }
 const hiddenSubject = z.strictObject({ ...pair, discoverable: z.literal(false) })
@@ -40,13 +38,18 @@ type SubjectDescriptor = z.output<typeof hiddenSubject> | z.output<typeof visibl
 export type SubjectDescription =
   { outcome: 'described'; subjects: SubjectDescriptor[] } | Mismatch | Unavailable
 
+export type RecipientPage =
+  | { outcome: 'found'; recipients: { subject: string; label: string }[]; next: string | null }
+  | Mismatch
+  | Unavailable
+
 export const pairKey = ({ subject, context }: SubjectPair) => JSON.stringify([subject, context])
 
 // Whether the visibility of a descriptor is the one this actor's facts call for. An administrator sees
 // every person, unknown ones included; anyone else sees the known people of their own contexts.
 function consistent(
   descriptor: SubjectDescriptor,
-  { administration, contexts }: Pick<ContextualFacts, 'administration' | 'contexts'>,
+  { administration, contexts }: Pick<ActorFacts, 'administration' | 'contexts'>,
 ) {
   if (administration.global) return descriptor.discoverable
   return (
@@ -57,9 +60,9 @@ function consistent(
 // One descriptor for each requested pair, in request order. A missing, duplicate, extra or inconsistent
 // descriptor makes the whole answer unavailable: it says nothing about anyone's eligibility.
 export function describedSubjects(
-  query: ContextualActorQuery,
+  query: ActorQuery,
   pairs: readonly SubjectPair[],
-  facts: Pick<ContextualFacts, 'administration' | 'contexts'>,
+  facts: Pick<ActorFacts, 'administration' | 'contexts'>,
   answer: ProviderAnswer,
 ): SubjectDescription {
   const correlated = correlate(query, answer)
@@ -73,7 +76,7 @@ export function describedSubjects(
 }
 
 // A search lists only known people who may own a document in the context of the query.
-export function foundSubjects(query: ContextualQuery, limit: number, answer: ProviderAnswer): RecipientPage {
+export function foundSubjects(query: DirectoryQuery, limit: number, answer: ProviderAnswer): RecipientPage {
   const correlated = correlate(query, answer)
   if ('outcome' in correlated) return correlated
   const body = foundPage.safeParse(correlated.body)

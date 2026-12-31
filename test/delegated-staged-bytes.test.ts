@@ -4,6 +4,7 @@ import {
   application,
   audits,
   confirm,
+  holding,
   mcp,
   runtime,
   setupDelegatedOperations,
@@ -102,19 +103,14 @@ async function published() {
   return bearer
 }
 
-it('publishes and opens nothing with staged bytes when the audience changes after the access check', async () => {
+it('publishes and opens nothing with staged bytes when access is withdrawn after the access check', async () => {
   const bearer = await token('user-manager')
   application.answer = confirm({ groups: ['team'] })
-  const id = await artefact({ slug, internal: 'none' })
-  await grantReference(id, 'team', 'manager')
+  const id = await artefact({ slug })
+  await grantReference(id, 'team', 'editor')
   const send = async (content: string) =>
     toolResult(
-      await mcp(bearer, 'publish', {
-        slug,
-        mode: 'replace',
-        files: [{ path: 'index.html', content }],
-        audience: { internalAccess: 'reader' },
-      }),
+      await mcp(bearer, 'publish', { slug, mode: 'replace', files: [{ path: 'index.html', content }] }),
     )
   const references = async (key: string) =>
     (await db.prepare('SELECT revision FROM files WHERE sha256 = ?').bind(key.slice('blobs/'.length)).all())
@@ -128,7 +124,6 @@ it('publishes and opens nothing with staged bytes when the audience changes afte
   expect(await audits()).toHaveLength(lookups + 1)
 
   Object.assign(runtime.env, { DB, BLOBS })
-  await db.prepare("UPDATE artefacts SET internal_access = 'none' WHERE id = ?").bind(id).run()
   let known: unknown
   const raced = staging(async () => {
     await db.prepare('DELETE FROM artefact_grants WHERE artefact_id = ?').bind(id).run()
@@ -182,15 +177,15 @@ describe.each(writes)('%s', (_name, call) => {
 
   it('stages nothing once access is refused', async () => {
     const bearer = await token('user-reader')
-    await artefact({ slug, internal: 'reader' })
-    await artefact({ slug: 'other', internal: 'none' })
+    await artefact({ slug })
+    await artefact({ slug: 'other', context: 'ctx-unit-b' })
     staging()
     for (const change of [[], replace]) {
       application.during = async () => {
         application.during = undefined
         if (change.length) await db.batch(change)
       }
-      application.answer = confirm()
+      application.answer = confirm(holding('reader'))
       expect((await toolResult(await mcp(bearer, ...call('refused')))).isError).toBe(true)
     }
     expect(puts).toEqual([])

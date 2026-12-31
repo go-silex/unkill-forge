@@ -11,10 +11,10 @@ import type { BrowserSession, Member } from '../../core/index'
 import { sessionRuntime } from '../../core/mcp-authority'
 import {
   AuthorityUnavailable,
-  type ContextualOperation,
+  type DelegatedOperation,
   type OperationCaller,
   type OperationContext,
-  runContextualOperation,
+  runDelegatedOperation,
   runOperation,
 } from '../../core/operation'
 import type { DelegatedLinkNotice } from '../../core/ui-flash'
@@ -24,9 +24,9 @@ import { isOpeningRefusal } from '../../i18n-sharing'
 import { manageError } from '../access'
 import { authenticateBrowser, requireBrowserSession } from '../login'
 import { artefactLabels } from './artefact-labels'
+import { contextRankLabels } from './context-rank-labels'
 import { delegatedAccountLabels } from './delegated-account-labels'
 import { flash } from './flash'
-import { inheritedLabels } from './inherited-labels'
 import { pageLink, type UiContext } from './page'
 
 type BrowserHandler = (
@@ -80,13 +80,13 @@ function refusal(c: UiContext, t: AdminTranslate, error: unknown, hideForbidden:
     return manageError(config, 403, `${refused} ${stillAllowed}`, { home: '/artefacts' })
   }
   if (error instanceof ContextRefusal && isOpeningRefusal(error.reason))
-    return manageError(config, 403, messages(config).sharing.contextual[error.reason], { home: '/artefacts' })
-  if (error instanceof GroupGrantWriteError && config.contractVersion !== '1')
+    return manageError(config, 403, messages(config).sharing.byContext[error.reason], { home: '/artefacts' })
+  if (error instanceof GroupGrantWriteError && credentials)
     return manageError(config, 400, messages(config).sharing.recipientRefused, { home: '/artefacts' })
-  // Contract version 3 refuses a whole request that names a collective level; the page says why.
+  // The core refuses a whole request that names a collective level; the page says why.
   if (error instanceof ContextRefusal && error.reason === 'inherited_access_fixed')
-    return manageError(config, 400, inheritedLabels(config).refused, { home: '/artefacts' })
-  // So is any other refusal about a context (contextual versions).
+    return manageError(config, 400, contextRankLabels(config).refused, { home: '/artefacts' })
+  // So is any other refusal about a context.
   const hidden = hideForbidden && error.code === 'forbidden' && !(error instanceof ContextRefusal)
   const status =
     error.code === 'not_found' || hidden
@@ -182,23 +182,23 @@ export function sessionOperation(
   }, hideForbidden)
 }
 
-// The same under a contextual version. In any other installation the page does not exist.
-export function contextualBrowser(
+// The same for an operation that resolves its context itself, delegated only. In any other installation the page does not exist.
+export function delegatedBrowser(
   handler: (
     c: UiContext,
     session: BrowserSession,
     t: AdminTranslate,
-    run: <T>(operation: string, decide: (context: ContextualOperation) => T | Promise<T>) => Promise<T>,
+    run: <T>(operation: string, decide: (context: DelegatedOperation) => T | Promise<T>) => Promise<T>,
   ) => Promise<Response>,
 ) {
   const route = sessionRoute(
     (c, session, t, runtime, caller) =>
       handler(c, session, t, (operation, decide) =>
-        runContextualOperation(runtime, operation, null, caller, async (context) => decide(context)),
+        runDelegatedOperation(runtime, operation, null, caller, async (context) => decide(context)),
       ),
     false,
   )
-  return (c: UiContext) => (c.env.config.contractVersion !== '1' ? route(c) : c.notFound())
+  return (c: UiContext) => (c.env.config.authority.mode === 'delegated' ? route(c) : c.notFound())
 }
 
 export function operationBrowser(

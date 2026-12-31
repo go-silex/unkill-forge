@@ -1,14 +1,13 @@
 import { base64url } from 'jose'
 import { z } from 'zod'
 import type { Runtime } from '../config'
-import { type Actor, actorFacts } from './actor-projection'
+import { type Actor, actorFacts, isDelegated } from './actor-projection'
 import {
   type ArtefactAccess,
   accessLevel,
   accessRankSql,
   type InternalAccess,
   requireMember,
-  shownInternalAccess,
 } from './artefact-access'
 import { ArtefactError } from './artefact-error'
 import {
@@ -65,7 +64,7 @@ export function artefactOwner(
 const tagsColumn = `(SELECT group_concat(tag, ',' ORDER BY tag) FROM artefact_tags WHERE artefact_id = a.id) AS tagList`
 const detailHead = `a.id, a.slug, a.title, a.visibility, a.current_revision AS revision,
         a.created_by AS createdBy, a.created_at AS createdAt, a.updated_at AS updatedAt,
-        a.internal_access AS internalAccess, `
+        a.archived_at AS archivedAt, a.internal_access AS internalAccess, a.inherits_access AS inheritsAccess, `
 // Delegated, only a Manager's detail counts the links.
 const shareCount = (
   shown: string,
@@ -109,12 +108,14 @@ export type ArtefactDetails = Pick<
 > & {
   createdBy: string
   createdAt: number
+  // Only on an archived document, which no list shows.
+  archivedAt?: number
   owner: ArtefactOwner
   access: ArtefactAccess
   tags: string[]
   files: Pick<ArtefactFile, 'path' | 'size' | 'type'>[]
   url: string
-  // `hasGroups`: under contract version 2, whether groups that this read cannot name hold access.
+  // `hasGroups`: delegated, whether groups that this read cannot name hold access.
   audience?: { internalAccess?: InternalAccess; groups?: GroupGrant[]; hasGroups?: boolean }
   shareLinks?: (ShareLinkMetadata & { creator?: string })[]
   hasNotes?: boolean
@@ -122,8 +123,10 @@ export type ArtefactDetails = Pick<
   entryPath: string
   revisionMeta: { author: string; createdAt: number; fileCount: number; message: string | null } | null
   scope: AudiencePreset
-  // Absent under contract version 3: a document has no collective level.
+  // Absent in delegated mode: a document has no collective level.
   internalAccess?: InternalAccess
+  // Delegated only: whether the ranks people hold in the document's context apply to it.
+  inheritsAccess?: boolean
   groups: GroupGrant[]
   grantSnapshot: string | null
   activeShareLinks: number
@@ -160,7 +163,9 @@ export async function getArtefactDetails(
     .first<
       ListedArtefact &
         Pick<ArtefactDetails, 'createdBy' | 'createdAt' | 'grantSnapshot'> & {
+          archivedAt: number | null
           internalAccess: InternalAccess
+          inheritsAccess: number
           canTransfer: number
           grantsJson: string | null
           activeShareLinks: number
@@ -170,7 +175,7 @@ export async function getArtefactDetails(
   const access = row && accessLevel(row.rank)
   if (!row || !access) throw new ArtefactError('not_found', 'Artefact not found')
   const { id, revision, grantsJson } = row
-  const internalAccess = shownInternalAccess(actor, row.internalAccess)
+  const internalAccess = isDelegated(actor) ? undefined : row.internalAccess
   const after = cursor === undefined ? null : decodeCursor(cursor, fileCursor)
   if (after && after[0] !== id)
     throw new ArtefactError('invalid_input', 'Cursor belongs to a different artefact')
@@ -198,7 +203,7 @@ export async function getArtefactDetails(
   const last = trimLookahead(files, 200)
   const delegated = facts !== undefined
   // Local group grants confer nothing on a delegated actor. An empty `audience.groups` would claim
-  // the artefact has no grants, so a delegated manager sees internal access only.
+  // the artefact has no grants, so a delegated manager only learns whether it has some.
   const groups = delegated || grantsJson === null ? [] : parseGroupGrants(grantsJson)
   return {
     id,
@@ -209,15 +214,17 @@ export async function getArtefactDetails(
     createdBy: row.createdBy,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
+    ...(row.archivedAt === null ? {} : { archivedAt: row.archivedAt }),
     owner: artefactOwner(row, delegated),
     access,
+    ...(delegated && { inheritsAccess: !!row.inheritsAccess }),
     tags: unpackArtefactTags(row.tagList),
     files,
     url: entryUrl(config.readOrigin, slug, path),
     ...(row.hasNotes === null ? {} : { hasNotes: !!row.hasNotes }),
     ...(access === 'manager'
       ? {
-          audience: delegated ? { internalAccess } : { internalAccess, groups },
+          audience: delegated ? {} : { internalAccess, groups },
           shareLinks,
         }
       : {}),

@@ -1,6 +1,6 @@
 import { createScheduledController } from 'cloudflare:test'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Env, Runtime } from '../src/config'
+import type { Env } from '../src/config'
 import worker from '../src/index'
 import { db } from './actor-projection-helpers'
 import {
@@ -18,15 +18,7 @@ import {
   signIn,
   state,
 } from './conformance-fixture'
-import {
-  application,
-  audits,
-  environment,
-  lookups,
-  mcp,
-  runtime,
-  toolResult,
-} from './delegated-operation-harness'
+import { application, audits, environment, lookups, mcp, toolResult } from './delegated-operation-harness'
 import { navigation, read, setupStorage, runtime as start } from './http'
 import { setupOidc } from './oidc'
 
@@ -67,12 +59,12 @@ it('serves a new installation from its first sign-in, on the facts of the applic
   const clients = await connect(ben)
   const guide = await publishFirst(author, 'guide')
 
-  const { value } = await toolResult(await mcp(author, 'get_artefact', { slug: 'guide' }))
+  const change = { slug: 'guide', groups: [{ reference: 'grp-team', access: 'editor' }] }
+  const preview = await toolResult(await mcp(author, 'set_audience', change))
+  expect(preview.value.reason).toBe('audience_changed')
   const shared = await mcp(author, 'set_audience', {
-    slug: 'guide',
-    internalAccess: 'none',
-    groups: [{ reference: 'grp-team', access: 'editor' }],
-    presentation: value.audience.presentation,
+    ...change,
+    presentation: preview.value.audience.presentation,
   })
   expect((await toolResult(shared)).isError).toBe(false)
   const sign = await (await identitySource())('k1')
@@ -120,28 +112,6 @@ it('runs its scheduled maintenance without asking the application', async () => 
   await worker.scheduled(createScheduledController({ cron: '0 3 * * *' }), environment)
   expect(application.calls).toHaveLength(asked)
   expect(await agentClient('token', await bearerOf(ada)).read(guide)).toBe('done')
-})
-
-it('opens external access freely unless the installation restricts it', async () => {
-  // Every fact of the synthetic application says that this person lacks the capability.
-  new SyntheticApplication({ [ada]: person() })
-  const bearer = await bearerOf(ada)
-  await publishFirst(bearer, 'guide')
-  const restricted: Runtime = {
-    ...runtime,
-    env: { ...environment, EXTERNAL_SHARING: JSON.stringify({ restricted: true }) },
-  }
-  const open = async (target: Runtime) =>
-    toolResult(
-      await mcp(bearer, 'set_visibility', { slug: 'guide', visibility: 'public' }, undefined, target),
-    )
-  const before = await state()
-  expect(await open(restricted)).toMatchObject({
-    isError: true,
-    value: { error: 'forbidden', reason: 'external_sharing' },
-  })
-  expect(await state()).toEqual(before)
-  expect((await open(runtime)).isError).toBe(false)
 })
 
 describe('an installation that was delegated', () => {

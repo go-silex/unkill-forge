@@ -22,23 +22,18 @@ const en = {
     context_not_allowed:
       'You cannot create a document in this context. Nothing else was chosen: choose again.',
     no_creation_context: 'You cannot create a document in any context.',
-    // Contract version 3 only.
     power_missing:
       'You cannot create a document in this context: a new document is always open to its internal people, and you do not have the power to open it to them. Nothing else was chosen: choose another context, or ask the application’s administrators.',
   },
   reviewTitle: 'Review your choice',
   reviewLead: 'Nothing is saved or published. Forge checks the choice again when the document is created.',
   context: 'Context',
-  contextHelp: 'The document will belong to it for good. It does not say who can open the document.',
-  audience: 'Initial audience',
+  contextHelp:
+    'The document will belong to it for good. Internal people who have a role in this context can open it, with that role.',
+  audience: 'Access at the start',
   private: 'Private: no public access, group or share link.',
-  internal: {
-    editor:
-      'Internal access: Editor, only for people who receive the internal documents of this context. Not all internal members.',
-    none: 'Internal access: none. It opens the document to no one else.',
-  },
   audienceHelp:
-    'This is a separate decision. To start with another audience, tell your assistant; Forge refuses what this context does not allow.',
+    'This is a separate decision. To start with public access or groups, tell your assistant; Forge refuses what this context does not allow. The access inherited from the context cannot be changed.',
   handOff: 'Pass the choice to your assistant',
   handOffHelp:
     'Copy this message into the conversation. It gives no right. If the context is no longer available, the creation is refused and never moves to another one.',
@@ -70,16 +65,12 @@ const fr: typeof en = {
   reviewTitle: 'Vérifier votre choix',
   reviewLead: 'Rien n’est enregistré ni publié. Forge vérifie de nouveau le choix à la création du document.',
   context: 'Contexte',
-  contextHelp: 'Le document y restera définitivement. Il ne dit pas qui peut ouvrir le document.',
-  audience: 'Audience initiale',
+  contextHelp:
+    'Le document y restera définitivement. Les personnes internes qui ont un rôle dans ce contexte pourront l’ouvrir, avec ce rôle.',
+  audience: 'Accès au départ',
   private: 'Privé : ni accès public, ni groupe, ni lien de partage.',
-  internal: {
-    editor:
-      'Accès interne : Éditeur, seulement pour les personnes qui reçoivent les documents internes de ce contexte. Pas tous les membres internes.',
-    none: 'Accès interne : aucun. Il n’ouvre le document à personne d’autre.',
-  },
   audienceHelp:
-    'C’est une décision distincte. Pour une autre audience de départ, dites-le à votre assistant ; Forge refuse ce que ce contexte ne permet pas.',
+    'C’est une décision distincte. Pour commencer avec un accès public ou des groupes, dites-le à votre assistant ; Forge refuse ce que ce contexte ne permet pas. L’accès hérité du contexte ne se modifie pas.',
   handOff: 'Transmettre le choix à votre assistant',
   handOffHelp:
     'Copiez ce message dans la conversation. Il ne donne aucun droit. Si le contexte n’est plus disponible, la création est refusée et ne passe jamais à un autre.',

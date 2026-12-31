@@ -1,10 +1,10 @@
 import { raw } from 'hono/html'
 import { z } from 'zod'
 import type { Runtime } from '../../config'
-import { isContextual, isDelegated } from '../../core/actor-projection'
+import { isDelegated } from '../../core/actor-projection'
 import { ArtefactError } from '../../core/artefact-error'
 import { catalogueCounts, searchArtefacts } from '../../core/catalogue'
-import { catalogueFacets } from '../../core/catalogue-facets'
+import { catalogueFacets, hidesGroup } from '../../core/catalogue-facets'
 import { hasReadableFavourites } from '../../core/favourites'
 import type { BrowserSession } from '../../core/index'
 import type { OperationContext } from '../../core/operation'
@@ -34,18 +34,15 @@ export async function cataloguePage(
   const { config } = c.env
   const { searchParams } = new URL(c.req.url)
   const visibility = searchParams.get('visibility')
-  // Under contract version 3 no document stores an internal level, so nothing is ever `internal`.
-  const choices = access.options.filter((choice) => config.contractVersion !== '3' || choice !== 'internal')
+  // No delegated document stores an internal level, so nothing is ever `internal`.
+  const choices = access.options.filter((choice) => !isDelegated(actor) || choice !== 'internal')
   const { data: selected, success } = z.enum(choices).safeParse(visibility)
   if (visibility && !success) throw new ArtefactError('invalid_input', 'Invalid catalogue access')
   const cursor = searchParams.get('cursor') ?? undefined
   const rawView = searchParams.get('view')
   const explicitView = isCatalogueView(rawView) ? rawView : undefined
   const view = catalogueView(c.req.raw, explicitView)
-  // Delegated, the facets hold the selected group only when it selects anything.
-  const selectedGroup = isDelegated(actor) ? searchParams.get('group') || undefined : undefined
-  const facetsRequest = catalogueFacets(runtime, operation, selectedGroup)
-  const hiddenGroup = selectedGroup !== undefined && !(await facetsRequest).groups.length
+  const hiddenGroup = hidesGroup(actor, searchParams.get('group') || undefined)
   const [
     { artefacts, query: q, tag, facets, group, favourites, mine, sort, continued, nextCursor, changed },
     counts,
@@ -53,7 +50,7 @@ export async function cataloguePage(
   ] = await Promise.all([
     searchArtefacts(runtime, actor, searchParams, selected, cursor, hiddenGroup),
     catalogueCounts(runtime, actor),
-    facetsRequest,
+    catalogueFacets(runtime, actor),
   ])
   // Every cover of the page comes from this decision, never from one lookup per image.
   const previews = await pagePreviews(runtime, session, operation, artefacts)
@@ -114,7 +111,6 @@ export async function cataloguePage(
         facets={facets}
         group={group}
         options={options}
-        searchGroups={isDelegated(actor) && !isContextual(actor) && internal}
         clear={filtered && (changed || artefacts.length) ? url(unfiltered) : undefined}
         sort={sort}
         view={view}

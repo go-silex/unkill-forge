@@ -1,17 +1,80 @@
-import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test'
-import { publish as publishRevision } from '../../src/core/artefacts'
-import { manageHandoff } from '../../src/manage/handoff'
-import { manageHeaders } from '../../src/manage/origin'
-import { manageUi } from '../../src/manage/ui'
-import { read as readHost } from '../../src/read'
-import { artefact, db, delegated, grantReference, seedFounder } from '../actor-projection-helpers'
-import { application, confirm, directory, lookups, runtime, signedIn } from '../delegated-operation-harness'
-import { type Handle, manage, read } from '../http'
+import { vi } from 'vitest'
+import { deleteArtefact, publish as publishRevision } from '../../src/core/artefacts'
+import { createArtefact } from '../../src/core/delegated-creation'
+import { allPowers, db, grantReference, inheriting, seedFounder, unit } from '../actor-projection-helpers'
+import { consent, createToken } from '../conformance-fixture'
+import { delegatedDirectory } from '../delegated-directory'
+import { delegatedActor, delegatedDocument } from '../delegated-documents'
+import { type Facts, instance, replying } from '../delegated-examples-harness'
+import { audits, mcp, signedIn, toolResult } from '../delegated-operation-harness'
+import { type Browser, emptyStorage, type Handle, manage, runtime as worker } from '../http'
+import { mockProvider } from '../oidc'
+import type { Agent, DelegatedSample } from './protocol'
 
-const openingSlug = 'field-guide'
-// Every file says which revision it came from, whatever form of address asked for it.
+// A unit with every power, one with none to open internally, and an aggregate above them.
+const A = inheriting(unit, { ...allPowers, inherited_rank: 'reader' })
+// The longest reference the contract allows.
+const B = inheriting(`ctx-unit-b-${'0123456789'.repeat(11)}abcdefg`, { create: true })
+const north = inheriting('ctx-agg-north', {
+  kind: 'aggregate',
+  create: true,
+  inherited_rank: 'editor',
+  target_internal: true,
+})
+
+const insider = (contexts: Facts['contexts'], facts: Partial<Facts> = {}): Facts => ({
+  affiliation: 'internal',
+  administration: { global: false, scopes: [] },
+  groups: [],
+  contexts,
+  ...facts,
+})
+// What the application confirms about the signed-in person; `null` while it is down.
+const samples = {
+  // The creation choices, then the first ones withdrawn, or no right to create at all.
+  'delegated-choices': insider([A, B, north]),
+  'delegated-withdrawn': insider([{ ...B, target_internal: true }]),
+  'delegated-none': insider([{ ...A, create: false }]),
+  // The recorded owner of a document in the first unit, then once detached from it.
+  'delegated-owner': insider([inheriting(unit, { inherited_rank: 'reader', target_internal: true })]),
+  'delegated-detached': insider([B]),
+  // A Manager with every power in the unit, then with none left to open anything.
+  'delegated-sharing': insider([A, B], { groups: ['grp-team'] }),
+  'delegated-reduced': insider([inheriting(unit, { create: true, inherited_rank: 'reader' })]),
+  'delegated-outage': null,
+  // An administrator of some scopes, and an external member.
+  'delegated-scoped': insider([inheriting(unit)], {
+    groups: ['grp-team', 'grp-harbour'],
+    administration: { global: false, scopes: ['grp-team', 'grp-hidden'] },
+  }),
+  'delegated-external': insider([inheriting(unit)], { affiliation: 'external', groups: ['grp-harbour'] }),
+  // A reader whose only access to the published document is one group.
+  'delegated-opening': insider([inheriting(unit)], { groups: ['grp-team'] }),
+} satisfies Record<Exclude<DelegatedSample, 'delegated-admin'>, Facts | null>
+// `delegated-admin` is a global administrator outside the first unit, among the people the application
+// describes to them.
+const people = {
+  'user-1001': { label: 'Robin Vale', contexts: [B], admin: true },
+  'user-2009': { label: 'Alix Moreau', contexts: [B] },
+  'user-2010': { label: 'Camille Laurent', contexts: [A] },
+  'user-2011': { label: 'Sam Rivière-Montgomery', contexts: [A, B] },
+}
+// The groups the application describes. It lists one that cannot be added, and never `grp-hidden`.
+const groups = [
+  { ref: 'grp-harbour', label: 'Harbour partners', affiliation: 'external', eligible: true },
+  {
+    ref: 'grp-coast',
+    label: 'Coastal reviewers with an unusually long display name',
+    affiliation: 'external',
+    eligible: true,
+  },
+  { ref: 'grp-archive', label: 'Archive reviewers', affiliation: 'external', eligible: false },
+  { ref: 'grp-team', label: 'Field team', affiliation: 'internal', eligible: true },
+].map((group) => ({ ...group, discoverable: true, active: true, kind: 'team' }))
+
+// Every file of the published document says which revision it came from, whatever form of address asked.
 function openingFiles(revision: number) {
-  const root = `/a/${openingSlug}`
+  const root = '/a/field-guide'
   const rule = (name: string) => `:root{--${name}:"r${revision}"}`
   return [
     {
@@ -38,122 +101,79 @@ function openingFiles(revision: number) {
   ]
 }
 
-// The application's facts for each person: an administrator of one group and of one they may not see, a
-// global administrator, an external member, and nobody while the application is down.
-const people = {
-  scoped: {
-    groups: ['grp-7c41', 'grp-hidden-2'],
-    administration: { global: false, scopes: ['grp-7c41', 'grp-hidden-1'] },
-  },
-  global: { groups: ['grp-7c41'], administration: { global: true, scopes: [] } },
-  member: { affiliation: 'external', groups: ['grp-1f20'] },
-  outage: {},
-}
+// A delegated installation over a synthetic application: every page, form, file and asset comes
+// from the ordinary Worker, which admits its configuration from the environment.
+export function delegatedJourney() {
+  let browser: Browser | undefined
+  let facts: Facts | null = samples['delegated-sharing']
+  const { target, sent } = replying(({ path, body }) => {
+    if (!facts) return { status: 503, body: {} }
+    if (!path.endsWith('/groups')) return { body: { ...body, facts: { status: 'active', ...facts } } }
+    const { search, ...echo } = body as { search?: { text: string }; describe?: string[] }
+    if (!search) {
+      const shown = echo.describe?.map(
+        (ref) => groups.find((group) => group.ref === ref) ?? { ref, discoverable: false, active: true },
+      )
+      return { body: { ...echo, groups: shown } }
+    }
+    const found = groups.filter(({ label }) => label.toLowerCase().includes(search.text.toLowerCase()))
+    return { body: { ...echo, groups: found, next_cursor: null } }
+  })
+  const administrator = delegatedDirectory({ people }).target
+  let installed = target
+  const signIn = () =>
+    mockProvider().signedIn(worker(installed.env), 'user-1001', { userinfo: { name: 'Robin Vale' } })
 
-// Delegated Manage pages over a synthetic application directory. Only these
-// pages run on the delegated configuration; assets come from the standalone Worker.
-export function delegatedJourney(assets: Handle) {
-  let cookie = ''
-  async function seed(person: keyof typeof people) {
-    await seedFounder()
-    const id = await artefact({ slug: 'field-guide', internal: 'none' })
-    await db.batch([
-      db.prepare("UPDATE artefacts SET title = 'Field guide' WHERE id = ?").bind(id),
-      db
-        .prepare(`INSERT INTO revisions (artefact_id, number, created_by, created_at, message, entry_path)
-          VALUES (?1, 1, 'founder', 1, 'Seed', 'index.html')`)
-        .bind(id),
-      db
-        .prepare(`INSERT INTO files (artefact_id, revision, path, sha256, size, content_type)
-          VALUES (?1, 1, 'index.html', ?2, 1, 'text/html')`)
-        .bind(id, '0'.repeat(64)),
-    ])
-    // References are opaque: this one differs from the team's by a space.
-    const notes = await artefact({ slug: 'survey-notes', internal: 'reader' })
-    await db.prepare("UPDATE artefacts SET title = 'Survey notes' WHERE id = ?").bind(notes).run()
-    await grantReference(notes, 'grp-7c41 ', 'reader')
-    await grantReference(id, 'grp-7c41', 'manager')
-    await grantReference(id, 'grp-55b0', 'reader')
-    await grantReference(id, 'grp-90aa', 'editor')
-    await grantReference(id, 'grp-hidden-1', 'editor')
-    await grantReference(id, 'grp-hidden-2', 'reader')
-    const answer = directory(people[person], {
-      'grp-7c41': { label: 'Editorial team' },
-      'grp-55b0': { label: 'Équipe cartographie et relevés de terrain des itinéraires littoraux' },
-      'grp-90aa': { label: 'Archived reviewers', active: false },
-      'grp-1f20': { label: 'Partner reviewers', affiliation: 'external' },
-      'grp-3e77': { label: 'Print team' },
-      'grp-7c41 ': { label: 'Survey crew' },
-      'grp-hidden-1': {},
-      'grp-hidden-2': { active: false },
+  // Delegated documents store no internal level.
+  const team = { reference: 'grp-team', affiliation: 'internal', access: 'reader' } as const
+  const partners = ['grp-harbour', 'grp-hidden'].map(
+    (reference) => ({ reference, affiliation: 'external', access: 'reader' }) as const,
+  )
+  const own = { context: unit, owner: 'user-1001' }
+  async function shared() {
+    await delegatedDocument({ ...own, slug: 'field-notes' })
+    await delegatedDocument({ ...own, slug: 'river-atlas', grants: [team, ...partners] })
+    // Someone else's, in the unit where only the group gives this person access.
+    await delegatedDocument({
+      slug: 'shore-survey',
+      context: B.ref,
+      owner: 'user-2009',
+      grants: [{ ...team, access: 'manager' }],
     })
-    // The people an actor may discover; the last one is no longer eligible when confirmed.
-    const candidates = {
-      'user-2001': 'Camille Moreau',
-      'user-2002': 'Équipe éditoriale — responsable des itinéraires littoraux et des relevés de terrain',
-      'user-2003': 'Sam Rivera',
-    }
-    application.answer = (call) => {
-      const { path, body } = call
-      if (!path.endsWith('/recipients')) return answer(call)
-      if (!body.search) {
-        const subject = String(body.confirm)
-        const eligible = subject in candidates && subject !== 'user-2003'
-        return { status: 200, body: { ...body, recipient: { subject, eligible } } }
-      }
-      const text = body.search.text.toLowerCase()
-      const recipients = Object.entries(candidates)
-        .filter(([, label]) => label.toLowerCase().includes(text))
-        .map(([subject, label]) => ({ subject, label }))
-      return { status: 200, body: { ...body, recipients, next_cursor: null } }
-    }
-    if (person === 'outage') application.answer = () => 'fail'
-    // Two consents of the same person, as the OAuth provider stores them.
-    const connections = [
-      ['web', 'https://assistant.example/oauth/client.json', 'https://assistant.example/callback'],
-      ['local', `${manage}/oauth/clients/local.json`, 'http://127.0.0.1:3000/callback'],
-    ]
-    for (const [id, clientId, redirectUri] of connections) {
-      const grant = { id, clientId, redirectUri, userId: 'reader-one', scope: ['mcp'], metadata: {} }
-      const dates = { createdAt: 1_768_471_200, expiresAt: 1_769_076_000 }
-      await runtime.env.OAUTH_KV.put(`grant:reader-one:${id}`, JSON.stringify({ ...grant, ...dates }))
-    }
-    cookie = (await signedIn('reader-one', 'user-1001')).cookie
-    // Another person, for the access reset of a global administrator.
+  }
+  // Documents an administrator recovers, one with no context and one in the trash, and a person to reset.
+  async function recovery() {
+    const document = { ...own, owner: 'user-2009' }
+    await delegatedDocument({ ...own, slug: 'field-notes' })
+    await delegatedDocument({ ...document, slug: 'coastal-survey', grants: [team] })
+    await delegatedDocument({ ...document, slug: 'trail-atlas', owner: 'user-2010' })
+    await delegatedDocument({ slug: 'old-map', context: null, owner: 'user-2009' })
+    const id = await delegatedDocument({ ...document, slug: 'tide-tables', grants: [team, ...partners] })
+    const admin = await delegatedActor('user-1001', { administration: { global: true, scopes: [] } })
+    await deleteArtefact(installed, admin, 'tide-tables', id)
     await signedIn('camille-moreau', 'user-2001')
     await db.batch([
       db.prepare("UPDATE members SET name = 'Camille Moreau' WHERE id = 'camille-moreau'"),
       db.prepare(`UPDATE identities SET email = 'camille@forge.example', last_login_at = 1768471200000
         WHERE subject = 'user-2001'`),
     ])
-    // The write guard reads the database's real clock; the fixture's own clock is fixed.
-    await db.prepare('UPDATE sessions SET expires_at = 9e15').run()
   }
-  async function publish(expectedRevision: number) {
-    const editor = await delegated('user-editor', { groups: ['grp-7c41'] })
-    await publishRevision(runtime, editor, {
-      slug: openingSlug,
-      mode: 'replace',
-      expectedRevision,
-      files: openingFiles(expectedRevision + 1),
-    })
-  }
-  async function seedOpening() {
+  // Who publishes the document a reader opens: neither of them is the other.
+  const publisher = { groups: ['grp-team'], contexts: [inheriting(unit, allPowers)] }
+  async function opening() {
     await seedFounder()
-    await publishRevision(runtime, await delegated('user-editor'), {
-      slug: openingSlug,
-      title: 'Field guide',
-      mode: 'replace',
-      expectedRevision: 0,
-      files: openingFiles(1),
-    })
-    const id = await db
-      .prepare('SELECT id FROM artefacts WHERE slug = ?')
-      .bind(openingSlug)
-      .first<string>('id')
+    const actor = await delegatedActor('user-2009', publisher)
+    // No group is requested, so creation never asks about one.
+    const unasked = () => Promise.reject(new Error('Unexpected group query'))
+    await createArtefact(
+      target,
+      { actor, bindContext: () => {}, groups: { describe: unasked, search: unasked } },
+      { slug: 'field-guide', title: 'Field guide', context: unit, files: openingFiles(1) },
+    )
+    const id = await db.prepare("SELECT id FROM artefacts WHERE slug = 'field-guide'").first<string>('id')
     if (!id) throw new Error('Expected the published document')
     // The group is the reader's only access, so withdrawing it withdraws the document.
-    await db.prepare(`UPDATE artefacts SET internal_access = 'none' WHERE id = ?`).bind(id).run()
+    await grantReference(id, 'grp-team', 'manager', 'internal', instance)
     await db
       .prepare(
         `INSERT INTO redirects (from_prefix, source_slug, target_artefact_id, target_path, created_at, created_by)
@@ -161,50 +181,91 @@ export function delegatedJourney(assets: Handle) {
       )
       .bind(id)
       .run()
-    await grantReference(id, 'grp-7c41', 'manager')
-    application.answer = confirm({ groups: ['grp-7c41'] })
-    cookie = (await signedIn('reader-one', 'user-1001')).cookie
-    // Past the database's real clock, and still a timestamp the read cookie accepts.
-    await db.prepare('UPDATE sessions SET expires_at = 9999999999999').run()
+  }
+  async function publish(expectedRevision: number) {
+    await publishRevision(target, await delegatedActor('user-2009', publisher), {
+      slug: 'field-guide',
+      mode: 'replace',
+      expectedRevision,
+      files: openingFiles(expectedRevision + 1),
+    })
+  }
+  // Two consents of the signed-in person, as the OAuth provider stores them.
+  async function connect() {
+    const member = await db
+      .prepare("SELECT member_id FROM identities WHERE subject = 'user-1001'")
+      .first<string>('member_id')
+    const connections = [
+      ['web', 'https://assistant.example/oauth/client.json', 'https://assistant.example/callback'],
+      ['local', `${manage}/oauth/clients/local.json`, 'http://127.0.0.1:3000/callback'],
+    ]
+    for (const [id, clientId, redirectUri] of connections) {
+      const grant = { id, clientId, redirectUri, userId: member, scope: ['mcp'], metadata: {} }
+      const dates = { createdAt: 1_768_471_200, expiresAt: 1_769_076_000 }
+      await installed.env.OAUTH_KV.put(`grant:${member}:${id}`, JSON.stringify({ ...grant, ...dates }))
+    }
+  }
+  // The first sample of a journey decides its documents; a later one only changes what the application
+  // confirms about the same person, between two of their requests.
+  async function seed(sample: DelegatedSample) {
+    installed = sample === 'delegated-admin' ? administrator : target
+    if (!browser) {
+      // The scenario begins with a standalone administrator: this installation starts without them.
+      await emptyStorage()
+      browser = await signIn()
+      // Past the database's real clock, and still a timestamp the read cookie accepts.
+      await db.prepare('UPDATE sessions SET expires_at = 9999999999999').run()
+      await connect()
+      if (sample === 'delegated-admin') await recovery()
+      else if (sample === 'delegated-opening') await opening()
+      else await shared()
+    }
+    if (sample !== 'delegated-admin') facts = samples[sample]
   }
   const send: Handle = async (path, init) => {
     const url = new URL(path, manage)
     const headers = new Headers(init?.headers)
+    // The read origin keeps the browser's own cookies.
+    if (url.origin === manage) headers.set('cookie', browser?.cookieHeader() ?? '')
     const locale = headers.get('accept-language')?.startsWith('fr') ? 'fr' : 'en'
-    const target = { ...runtime, config: { ...runtime.config, locale } } as const
-    if (
-      url.origin === read &&
-      /^\/(?:a[/~]|_forge\/(?:guest|session|room-session)(?:\/|$))/.test(url.pathname)
-    ) {
-      const ctx = createExecutionContext()
-      const response = await readHost(new Request(url, { ...init, headers }), url, target, ctx)
-      await waitOnExecutionContext(ctx)
-      return response
+    return worker({ ...installed.env, LOCALE: locale })(url, { ...init, headers })
+  }
+  // An agent of the same person: its result, then what the audit holds of everyone. `lookups` counts the
+  // actor queries Forge has sent.
+  const bearers = new Map<Agent, string>()
+  async function tool(name: string, args: object, agent: Agent) {
+    if (name === 'lookups') return sent.filter(({ path }) => path.endsWith('/actor')).length
+    if (!browser) throw new Error('Expected a signed-in person')
+    let bearer = bearers.get(agent)
+    if (!bearer) {
+      if (agent === 'token') bearer = await createToken(browser, target)
+      else {
+        // The storage of grants expires by the real clock, which the pages of these journeys do not follow. The
+        // person consents from another session, opened on that clock.
+        const shown = Date.now()
+        vi.useRealTimers()
+        bearer = (await consent(await signIn(), undefined, worker(target.env))).access_token
+        vi.setSystemTime(shown)
+      }
+      bearers.set(agent, bearer)
     }
-    if (
-      url.origin === read ||
-      !/^\/(?:account|connections|artefacts|groups|links|tokens|admin\/(?:redirects|deleted|access-reset)|view|auth\/handoff)(?:\/|$)/.test(
-        url.pathname,
-      )
-    )
-      return assets(url, init)
-    headers.set('cookie', cookie)
-    const request = new Request(url, { ...init, headers })
-    return manageHeaders(
-      url.pathname === '/auth/handoff'
-        ? await manageHandoff(request, url, target)
-        : await manageUi.request(request, undefined, target),
-    )
+    const { value } = await toolResult(await mcp(bearer, name, args, 'tools/call', installed))
+    const decisions = (await audits()).map(({ detail }) => [
+      detail.operation,
+      detail.outcome,
+      detail.context,
+      detail.kind,
+    ])
+    return { value, decisions }
   }
   return {
     seed,
-    seedOpening,
-    publish,
-    // The application withdraws every group of the reader.
-    async withdraw() {
-      application.answer = confirm()
-    },
-    lookups: () => lookups().length,
     send,
+    tool,
+    publish,
+    // The application withdraws every group of the person.
+    async withdraw() {
+      if (facts) facts = { ...facts, groups: [] }
+    },
   }
 }

@@ -1,6 +1,6 @@
-import type { Policy } from './inherited-interop'
+import type { Policy } from './delegated-interop'
 
-// A synthetic application of contract version 3, written from the contract alone: it answers for one policy
+// A synthetic application of the contract, written from the contract alone: it answers for one policy
 // and holds no document.
 export type Query = {
   contract_version: string

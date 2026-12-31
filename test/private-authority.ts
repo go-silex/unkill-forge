@@ -1,8 +1,8 @@
 import { WorkerEntrypoint } from 'cloudflare:workers'
-import type { Policy } from './inherited-interop'
+import type { Policy } from './delegated-interop'
 import { answer, type Query } from './synthetic-application'
 
-// A synthetic provider Worker for the private channel of contract version 3. `vitest.config.ts` runs it beside
+// A synthetic provider Worker for the private channel of the delegated mode. `vitest.config.ts` runs it beside
 // Forge, as a second Worker with its own global scope. It is a test counterpart, not part of Forge and not a
 // provider to deploy.
 const installed = { origin: 'https://example-authority.invalid', instance: 'forge-inherited-example' }
