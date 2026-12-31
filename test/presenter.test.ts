@@ -76,6 +76,8 @@ it('opens a console and an audience window whose markup and scripts never carry 
   expect(consolePage.status).toBe(200)
   const presenter = await hashedScripts(consolePage)
   expect(presenter.policy).toContain(`frame-src ${read}`)
+  // The console takes the title properties of a theme, like every other page.
+  expect(presenter.html).toContain('<h1 class="forge-title">')
   expect(presenter.html).toContain(`data-notes="/view/${slug}/notes"`)
   expect(presenter.html).toContain(`data-audience="/view/${slug}?mode=audience&amp;_forge_room=1"`)
   expect(presenter.html.match(new RegExp(`src="${read}/_forge/guest/${slug}/"`, 'g'))).toHaveLength(2)

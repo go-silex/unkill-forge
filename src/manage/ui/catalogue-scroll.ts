@@ -1,6 +1,6 @@
 import { cataloguePlace } from '../../reading-room/catalogue-place'
 
-export const catalogueScrollScriptSource = "'sha256-ooRkdiTdXZg1dgLCriQxEQCFz9jbid6Bs+vfm8FT3GE='"
+export const catalogueScrollScriptSource = "'sha256-rRCY+lTg6mZgC2PJYIQy4tJqDfQNYdboLumQD4rQXis='"
 
 // The Manage CSP test hashes the exact script emitted in a catalogue response.
 export const catalogueScrollScript = `(() => {
@@ -214,6 +214,8 @@ export const catalogueScrollScript = `(() => {
   });
   window.addEventListener('popstate', () => { cancel(); location.reload(); });
   watch();
+  // Filters now apply on change. The hidden button still submits the form on Enter.
+  form.querySelector(':scope > button').hidden = true;
   // A browser that denies storage throws here, and only loses the way back.
   // Coming back from a document returns to the same place, loading again the rows appended before.
   const here = () => location.pathname + location.search;

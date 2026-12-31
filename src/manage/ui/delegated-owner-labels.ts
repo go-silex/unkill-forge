@@ -10,17 +10,17 @@ const en = {
   choose: 'Transfer ownership',
   confirmTitle: (person: string) => `Transfer ownership to ${person}?`,
   confirmBody:
-    'The audience and share links stay the same. The current owner keeps only the access they give them.',
-  ineligible: 'This person cannot receive the artefact. Its owner has not changed.',
+    'Access and share links stay the same. The current owner keeps only the access they give them.',
+  ineligible: 'This person cannot receive the document. Its owner has not changed.',
   recover: 'Take ownership',
-  recoverHelp: 'As a global administrator, you can become the owner of this artefact.',
-  recoverTitle: 'Take ownership of this artefact?',
+  recoverHelp: 'As a global administrator, you can become the owner of this document.',
+  recoverTitle: 'Take ownership of this document?',
   back: (slug: string) => `Back to ${slug}`,
   // Contract version 2, where a person owns documents in the contexts they are attached to.
   contextual: {
     lead: 'Active internal people attached to this document’s context. The application confirms the person again when you transfer.',
     recoverHelp:
-      'As a global administrator, you can become the owner of this artefact if the application confirms that you are attached to its context.',
+      'As a global administrator, you can become the owner of this document if the application confirms that you are attached to its context.',
   },
   recovery: {
     title: 'Document owners',
@@ -50,16 +50,16 @@ const fr: typeof en = {
   choose: 'Transférer la propriété',
   confirmTitle: (person) => `Transférer la propriété à ${person} ?`,
   recover: 'Prendre la propriété',
-  recoverHelp: 'En tant qu’administrateur global, vous pouvez devenir propriétaire de cet artefact.',
-  recoverTitle: 'Prendre la propriété de cet artefact ?',
-  ineligible: 'Cette personne ne peut pas recevoir l’artefact. Son propriétaire n’a pas changé.',
+  recoverHelp: 'En tant qu’administrateur global, vous pouvez devenir propriétaire de ce document.',
+  recoverTitle: 'Prendre la propriété de ce document ?',
+  ineligible: 'Cette personne ne peut pas recevoir le document. Son propriétaire n’a pas changé.',
   confirmBody:
-    'L’audience et les liens de partage ne changent pas. Le propriétaire actuel garde seulement l’accès qu’ils lui donnent.',
+    'Les accès et les liens de partage ne changent pas. Le propriétaire actuel garde seulement l’accès qu’ils lui donnent.',
   back: (slug) => `Retour à ${slug}`,
   contextual: {
     lead: 'Personnes internes actives rattachées au contexte de ce document. L’application confirme de nouveau la personne au moment du transfert.',
     recoverHelp:
-      'En tant qu’administrateur global, vous pouvez devenir propriétaire de cet artefact si l’application confirme que vous êtes rattaché à son contexte.',
+      'En tant qu’administrateur global, vous pouvez devenir propriétaire de ce document si l’application confirme que vous êtes rattaché à son contexte.',
   },
   recovery: {
     title: 'Propriétaires des documents',

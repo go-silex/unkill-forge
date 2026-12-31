@@ -181,8 +181,6 @@ export const settings = z.object({
   LOCALE: z.enum(['en', 'fr']).default('en'),
   TIMEZONE: timeZone.default('UTC'),
   BRAND: parseJson.pipe(brand).default({ accent }),
-  MANAGE_NAVIGATION: z.enum(['sidebar', 'topbar']).default('sidebar'),
-  PUBLIC_GALLERY_LAYOUT: z.enum(['featured', 'uniform']).default('featured'),
   READ_ORIGIN: origin,
   MANAGE_ORIGIN: origin,
   SHORT_ORIGIN: z.preprocess((value) => (value === '' ? undefined : value), origin.optional()),
@@ -192,7 +190,6 @@ export const settings = z.object({
   AUTH_PROVIDERS: providerJson.pipe(providersSchema),
   AUTHORITY: parseJson.pipe(authority).default({ mode: 'standalone' }),
   EXTERNAL_SHARING: parseJson.pipe(externalSharing).default({ restricted: false }),
-  MCP_ALLOWED_ORIGINS: csv.pipe(z.array(origin)).optional().default([]),
   ALLOW_DCR: booleanVar,
   ALLOW_MANUAL_GROUPS: z
     .enum(['true', 'false'])

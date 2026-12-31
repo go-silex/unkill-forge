@@ -18,28 +18,26 @@ bunx lefthook install
 Run commands from the repository root. Keep `origin/main` available: several checks compare your branch with its merge base.
 For a tour of the product, see the [local demo](examples/demo/README.md).
 
-## First change: highlight one filter
+## First change: restyle the titles
 
-Manage and the public gallery both use `.forge-tag-filter`. Try adding a blue edge to the **Manage** field only.
+A theme sets properties; Forge keeps the layout. Try giving the page titles of one example a highlight.
 
-1. Find the field in [catalogue controls](src/manage/ui/catalogue-controls.tsx) and the other use in the [public gallery](src/read/index.tsx). Check the [supported CSS hooks](docs/self-hosting.md#css-classes) before picking a selector.
-2. Append this rule to [Atlas](examples/themes/atlas/theme.css):
+1. Find `--forge-title-mark` in the [property list](docs/self-hosting.md#css-custom-properties) and its default in [`theme-tokens.ts`](src/theme-tokens.ts).
+2. Add this line to the `:root` rule of [Atlas](examples/themes/atlas/theme.css):
 
    ```css
-   .forge-catalogue-controls .forge-tag-filter {
-     border-inline-start: 6px solid var(--forge-link);
-   }
+   --forge-title-mark: light-dark(#ffe9a8, #0a131e);
    ```
 
-3. Run the focused [Worker test](test/theme-hooks.test.ts). It checks the rendered hooks and stylesheet order with and without a theme, not the appearance of your CSS.
+3. Run the focused [Worker test](test/theme-tokens.test.ts). It checks that the example themes set only listed properties, that the guide lists them all, and that text stays readable in light and dark.
 
    ```sh
-   node node_modules/.bin/vitest run test/theme-hooks.test.ts
+   node node_modules/.bin/vitest run test/theme-tokens.test.ts
    ```
 
-4. Run `bun run test:visual --themes` to load the actual [reference themes](examples/themes/README.md#preview-without-deploying) in Chromium. Open `catalogue-filter.png` and `gallery-filter.png` in both `test-results/themes/atlas/desktop/` and `test-results/themes/atlas/mobile/`: the Manage tag field should have a thick blue left edge, but the public tag selector should not. The separate `catalogue.png` captures show the normal view, with Filters folded on mobile. Inspect the images even if the tests pass: they check focus, visibility, overflow, contrast and wrapping, not your choice of border.
+4. Run `bun run test:visual --themes` to load the actual [reference themes](examples/themes/README.md#preview-without-deploying) in Chromium. Open `catalogue.png` and `detail.png` in both `test-results/themes/atlas/desktop/` and `test-results/themes/atlas/mobile/`: the page title should have a highlight behind each line. Inspect the images even if the tests pass: they check focus, visibility, overflow, contrast and wrapping, not your choice of colour.
 
-Remove just the rule you added when you finish the exercise. No default screenshot needs updating.
+Remove just the line you added when you finish the exercise. No default screenshot needs updating.
 For a real change, run the test closest to the behaviour while you edit. Add a case under `test/` when changing a policy or request flow.
 
 ## Where to make a change
@@ -50,7 +48,7 @@ For a real change, run the test closest to the behaviour while you edit. Add a c
 - **Reading room and MCP:** the [room endpoint](src/manage/ui/room-comments.ts) and [MCP tools](src/manage/mcp/comments.ts) translate requests. Both use [core comment queries](src/core/comments.ts) and [writes](src/core/comment-writes.ts). Browser scripts live in [`src/reading-room/browser/`](src/reading-room/browser/).
 - **Revisions:** [`artefacts.ts`](src/core/artefacts.ts) decides when to retry a publish or report a conflict. [`revision-commit.ts`](src/core/revision-commit.ts) writes the revision in one D1 batch.
 - **Read and short links:** [`src/read/`](src/read/) serves the gallery and published files. [`src/short/`](src/short/) handles optional short URLs.
-- **Styling:** [`brand.ts`](src/brand.ts) serves assets; [`brand-style.ts`](src/brand-style.ts) assembles the default CSS. Themes style Forge controls, not the published HTML inside the frame.
+- **Styling:** [`brand.ts`](src/brand.ts) serves assets; [`brand-style.ts`](src/brand-style.ts) assembles the default CSS; [`theme-tokens.ts`](src/theme-tokens.ts) lists what a theme may set. Themes style Forge controls, not the published HTML inside the frame.
 
 ## Before opening a pull request
 
@@ -189,9 +187,9 @@ Keep its version and manifest digest in `scripts/test-visual.ts` aligned with `@
 The journeys use English/light at 1366 × 900 and French/dark at 390 × 844. They compare
 the empty and populated catalogue, details, reading room, public gallery and index-off landing
 against `test/visual/references/`. Keyboard focus, filtering, access, Read, the actual document,
-overflow and [theme overrides](docs/self-hosting.md#css-classes) are checked separately.
+overflow and [theme overrides](docs/self-hosting.md#css-custom-properties) are checked separately.
 The catalogue journeys also exercise automatic filtering and native submission without JavaScript.
-The [layout examples](examples/themes/README.md#layout-examples) pair a restricted Manage member
+The [visitor journeys](test/visual/visitors.spec.ts) pair a restricted Manage member
 with an anonymous gallery visitor. Their full-page captures are evidence, not new reference images.
 Keep the focused Worker and browser protocol tests; these journeys do not replace them.
 

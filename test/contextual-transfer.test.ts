@@ -242,7 +242,7 @@ describe('contextual ownership transfer', () => {
       expect(await everything()).toEqual(before)
       expect(await lastAudit()).toEqual(['manage.transfer', 'denied', a, 'subjects.describe'])
       const { html } = await app.get(session, String(response.headers.get('location')))
-      expect(html).toContain('This person cannot receive the artefact.')
+      expect(html).toContain('This person cannot receive the document.')
       expect(html).not.toMatch(/Elsewhere Twelve|Inactive Thirteen|External Fourteen/)
     }
   })

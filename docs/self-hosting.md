@@ -247,13 +247,13 @@ To generate missing covers for HTML artefacts after publication, add a [Browser 
 "triggers": { "crons": ["0 3 * * *", "*/5 * * * *"] }
 ```
 
-Publication does not wait for capture. The scheduled pass also discovers existing artefacts without a cover and takes at most one capture per run. Removing `COVER_BROWSER` disables both paths without removing existing previews. The HTML revision must have at most 128 files; the capture can read up to 4 MiB per file and 16 MiB across all requests. External resources and audio or video playback are disabled; use a local poster or supply a cover for those decks, larger artefacts or a particular frame.
+Publication does not wait for capture. The scheduled pass also discovers existing artefacts without a cover and takes at most one capture per run. Removing `COVER_BROWSER` disables both paths without removing existing previews. The HTML revision must have at most 128 files; the capture can read up to 4 MiB per file and 16 MiB for each layout it tries. A deck uses one layout, a page two or three, so a capture reads at most 48 MiB. External resources and audio or video playback are disabled; use a local poster or supply a cover for those decks, larger artefacts or a particular frame.
 
 ### Catalogue filters
 
 Select the star next to a document to save it, or select it again to remove it. Choose **Favourites** to search just your saved documents. The selection is private to your account on this instance and follows you across devices. A document disappears from your favourites when you lose access and reappears if you regain it.
 
-Manage filters the catalogue as you select an option or pause typing. **Apply** also works without JavaScript. By default you can search, choose an audience and type one exact tag. On a phone, open **Filters** for the secondary controls. The heading keeps your selections visible when folded. **Clear filters** keeps your sort order and view; it does not delete favourites.
+Manage filters the catalogue as you select an option or pause typing. Without JavaScript, or if the script cannot run, choose **Apply**. By default you can search, choose an audience and type one exact tag. On a phone, open **Filters** for the secondary controls. The heading keeps your selections visible when folded. **Clear filters** keeps your sort order and view; it does not delete favourites.
 
 To offer menus for your own tag families, set `CATALOGUE_FACETS` in the private configuration's `vars` as a JSON **string**:
 
@@ -396,28 +396,6 @@ Set the optional `TIMEZONE` to an IANA time zone name (default `UTC`, for exampl
 }
 ```
 
-## Layout settings
-
-Choose the Manage navigation and the public grid independently. Set either or both as plain strings in the **selected deployment's `vars`**, not inside `BRAND`. For example, to give a Relay workspace more room for tables and its public directory equal-width cards:
-
-```json
-{
-  "MANAGE_NAVIGATION": "topbar",
-  "PUBLIC_GALLERY_LAYOUT": "uniform"
-}
-```
-
-| Variable                | Default                                                                                                   | Alternative                                                                                                        |
-| ----------------------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `MANAGE_NAVIGATION`     | `sidebar` — Atelier keeps sections and account visible beside the page on wide screens.                   | `topbar` — open **Menu** above the page for the same links and account. The catalogue gets the full content width. |
-| `PUBLIC_GALLERY_LAYOUT` | `featured` — Éditions gives the first match a full row only if it has a cover and there is another match. | `uniform` — use regular cards throughout the grid, with or without covers.                                         |
-
-At 45rem and below, both navigation choices use the same Menu. Outside the catalogue, Ctrl K (⌘K on Apple devices) opens Menu if needed and focuses search. The reading room keeps its own layout. The grid choice applies only with `PUBLIC_INDEX=true`; it never enables the public gallery. Search, order, list view, URLs, access rules and published HTML are unchanged.
-
-Merge the example into your existing `vars` and [redeploy](#4-open-the-instance-and-bootstrap). Values are case-sensitive; the deploy check rejects unknown values. Existing configurations and themes need no changes. To restore either default, remove its variable or set the default value and redeploy the same target. No migration or stylesheet change is needed.
-
-See the [Atlas and Press examples](../examples/themes/README.md#layout-examples) and the [design decision](architecture.md#layout-decision). These are instance settings, not per-page templates. There is no script, slot or custom ordering option.
-
 ## Theme
 
 For ready-to-use CSS examples, see the [Atlas, Press and Relay reference themes](../examples/themes/README.md), including installation, rollback and licence information.
@@ -462,17 +440,48 @@ Image and font basenames start with an ASCII letter, digit, `_` or `-`; remainin
 
 ### CSS custom properties
 
-Override these properties with ordinary `:root` rules in `theme.css`. Forge loads these rules after the bundled defaults, including the accent from `BRAND`.
+A theme is a logo, a favicon, fonts and the properties below: this list is the whole contract. Set them in ordinary `:root` rules in `theme.css`. Forge loads your file after the bundled defaults, including the accent from `BRAND`. A property you leave out keeps its default.
 
-| Property                                                                                | Purpose                                                             |
-| --------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| `--forge-font-sans`, `--forge-font-mono`                                                | UI and code font stacks                                             |
-| `--forge-page`, `--forge-surface`                                                       | Page background and raised surfaces                                 |
-| `--forge-ink`, `--forge-muted`, `--forge-hairline`                                      | Main text, secondary text and borders                               |
-| `--forge-accent`, `--forge-on-accent`                                                   | Accent (defaults to `BRAND.accent`) and text on accent              |
-| `--forge-link`, `--forge-danger`, `--forge-focus`                                       | Link, destructive action and focus ring colours                     |
-| `--forge-radius`, `--forge-control-height`, `--forge-space`                             | Corner radius, minimum regular control height and base spacing unit |
-| `--forge-text-small`, `--forge-text-base`, `--forge-text-heading`, `--forge-text-title` | Dense text, body text, section heading and page title sizes         |
+Forge decides the layout, which is the same on every instance. **Class names and the HTML around them may change in any release, without notice.** A stylesheet that targets them still loads, but its rules can stop matching or cause harm after an upgrade: move each one to a property.
+
+| Property                 | Purpose                                                                      | Light default                              | Dark default |
+| ------------------------ | ---------------------------------------------------------------------------- | ------------------------------------------ | ------------ |
+| `--forge-font-sans`      | Interface font stack                                                         | `system-ui, sans-serif`                    | Same         |
+| `--forge-font-mono`      | Code font stack                                                              | `ui-monospace, monospace`                  | Same         |
+| `--forge-page`           | Page background colour                                                       | `#fdfcf9`                                  | `#1c1b19`    |
+| `--forge-page-image`     | Gradient or picture over the page colour; it stays still as the page scrolls | `none`                                     | Same         |
+| `--forge-surface`        | Background of cards, fields, buttons and sheets                              | `#fff`                                     | `#252421`    |
+| `--forge-sidebar`        | Background of the Manage sidebar, and of the top bar and menu on a phone     | 4% of the text colour over the page colour | Same rule    |
+| `--forge-ink`            | Main text                                                                    | `#252421`                                  | `#f4f2e9`    |
+| `--forge-muted`          | Secondary text                                                               | `#65635e`                                  | `#b3ada3`    |
+| `--forge-hairline`       | Borders and dividers                                                         | `#dfddd5`                                  | `#45433d`    |
+| `--forge-accent`         | Main buttons and selected controls                                           | `BRAND.accent`                             | Same         |
+| `--forge-on-accent`      | Text on the accent                                                           | `#fff`                                     | Same         |
+| `--forge-link`           | Links                                                                        | `#993d18`                                  | `#ffa881`    |
+| `--forge-danger`         | Destructive actions and errors                                               | `#aa2436`                                  | `#ff9da9`    |
+| `--forge-focus`          | Keyboard focus ring                                                          | `#963611`                                  | `#ffbd8e`    |
+| `--forge-nav-current`    | Background of the current sidebar entry                                      | 11% of the accent over the surface         | Same rule    |
+| `--forge-on-nav-current` | Text and icon of the current sidebar entry                                   | `--forge-link`                             | Same rule    |
+| `--forge-folder`         | Folder colour. No page shows folders yet, so it has no visible effect today  | `#e6d3b4`                                  | `#5b4526`    |
+| `--forge-font-title`     | Page title font stack                                                        | `--forge-font-sans`                        | Same         |
+| `--forge-title-weight`   | Page title weight                                                            | `650`                                      | Same         |
+| `--forge-title-case`     | Page title case, a `text-transform` value such as `uppercase`                | `none`                                     | Same         |
+| `--forge-title-ink`      | Page title colour                                                            | `--forge-ink`                              | Same rule    |
+| `--forge-title-mark`     | Highlight behind each line of the page title                                 | `transparent`                              | Same         |
+| `--forge-radius`         | Corner radius of controls                                                    | `.5rem`                                    | Same         |
+| `--forge-card-radius`    | Corner radius of cards and panels                                            | `--forge-radius`                           | Same         |
+| `--forge-control-height` | Minimum height of regular controls                                           | `44px`                                     | Same         |
+| `--forge-space`          | Base spacing unit                                                            | `.5rem`                                    | Same         |
+| `--forge-text-small`     | Dense text size                                                              | `.8125rem`                                 | Same         |
+| `--forge-text-base`      | Body text size                                                               | `.9375rem`                                 | Same         |
+| `--forge-text-heading`   | Section heading size                                                         | `1.125rem`                                 | Same         |
+| `--forge-text-title`     | Page title size                                                              | `clamp(1.625rem, 4vw, 2.125rem)`           | Same         |
+
+Without a theme, the public gallery sets its title in a larger, regular-weight Georgia. With a theme, the title properties apply there too. Cards in the public gallery have no frame, so `--forge-card-radius` does not round them.
+
+Keep these pairs readable in both modes, at 4.5:1 or more for text: main and secondary text on the page, the page image, the surface and the sidebar; links and destructive actions on the page and the surface; `--forge-on-accent` on `--forge-accent`; `--forge-on-nav-current` on `--forge-nav-current`; the title on its highlight, or on the page and the surface without one. Keep the focus ring at 3:1 or more on all four backgrounds.
+
+For a picture in `--forge-page-image`, use the full path of the theme file, such as `url("/_theme/pattern.svg")`. A relative path in a property does not start from `theme.css`.
 
 For example, `theme.css` can register a font and set the UI stack:
 
@@ -505,169 +514,7 @@ An existing custom theme keeps following the device setting until you opt in. To
 }
 ```
 
-Use the same conditions for other styles that depend on the device colour scheme. Let Forge set `color-scheme` on the root, then add `"schemeChoice": true` to the `BRAND` JSON object to enable the menu control.
-
-### CSS classes
-
-The hooks below and the custom properties above are the supported theme contract. Use a page hook to scope shared classes: `.forge-panel--gallery` for the public gallery, `[data-catalogue-feed]` for Manage results. The rest of the HTML and the built-in layout are not extension APIs. Keep content, order, focus indicators and behaviour intact. Theme rules style Forge pages, not the HTML inside an artefact.
-
-For example, add these rules to `theme.css` to distinguish the two catalogues, emphasize the current revision and mark the comments panel:
-
-```css
-.forge-catalogue-controls .forge-tag-filter {
-  border-color: var(--forge-link);
-}
-.forge-catalogue-title {
-  text-decoration-thickness: 2px;
-}
-.forge-catalogue-views [aria-pressed="true"],
-.forge-views [aria-current="page"] {
-  font-weight: 700;
-}
-.forge-detail__current,
-.forge-room__panel {
-  border-inline-start: 4px solid var(--forge-link);
-}
-.forge-detail__access {
-  border-block-start-color: var(--forge-link);
-}
-.forge-panel--gallery .forge-gallery__title {
-  font-family: Georgia, serif;
-}
-```
-
-#### Manage catalogue
-
-| Hook                                                                                                            | Where it applies                                                                                                                                               |
-| --------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `.forge-catalogue-controls`, `.forge-catalogue-controls__search`                                                | Filter form and search label. The catalogue has one search field, not a second one in the tray.                                                                |
-| `.forge-catalogue-controls [name="visibility"]`, `.forge-tag-filter`, `.forge-catalogue-controls [name="sort"]` | Access select, exact-tag input or family selects, and sort select. Counts appear in the option text when available.                                            |
-| `.forge-catalogue-controls [name="facet"]`, `.forge-catalogue-controls [name="group"]`                          | Configured tag-family menus and the granted-group menu. In delegated mode, the group menu holds only the selected group.                                       |
-| `.forge-catalogue-favourites`, `.forge-catalogue-filters`                                                       | Favourites checkbox label and secondary filter disclosure. Keep its summary accessible on small screens.                                                       |
-| `.forge-favourite`, `.forge-catalogue-actions`                                                                  | Personal star button and its container with the details link. `[aria-pressed="true"]` marks a saved document.                                                  |
-| `.forge-catalogue-summary`, `[data-catalogue-count]`                                                            | Summary row and number of results shown. A request to restart pagination omits the count and feed.                                                             |
-| `.forge-catalogue-views`                                                                                        | View preference form. Target the selected button with `[aria-pressed="true"]`.                                                                                 |
-| `[data-catalogue-feed="list"]`, `[data-catalogue-feed="grid"]`, `[data-catalogue-results]`                      | View wrapper and results inside it. The results have `aria-busy="true"` while loading more. An empty result uses `.forge-empty` instead of a table or gallery. |
-| `.forge-catalogue-table`, `.forge-catalogue-name`, `.forge-catalogue-title`, `.forge-catalogue-secondary`       | Compact list (default): table, name cell, link to the reading room, and slug with optional tags.                                                               |
-| `.forge-catalogue-cover`                                                                                        | Compact list cover slot. The decorative image is present only when the current revision has a preview. Hide the slot to get a text-only list.                  |
-| `.forge-catalogue-access`, `.forge-catalogue-action`, `.forge-catalogue-extra`                                  | Access and Details stay visible. Revision and update columns are hidden up to `60rem`. Rows stack up to `45rem`.                                               |
-| `.forge-catalogue-slug`, `.forge-catalogue-meta`                                                                | Grid only: slug and revision, date and access information below the card link.                                                                                 |
-
-#### Public index and shared gallery cards
-
-The read host shows the public gallery only with `PUBLIC_INDEX=true`. With the index off, the public landing card uses `.forge-panel--landing` without `.forge-panel--gallery`.
-
-In the default grid, Éditions gives the first result a full row and a `.forge-gallery__read` label inside its link when it has a cover and there is at least one other result. Search and tag filters apply first. A single result, a first item without a cover, the list view and the [uniform grid](#layout-settings) never render that label. No separate featured item is fetched.
-
-| Hook                                                                          | Where it applies                                                                                                                             |
-| ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `.forge-panel--gallery`, `.forge-public-intro`, `.forge-public-footer`        | Public gallery wrapper, title and lead, and footer with the sign-in link.                                                                    |
-| `.forge-toolbar`, `.forge-public-search`, `.forge-public-count`               | Public controls row, search region and result count. Scope `.forge-toolbar` to the gallery to avoid other Manage toolbars.                   |
-| `.forge-public-search .forge-tag-filter`                                      | Exact-tag select, only when public tags are available.                                                                                       |
-| `.forge-views`                                                                | Public grid/list navigation. Target the selected link with `[aria-current="page"]`.                                                          |
-| `.forge-gallery`, `.forge-gallery__item`, `.forge-gallery__card`              | Public results and Manage grid: collection, entry and card link. The public link opens the artefact; the Manage link opens the reading room. |
-| `.forge-gallery--list`                                                        | Public list only. The public default is a grid.                                                                                              |
-| `.forge-gallery__preview`, `.forge-gallery__caption`, `.forge-gallery__title` | Optional cover, caption and title inside the link.                                                                                           |
-| `.forge-gallery__meta`, `.forge-gallery__detail`                              | Public date inside the link; details **outside** the link for public tags when present, or for Manage grid metadata, Details and tags.       |
-| `.forge-tags`, `.forge-tag`                                                   | Tag group and individual chip, also used in the Manage list and on the detail page.                                                          |
-
-#### Manage details and reading room
-
-| Hook                                                                                                     | Where it applies                                                                                                                        |
-| -------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `.forge-breadcrumb`, `.forge-detail`, `.forge-detail__meta`, `.forge-detail__actions`                    | Breadcrumb, detail body, metadata and action groups.                                                                                    |
-| `.forge-detail__overview`, `.forge-panel-card`, `.forge-detail__audience`                                | Overview, individual cards and effective audience facts. `.forge-group-grants` lists group grants when present.                         |
-| `.forge-detail__access`, `.forge-audience-help`                                                          | Manager-only audience disclosure and group grant guidance. The form uses visibility and internal access selects and a groups text area. |
-| `.forge-share-links`                                                                                     | Active link list, only for managers with links to show. The link count is separate.                                                     |
-| `.forge-detail__document`, `.forge-detail__current`, `.forge-detail__preview`                            | Document column, current revision card and optional cover. The cover links to the reading room.                                         |
-| `.forge-detail__disclosure`, `.forge-detail__aside`                                                      | Expandable sections (`[open]` when expanded) and advanced settings for editors and managers. Readers still see history and files.       |
-| `.forge-versions`, `.forge-version`, `.forge-badge--entry`                                               | History list and entries when earlier revisions exist; entry-page marker in the files table.                                            |
-| `.forge-room`, `.forge-room__bar`, `.forge-room__document`, `.forge-room__frame`                         | Reading room, its bar, document area and outer frame. The document inside has its own styles.                                           |
-| `.forge-room__status`, `.forge-room__navigation`                                                         | Load status and slide controls. Preserve `[hidden]` when controls are unavailable.                                                      |
-| `.forge-room__panel`, `.forge-comments__filter`, `.forge-comments__composer`, `.forge-comments__threads` | Side panel, filter groups, writing area and thread list.                                                                                |
-
-#### Shared controls and other pages
-
-| Class                                                                                             | Purpose                                                                                                    |
-| ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `.forge-shell`, `.forge-tray`, `.forge-content`                                                   | Signed-in Manage shell, navigation/brand tray and main content                                             |
-| `.forge-shell--topbar`                                                                            | Modifier for top-bar navigation, absent in the reading room                                                |
-| `.forge-tray__sections`, `.forge-bar`                                                             | Desktop sidebar controls (absent with `topbar`); brand and Menu bar in both layouts                        |
-| `.forge-drawer`, `.forge-menu`, `.forge-drawer__panel`                                            | Native disclosure, summary and panel on narrow screens or with `topbar`; use `[open]` on `.forge-drawer`   |
-| `.forge-brand`, `.forge-brand__logo`, `.forge-brand__icon`                                        | Instance mark/label group, height-sized logo, and Manage tray favicon icon (hidden by default)             |
-| `.forge-nav`, `.forge-nav__link`                                                                  | Section navigation and links; use `[aria-current="page"]` for the active section                           |
-| `.forge-nav__group`, `.forge-nav__group-label`                                                    | Role-gated section group (Content, Administration) and its visible label                                   |
-| `.forge-nav__icon`, `.forge-nav__pending`                                                         | Decorative section icon and the Members dot shown to admins while access requests wait                     |
-| `.forge-search`, `.forge-search__icon`, `.forge-search__input`, `.forge-search__key`              | Tray catalogue search form, decorative icon, field and shortcut hint (`[hidden]` without JavaScript)       |
-| `.forge-account`, `.forge-account__trigger`                                                       | Account wrapper and popover button at the foot of the tray or drawer                                       |
-| `.forge-account__identity`, `.forge-account__name`, `.forge-account__role`                        | Identity stack with name and role                                                                          |
-| `.forge-account__chevron`                                                                         | Decorative chevrons on the account button                                                                  |
-| `.forge-account-menu`, `.forge-account-menu__header`, `.forge-account-menu__email`                | Native account popover, identity header and optional email                                                 |
-| `.forge-account-menu__item`, `.forge-account-menu__group`, `.forge-account-menu__separator`       | Action row, labelled choice group (selected via `[aria-pressed="true"]`), and divider                      |
-| `.forge-language-switch`, `.forge-language-switch__button`                                        | Same-origin language preference form and button (uses `lang` for the alternate language)                   |
-| `.forge-badge`                                                                                    | Text badge                                                                                                 |
-| `.forge-badge--private`, `.forge-badge--internal`, `.forge-badge--groups`, `.forge-badge--public` | Audience variants                                                                                          |
-| `.forge-badge--shared`                                                                            | Additional badge for an active share link, independent of audience                                         |
-| `.forge-badge--ok`, `.forge-badge--warn`, `.forge-badge--muted`                                   | Positive, caution and subdued badges; keep the visible label alongside the dot                             |
-| `.forge-avatar`                                                                                   | Decorative initials next to a visible name                                                                 |
-| `.forge-title`                                                                                    | Page heading                                                                                               |
-| `.forge-page-head`, `.forge-lead`, `.forge-page-actions`                                          | Optional page header, short description and primary actions that wrap below the title on narrow screens    |
-| `.forge-page-link`                                                                                | Pagination link below a list                                                                               |
-| `.forge-panel`, `.forge-panel__header`, `.forge-panel__body`                                      | Single-panel layout, shared brand header, and body                                                         |
-| `.forge-panel--sign-in`, `.forge-panel--invite`, `.forge-panel--consent`, `.forge-panel--handoff` | Manage sign-in, invitation, consent, and read-session relay panels                                         |
-| `.forge-panel--landing`, `.forge-panel--pending`, `.forge-panel--error`                           | Read landing, approval pending and error panels (the last two are shared across both hosts)                |
-| `.forge-panel__note`, `.forge-card-status`                                                        | Muted footnote below the access card and visible HTTP status inside the card                               |
-| `.forge-card-actions`, `.forge-card-actions--pair`                                                | Full-width stacked actions; the paired form uses two columns where space permits                           |
-| `.forge-facts`, `.forge-card-account`                                                             | Consent facts and signed-in account chip on the approval card                                              |
-| `.forge-table-scroll`, `.forge-table`                                                             | Horizontal scroll container and dense data table                                                           |
-| `.forge-col--secondary`                                                                           | Marks both the heading and its data cells as secondary metadata; hidden by default at widths up to `45rem` |
-| `.forge-col--folded`, `.forge-fold`                                                               | Paired original column (heading and cells) and folded copies inside the primary cell                       |
-| `.forge-member-email`                                                                             | Member email's additional styling hook; the copy also uses `.forge-fold`                                   |
-| `.forge-member-email-cell`                                                                        | Email cell in the Members tables, which may need to wrap long addresses                                    |
-| `.forge-member-section`, `.forge-member-identity`                                                 | Members section, avatar and name group                                                                     |
-| `.forge-action`, `.forge-button`                                                                  | Form actions and styled action controls                                                                    |
-| `.forge-row-actions`                                                                              | Wraps and end-aligns related row controls with a consistent gap                                            |
-| `.forge-admin-split`, `.forge-admin-panel`, `.forge-admin-panel--first`                           | Responsive list/detail grid and side panel; `--first` places the form above the list on narrow screens     |
-| `.forge-bot-controls`                                                                             | Separate robot settings section below the credential controls                                              |
-| `.forge-admin-meta`, `.forge-credentials`, `.forge-redirect-route`                                | Secondary metadata, robot credential list and redirect prefix pair                                         |
-| `.forge-sr-only`                                                                                  | Text available to assistive technology but not displayed visually                                          |
-| `.forge-button--primary`, `.forge-button--danger`                                                 | Primary and destructive control variants                                                                   |
-| `.forge-button--danger-solid`                                                                     | Filled button for the final destructive confirmation                                                       |
-| `.forge-sheet`                                                                                    | Native form or confirmation popover (inline panel in older browsers)                                       |
-| `.forge-sheet__title`, `.forge-sheet__body`                                                       | Heading naming the action and optional explanation                                                         |
-| `.forge-sheet__fields`, `.forge-sheet__actions`                                                   | Editable fields in a sheet and form grouping the fields and buttons                                        |
-| `.forge-copy`                                                                                     | Copyable value and its progressively enhanced copy button                                                  |
-| `.forge-copy--block`                                                                              | Copy group for a preformatted command or configuration snippet                                             |
-| `.forge-notice`, `.forge-secret`, `.forge-empty`                                                  | Notice or flash, one-use secret and copy action group, and empty-state text                                |
-| `.forge-notice--info`, `.forge-notice--success`, `.forge-notice--warn`, `.forge-notice--error`    | Notice tones with a localized accessible prefix; existing flash notices do not use these modifiers         |
-| `.forge-connect-endpoint`, `.forge-connect-client`, `.forge-steps`                                | Shared MCP endpoint block, native client accordions, and ordered instructions                              |
-| `.forge-link-list`                                                                                | Sign-in provider links                                                                                     |
-
-Form and confirmation sheets use the native `popover` attribute without JavaScript (Chrome 114+, Safari 17+, Firefox 125+). Older browsers show the heading, editable fields or explanation, and submit button inline, and hide the opener and cancel controls that cannot work there. Themes must not set `display` on `.forge-sheet` outside `:popover-open`, or closed sheets may become visible. `.forge-button--danger-solid` fills with `--forge-danger` and uses `--forge-surface` for its label, the reverse of the outlined danger button.
-
-The Manage account menu also uses native popover and shows its contents inline without popover support. Themes must not set `display` on `.forge-account-menu` outside `:popover-open`, or the closed menu may become visible.
-
-The tray search submits a plain GET to the `/artefacts` search. Its shortcut hint appears only once the page script has run and is hidden on devices without hover, so themes must not override `display` on `.forge-search__key[hidden]`.
-
-The sign-in panel promotes the first configured identity provider and gives the other providers secondary buttons. Consent uses a paired form with Deny first and Allow second; the buttons stack on narrow screens.
-
-Opening the native drawer pushes the page down, including on wide screens with `topbar`. Keep row identifiers and actions visible when hiding secondary table metadata. Dense table buttons use the compact height when the primary pointer is fine, `@media (pointer: fine)`. Gate a theme's own density on the primary pointer the same way: some desktop browsers also report a touch screen the machine lacks, so adding `not (any-pointer: coarse)` keeps touch sizes on those desktops. Phones and tablets have a coarse primary pointer and keep full-size targets.
-
-Personal tokens fold last use and revocation, Members folds email, provider, role, status and dates where present, and deleted artefacts fold slug, deletion time and state. At widths up to `45rem`, the built-in stylesheet displays `.forge-fold` and hides `.forge-col--folded` with `display: none`. On wider screens and without CSS, the columns are visible and the folded copies stay `hidden`. Preserve this swap when styling folds so each value is visible and exposed to assistive technology only once.
-
-#### Migrating catalogue and detail rules
-
-Existing themes can keep their working hooks. For rules targeting controls that no longer render, update the selectors rather than adding markup to an artefact:
-
-| Old target                                                                           | Use instead                                                                                                                                                                              |
-| ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `.forge-filters`, `.forge-filters__link`, `.forge-filters__count`                    | `.forge-catalogue-controls` and its `[name="visibility"]` select. There are no separate links or count badges. `[data-catalogue-count]` counts displayed results, not access totals.     |
-| `.forge-toolbar`, `.forge-views [aria-current="page"]` on the Manage catalogue       | `.forge-catalogue-controls` and `.forge-catalogue-summary` for the two rows; `.forge-catalogue-views [aria-pressed="true"]` for the active view. Keep the public toolbar and link rules. |
-| `.forge-catalogue-link`, `.forge-thumb`, `.forge-catalogue-meta` in the compact list | `.forge-catalogue-title`, `.forge-catalogue-cover` and `.forge-catalogue-secondary`. The grid uses `.forge-gallery__preview` and `.forge-catalogue-meta`.                                |
-| `.forge-detail__main`, `.forge-badge--current`                                       | `.forge-detail__current` for the current card and `.forge-detail__disclosure` for expandable sections. The current revision is not a history badge.                                      |
-| `.forge-access`, `.forge-access__options`                                            | `.forge-detail__access` for the audience editor. Remove radio and confirmation-swap rules. Changing visibility does not revoke active links; revocation is a separate action.            |
-
-The `.forge-tag-filter` hook covers both the Manage text input and the public select. Scope select-specific rules to `.forge-public-search .forge-tag-filter`.
+Let Forge set `color-scheme` on the root, then add `"schemeChoice": true` to the `BRAND` JSON object to enable the menu control.
 
 ## Move a member to another sign-in provider
 
@@ -697,6 +544,7 @@ Use this procedure on the **same instance** to change how an active human member
 - **Audiences (`0017`):** the migration keeps stored roles unchanged, makes existing members and invitations internal, and gives each existing artefact its creator as owner and internal Editor access. Artefacts the previous Worker creates during rollout get the same defaults. No binding changes are needed. Do not begin relying on restricted audiences or admit external members until all traffic reaches the new Worker.
 - **Rights after upgrade:** former viewers, including robots, can now publish and create API tokens. Previously disabled human viewer tokens are revoked by the migration and must be replaced if needed. Former publishers can still edit colleagues' artefacts at the default Editor access, but only Managers can change audience or share links, rename or delete.
 - **Manual groups (`0018`):** the migration adds manual groups and invitation scope without changing existing memberships or unscoped invitations. The Worker on `0017` keeps accepting ordinary invitations during rollout. No bindings or configuration change. Wait until all traffic reaches the new Worker before issuing or redeeming group invitations.
+- **Cover replacement (`0033`):** apply the additive migration before activating the new Worker: without the new column, no cover can be generated. It marks each generated cover for replacement in the background, at most one per scheduled pass. Keep the migration applied if you roll the Worker back. The previous Worker works with the new schema. No new bindings or configuration.
 - **Group grants (`0019`):** apply the additive migration before activating the new Worker. The previous Worker works with the schema but ignores the grants. Group-only Readers, Editors and Managers lose those rights whenever the older Worker serves a request. Wait for rollout to complete before relying on grants. No new bindings or configuration.
 - **Speaker notes (`0020`):** apply the additive migration before activating the new Worker. The previous Worker can still publish files, but revisions it creates have no notes, even when the previous head has notes. Wait until all traffic reaches the new Worker before writing notes. No new bindings or configuration.
 - **Provider rules:** no additional schema migration or bindings. Remove `autoJoinRole` from `AUTH_PROVIDERS` before deploying: validation fails and names `autoJoin` as the replacement. To keep admission manual or by invitation, omit `autoJoin`. Do not translate legacy `viewer` auto-join to `autoJoin: true` without a trusted `internal` rule that declares the intended affiliations: without one, every eligible identity becomes an internal publisher. Review the provider policy before enabling automatic admission and wait until all traffic reaches the new Worker.

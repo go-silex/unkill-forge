@@ -6,6 +6,7 @@ import type { Config } from '../config'
 import { publicHome } from '../core/read-path'
 import { DocumentHead } from '../head'
 import { messages } from '../i18n'
+import { PageTitle } from '../page-title'
 import { readHeaders } from './headers'
 
 export function notFound(config: Config, head = false) {
@@ -52,7 +53,7 @@ export function handoffStatus(
             <BrandBlock config={config} />
           </header>
           <div class="forge-panel__body">
-            <h1 class="forge-title">{title}</h1>
+            <PageTitle>{title}</PageTitle>
             {children}
           </div>
         </main>

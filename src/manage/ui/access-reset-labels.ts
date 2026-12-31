@@ -21,7 +21,7 @@ const en = {
   consequencesTitle: 'What this does',
   ends: 'All of this person’s sessions, MCP connections (including their refresh), personal API tokens and prepared uploads stop working together. They stay unusable even if the application reactivates the person.',
   keeps:
-    'Their account, roles, groups, documents, audiences and shared links do not change, nor does anyone else’s access.',
+    'Their account, roles, groups, documents, who can access them and share links do not change, nor does anyone else’s access.',
   notBan: (application: string) =>
     `This is not a ban: while ${application} admits them, they can sign in again and authorize new connections. To keep someone out, deactivate them there first.`,
   end: 'End all existing access',
@@ -55,7 +55,7 @@ const fr: typeof en = {
   consequencesTitle: 'Conséquences',
   ends: 'Toutes les sessions, les connexions MCP (y compris leur renouvellement), les jetons API personnels et les envois préparés de cette personne cessent de fonctionner ensemble. Ils restent inutilisables même si l’application réactive la personne.',
   keeps:
-    'Son compte, ses rôles, ses groupes, ses documents, leurs audiences et leurs liens de partage ne changent pas, ni les accès des autres.',
+    'Son compte, ses rôles, ses groupes, ses documents, leurs accès et leurs liens de partage ne changent pas, ni les accès des autres.',
   notBan: (application) =>
     `Ce n’est pas une exclusion : tant que ${application} l’admet, cette personne peut se reconnecter et autoriser de nouvelles connexions. Pour l’exclure, désactivez-la d’abord dans l’application.`,
   end: 'Mettre fin à tous les accès existants',

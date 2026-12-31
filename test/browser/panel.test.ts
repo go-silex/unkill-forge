@@ -23,7 +23,7 @@ const labels = {
   slide: 'Slide {n}',
   elsewhere: 'Elsewhere {path}',
   entry: 'Other entry',
-  artefact: 'Whole artefact',
+  artefact: 'Whole document',
   pending: 'Locating',
   orphaned: 'Lost',
   passage: 'Passage',

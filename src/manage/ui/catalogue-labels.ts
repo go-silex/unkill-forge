@@ -10,7 +10,7 @@ const en = {
   chooseGroup: 'Choose a group to filter by',
   chooseGroupLead: 'Groups the application lets you see. Some may have no document you can read.',
   filter: 'Filter',
-  back: 'Back to artefacts',
+  back: 'Back to documents',
 }
 
 const fr: typeof en = {
@@ -24,7 +24,7 @@ const fr: typeof en = {
   chooseGroupLead:
     'Groupes que l’application vous permet de voir. Certains peuvent n’avoir aucun document que vous pouvez lire.',
   filter: 'Filtrer',
-  back: 'Retour aux artefacts',
+  back: 'Retour aux documents',
 }
 
 export function catalogueLabels({ locale }: { locale: Locale }) {

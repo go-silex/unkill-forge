@@ -55,7 +55,7 @@ test('a delegated Manager finds a group and saves the audience with the keyboard
   await save.focus()
   await page.keyboard.press('Enter')
   const notice = page.locator('.forge-notice[role="status"]')
-  await expect(notice).toHaveText(french ? 'Accès mis à jour.' : 'Access updated.')
+  await expect(notice).toHaveText(french ? 'Accès enregistrés.' : 'Access saved.')
   await expect(page.locator('.forge-group-grants > li')).toHaveCount(4)
 
   // Hidden grants go only with the checkbox, in one collective removal.
@@ -85,7 +85,7 @@ test('a delegated Manager finds a group and saves the audience with the keyboard
   await save.press('Enter')
   await expect(notice).toBeVisible()
   await submitStale()
-  await expect(staleNotice).toHaveText(french ? 'Accès mis à jour.' : 'Access updated.')
+  await expect(staleNotice).toHaveText(french ? 'Accès enregistrés.' : 'Access saved.')
   await expect(stale.locator('select[name="internalAccess"] option:checked')).toHaveText(
     french ? 'Aucun' : 'None',
   )
@@ -109,7 +109,7 @@ test('a delegated Manager finds a group and saves the audience with the keyboard
   await pick(page, own, french ? /^Retirer/ : /^Remove/)
   await save.press('Enter')
   await expect(page).toHaveURL((url) => url.pathname === '/artefacts')
-  await expect(notice).toHaveText(french ? 'Accès mis à jour.' : 'Access updated.')
+  await expect(notice).toHaveText(french ? 'Accès enregistrés.' : 'Access saved.')
   await expect(page.locator('.forge-content')).not.toContainText('Field guide')
   await noOverflow(page)
   await shot('after-own-removal')
@@ -279,7 +279,7 @@ test('a delegated Manager creates, copies and revokes a share link with the keyb
   await shot('share-revoke-all')
   await dialog.locator('button[value="revoke-all"]').focus()
   await page.keyboard.press('Enter')
-  await expect(notice).toContainText(french ? 'ont été révoqués' : 'share links revoked')
+  await expect(notice).toContainText(french ? 'ont été désactivés' : 'share links disabled')
   await expect(links.locator('.forge-share-links')).toHaveCount(0)
 })
 

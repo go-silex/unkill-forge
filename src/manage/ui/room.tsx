@@ -9,6 +9,7 @@ import { documentReaders } from '../../core/document-readers'
 import { DocumentHead } from '../../head'
 import { isDocumentNavigation } from '../../http'
 import { adminMessages } from '../../i18n'
+import { PageTitle } from '../../page-title'
 import inlineScripts from '../../reading-room/generated/inline-scripts.json'
 import { guestPath, roomPath, roomSessionPath } from '../../reading-room/paths'
 import { roomSessionMarker } from '../../reading-room/room-marker'
@@ -123,10 +124,8 @@ roomPages.get(
                 <a class="forge-room__button" id="forge-room-back" href={cataloguePath}>
                   <ButtonContent icon="back">{labels.roomBack}</ButtonContent>
                 </a>
-                <div class="forge-room__heading">
-                  <h1 class="forge-room__title" title={artefact.title}>
-                    {artefact.title}
-                  </h1>
+                <div class="forge-room__heading" title={artefact.title}>
+                  <PageTitle>{artefact.title}</PageTitle>
                   <span class="forge-room__access">
                     <AudienceBadges
                       config={config}

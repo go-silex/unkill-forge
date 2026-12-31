@@ -8,8 +8,8 @@ export function checkManageOrigin(request: Request, path: string, config: Config
   const origin = request.headers.get('Origin')
   const forbidden = () => new Response(messages(config).forbiddenOrigin, { status: 403 })
   if (origin === config.readOrigin) return forbidden()
-  if (path === '/mcp')
-    return origin === null || config.mcpAllowedOrigins.includes(origin) ? null : forbidden()
+  // Agents call MCP from outside a browser, so they send no Origin.
+  if (path === '/mcp') return origin === null ? null : forbidden()
   // Only protocol endpoints accept POSTs without a same-origin browser form.
   if (
     request.method === 'POST' &&
