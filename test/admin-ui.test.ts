@@ -756,8 +756,8 @@ it('shows the restore boundary without offering restore once a purge starts', as
   vi.setSystemTime(now)
   try {
     const page = await html(owner, deleted)
-    const lastHour = namedRow(page, '<strong>last-hour</strong>')
-    expect(lastHour).toContain('<td title="last-hour"><strong>last-hour</strong>')
+    const lastHour = namedRow(page, '<code class="forge-admin-meta">last-hour</code>')
+    expect(lastHour).toContain('<td title="last-hour"><code')
     expect(lastHour).toContain(
       `title="${absoluteTime({ locale: 'en', timeZone: 'UTC' }, now + 3_600_000)}">For 1 more hour`,
     )
@@ -2166,7 +2166,9 @@ it('confirms deletion and purge with separate forms for each deleted artefact', 
   )
   expect(sheets(document)).toHaveLength(3)
   for (const name of ['confirm-blank', 'confirm-first', 'confirm-second']) {
-    const row = bodyRows(document).find((entry) => entry.includes(`<strong>${name}</strong>`))
+    const row = bodyRows(document).find((entry) =>
+      entry.includes(`<code class="forge-admin-meta">${name}</code>`),
+    )
     if (!row) throw new Error(`Missing row for ${name}`)
     const panel = openedSheet(row, 'Purger…', deleted)
     expect(panel.action).toBe('purge')
@@ -2207,7 +2209,7 @@ it('continues an interrupted purge after its artefact row has already been remov
   expect(resume.form).toContain('>Resume purge</button>')
   expect(formValue(resume.form, 'id')).toBe(id)
   expect(formValue(resume.form, 'slug')).toBe(slug)
-  expect(intermediate).toContain(`<td title="${slug}"><strong>${slug}</strong>`)
+  expect(intermediate).toContain(`<td title="${slug}"><code class="forge-admin-meta">${slug}</code>`)
   expect(intermediate).not.toContain('Restore document')
   expect((await blobs.list({ prefix: 'blobs/' })).objects).toHaveLength(1)
   const finished = await post(owner, resume.path, {
@@ -2672,31 +2674,39 @@ it('localizes share creation metadata and keeps one visible copy of folded table
 
   await post(owner, detail, { action: 'delete', artefactId: artefactIdValue })
   await db.prepare('UPDATE artefacts SET deleted_at = ? WHERE id = ?').bind(createdAt, artefactIdValue).run()
+  const code = `<code class="forge-admin-meta">${slug}</code>`
   const status = '<span class="forge-badge forge-badge--muted">Délai de restauration expiré</span>'
   expectRow(
     await html(owner, deleted),
-    `<td title="${title}"><strong>${title}</strong>`,
+    `<td title="${title}"><strong>${title}</strong>${code}`,
     ['Supprimé le', 'État'],
     [fold(created, 'Supprimé le'), status],
     [column(created), column(status)],
   )
 
-  // The confirmation names each document by its address, however alike the titles look.
-  for (const [address, name] of [
-    ['twin', title],
-    ['spaced', title.replace(' ', '  ')],
-    ['suffix', `${title} (twin)`],
-  ])
+  // Four documents share one title, and two of their purges were interrupted: every row and every
+  // confirmation still names its own document.
+  for (const address of ['second', 'third', 'fourth'])
     await db
       .prepare(`INSERT INTO artefacts (id, slug, title, visibility, current_revision, created_by, created_at,
           updated_at, owner_id, deleted_at)
-        SELECT ?, ?, ?, visibility, current_revision, created_by, created_at, updated_at, owner_id,
-          deleted_at FROM artefacts WHERE id = ?`)
-      .bind(crypto.randomUUID(), address, name, artefactIdValue)
+        SELECT ?1, ?1, title, visibility, current_revision, created_by, created_at, updated_at, owner_id,
+          deleted_at FROM artefacts WHERE id = ?2`)
+      .bind(address, artefactIdValue)
       .run()
-  const panels = sheets(await html(owner, deleted))
-  expect(panels).toHaveLength(4)
-  for (const { form, contents } of panels)
+  await db
+    .prepare(
+      "INSERT INTO artefact_purges (slug, artefact_id) VALUES ('third', 'third'), ('fourth', 'fourth')",
+    )
+    .run()
+  const rows = bodyRows(await html(owner, deleted)).filter((entry) => entry.includes(title))
+  expect(rows).toHaveLength(4)
+  for (const entry of rows)
+    expect(entry).toContain(`<code class="forge-admin-meta">${formValue(entry, 'slug')}</code>`)
+  expect(rows.filter((entry) => entry.includes('Reprendre la purge'))).toHaveLength(2)
+  const confirmations = rows.flatMap(sheets)
+  expect(confirmations).toHaveLength(2)
+  for (const { form, contents } of confirmations)
     expect(contents).toContain(`Adresse du document : ${formValue(form, 'slug')}. La purge est irréversible`)
 })
 

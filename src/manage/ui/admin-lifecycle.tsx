@@ -122,7 +122,7 @@ export function registerOwnerAndDeletedPages(app: Hono<{ Bindings: Runtime }>) {
             [t('title'), { folded: t('deletedAt') }, { folded: t('status') }, t('actions')],
             artefacts.map((entry) => {
               const deletedAt = time(c.env.config, entry.deletedAt)
-              const name = entry.title?.trim() || entry.slug
+              const title = entry.title?.trim()
               const deadline = entry.deletedAt === null ? null : entry.deletedAt + deletedRetentionMs
               const remaining = deadline === null ? 0 : deadline - now
               const unit = remaining >= dayMs ? 'day' : 'hour'
@@ -142,8 +142,9 @@ export function registerOwnerAndDeletedPages(app: Hono<{ Bindings: Runtime }>) {
               )
               return (
                 <tr>
-                  <td title={name}>
-                    <strong>{name}</strong>
+                  <td title={title || entry.slug}>
+                    {title && <strong>{title}</strong>}
+                    <code class="forge-admin-meta">{entry.slug}</code>
                     <Fold label={t('deletedAt')}>{deletedAt}</Fold>
                     <Fold>{status}</Fold>
                     {access && <RestoredRoutes config={c.env.config} t={t} access={access} />}
@@ -174,7 +175,7 @@ export function registerOwnerAndDeletedPages(app: Hono<{ Bindings: Runtime }>) {
                           entry.purging
                             ? undefined
                             : {
-                                title: confirmation.purgeTitle(name),
+                                title: confirmation.purgeTitle(entry.title?.trim() || entry.slug),
                                 body: confirmation.purgeBody(entry.slug),
                                 label: confirmation.purgeLabel,
                                 cancel: confirmation.cancel,
