@@ -45,7 +45,7 @@ export function Sidebar({
   unconfirmed,
   path,
   scope,
-  folders,
+  folders = [],
   publisher,
   places,
   place,
@@ -55,7 +55,7 @@ export function Sidebar({
   unconfirmed: boolean
   path: string
   scope: CatalogueScope | undefined
-  folders: readonly Folder[]
+  folders: readonly Folder[] | undefined
   publisher: boolean
   places: ManagementPlace[]
   place: 'tray' | 'drawer'

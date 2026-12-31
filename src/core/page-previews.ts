@@ -40,7 +40,7 @@ const issueSql = [
   headCoverSql.publisher,
   'OR',
   headCoverSql.generated,
-  'RETURNING artefact_id AS id',
+  'RETURNING token_hash AS hash',
 ].join(' ')
 
 // Expired continuations go in pages at least as large as one page's issue. Expiry itself is
@@ -60,11 +60,21 @@ const purgeSql = [
 export async function pagePreviews(
   runtime: Runtime,
   session: BrowserSession,
-  { actor, operationId }: OperationContext,
+  operation: OperationContext,
   shown: readonly PreviewHead[],
 ): Promise<(string | undefined)[]> {
-  const heads = shown.slice(0, maxPreviewSlugs)
-  if (heads.length === 0) return []
+  const pages = []
+  for (let start = 0; start < shown.length; start += maxPreviewSlugs)
+    pages.push(issuePreviews(runtime, session, operation, shown.slice(start, start + maxPreviewSlugs)))
+  return (await Promise.all(pages)).flat()
+}
+
+async function issuePreviews(
+  runtime: Runtime,
+  session: BrowserSession,
+  { actor, operationId }: OperationContext,
+  heads: readonly PreviewHead[],
+): Promise<(string | undefined)[]> {
   if (!isDelegated(actor)) {
     const covered = await galleryPreviewSlugs(
       runtime,
@@ -78,7 +88,7 @@ export async function pagePreviews(
   const hashes = await Promise.all(tokens.map(hashSecret))
   const db = runtime.env.DB
   const now = Date.now()
-  const [, issued] = await db.batch<{ id: string }>([
+  const [, issued] = await db.batch<{ hash: string }>([
     db.prepare(purgeSql).bind(now),
     db
       .prepare(issueSql)
@@ -91,9 +101,9 @@ export async function pagePreviews(
         now + pagePreviewMs,
       ),
   ])
-  const ids = new Set(issued.results.map(({ id }) => id))
-  return heads.map(({ id, slug }, i) =>
-    ids.has(id)
+  const issuedHashes = new Set(issued.results.map(({ hash }) => hash))
+  return heads.map(({ slug }, i) =>
+    issuedHashes.has(hashes[i])
       ? `${previewPrefix}${slug}?${new URLSearchParams({ [pagePreviewParam]: tokens[i] })}`
       : undefined,
   )

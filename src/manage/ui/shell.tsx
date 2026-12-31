@@ -10,7 +10,13 @@ import { currentPlace, managementPlaces } from './management-places'
 import { QuickSearch } from './search'
 import { AdminSections, type CatalogueScope, Sidebar } from './sidebar'
 
-export type PageHead = { lead?: string; actions?: Child; scope?: CatalogueScope }
+// `folders`: read by the catalogue's own operation. The shell never reads documents itself.
+export type PageHead = {
+  lead?: string
+  actions?: Child
+  scope?: CatalogueScope
+  folders?: readonly Folder[]
+}
 
 export function ManageShell({
   config,
@@ -38,7 +44,6 @@ export function ManageShell({
   hasManagedGroups: boolean
   publisher: boolean
   beforeTitle?: Child
-  folders: readonly Folder[]
   children: Child
 } & PageHead) {
   const t = messages(config)

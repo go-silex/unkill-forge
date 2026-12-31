@@ -91,8 +91,9 @@ it('shows each person the folders, counts and covers of the documents they can r
   expect(slugs(team)).toEqual(['acme-internal', 'acme-shared', 'beta-internal', 'loose-internal'])
   const everywhere = ['/artefacts?facet=client-acme', '/artefacts?facet=client-beta', '/artefacts?unfiled=1']
   expect(sidebar(team)).toEqual(everywhere)
-  // The sidebar is the same on a page that is not the catalogue.
-  expect(sidebar(await page(colleague, '/connect'))).toEqual(everywhere)
+  // Every catalogue page lists them; no other page reads documents for its sidebar.
+  expect(sidebar(await page(colleague, '/artefacts?favourites=1'))).toEqual(everywhere)
+  expect(sidebar(await page(colleague, '/connect'))).toEqual([])
 
   const external = await page(guest, '/artefacts')
   expect(cards(external)).toEqual([
@@ -112,8 +113,8 @@ it('shows each person the folders, counts and covers of the documents they can r
 
 it('keeps the folder while its other filters, search, sort and views apply', async () => {
   const { publish, colleague } = await library()
-  await publish('acme-report', ['client-acme', 'type-report'])
   await publish('acme-brief', ['client-acme', 'type-brief'])
+  await publish('acme-report', ['client-acme', 'type-report'])
   await publish('beta-report', ['client-beta', 'type-report'])
   await publish('loose-report', ['type-report'])
 
@@ -134,6 +135,10 @@ it('keeps the folder while its other filters, search, sort and views apply', asy
   ] as const) {
     for (const view of ['list', 'grid'])
       expect(slugs(await page(colleague, `/artefacts?${place}&view=${view}`))).toEqual(all)
+    const titles = (html: string) =>
+      Array.from(html.matchAll(/class="forge-catalogue-title" href="\/view\/([^"]+)"/g), ([, slug]) => slug)
+    expect(titles(await page(colleague, `/artefacts?${place}&view=list&sort=title`))).toEqual(all)
+    expect(titles(await page(colleague, `/artefacts?${place}&view=list`))).toEqual(all.toReversed())
     const narrowed = await page(colleague, `/artefacts?${place}&facet=type-report&q=report&sort=title&mine=1`)
     expect(heading(narrowed)).toBe(name)
     expect(sidebar(narrowed)).toContain(current)
@@ -176,6 +181,28 @@ it('pages through unfiled documents and binds the continuation to them', async (
   const home = await page(owner, '/artefacts')
   expect(cards(home)).toHaveLength(2)
   expect(cards(await page(owner, next(home)))).toEqual([])
+})
+
+it('shows the cover of every folder, however many there are', async () => {
+  const { publish, owner } = await library()
+  await publish('seed', ['type-report'], false, true)
+  const copies = 'WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 205)'
+  const id = "printf('30000000-0000-4000-8000-%012d', i)"
+  await db.batch([
+    db.prepare(`${copies} INSERT INTO artefacts (id, slug, title, visibility, internal_access, current_revision, created_by, created_at, updated_at)
+      SELECT ${id}, printf('copy-%03d', i), 'Copy', visibility, internal_access, 1, created_by, created_at, updated_at
+      FROM artefacts, n WHERE slug = 'seed'`),
+    db.prepare(`${copies} INSERT INTO revisions (artefact_id, number, created_by, created_at, message)
+      SELECT ${id}, 1, r.created_by, r.created_at, r.message FROM revisions r, n`),
+    db.prepare(`${copies} INSERT INTO files (artefact_id, revision, path, sha256, size, content_type)
+      SELECT ${id}, 1, f.path, f.sha256, f.size, f.content_type FROM files f, n`),
+    db.prepare(
+      `${copies} INSERT INTO artefact_tags (artefact_id, tag) SELECT ${id}, printf('client-%03d', i) FROM n`,
+    ),
+  ])
+  const shown = cards(await page(owner, '/artefacts'))
+  expect(shown).toHaveLength(206)
+  expect(shown.filter(({ cover }) => !cover)).toEqual([])
 })
 
 it('never changes who can read a document when it enters or leaves a folder', async () => {
