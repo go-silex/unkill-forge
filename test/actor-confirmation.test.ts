@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { actorQuery, confirmContextualActor, type ProviderAnswer } from '../src/core/actor-confirmation'
+import { actorQuery, confirmActor, type ProviderAnswer } from '../src/core/actor-confirmation'
 import type { BoundActor } from '../src/core/delegated-identity'
 import { inheriting, unit } from './actor-projection-helpers'
 
@@ -17,7 +17,7 @@ const facts = {
 }
 
 describe('actor confirmation (ADR-0002 §2, §4)', () => {
-  const query = actorQuery(agent, '3')
+  const query = actorQuery(agent)
   const answer = (status: number, body: object): ProviderAnswer => ({ status, body: { ...query, ...body } })
 
   it('names one unguessable operation for the bound identity', () => {
@@ -26,12 +26,12 @@ describe('actor confirmation (ADR-0002 §2, §4)', () => {
       ...agent,
       operation_id: expect.stringMatching(/^op-[\w-]{43}$/),
     })
-    expect(actorQuery(agent, '3').operation_id).not.toBe(query.operation_id)
+    expect(actorQuery(agent).operation_id).not.toBe(query.operation_id)
   })
 
   it('confirms the represented human’s active facts for an agent, administration included', () => {
     const admin = { ...facts, administration: { global: true, scopes: [] } }
-    expect(confirmContextualActor(query, answer(200, { facts: admin }))).toEqual({
+    expect(confirmActor(query, answer(200, { facts: admin }))).toEqual({
       outcome: 'confirmed',
       facts: admin,
     })
@@ -45,21 +45,21 @@ describe('actor confirmation (ADR-0002 §2, §4)', () => {
     ],
     ['an inactive represented person', answer(200, { facts: { ...facts, status: 'inactive' } }), 'inactive'],
   ])('refuses %s definitively', (_, providerAnswer, reason) => {
-    expect(confirmContextualActor(query, providerAnswer)).toEqual({ outcome: 'refused', reason })
+    expect(confirmActor(query, providerAnswer)).toEqual({ outcome: 'refused', reason })
   })
 
   it.each([
     ['global', { global: true, scopes: [] }],
     ['scoped', { global: false, scopes: ['grp-7c41'] }],
   ])('refuses a service given %s administration', (_, administration) => {
-    const serviceQuery = actorQuery(service, '3')
+    const serviceQuery = actorQuery(service)
     const body = { ...serviceQuery, facts: { ...facts, administration } }
-    expect(confirmContextualActor(serviceQuery, { status: 200, body })).toEqual({
+    expect(confirmActor(serviceQuery, { status: 200, body })).toEqual({
       outcome: 'refused',
       reason: 'ceiling_violation',
     })
     const plain = { ...serviceQuery, facts: { ...facts, administration: { global: false, scopes: [] } } }
-    expect(confirmContextualActor(serviceQuery, { status: 200, body: plain })).toMatchObject({
+    expect(confirmActor(serviceQuery, { status: 200, body: plain })).toMatchObject({
       outcome: 'confirmed',
     })
   })
@@ -86,6 +86,6 @@ describe('actor confirmation (ADR-0002 §2, §4)', () => {
     ['an error beside facts', answer(200, { facts, error: { class: 'identity_mismatch' } })],
     ['a mismatch beside facts', answer(403, { facts, error: { class: 'identity_mismatch' } })],
   ])('treats %s as temporary, never as a binding', (_, providerAnswer) => {
-    expect(confirmContextualActor(query, providerAnswer)).toEqual({ outcome: 'unavailable' })
+    expect(confirmActor(query, providerAnswer)).toEqual({ outcome: 'unavailable' })
   })
 })

@@ -2,15 +2,15 @@ import type { Config } from '../../config'
 import { maxGroupGrants } from '../../core/artefact-grants'
 import type { ArtefactGroupOption } from '../../core/artefact-group-options'
 import { type ArtefactDetails, deletedRetentionMs } from '../../core/artefacts'
-import type { Openings } from '../../core/contextual-opening'
+import type { Openings } from '../../core/context-powers'
 import { shareKeyMax } from '../../core/share-keys'
 import { time } from '../../dates'
 import { type AdminTranslate, messages } from '../../i18n'
 import { ArtefactGroupPicker } from './artefact-group-picker'
 import { artefactLabels } from './artefact-labels'
 import { AudienceFields } from './audience-fields'
-import { contextualAccessLabels } from './contextual-access-labels'
 import { ShareLinkCopy } from './copy'
+import { delegatedAccessLabels } from './delegated-access-labels'
 import { delegatedAccountLabels } from './delegated-account-labels'
 import { Action } from './page'
 import { LinkSharingNote } from './sharing-notes'
@@ -112,7 +112,7 @@ export function ShareLinks(
   props: SettingsProps & {
     customKeys: boolean
     capable: boolean | null
-    // Contract version 2: what the actor may open in the context of the document.
+    // Delegated: what the actor may open in the context of the document.
     openings?: Openings
   },
 ) {
@@ -125,7 +125,7 @@ export function ShareLinks(
       <h2>{t('shareLinks')}</h2>
       <strong>{labels.activeLinks(artefact.activeShareLinks)}</strong>
       <p>{t('shareWarning')}</p>
-      {shareLinks && closed && <p>{contextualAccessLabels(config).linkClosed}</p>}
+      {shareLinks && closed && <p>{delegatedAccessLabels(config).linkClosed}</p>}
       {shareLinks && !closed && (
         <details class="forge-detail__disclosure">
           <summary>{labels.addLink}</summary>

@@ -1,4 +1,4 @@
-import type { ContractVersion } from './actor-confirmation'
+import type { contractVersion } from './actor-confirmation'
 import { ArtefactError } from './artefact-error'
 import { unguarded } from './mcp-authority'
 import { AuthorityUnavailable } from './operation'
@@ -17,7 +17,7 @@ export const lookupAuditAction = 'authority.lookup'
 export function record(
   db: D1Database,
   at: number,
-  entry: { operation_id: string; subject: object; kind?: string; contract_version: ContractVersion },
+  entry: { operation_id: string; subject: object; kind?: string; contract_version: typeof contractVersion },
   operation: string,
   confirmation: Confirmation,
   outcome: Outcome,

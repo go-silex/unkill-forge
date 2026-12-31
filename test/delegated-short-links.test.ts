@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { Runtime } from '../src/config'
-import { type DelegatedProjection, projectContextualActor } from '../src/core/actor-projection'
+import { type DelegatedProjection, projectDelegatedActor } from '../src/core/actor-projection'
 import { createShareLink, setRedirects } from '../src/core/artefacts'
 import { createShortLink, deleteShortLink, updateShortLink } from '../src/core/short-links'
 import { resolveShortLink } from '../src/core/short-redirect'
@@ -80,7 +80,7 @@ function duringLookup(change: () => Promise<unknown>) {
 // Projected without its reference: a refused write must not create it either.
 async function newcomer(facts: Parameters<typeof confirmation>[1]) {
   const identity = bound('racer')
-  const actor = await projectContextualActor(db, identity, confirmation(identity, facts), '3')
+  const actor = await projectDelegatedActor(db, identity, confirmation(identity, facts))
   if (!actor) throw new Error('Expected a projected actor')
   return actor
 }

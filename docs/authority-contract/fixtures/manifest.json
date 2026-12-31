@@ -5,7 +5,7 @@
   "files": [
     {
       "path": "actor-and-failures.json",
-      "scenarios": 22
+      "scenarios": 21
     },
     {
       "path": "creation.json",
@@ -20,5 +20,5 @@
       "scenarios": 33
     }
   ],
-  "scenario_count": 96
+  "scenario_count": 95
 }

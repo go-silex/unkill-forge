@@ -43,7 +43,7 @@ function delegatedOwner(handler: (slug: string, ...rest: Parameters<Handler>) =>
 
 export function registerDelegatedOwnerPage(app: Hono<{ Bindings: Runtime }>) {
   // Searches the people who may own the document in its context: a page of its own, since a read of the
-  // document page asks the application nothing (contextual-authority-v2 §9).
+  // document page asks the application nothing.
   app.get(
     ownerPage,
     delegatedOwner(async (currentSlug, c, session, t, run) => {

@@ -1,9 +1,9 @@
 import { z } from 'zod'
 import {
+  type ActorFacts,
   type ActorQuery,
-  type ContextualFacts,
-  type ContextualQuery,
   correlate,
+  type DirectoryQuery,
   type Mismatch,
   type ProviderAnswer,
   reference,
@@ -11,9 +11,8 @@ import {
   unavailable,
 } from './actor-confirmation'
 
-// What the application says about other people in one context, under contract versions 2 and 3
-// (docs/proposals/contextual-authority-v2 §5.3): only who may own a document there, for a transfer or a
-// recovery. It never grants access, and a label is a name as the application supplies it.
+// What the application says about other people in one context: only who may own a document
+// there, for a transfer or a recovery. It never grants access, and a label is a name as the application supplies it.
 export type SubjectPair = { subject: string; context: string }
 const pair = { kind: z.literal('human'), subject: reference, context: reference }
 const hiddenSubject = z.strictObject({ ...pair, discoverable: z.literal(false) })
@@ -50,7 +49,7 @@ export const pairKey = ({ subject, context }: SubjectPair) => JSON.stringify([su
 // every person, unknown ones included; anyone else sees the known people of their own contexts.
 function consistent(
   descriptor: SubjectDescriptor,
-  { administration, contexts }: Pick<ContextualFacts, 'administration' | 'contexts'>,
+  { administration, contexts }: Pick<ActorFacts, 'administration' | 'contexts'>,
 ) {
   if (administration.global) return descriptor.discoverable
   return (
@@ -63,7 +62,7 @@ function consistent(
 export function describedSubjects(
   query: ActorQuery,
   pairs: readonly SubjectPair[],
-  facts: Pick<ContextualFacts, 'administration' | 'contexts'>,
+  facts: Pick<ActorFacts, 'administration' | 'contexts'>,
   answer: ProviderAnswer,
 ): SubjectDescription {
   const correlated = correlate(query, answer)
@@ -77,7 +76,7 @@ export function describedSubjects(
 }
 
 // A search lists only known people who may own a document in the context of the query.
-export function foundSubjects(query: ContextualQuery, limit: number, answer: ProviderAnswer): RecipientPage {
+export function foundSubjects(query: DirectoryQuery, limit: number, answer: ProviderAnswer): RecipientPage {
   const correlated = correlate(query, answer)
   if ('outcome' in correlated) return correlated
   const body = foundPage.safeParse(correlated.body)

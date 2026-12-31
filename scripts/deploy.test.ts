@@ -202,7 +202,7 @@ for (const environment of ['', 'staging']) {
   }
 }
 
-test('checks inherited theme assets when the selected environment has no override', () => {
+test('checks authority theme assets when the selected environment has no override', () => {
   const config = {
     ...privateConfig,
     assets: { directory: 'theme', run_worker_first: false },
@@ -350,9 +350,8 @@ const refused: [name: string, config: object, problem: string][] = [
   ],
 ]
 
-const inherited = JSON.parse(delegatedConfig.vars.AUTHORITY)
-const contextual = { ...inherited, mode: 'contextual', contractVersion: '2' }
-const deployContextual = (authority: object, vars = {}) =>
+const authority = JSON.parse(delegatedConfig.vars.AUTHORITY)
+const deployDelegated = (authority: object, vars = {}) =>
   deploy(
     JSON.stringify({
       ...delegatedConfig,
@@ -363,16 +362,13 @@ const deployContextual = (authority: object, vars = {}) =>
     }),
   )
 
-test.each([
-  ['2', contextual],
-  ['3', inherited],
-])('deploy accepts a complete contextual authority under contract version %s', (_, authority) => {
-  const accepted = deployContextual(authority)
+test('deploy accepts a complete delegated authority', () => {
+  const accepted = deployDelegated(authority)
   expect(accepted.status, accepted.stderr).toBe(0)
 })
 
 const privateAuthority = {
-  ...inherited,
+  ...authority,
   service: 'example-authority',
   application: 'https://example-authority.invalid',
 }
@@ -424,7 +420,7 @@ test.each([
       ],
     },
   ],
-])('deploy accepts the private channel of contract version 3 %s', (_, bindings) => {
+])('deploy accepts the private channel %s', (_, bindings) => {
   const accepted = deployPrivate(privateAuthority, bindings)
   expect(accepted.status, accepted.stderr).toBe(0)
   expect(accepted.stdout).toContain('deploy called')
@@ -475,33 +471,27 @@ test.each<[string, object, object, string]>([
   ],
   [
     'a rate limiter that competes with the certificate',
-    inherited,
+    authority,
     { mtls_certificates: [certificate], ratelimits: [rateLimiter] },
     'Deployment aborted: AUTHORITY_CHANNEL: Must not also name',
   ],
   [
     'a competing certificate binding without the option',
-    inherited,
+    authority,
     { services, mtls_certificates: [certificate] },
     'AUTHORITY_CHANNEL assigned to',
   ],
   [
     'a private binding without the option',
-    inherited,
+    authority,
     { services },
     'Deployment aborted: mtls_certificates: Delegated authority requires',
   ],
   [
     'a private origin without the option',
-    { ...inherited, application: 'https://example-authority.invalid' },
+    { ...authority, application: 'https://example-authority.invalid' },
     { services },
     'Deployment aborted: mtls_certificates: Delegated authority requires',
-  ],
-  [
-    'the option under version 2',
-    { ...privateAuthority, mode: 'contextual', contractVersion: '2' },
-    { services },
-    unsupported,
   ],
   ['the option in standalone', { mode: 'standalone', service: 'example-authority' }, {}, unsupported],
   [
@@ -571,7 +561,7 @@ const hiding: [string, object][] = [
 ]
 const channels: [string, object, object][] = [
   ['private channel', privateAuthority, { services }],
-  ['certificate', inherited, { mtls_certificates: [certificate] }],
+  ['certificate', authority, { mtls_certificates: [certificate] }],
 ]
 test.each(
   channels.flatMap(([channel, authority, bindings]) =>
@@ -602,33 +592,32 @@ test('deploy reads an escaped AUTHORITY key when it looks for repeated keys', ()
 const restricted = { EXTERNAL_SHARING: '{"restricted":false}' }
 test.each<[string, object, object, string]>([
   [
-    'version 2 without its version',
-    { ...contextual, contractVersion: undefined },
+    'no contract version',
+    { ...authority, contractVersion: undefined },
     {},
     'vars.AUTHORITY.contractVersion: ',
   ],
   [
-    'the removed mode of version 1',
-    { ...inherited, mode: 'delegated', contractVersion: undefined },
+    'an application of version 1',
+    { ...authority, mode: 'delegated', contractVersion: undefined },
     {},
     'vars.AUTHORITY.mode: "delegated" is no longer supported; use "contextual-inherited" with contractVersion "3"',
   ],
-  ['version 2 with external sharing', contextual, restricted, 'vars.EXTERNAL_SHARING: Must be omitted'],
   [
-    'the mode of version 2 with version 3',
-    { ...contextual, contractVersion: '3' },
+    'an application of version 2',
+    { ...authority, mode: 'contextual', contractVersion: '2' },
+    {},
+    'vars.AUTHORITY.mode: "contextual" is no longer supported; use "contextual-inherited" with contractVersion "3"',
+  ],
+  [
+    'another contract version',
+    { ...authority, contractVersion: '2' },
     {},
     'vars.AUTHORITY.contractVersion: ',
   ],
-  [
-    'the mode of version 3 with version 2',
-    { ...inherited, contractVersion: '2' },
-    {},
-    'vars.AUTHORITY.contractVersion: ',
-  ],
-  ['version 3 with external sharing', inherited, restricted, 'vars.EXTERNAL_SHARING: Must be omitted'],
-])('deploy refuses a contextual authority that could enforce less: %s', (_, authority, vars, problem) => {
-  const refused = deployContextual(authority, vars)
+  ['external sharing', authority, restricted, 'vars.EXTERNAL_SHARING: Must be omitted'],
+])('deploy refuses a delegated authority with %s', (_, declared, vars, problem) => {
+  const refused = deployDelegated(declared, vars)
   expect(refused.status).toBe(1)
   expect(refused.stdout).not.toContain('remote command')
   expect(refused.stderr).toContain(`Deployment aborted: ${problem}`)

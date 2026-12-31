@@ -113,7 +113,7 @@ const delegatedInputs = {
   identitySource: z.string().min(1),
 }
 // A mode that Forge no longer starts. It never falls back to another one: the operator chooses again.
-const removedModes = new Set<unknown>(['delegated'])
+const removedModes = new Set<unknown>(['delegated', 'contextual'])
 const authorityJson = parseJson.transform((value, ctx) => {
   if (value && typeof value === 'object' && 'mode' in value && removedModes.has(value.mode))
     ctx.addIssue({
@@ -123,15 +123,10 @@ const authorityJson = parseJson.transform((value, ctx) => {
     })
   return value
 })
-// One authority mode per installation. Omitted means standalone. Contextual delegates under contract version
-// 2 and contextual-inherited under version 3. Each has a name of its own, and still requires the version:
-// losing either one starts nothing.
+// One authority mode per installation. Omitted means standalone. The delegated mode has the name of its
+// contract and still requires the version: losing either one starts nothing.
 const authority = z.discriminatedUnion('mode', [
   z.strictObject({ mode: z.literal('standalone') }),
-  z
-    .strictObject({ mode: z.literal('contextual'), contractVersion: z.literal('2'), ...delegatedInputs })
-    .transform((contextual) => ({ ...contextual, mode: 'delegated' as const })),
-  // Contract version 3: contextual, with the current internal rank of each person instead of a stored level.
   // `service` alone selects the private channel to a Worker of the same account; omitted means mutual TLS.
   z
     .strictObject({
@@ -144,7 +139,7 @@ const authority = z.discriminatedUnion('mode', [
       ({ service, application }) => service === undefined || application === `https://${service}.invalid`,
       { path: ['application'], message: 'Must be https://<service>.invalid when service is set' },
     )
-    .transform((inherited) => ({ ...inherited, mode: 'delegated' as const })),
+    .transform(({ contractVersion: _, ...inputs }) => ({ ...inputs, mode: 'delegated' as const })),
 ])
 export type Authority = z.output<typeof authority>
 

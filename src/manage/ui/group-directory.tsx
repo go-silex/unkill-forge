@@ -6,7 +6,6 @@ import { messages } from '../../i18n'
 import { manageError } from '../access'
 import { nextPage, sessionOperation } from './admin-browser'
 import { slug } from './artefact-actions'
-import { contextualAccessLabels } from './contextual-access-labels'
 import { delegatedAccessLabels } from './delegated-access-labels'
 import { groupKindLabel, groupLabels } from './group-labels'
 import { Badge, Fold, page, pageLink, Table } from './page'
@@ -51,7 +50,6 @@ export const groupDirectory = sessionOperation(async (c, session, admin, run) =>
       const t = messages(config)
       const copy = groupLabels(config)
       const labels = delegatedAccessLabels(config)
-      const contextual = contextualAccessLabels(config)
       const carried = [
         ['artefact', artefact],
         ['artefactId', artefactId],
@@ -96,7 +94,7 @@ export const groupDirectory = sessionOperation(async (c, session, admin, run) =>
                       </Badge>
                     </td>
                     <td>
-                      {group.reason && <span>{contextual.unavailable[group.reason]}</span>}
+                      {group.reason && <span>{labels.unavailable[group.reason]}</span>}
                       {group.addable && (
                         <form method="post" action={`/artefacts/${artefact}/access`}>
                           <input type="hidden" name="artefactId" value={artefactId} />
@@ -123,7 +121,7 @@ export const groupDirectory = sessionOperation(async (c, session, admin, run) =>
           {nextPage(groupsPath, nextCursor, admin('next'), params)}
         </>,
         {
-          lead: contextual.findLead,
+          lead: labels.findLead,
           actor: context.actor,
           beforeTitle: pageLink(`/artefacts/${artefact}#access`, labels.back(artefact)),
         },

@@ -13,8 +13,7 @@ import type { OperationContext } from './operation'
 // operation's facts and the document's owner. The application alone decides who may receive: a person
 // chosen from a search, or named by a saved form, is confirmed again by the transfer itself. Forge
 // keeps no directory and reads no local member, so it never says whether the current owner is active.
-// It is asked about the document's own context, the actor included (docs/proposals/contextual-authority-v2
-// §8).
+// It is asked about the document's own context, the actor included.
 
 function transferring({ actor }: OperationContext) {
   if (!isDelegated(actor)) throw new Error('An application recipient requires delegated mode')

@@ -32,27 +32,14 @@ export type Call = {
   }
 }
 export type Answer = { status: number; body: unknown } | 'fail'
-// The contract version of the suite: 3, but for the conformance that `contextual-conformance-*.test.ts` run
-// again under version 2.
-export let contract: '2' | '3' = '3'
 // Everybody is attached to the one context of the documents. An internal person also holds every power there.
-const attachment = (internal: boolean, powers: boolean) => {
-  const held = inheriting(unit, powers ? allPowers : {})
-  if (contract === '3') return held
-  const { inherited_rank: _, ...shared } = held as Extract<typeof held, { inherited_rank: unknown }>
-  return { ...shared, receive_internal: internal }
-}
+const attachment = (powers: boolean) => inheriting(unit, powers ? allPowers : {})
 const facts = (kind: string, overrides: { affiliation?: string } = {}) => ({
   status: 'active',
   affiliation: 'internal',
   administration: { global: false, scopes: [] },
   groups: [],
-  contexts: [
-    attachment(
-      overrides.affiliation !== 'external',
-      overrides.affiliation !== 'external' && kind !== 'service',
-    ),
-  ],
+  contexts: [attachment(overrides.affiliation !== 'external' && kind !== 'service')],
   ...overrides,
 })
 
@@ -129,12 +116,12 @@ const channel = {
   },
 }
 const asked = (query: string) =>
-  application.calls.filter(({ path }) => path === `/forge-authority/v${contract}/${query}`)
+  application.calls.filter(({ path }) => path === `/forge-authority/v3/${query}`)
 export const groupQueries = () => asked('groups')
 export const lookups = () => asked('actor')
 
-// `AUTHORITY` of an installation under contract version 3.
-export const inheritedAuthority = (instance: string) =>
+// `AUTHORITY` of a delegated installation.
+export const delegatedAuthority = (instance: string) =>
   JSON.stringify({
     mode: 'contextual-inherited',
     contractVersion: '3',
@@ -143,12 +130,12 @@ export const inheritedAuthority = (instance: string) =>
     identitySource: 'team',
   })
 export const shortOrigin = 'https://short.forge.example'
-export let environment: Env = configuredEnv({
+export const environment: Env = configuredEnv({
   ADMIN_EMAILS: '',
   ALLOW_DCR: 'true',
   SHORT_ORIGIN: shortOrigin,
   AUTH_PROVIDERS: JSON.stringify([source]),
-  AUTHORITY: inheritedAuthority(instance),
+  AUTHORITY: delegatedAuthority(instance),
   AUTHORITY_CHANNEL: channel,
 })
 const admitted = new WeakSet<Config>()
@@ -159,23 +146,7 @@ export function admit(env: Env): Runtime {
   admitted.add(config)
   return { config, env }
 }
-export let runtime = admit(environment)
-
-// `AUTHORITY` of an installation under contract version 2.
-export const contextualAuthority = (instance: string) =>
-  JSON.stringify({
-    mode: 'contextual',
-    contractVersion: '2',
-    instance,
-    application: 'https://app.example',
-    identitySource: 'team',
-  })
-// Call before a suite is imported.
-export function underVersion2() {
-  contract = '2'
-  environment = { ...environment, AUTHORITY: contextualAuthority(instance) }
-  runtime = admit(environment)
-}
+export const runtime = admit(environment)
 
 // A request enters through the Worker, which admits the target's environment itself. Only a target that
 // replaces the configuration, such as its locale, goes to the handler directly.

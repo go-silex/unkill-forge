@@ -4,13 +4,12 @@ import type { Runtime } from '../src/config'
 import type { ArtefactAccess, InternalAccess } from '../src/core/artefact-access'
 import { lookupAuditAction } from '../src/core/operation-audit'
 import { db, unit } from './actor-projection-helpers'
-import { contextualDocument } from './contextual-documents'
+import { delegatedDocument } from './delegated-documents'
 import {
   type Answer,
   application,
   audits,
   type Call,
-  contract,
   type DirectoryEntry,
   directory,
   environment,
@@ -114,8 +113,7 @@ export class SyntheticApplication {
     for (const direct of memberships)
       for (let ref: string | undefined = direct; ref; ref = groups.get(ref)?.parent) flattened.add(ref)
     const entries: Record<string, DirectoryEntry> = Object.fromEntries(groups)
-    // The rank reaches the facts under version 3 only; the version 2 run reads the level the document stores.
-    const inherited = contract === '3' && rank && holding(rank)
+    const inherited = rank && holding(rank)
     return directory({ ...facts, ...inherited, groups: [...flattened] }, entries)(call)
   }
 }
@@ -133,7 +131,7 @@ export async function document(
     access,
     affiliation: 'internal' as const,
   }))
-  const id = await contextualDocument({
+  const id = await delegatedDocument({
     slug,
     context: unit,
     owner,
@@ -356,7 +354,7 @@ export async function expectAgreedAudit() {
       // The document's context, and the exchange about groups or people: only a change of audience has one.
       context: expect.toBeOneOf([unit, null]),
       directory: detail.operation === 'mcp.set_audience' ? 'groups.describe' : null,
-      contract_version: contract,
+      contract_version: '3',
     })
   }
 }

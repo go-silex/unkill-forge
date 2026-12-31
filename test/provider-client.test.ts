@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { BoundActor } from '../src/core/delegated-identity'
 import {
-  type ContextualLookup,
-  lookupContextualOperation,
+  type ActorLookup,
+  lookupOperation,
   maxDescribedGroups,
   type Provider,
   providerDeadlineMs,
@@ -74,12 +74,12 @@ function channel(...replies: Reply[]) {
   }
   return { provider, sent }
 }
-type Confirmed = Extract<ContextualLookup, { outcome: 'confirmed' }>
+type Confirmed = Extract<ActorLookup, { outcome: 'confirmed' }>
 const lookupActor = async (provider: Provider, bound: BoundActor) =>
-  (await lookupContextualOperation(provider, bound, '3')).lookup
+  (await lookupOperation(provider, bound)).lookup
 // The group query of an operation, in its one context.
 const groupsOf = (lookup: Confirmed) => lookup.groupsIn(context, () => {})
-function confirmed(lookup: ContextualLookup) {
+function confirmed(lookup: ActorLookup) {
   if (lookup.outcome !== 'confirmed') throw new Error(`Expected confirmation, got ${lookup.outcome}`)
   return lookup
 }

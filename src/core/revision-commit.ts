@@ -1,7 +1,6 @@
 import type { Config, Runtime } from '../config'
 import { type Actor, actorFacts, isDelegated } from './actor-projection'
 import { accessRankSql } from './artefact-access'
-import { ArtefactError } from './artefact-error'
 import {
   type AudienceState,
   audienceStateSql,
@@ -11,7 +10,7 @@ import {
   replaceGroupGrants,
 } from './artefact-grants'
 import { diagnostic } from './artefact-head'
-import { type ContextualCreator, insertArtefact, isCreator } from './artefact-insert'
+import { type DelegatedCreator, insertArtefact, isCreator } from './artefact-insert'
 import { replaceArtefactTags } from './artefact-tags'
 import { externalOpeningGuard, type Opening, openingRefusal, refusedOpening } from './external-sharing'
 import { auditChange } from './index'
@@ -58,14 +57,13 @@ type Commit = {
 
 // What a revision opens on a document that exists: only the audience published with it.
 function revisionOpening(commit: Commit): Opening {
-  const { groupsJson, internalAccess } = (commit.action === 'artefact.publish' && commit.audience) || {}
-  return { localGroups: groupsJson, internalAccess }
+  return { localGroups: commit.action === 'artefact.publish' ? commit.audience?.groupsJson : undefined }
 }
 
 function appendPublicationFiles(
   db: D1Database,
   statements: D1PreparedStatement[],
-  member: Actor | ContextualCreator,
+  member: Actor | DelegatedCreator,
   revision: number,
   { id, slug, current, carry, newFiles, uploaded, admittedAt }: Commit & Publication,
 ) {
@@ -107,11 +105,11 @@ function appendPublicationFiles(
 
 // Standalone, the guards read the member from D1 in this batch. Delegated, they evaluate the
 // publishing operation's facts (bound as ?11 and ?6); the batch first ensures the attribution
-// reference it writes. Either way a failed guard writes nothing. A contextual creator only creates: its
+// reference it writes. Either way a failed guard writes nothing. A creator only creates: its
 // operation settled the context and audience, and the document row is its own, inserted by this batch.
 function revisionBatch(
   db: D1Database,
-  member: Actor | ContextualCreator,
+  member: Actor | DelegatedCreator,
   commit: Commit,
   revision: number,
   config: Config,
@@ -129,13 +127,13 @@ function revisionBatch(
   const createdAt =
     config.authority.mode === 'delegated' ? "MAX(?7, CAST(unixepoch('subsec') * 1000 AS INTEGER))" : '?7'
   const creator = isCreator(member)
-  if (creator && current !== 0) throw new Error('A contextual creator only creates')
+  if (creator && current !== 0) throw new Error('A creator only creates')
   const facts = creator ? undefined : actorFacts(member)
   const statements = []
   if (creator) statements.push(member.ensure)
   else if (isDelegated(member)) {
-    // Delegated group grants have their own writes; local groups confer nothing in this mode.
-    if (groupsJson !== null) throw new ArtefactError('invalid_input', 'Local group grants are unavailable')
+    // The audience of a delegated document has its own writes.
+    if (audience) throw new Error('A delegated revision sets no audience')
     statements.push(member.delegated.ensure)
   }
   if (current === 0) statements.push(...insertArtefact(db, member, { id, slug, title: title ?? slug, now }))
@@ -240,7 +238,7 @@ function revisionBatch(
 
 export async function commitRevision(
   { env: { DB: db }, config, onRevisionCommitted }: Runtime,
-  member: Actor | ContextualCreator,
+  member: Actor | DelegatedCreator,
   commit: Commit,
   ctx?: ExecutionContext,
 ) {
@@ -263,9 +261,6 @@ export async function commitRevision(
   if (!returnAudience) return result
   const state = results[entryIndex + 1]?.results[0]
   if (!state || !('groupsJson' in state)) throw new Error('Committed revision has no audience')
-  // Local grants confer nothing on a delegated actor and are never shown to one (as `get_artefact`).
-  if (isCreator(member)) throw new Error('A contextual creator has its own audience')
-  if (isDelegated(member)) return { ...result, audience: { internalAccess: state.internalAccess } }
   return {
     ...result,
     audience: { internalAccess: state.internalAccess, groups: parseGroupGrants(state.groupsJson) },

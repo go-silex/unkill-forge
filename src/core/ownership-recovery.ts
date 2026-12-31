@@ -29,7 +29,7 @@ const pageSql = `SELECT a.slug, a.title, a.updated_at AS updatedAt, owner.name A
   WHERE a.deleted_at IS NULL AND a.slug > ?1 ORDER BY a.slug LIMIT ?3`
 
 // One page of live documents for a global administrator, with the state of their recorded owners as one
-// description of that page alone tells it (contextual-authority-v2 §8). An answer that cannot be used
+// description of that page alone tells it. An answer that cannot be used
 // refuses the page. It stores and changes nothing: a recovery is a transfer that asks again.
 export async function ownershipRecovery(
   { env: { DB: db } }: Runtime,

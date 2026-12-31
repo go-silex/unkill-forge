@@ -3,16 +3,16 @@ import type { ContextFacts } from './actor-confirmation'
 import { contextFacts, type DelegatedProjection } from './actor-projection'
 import { activeInternalSql, ownsSql } from './artefact-access'
 import { ArtefactError } from './artefact-error'
-import type { ContextualOperation } from './operation'
+import type { DelegatedOperation } from './operation'
 
-// Which context a write concerns (docs/proposals/contextual-authority-v2 §6.1): the one a new document
+// Which context a write concerns: the one a new document
 // is created in, or the one a document already has.
 
 const refusals = {
   context_required: ['invalid_input', 'Choose the context of the new document'],
   context_not_single: ['invalid_input', 'A document has exactly one context'],
   context_change_refused: ['invalid_input', 'The context of a document never changes'],
-  // Contract version 3 only: collective access is each person's current rank in the context.
+  // Collective access is each person's current rank in the context.
   inherited_access_fixed: ['invalid_input', 'Internal access follows each person’s rank in the context'],
   // Does not say whether the reference is unknown, foreign, detached or without the power to create.
   context_not_allowed: ['forbidden', 'This context cannot be used to create a document'],
@@ -38,7 +38,7 @@ export class ContextRefusal extends ArtefactError {
   }
 }
 
-// One reference, or the list a caller may wrongly send: refused whatever it holds (§6.2).
+// One reference, or the list a caller may wrongly send: refused whatever it holds.
 export type ContextChoice = string | readonly string[]
 
 function single(named: ContextChoice): string {
@@ -80,7 +80,7 @@ export function creationContext(
   })
 }
 
-export type ContextBinding = Pick<ContextualOperation, 'actor' | 'bindContext'>
+export type ContextBinding = Pick<DelegatedOperation, 'actor' | 'bindContext'>
 
 const ownedContextSql = 'SELECT a.context_ref AS ref FROM artefacts a WHERE a.id = ?1 AND '.concat(
   'a.deleted_at IS NULL AND ',
@@ -90,7 +90,7 @@ const ownedContextSql = 'SELECT a.context_ref AS ref FROM artefacts a WHERE a.id
 )
 
 // A write that names a context for the existing document `id`: refused unless it is the stored one. Returns
-// whether the actor is the effective owner (§6.2: recorded owner, internal, attached to that context), the
+// whether the actor is the effective owner (recorded owner, internal, attached to that context), the
 // only person this answers; the power to create plays no part. It authorizes nothing: for anyone else, and
 // for a document without a context in this instance, it says nothing and leaves the refusal to the caller.
 export async function checkOwnedContext(

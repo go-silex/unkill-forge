@@ -1,14 +1,13 @@
 import { base64url } from 'jose'
 import { z } from 'zod'
 import type { Runtime } from '../config'
-import { type Actor, actorFacts } from './actor-projection'
+import { type Actor, actorFacts, isDelegated } from './actor-projection'
 import {
   type ArtefactAccess,
   accessLevel,
   accessRankSql,
   type InternalAccess,
   requireMember,
-  shownInternalAccess,
 } from './artefact-access'
 import { ArtefactError } from './artefact-error'
 import {
@@ -114,7 +113,7 @@ export type ArtefactDetails = Pick<
   tags: string[]
   files: Pick<ArtefactFile, 'path' | 'size' | 'type'>[]
   url: string
-  // `hasGroups`: under contract version 2, whether groups that this read cannot name hold access.
+  // `hasGroups`: delegated, whether groups that this read cannot name hold access.
   audience?: { internalAccess?: InternalAccess; groups?: GroupGrant[]; hasGroups?: boolean }
   shareLinks?: (ShareLinkMetadata & { creator?: string })[]
   hasNotes?: boolean
@@ -122,7 +121,7 @@ export type ArtefactDetails = Pick<
   entryPath: string
   revisionMeta: { author: string; createdAt: number; fileCount: number; message: string | null } | null
   scope: AudiencePreset
-  // Absent under contract version 3: a document has no collective level.
+  // Absent in delegated mode: a document has no collective level.
   internalAccess?: InternalAccess
   groups: GroupGrant[]
   grantSnapshot: string | null
@@ -170,7 +169,7 @@ export async function getArtefactDetails(
   const access = row && accessLevel(row.rank)
   if (!row || !access) throw new ArtefactError('not_found', 'Artefact not found')
   const { id, revision, grantsJson } = row
-  const internalAccess = shownInternalAccess(actor, row.internalAccess)
+  const internalAccess = isDelegated(actor) ? undefined : row.internalAccess
   const after = cursor === undefined ? null : decodeCursor(cursor, fileCursor)
   if (after && after[0] !== id)
     throw new ArtefactError('invalid_input', 'Cursor belongs to a different artefact')
@@ -198,7 +197,7 @@ export async function getArtefactDetails(
   const last = trimLookahead(files, 200)
   const delegated = facts !== undefined
   // Local group grants confer nothing on a delegated actor. An empty `audience.groups` would claim
-  // the artefact has no grants, so a delegated manager sees internal access only.
+  // the artefact has no grants, so a delegated manager only learns whether it has some.
   const groups = delegated || grantsJson === null ? [] : parseGroupGrants(grantsJson)
   return {
     id,
@@ -217,7 +216,7 @@ export async function getArtefactDetails(
     ...(row.hasNotes === null ? {} : { hasNotes: !!row.hasNotes }),
     ...(access === 'manager'
       ? {
-          audience: delegated ? { internalAccess } : { internalAccess, groups },
+          audience: delegated ? {} : { internalAccess, groups },
           shareLinks,
         }
       : {}),

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { grantField, grantValue } from '../src/manage/ui/delegated-access-form'
 import { db, localMember, unit } from './actor-projection-helpers'
-import { contextualDirectory } from './contextual-directory'
-import { contextualDocument } from './contextual-documents'
+import { delegatedDirectory } from './delegated-directory'
+import { delegatedDocument } from './delegated-documents'
 import {
   application,
   audits,
@@ -44,7 +44,7 @@ const team = granted('grp-team', 'manager')
 // A document with a visible Reader grant beside the team's, and two hidden grants.
 async function shared() {
   application.answer = directory(manager, entries)
-  return contextualDocument({
+  return delegatedDocument({
     slug: 'doc',
     context: unit,
     at: instance,
@@ -150,7 +150,7 @@ describe('the delegated access form', () => {
       ...entries,
       ...Object.fromEntries(long.map((ref, at) => [ref, { label: `Label ${at}` }])),
     })
-    const id = await contextualDocument({
+    const id = await delegatedDocument({
       slug: 'doc',
       context: unit,
       at: instance,
@@ -332,7 +332,7 @@ describe('delegated ownership transfer', () => {
       .bind(id)
       .first<string>('owner')
   async function installed() {
-    const { target, sent } = contextualDirectory({ people })
+    const { target, sent } = delegatedDirectory({ people })
     const session = (subject: string) => signedIn(`local-${subject}`, subject)
     const get = async (who: Session, path: string) => (await visit(who, path, {}, target)).text()
     const post = (who: Session, path: string, body: Record<string, string> | URLSearchParams) =>
@@ -346,7 +346,7 @@ describe('delegated ownership transfer', () => {
   }
 
   it('transfers to the person selected, whatever line breaks a browser rewrites in the form', async () => {
-    const id = await contextualDocument({ slug: 'doc', context: unit, owner: 'owner' })
+    const id = await delegatedDocument({ slug: 'doc', context: unit, owner: 'owner' })
     const { session, get, post } = await installed()
     const owner = await session('owner')
     const page = await get(owner, '/artefacts/doc/owner?query=Person+first')
@@ -358,7 +358,7 @@ describe('delegated ownership transfer', () => {
   })
 
   it('refuses the current owner and a standalone form, asking about nobody', async () => {
-    const id = await contextualDocument({ slug: 'doc', context: unit, owner: 'owner' })
+    const id = await delegatedDocument({ slug: 'doc', context: unit, owner: 'owner' })
     const { sent, session, get, post } = await installed()
     const owner = await session('owner')
     const fields = form(await get(owner, '/artefacts/doc/owner?query=Person'), 'transfer')
@@ -375,7 +375,7 @@ describe('delegated ownership transfer', () => {
 
   it('transfers a document that a local member still owns from before', async () => {
     await localMember('legacy')
-    const id = await contextualDocument({ slug: 'doc', context: unit, owner: 'owner' })
+    const id = await delegatedDocument({ slug: 'doc', context: unit, owner: 'owner' })
     await db.prepare("UPDATE artefacts SET owner_id = 'legacy' WHERE id = ?").bind(id).run()
     const { session, get, post } = await installed()
     const admin = await session('admin')

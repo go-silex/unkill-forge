@@ -12,11 +12,11 @@ import { artefactLabels } from './artefact-labels'
 import { OwnerTransfer } from './artefact-owners'
 import { RevisionFiles, RevisionMessage } from './artefact-revisions'
 import { AccessSettings, ManagerSettings, ShareLinks, TagSettings } from './artefact-settings'
-import { ContextualAccess } from './contextual-access'
+import { contextRankLabels } from './context-rank-labels'
 import { CopyField } from './copy'
+import { DelegatedAccess } from './delegated-access'
 import { DocumentContext } from './document-context'
 import { groupKindLabel } from './group-labels'
-import { inheritedLabels } from './inherited-labels'
 import { Action, AudienceBadges, Badge, pageLink } from './page'
 import { SharingNote } from './sharing-notes'
 
@@ -61,7 +61,7 @@ function EffectiveAudience(props: DetailProps) {
         <dt>{copy.accessLevel}</dt>
         <dd>{copy.levels[artefact.access]}</dd>
       </dl>
-      {artefact.internalAccess === undefined && <p>{inheritedLabels(config).rule}</p>}
+      {artefact.internalAccess === undefined && <p>{contextRankLabels(config).rule}</p>}
       {!delegated &&
         (artefact.groups.length === 0 ? (
           <p>{copy.noGroupGrants}</p>
@@ -78,7 +78,7 @@ function EffectiveAudience(props: DetailProps) {
         ))}
       <SharingNote config={config} capable={capable} />
       {!delegated && <AccessSettings {...props} />}
-      {sharing && artefact.access === 'manager' && <ContextualAccess {...props} sharing={sharing} />}
+      {sharing && artefact.access === 'manager' && <DelegatedAccess {...props} sharing={sharing} />}
     </section>
   )
 }

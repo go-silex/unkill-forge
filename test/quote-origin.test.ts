@@ -159,7 +159,7 @@ it('gives readers the proof of visible quotes only, without the earlier text, an
         id: string
       }
     ).id
-  const copies = await add('gauge held', undefined, 'shared')
+  const _copies = await add('gauge held', undefined, 'shared')
   const single = await add('Ferry at nine', 'index.html', 'internal')
   const same = await add('gauge held', 'kept.html', 'shared')
   const list = async (browser: typeof fixture.owner) => {

@@ -4,7 +4,7 @@ import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/
 import { isJsonContentType } from '@modelcontextprotocol/sdk/shared/mediaType.js'
 import { ErrorCode, isInitializeRequest, LATEST_PROTOCOL_VERSION } from '@modelcontextprotocol/sdk/types.js'
 import type { Runtime } from '../../config'
-import { contextualInstructions, mcpInstructions } from './instructions'
+import { delegatedInstructions, mcpInstructions } from './instructions'
 
 function requestError(status: number, code: ErrorCode, message: string, error: string) {
   return Response.json({ jsonrpc: '2.0', id: null, error: { code, message, data: { error } } }, { status })
@@ -103,9 +103,9 @@ export async function prepareMcpRequest(request: Request, config: Runtime['confi
     {
       capabilities: { tools: {} },
       instructions:
-        config.contractVersion === undefined
+        config.authority.mode !== 'delegated'
           ? mcpInstructions(config.shortOrigin !== undefined)
-          : contextualInstructions(config.manageOrigin, config.contractVersion),
+          : delegatedInstructions(config.manageOrigin),
     },
   )
   return { server, parsedBody }

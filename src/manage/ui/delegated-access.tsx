@@ -1,83 +1,242 @@
 import type { Config } from '../../config'
-import { artefactAccessValues } from '../../core/artefact-access'
+import type { ArtefactDetails } from '../../core/artefacts'
+import type { AudiencePreview } from '../../core/delegated-audience-preview'
 import type { OfferedAudience } from '../../core/delegated-audience-view'
-import { messages } from '../../i18n'
+import type { DocumentSharing } from '../../core/document-sharing'
+import { type AdminTranslate, messages } from '../../i18n'
 import { artefactLabels } from './artefact-labels'
-import { grantField, grantValue } from './delegated-access-form'
+import { AudienceFields } from './audience-fields'
+import { contextRankLabels } from './context-rank-labels'
+import { type DelegatedChange, grantField, grantValue } from './delegated-access-form'
 import { delegatedAccessLabels } from './delegated-access-labels'
-import { groupKindLabel } from './group-labels'
-import { Badge } from './page'
+import { GroupChoices, GroupName } from './group-choices'
+import { Action, Table } from './page'
 
-type Group = NonNullable<OfferedAudience['offered']>
+// Access to a document in delegated mode, as the core described it for this operation. These views hide or
+// disable what a write would refuse, and say why; every write decides again.
 
-export function GroupName({ config, group }: { config: Config; group: Group }) {
+type Common = { config: Config; t: AdminTranslate; path: string }
+// The ID keeps the search on this document if its slug names another one by then.
+const findPath = (slug: string, id: string) =>
+  `/groups?${new URLSearchParams({ artefact: slug, artefactId: id })}`
+
+// Visibility and a new link; with an `audience`, the groups it shows too.
+function AccessForm({
+  config,
+  t,
+  path,
+  artefact,
+  sharing: { openings },
+  audience,
+}: Common & {
+  artefact: Pick<ArtefactDetails, 'id' | 'visibility'>
+  sharing: DocumentSharing
+  audience?: OfferedAudience
+}) {
+  const labels = delegatedAccessLabels(config)
   return (
-    <span>
-      <strong dir="auto">{group.label}</strong> · {groupKindLabel(config, group.kind)} ·{' '}
-      <code>{group.reference}</code>
-      {/* Each affiliation is opened under a rule of its own. */}
-      {` · ${messages(config).affiliations[group.affiliation]}`}
-    </span>
+    <Action
+      action="review-access"
+      label={labels.review}
+      variant="primary"
+      path={`${path}/access`}
+      fields={{ artefactId: artefact.id, ...(audience && { presentation: audience.presentation }) }}
+    >
+      <AudienceFields
+        config={config}
+        artefact={artefact}
+        t={t}
+        changesOnly
+        publicClosed={openings.anonymous ? undefined : labels.publicClosed}
+      />
+      {audience && <GroupChoices config={config} audience={audience} />}
+      {openings.anonymous ? (
+        <label>
+          <input type="checkbox" name="shareLink" value="create" /> {labels.createLink}
+        </label>
+      ) : (
+        <p>{labels.linkClosed}</p>
+      )}
+    </Action>
   )
 }
 
-function levels(group: Group) {
-  return group.affiliation === 'external' ? (['reader'] as const) : artefactAccessValues
-}
-
-// One choice per visible or offered group, and one for all the hidden grants together.
-export function GroupChoices({ config, audience }: { config: Config; audience: OfferedAudience }) {
-  const copy = artefactLabels(config)
+// On the document's page, whose read names no group: seeing them is a step of its own.
+export function DelegatedAccess({
+  config,
+  t,
+  path,
+  artefact,
+  sharing,
+}: Common & { artefact: ArtefactDetails; sharing: DocumentSharing }) {
   const labels = delegatedAccessLabels(config)
-  const { groups, offered, hidden } = audience
-  const hiddenCount = hidden.active + hidden.inactive
   return (
     <>
-      {groups.map((group) => (
-        <label>
-          <GroupName config={config} group={group} />
-          <select name={grantField}>
-            {(group.active ? levels(group) : [group.access]).map((level) => (
-              <option value={grantValue(group.reference, level)} selected={level === group.access}>
-                {copy.levels[level]}
-              </option>
-            ))}
-            <option value={grantValue(group.reference, 'remove')}>{labels.remove}</option>
-          </select>
-          {!group.active && <span>{labels.archivedChoice}</span>}
-        </label>
-      ))}
-      {offered && (
-        <label>
-          <span>
-            <Badge variant="ok">{labels.newGroup}</Badge> <GroupName config={config} group={offered} />
-          </span>
-          {/* No level is preselected: opening an address with a choice never prepares a grant. */}
-          <select name={grantField} required>
-            <option value="">{labels.chooseAccess}</option>
-            {levels(offered).map((level) => (
-              <option value={grantValue(offered.reference, level)}>{copy.levels[level]}</option>
-            ))}
-            <option value={grantValue(offered.reference, 'remove')}>{labels.doNotAdd}</option>
-          </select>
-        </label>
-      )}
-      {hiddenCount > 0 && (
-        <>
-          <label>
-            <input
-              type="checkbox"
-              name="removeHidden"
-              value="all"
-              aria-describedby="forge-hidden-grants-help"
-            />
-            {labels.removeHidden(hiddenCount)}
-          </label>
-          <p id="forge-hidden-grants-help" class="forge-audience-help">
-            {labels.hiddenHelp}
-          </p>
-        </>
-      )}
+      <p>{artefact.audience?.hasGroups ? labels.hasGroups : labels.noGroups}</p>
+      <details class="forge-detail__disclosure forge-detail__access" id="access">
+        <summary>{messages(config).detail.manageAudience}</summary>
+        {sharing.attachment !== 'none' && (
+          <>
+            <p>{labels.groupsSeparate}</p>
+            <div class="forge-detail__actions">
+              {artefact.audience?.hasGroups && (
+                <Action
+                  action="review-groups"
+                  label={labels.changeGroups}
+                  path={`${path}/access`}
+                  fields={{ artefactId: artefact.id }}
+                />
+              )}
+              <a class="forge-button" href={findPath(artefact.slug, artefact.id)}>
+                {labels.findGroup}
+              </a>
+            </div>
+          </>
+        )}
+        <AccessForm {...{ config, t, path, artefact, sharing }} />
+      </details>
     </>
+  )
+}
+
+// The current audience, as this Manager may see it, for them to choose a change.
+export function AccessEditor({
+  slug,
+  artefactId,
+  audience,
+  ...form
+}: Common & { slug: string; artefactId: string; audience: OfferedAudience; sharing: DocumentSharing }) {
+  const { config } = form
+  const labels = delegatedAccessLabels(config)
+  const { visibility, groups, offered, hidden, choiceLost, powerMissing } = audience
+  const hiddenCount = hidden.active + hidden.inactive
+  return (
+    <div class="forge-choice__review">
+      {choiceLost && <p role="alert">{powerMissing ? labels.powerMissing : labels.choiceLost}</p>}
+      <section class="forge-panel-card forge-detail__access">
+        <h2>{messages(config).detail.manageAudience}</h2>
+        <p>{contextRankLabels(config).rule}</p>
+        {!groups.length && !hiddenCount && !offered && <p>{labels.noGroups}</p>}
+        {hiddenCount > 0 && <p>{labels.hiddenGrants(hiddenCount, hidden.active, hidden.inactive)}</p>}
+        <AccessForm {...form} artefact={{ id: artefactId, visibility }} audience={audience} />
+      </section>
+      <div class="forge-choice__actions">
+        <a class="forge-button" href={findPath(slug, artefactId)}>
+          {offered || choiceLost ? labels.otherGroup : labels.findGroup}
+        </a>
+      </div>
+    </div>
+  )
+}
+
+// What the core says the change would do, and the form that asks for exactly that change.
+export function AccessReview({
+  config,
+  t,
+  path,
+  preview,
+  access: { artefactId, change },
+}: Common & { preview: AudiencePreview; access: Pick<DelegatedChange, 'artefactId' | 'change'> }) {
+  const labels = delegatedAccessLabels(config)
+  const { levels } = artefactLabels(config)
+  const { audience, namesGroups, written, removed, activeLinks } = preview
+  const effect = (before: string, after: string) =>
+    before === after ? labels.unchanged(before) : labels.change(before, after)
+  const changes = new Map(written.map((group) => [group.reference, group.access]))
+  const gone = new Set(removed)
+  const current = new Set(audience.groups.map(({ reference }) => reference))
+  const hiddenCount = audience.hidden.active + audience.hidden.inactive
+  const visibilityChanged = preview.visibility !== audience.visibility
+  const groupsChanged = written.length > 0 || removed.length > 0
+  const nothing = !visibilityChanged && !groupsChanged && !change.shareLink
+  const hidden = (name: string, value: string | undefined) =>
+    value !== undefined && <input type="hidden" name={name} value={value} />
+  return (
+    <div class="forge-choice__review">
+      <Table columns={[labels.item, labels.effect]}>
+        <tr>
+          <th scope="row">{labels.visibility}</th>
+          <td>{effect(t(audience.visibility), t(preview.visibility))}</td>
+        </tr>
+        {audience.groups.map((group) => (
+          <tr>
+            <th scope="row">
+              <GroupName config={config} group={group} />
+            </th>
+            <td>
+              {gone.has(group.reference)
+                ? labels.removed
+                : effect(levels[group.access], levels[changes.get(group.reference) ?? group.access])}
+              {!group.active && ` · ${labels.archived}`}
+            </td>
+          </tr>
+        ))}
+        {written
+          .filter(({ reference }) => !current.has(reference))
+          .map((group) => (
+            <tr>
+              <th scope="row">
+                <GroupName config={config} group={group} />
+              </th>
+              <td>{labels.added(levels[group.access])}</td>
+            </tr>
+          ))}
+        {hiddenCount > 0 && (
+          <tr>
+            <th scope="row">{namesGroups ? labels.hidden : labels.groups}</th>
+            <td>
+              {!namesGroups
+                ? labels.groupsKept
+                : change.removeHidden
+                  ? labels.hiddenRemoved(hiddenCount)
+                  : labels.hiddenKept(hiddenCount)}
+              {namesGroups &&
+                audience.hidden.inactive > 0 &&
+                ` · ${labels.hiddenArchived(audience.hidden.inactive)}`}
+            </td>
+          </tr>
+        )}
+        <tr>
+          <th scope="row">{labels.links}</th>
+          <td>
+            {labels.linksKept(activeLinks)}
+            {change.shareLink && (
+              <>
+                <br />
+                {labels.linkCreated}
+              </>
+            )}
+          </td>
+        </tr>
+      </Table>
+      <p>{contextRankLabels(config).rule}</p>
+      {nothing && <p role="status">{labels.nothing}</p>}
+      {(visibilityChanged || groupsChanged) && <p>{labels.ownAccess}</p>}
+      <div class="forge-choice__actions">
+        {!nothing && (
+          <Action
+            action="access"
+            label={labels.confirm}
+            variant="primary"
+            path={path}
+            fields={{
+              artefactId,
+              visibility: change.visibility ?? '',
+              fromVisibility: audience.visibility,
+              fromLinks: preview.linksMark,
+            }}
+          >
+            {hidden('presentation', change.presentation)}
+            {change.groups.map(({ reference, access }) => hidden(grantField, grantValue(reference, access)))}
+            {change.removed.map((reference) => hidden(grantField, grantValue(reference, 'remove')))}
+            {hidden('removeHidden', change.removeHidden && 'all')}
+            {hidden('shareLink', change.shareLink && 'create')}
+          </Action>
+        )}
+        <a class="forge-button" href={path}>
+          {labels.cancel}
+        </a>
+      </div>
+    </div>
   )
 }

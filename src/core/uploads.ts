@@ -55,7 +55,7 @@ const delegatedReadable = [
   'LIMIT 1) AS size FROM json_each(?1) j',
 ].join(' ')
 // A slug without a live document gives no rank: a delegated creation prepares its uploads with a context
-// (`contextual-creation.ts`).
+// (`delegated-creation.ts`).
 const issueDelegated = [
   'INSERT INTO uploads (token_hash, upload_id, member_id, slug, path, sha256, size,',
   'content_type, state, expires_at, created_at, member_generation, context_ref)',

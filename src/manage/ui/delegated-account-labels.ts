@@ -18,7 +18,7 @@ const en = {
   more: (count: number) => `${count} more not shown here. The application has the full list.`,
   changeTitle: 'To change any of this',
   change: (application: string) =>
-    `Your identity, groups, administration and External sharing are managed in ${application}. Contact its administrators; a change applies from your next action in Forge. Access to an artefact is managed in Forge, on that artefact’s page.`,
+    `Your identity, groups, administration and your rank in each context are managed in ${application}. Contact its administrators; a change applies on your next action in Forge. Internal people have on each artefact the rank they currently hold in its context. Groups, visibility and share links are managed in Forge, on the artefact’s page.`,
   connectionsLead:
     'Authorizations you gave to clients in the browser. A client acts for you with your current rights, checked at each use. Revoking one changes none of your rights.',
   tokensHint: 'API tokens you copied into a client yourself are listed separately:',
@@ -77,7 +77,7 @@ const fr: typeof en = {
     `${count} de plus, non ${count === 1 ? 'affiché' : 'affichés'} ici. La liste complète est dans l’application.`,
   changeTitle: 'Pour modifier ces informations',
   change: (application) =>
-    `Votre identité, vos groupes, votre administration et le partage externe se gèrent dans ${application}. Contactez ses administrateurs ; un changement s’applique dès votre prochaine action dans Forge. L’accès à un artefact se gère dans Forge, sur la page de cet artefact.`,
+    `Votre identité, vos groupes, votre administration et votre rang dans chaque contexte se gèrent dans ${application}. Contactez ses administrateurs ; un changement s’applique dès votre prochaine action dans Forge. Les personnes internes ont sur chaque artefact le rang qu’elles détiennent actuellement dans son contexte. Les groupes, la visibilité et les liens de partage se gèrent dans Forge, sur la page de l’artefact.`,
   connectionsLead:
     'Autorisations que vous avez données à des clients dans le navigateur. Un client agit pour vous avec vos droits du moment, vérifiés à chaque utilisation. En révoquer une ne change aucun de vos droits.',
   tokensHint: 'Les jetons API que vous avez copiés vous-même dans un client sont listés à part :',

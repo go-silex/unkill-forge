@@ -1,7 +1,7 @@
 import type { Config } from '../../config'
 import type { CatalogueAccess } from '../../core/catalogue'
 import type { AdminTranslate, Locale } from '../../i18n'
-import { inheritedLabels } from './inherited-labels'
+import { contextRankLabels } from './context-rank-labels'
 
 const en = {
   readingRoom: 'Reading room',
@@ -112,9 +112,9 @@ export function audienceLabel(
   // Whether the scope was decided with the document's grants: its page checks them for a Manager only.
   groupsKnown = true,
 ) {
-  // This category holds documents neither public nor granted to a group. Under contract version 3 they are
+  // This category holds documents neither public nor granted to a group. In delegated mode they are
   // still open to their context, so the label says only that.
-  if (scope === 'private' && config.contractVersion === '3')
-    return inheritedLabels(config)[groupsKnown ? 'notPublicNoGroups' : 'notPublic']
+  if (scope === 'private' && config.authority.mode === 'delegated')
+    return contextRankLabels(config)[groupsKnown ? 'notPublicNoGroups' : 'notPublic']
   return scope === 'internal' || scope === 'groups' ? artefactLabels(config)[scope] : t(scope)
 }

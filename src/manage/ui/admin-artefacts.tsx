@@ -37,8 +37,8 @@ import { ArtefactDetail } from './artefact-detail'
 import { artefactLabels } from './artefact-labels'
 import { ownerQuery } from './artefact-owners'
 import { cataloguePath } from './catalogue-page'
-import { saveContextualAccess } from './contextual-access-page'
 import { accessFormLimit, grantField } from './delegated-access-form'
+import { saveDelegatedAccess } from './delegated-access-page'
 import { page } from './page'
 
 const detailPath = (slug: string) => `${cataloguePath}/${slug}`
@@ -156,12 +156,12 @@ export function registerArtefactPages(app: Hono<{ Bindings: Runtime }>) {
       if (!slugValue.success) return manageError(c.env.config, 404, t('not_found'), { home: cataloguePath })
       const currentSlug = slugValue.data
       const copy = artefactLabels(c.env.config)
-      const input = await (c.env.config.contractVersion
-        ? readAction(c, t, delegatedAction[c.env.config.contractVersion], grantField, accessFormLimit)
+      const input = await (c.env.config.authority.mode === 'delegated'
+        ? readAction(c, t, delegatedAction, grantField, accessFormLimit)
         : readAction(c, t, artefactAction))
       if (input instanceof Response) return input
-      if (input.action === 'contextual-access')
-        return saveContextualAccess({ c, session, t, run, slug: currentSlug }, input)
+      if (input.action === 'delegated-access')
+        return saveDelegatedAccess({ c, session, t, run, slug: currentSlug }, input)
       return settleAction(
         c,
         session,

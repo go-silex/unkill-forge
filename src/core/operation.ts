@@ -1,6 +1,6 @@
 import type { Runtime } from '../config'
-import type { ContractVersion } from './actor-confirmation'
-import { type Actor, type DelegatedProjection, projectContextualActor } from './actor-projection'
+import { contractVersion } from './actor-confirmation'
+import { type Actor, type DelegatedProjection, projectDelegatedActor } from './actor-projection'
 import { ArtefactError } from './artefact-error'
 import { arrivalId } from './artefact-head'
 import { type DocumentName, documentContext } from './creation-context'
@@ -14,11 +14,10 @@ import { type Member, randomSecret } from './index'
 import { McpCredentialRevoked } from './mcp-authority'
 import { outcomeOf, record } from './operation-audit'
 import {
-  type ContextualLookup,
+  type ActorLookup,
   type DirectoryExchange,
   type GroupQuery,
-  lookupContextualOperation,
-  type Provider,
+  lookupOperation,
   type SubjectQuery,
 } from './provider-client'
 
@@ -46,7 +45,7 @@ export type OperationContext = {
 // `groups` always asks about that context, and the audit entry names it. Binding checks no power, and
 // another context than the bound one is a programming error. `subjects` asks about people instead, in the
 // contexts it is given: one operation uses one of the two, once.
-export type ContextualOperation = {
+export type DelegatedOperation = {
   actor: DelegatedProjection
   operationId: string
   bindContext: (ref: string) => void
@@ -108,9 +107,9 @@ export async function runOperation<T>(
     return run({ actor: caller.member, groups: null })
   }
   // Only an audience change that names groups and a restore from trash ask about groups, in the context of
-  // their document; a transfer asks about people (contextual-authority-v2 §9).
+  // their document; a transfer asks about people.
   const context = about ? await documentContext(runtime, about) : null
-  return runContextualOperation(
+  return runDelegatedOperation(
     runtime,
     operation,
     context,
@@ -119,32 +118,28 @@ export async function runOperation<T>(
   )
 }
 
-// One protected operation under the configured contract version (docs/proposals/contextual-authority-v2),
-// which alone decides the paths, the facts and the audit entry: nothing falls back to another. `context` is
-// the context of the document the operation names, or `null` when none applies or the operation has yet to
+// One protected operation under the authority contract (docs/authority-contract). `context` is the context of the document the operation names, or `null` when none applies or the operation has yet to
 // resolve it; it neither selects nor grants a power.
-export async function runContextualOperation<T>(
+export async function runDelegatedOperation<T>(
   runtime: Runtime,
   operation: string,
   context: string | null,
   caller: OperationCaller,
-  run: (operation: ContextualOperation) => Promise<T>,
+  run: (operation: DelegatedOperation) => Promise<T>,
 ): Promise<T> {
-  const { contractVersion: version } = runtime.config
-  if (!version) throw new Error('A delegated operation requires a contract version')
   // Read when the entry is recorded, so it names what the operation bound and sent.
-  const audit: LookupAudit = { contract_version: version, context, directory: null }
+  const audit: LookupAudit = { contract_version: contractVersion, context, directory: null }
   // `outage`: the group directory failed to answer. The operation, if it then fails, is recorded so, whatever
   // refusal its caller is given.
-  const contract = { version, audit, outage: false }
+  const recorded = { audit, outage: false }
   const bindContext = (ref: string) => {
     if (audit.context !== null && audit.context !== ref)
       throw new Error('An operation concerns one context only')
     audit.context = ref
   }
-  return runDelegated(runtime, operation, caller, contract, async (confirmed) => {
+  return runConfirmed(runtime, operation, caller, recorded, async (confirmed) => {
     const { bound, lookup, operationId, stillValid } = confirmed
-    const actor = await projectContextualActor(runtime.env.DB, bound, lookup, version)
+    const actor = await projectDelegatedActor(runtime.env.DB, bound, lookup)
     if (!actor) throw new ArtefactError('forbidden', noAccess)
     const sent = (exchange: DirectoryExchange) => {
       audit.directory = exchange
@@ -155,7 +150,7 @@ export async function runContextualOperation<T>(
     }
     const answered = async <A extends { outcome: string }>(answer: A) => {
       await stillValid(answer)
-      if (answer.outcome === 'unavailable') contract.outage = true
+      if (answer.outcome === 'unavailable') recorded.outage = true
       return answer
     }
     const groups: GroupQuery = {
@@ -173,23 +168,23 @@ export async function runContextualOperation<T>(
 }
 
 type LookupAudit = {
-  contract_version: ContractVersion
+  contract_version: typeof contractVersion
   context: string | null
   directory: DirectoryExchange | null
 }
 type Confirmed = {
   bound: BoundActor
-  lookup: Extract<ContextualLookup, { outcome: 'confirmed' }>
+  lookup: Extract<ActorLookup, { outcome: 'confirmed' }>
   operationId: string
   stillValid: <A>(answer: A) => Promise<A>
 }
 
 // The lifecycle of that operation: binding, one lookup, credential checks and audit.
-async function runDelegated<T>(
+async function runConfirmed<T>(
   runtime: Runtime,
   operation: string,
   caller: OperationCaller,
-  contract: { version: ContractVersion; audit: LookupAudit; outage: boolean },
+  recorded: { audit: LookupAudit; outage: boolean },
   run: (confirmed: Confirmed) => Promise<T>,
 ): Promise<T> {
   const { authority, authorityChannel } = runtime.config
@@ -199,15 +194,15 @@ async function runDelegated<T>(
   const binding = await bindIdentity(db, authority, caller.credential)
   if ('refused' in binding) {
     const subject = { instance: authority.instance }
-    const entry = { operation_id: `op-${randomSecret()}`, subject, ...contract.audit }
+    const entry = { operation_id: `op-${randomSecret()}`, subject, ...recorded.audit }
     await record(db, Date.now(), entry, operation, 'unbound', 'denied')
     throw new ArtefactError('forbidden', noAccess)
   }
   const { bound } = binding
   const provider = { application: authority.application, channel: authorityChannel }
-  const { operationId, lookup } = await lookupContextualOperation(provider, bound, contract.version)
+  const { operationId, lookup } = await lookupOperation(provider, bound)
   const at = Date.now()
-  const entry = () => ({ operation_id: operationId, ...auditAttribution(bound), ...contract.audit })
+  const entry = () => ({ operation_id: operationId, ...auditAttribution(bound), ...recorded.audit })
   if (lookup.outcome === 'unavailable') {
     await record(db, at, entry(), operation, 'unavailable', 'unavailable')
     throw new AuthorityUnavailable()
@@ -232,7 +227,7 @@ async function runDelegated<T>(
     await stillValid(null)
     result = await run({ bound, lookup, operationId, stillValid })
   } catch (error) {
-    const outcome = contract.outage ? 'unavailable' : outcomeOf(error)
+    const outcome = recorded.outage ? 'unavailable' : outcomeOf(error)
     await record(db, at, entry(), operation, 'confirmed', outcome)
     throw error
   }

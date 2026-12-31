@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { projectContextualActor } from '../src/core/actor-projection'
+import { projectDelegatedActor } from '../src/core/actor-projection'
 import { addComment } from '../src/core/comment-writes'
 import { roomComments } from '../src/manage/ui/room-comments'
 import { artefact, bound, confirmation, db, grantReference } from './actor-projection-helpers'
@@ -220,11 +220,10 @@ it('returns retryable 503 from the room and leaves no comment', async () => {
 it('rolls a direct delegated refusal back and keeps a later allowed write', async () => {
   await artefact({ slug: 'direct', visibility: 'public' })
   const identity = bound('direct-user')
-  const external = await projectContextualActor(
+  const external = await projectDelegatedActor(
     db,
     identity,
     confirmation(identity, { affiliation: 'external' }),
-    '3',
   )
   if (!external) throw new Error('Expected a projected actor')
   await expect(
@@ -232,7 +231,7 @@ it('rolls a direct delegated refusal back and keeps a later allowed write', asyn
   ).rejects.toMatchObject({ code: 'forbidden' })
   expect(await stored()).toEqual({ comments: 0, refs: 0, writes: 0 })
 
-  const internal = await projectContextualActor(db, identity, confirmation(identity), '3')
+  const internal = await projectDelegatedActor(db, identity, confirmation(identity))
   if (!internal) throw new Error('Expected a projected actor')
   expect(await addComment(db, internal, { slug: 'direct', body: 'yes' })).toMatchObject({
     scope: 'internal',

@@ -8,12 +8,11 @@ import type { OperationCaller } from '../../core/operation'
 import { listArtefactsTool, listGroupsTool } from './catalogue'
 import { commentTools } from './comments'
 import {
-  contextualAudienceTool,
-  contextualDescriptions,
-  contextualGroupsTool,
+  delegatedAudienceTool,
+  delegatedDescriptions,
+  delegatedGroupsTool,
   publicationTools,
-} from './contextual'
-import { inheritedDescriptions } from './inherited'
+} from './delegated'
 import { notesTools } from './notes'
 import { redirectsTool } from './redirects'
 import { revisionTools } from './revisions'
@@ -48,7 +47,7 @@ export async function handleMcp(
   const { tools, allowed } =
     runtime.config.authority.mode !== 'delegated' && member
       ? memberTools(runtime, caller, member, ctx)
-      : { tools: contextualTools(runtime, caller, ctx), allowed: () => true }
+      : { tools: delegatedTools(runtime, caller, ctx), allowed: () => true }
   server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: tools.map((tool) => tool.definition) }))
   server.setRequestHandler(CallToolRequestSchema, ({ params }) => {
     const entry = tools.find((tool) => tool.definition.name === params.name)
@@ -62,12 +61,12 @@ export async function handleMcp(
 
 // The tools of delegated mode: every call is one operation. Its own tools replace those that create, or that
 // describe or search groups in the context of a document. Standalone shares the others, which keep their
-// schema, with what an opening needs. Version 3 describes in its own words what an inherited rank changes.
-function contextualTools(runtime: Runtime, caller: McpCaller, ctx: ExecutionContext) {
+// schema, described with what an opening needs and what an inherited rank gives.
+function delegatedTools(runtime: Runtime, caller: McpCaller, ctx: ExecutionContext) {
   const own = [
     ...publicationTools(runtime, caller, ctx),
-    contextualAudienceTool(runtime, caller),
-    contextualGroupsTool(runtime, caller),
+    delegatedAudienceTool(runtime, caller),
+    delegatedGroupsTool(runtime, caller),
   ]
   const replaced = new Set(own.map(({ definition }) => definition.name))
   const shared = [
@@ -80,12 +79,8 @@ function contextualTools(runtime: Runtime, caller: McpCaller, ctx: ExecutionCont
     redirectsTool(runtime, caller),
     ...(runtime.config.shortOrigin ? shortLinkTools(runtime, caller) : []),
   ].filter(({ definition }) => !replaced.has(definition.name))
-  const descriptions =
-    runtime.config.contractVersion === '3'
-      ? { ...contextualDescriptions, ...inheritedDescriptions }
-      : contextualDescriptions
   return [...own, ...shared].map(({ definition, call }) => {
-    const description = descriptions[definition.name] ?? definition.description
+    const description = delegatedDescriptions[definition.name] ?? definition.description
     return { definition: { ...definition, description }, call }
   })
 }

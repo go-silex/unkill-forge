@@ -34,8 +34,8 @@ export async function cataloguePage(
   const { config } = c.env
   const { searchParams } = new URL(c.req.url)
   const visibility = searchParams.get('visibility')
-  // Under contract version 3 no document stores an internal level, so nothing is ever `internal`.
-  const choices = access.options.filter((choice) => config.contractVersion !== '3' || choice !== 'internal')
+  // No delegated document stores an internal level, so nothing is ever `internal`.
+  const choices = access.options.filter((choice) => !isDelegated(actor) || choice !== 'internal')
   const { data: selected, success } = z.enum(choices).safeParse(visibility)
   if (visibility && !success) throw new ArtefactError('invalid_input', 'Invalid catalogue access')
   const cursor = searchParams.get('cursor') ?? undefined

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Runtime } from '../src/config'
 import { validateConfiguration } from '../src/config'
-import { projectContextualActor } from '../src/core/actor-projection'
+import { projectDelegatedActor } from '../src/core/actor-projection'
 import { ArtefactError } from '../src/core/artefact-error'
 import { mcpDatabase } from '../src/core/mcp-authority'
 import { runOperation } from '../src/core/operation'
@@ -125,7 +125,7 @@ describe('delegated publication review guards', () => {
 
   it('leaves no attribution reference when delegated issuance is refused inside the batch', async () => {
     const subject = bound('fresh')
-    const actor = await projectContextualActor(db, subject, confirmation(subject, { groups: ['desk'] }), '3')
+    const actor = await projectDelegatedActor(db, subject, confirmation(subject, { groups: ['desk'] }))
     if (!actor) throw new Error('Expected a projected actor')
     const slug = 'ranked'
     await grantReference(await artefact({ slug }), 'desk', 'editor')

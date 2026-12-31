@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { type Actor, externalSharingSql, projectContextualActor } from '../src/core/actor-projection'
+import { type Actor, externalSharingSql, projectDelegatedActor } from '../src/core/actor-projection'
 import type { ArtefactAccess } from '../src/core/artefact-access'
 import { requireMember } from '../src/core/artefact-access'
 import type { Affiliation } from '../src/core/index'
@@ -143,7 +143,7 @@ describe('one actor projection for the document rank', () => {
   it('never takes ownership from a local row occupying the reference ID', async () => {
     await seedFounder()
     const person = bound('user-1')
-    const actor = await projectContextualActor(db, person, confirmation(person), '3')
+    const actor = await projectDelegatedActor(db, person, confirmation(person))
     if (!actor) throw new Error('Expected an actor')
     await localMember(actor.id)
     const id = await artefact({ owner: actor.id })
@@ -179,9 +179,9 @@ describe('one actor projection for the document rank', () => {
       // External or inactive suspends ownership; the reference stays.
       expect(await rank(await delegated(`${kind}-owner`, { affiliation: 'external' }), id)).toBe(0)
       const inactive = bound(`${kind}-owner`)
-      expect(
-        await projectContextualActor(db, inactive, confirmation(inactive, { status: 'inactive' }), '3'),
-      ).toBe(null)
+      expect(await projectDelegatedActor(db, inactive, confirmation(inactive, { status: 'inactive' }))).toBe(
+        null,
+      )
       expect(await db.prepare('SELECT owner_id FROM artefacts WHERE id = ?').bind(id).first('owner_id')).toBe(
         owner.id,
       )
@@ -197,9 +197,9 @@ describe('one actor projection for the document rank', () => {
   it('projects no actor for unavailable facts or a service with administration', async () => {
     const human = bound('user-1')
     const service = bound('svc-1', 'service')
-    expect(await projectContextualActor(db, human, confirmation(human, 'unavailable'), '3')).toBe(null)
+    expect(await projectDelegatedActor(db, human, confirmation(human, 'unavailable'))).toBe(null)
     const admin = { administration: { global: true, scopes: [] } }
-    expect(await projectContextualActor(db, service, confirmation(service, admin), '3')).toBe(null)
+    expect(await projectDelegatedActor(db, service, confirmation(service, admin))).toBe(null)
     expect(await db.prepare("SELECT COUNT(*) AS n FROM members WHERE kind = 'delegated'").first('n')).toBe(0)
   })
 

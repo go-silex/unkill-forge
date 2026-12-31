@@ -198,10 +198,7 @@ export async function publish(
 
     if (pending.length > 0) {
       // A refused batch cannot remove staged blobs, so a refused opening stops before them.
-      await requireExternalOpening(db, config, actor, id, {
-        localGroups: audience?.groupsJson,
-        internalAccess: audience?.internalAccess,
-      })
+      await requireExternalOpening(db, config, actor, id, { localGroups: audience?.groupsJson })
       staged = await stageFiles(
         db,
         blobs,
@@ -277,7 +274,7 @@ function checkPublishAccess(
 ) {
   if (!artefact) {
     // A slug freed since the request arrived answers like one a hidden document holds.
-    // Delegated, only `contextual-creation.ts` creates a document, with its context.
+    // Delegated, only `delegated-creation.ts` creates a document, with its context.
     if ((expectedId !== undefined && expectedId !== noDocument) || isDelegated(actor))
       throw new HiddenArtefactError()
     requireMember(actor, 'internal')

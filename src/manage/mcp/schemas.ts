@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { artefactAccessValues, internalAccessValues } from '../../core/artefact-access'
 import { maxGroupGrants } from '../../core/artefact-grants'
 import { externalGroupTypePattern } from '../../core/group-metadata'
+import { unlisted } from './tool'
 
 // Argument schemas shared by the MCP tool modules.
 export const slug = z.string().describe('1–64 lowercase letters, digits or internal hyphens')
@@ -64,3 +65,7 @@ export const uploadRequest = z.strictObject({
     )
     .optional(),
 })
+
+// In delegated mode nothing sets an internal level. One that is passed, whatever it holds, reaches the core, which refuses the
+// whole request once the caller's rank is known; it is never dropped.
+export const internalLevel = z.unknown().optional().meta(unlisted)

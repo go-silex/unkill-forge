@@ -1,6 +1,3 @@
-import type { ContractVersion } from '../../core/actor-confirmation'
-import { inheritedAudienceRule } from './inherited'
-
 /**
  * Returned on `initialize`, so every MCP client gets the publishing guardrails without a plugin skill.
  * Clients truncate long instructions (OMP at 4,000 characters, Claude Code at 4,096, older Claude Code at 2,048):
@@ -23,11 +20,8 @@ Workflow:
 5. Right before an update, recheck head, visibility, internal access, group grants and active link IDs. Stop if anything differs from the approved baseline or group membership has changed who can read. expectedRevision guards only the head.
 6. With get_artefact, verify head, entry URL, visibility, internal access and group grants against the approved result. A new slug must have no links; an existing slug must retain the approved link IDs. Report a mismatch as a verification failure, not a publication. Otherwise report the entry URL and revision. If uncertain, check get_artefact or list_revisions before retrying.`
 
-const contextualAudienceRule =
-  '- The audience is a separate decision. By default the artefact is private with no groups or links, and internal access is Editor for that context only, if the person both receives its internal documents and may open documents to it internally; otherwise none. Any other audience needs explicit approval. power_missing means the context does not allow that access.'
-
-// Contextual versions: publication and sharing by context. Complete on its own, within the same limit.
-export const contextualInstructions = (manageOrigin: string, version: ContractVersion) =>
+// Delegated mode: publication and sharing by context. Complete on its own, within the same limit.
+export const delegatedInstructions = (manageOrigin: string) =>
   `Forge hosts static artefacts: each slug holds files served under a canonical URL.
 
 Rules:
@@ -36,7 +30,7 @@ Rules:
 - Every new artefact belongs to one context, for good. If the person chose one, always pass its ref as context, even when they could create in only one unit. If they chose none, omit context: Forge takes the only unit they may create in and returns it, and you report it. Without such a unit the call is refused with context_required, nothing is written, and contexts lists every choice as {ref, kind}. Show each kind and exact ref, let the person choose, then repeat the call with context set to that ref, unchanged.
 - A ref is an identifier, not a name. If the person gives only a name, stop and ask which ref it is. Never infer it from resemblance, order, a filter or an earlier artefact. An aggregate is never chosen for them, even when it is the only choice.
 - context_not_allowed: that ref cannot be used. preparedContext means the choice made at preparation was withdrawn since. Ask again; never switch to another context yourself, even if one remains. no_creation_context: the person can create nowhere. unavailable: temporary; retry later with the same choice.
-${version === '3' ? inheritedAudienceRule : contextualAudienceRule}
+- The audience is a separate decision. By default the artefact is private with no groups or links. Private means not public: internal people always have the rank they currently hold in that context, which nothing on the artefact sets, limits or removes. Tell the person so before publishing. Any other audience needs explicit approval. power_missing means the context does not allow that access, or a new artefact at all; never pick another context to avoid it.
 - Never log or share upload URLs. Never fall back to another Forge instance.
 
 Workflow for a new artefact:

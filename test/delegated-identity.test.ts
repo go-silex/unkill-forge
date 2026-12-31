@@ -12,7 +12,7 @@ import {
 } from '../src/core/delegated-identity'
 import { hashSecret } from '../src/core/index'
 import { createOwnToken, revokeOwnToken } from '../src/core/own-tokens'
-import { lookupContextualOperation } from '../src/core/provider-client'
+import { lookupOperation } from '../src/core/provider-client'
 import { configuredEnv, manage, mcpCall, provider, runtime, setupStorage } from './http'
 import { authorize, grantOf, tokens } from './oauth-flow'
 import { mockProvider, setupOidc } from './oidc'
@@ -96,7 +96,7 @@ describe('consented MCP connections', () => {
         },
       },
     }
-    const { lookup } = await lookupContextualOperation(application, two, '3')
+    const { lookup } = await lookupOperation(application, two)
     expect(lookup).toEqual({ outcome: 'refused', reason: 'identity_mismatch' })
     expect(sent).toEqual([{ contract_version: '3', ...two, operation_id: expect.stringMatching(/^op-/) }])
     expect((await mcpCall(send, secondTokens.access_token)).status).not.toBe(401)

@@ -1,13 +1,13 @@
 import { repeatsJsonKey } from '../json-keys'
 import {
+  type ActorFacts,
   type ActorQuery,
   actorQuery,
-  type ContextualConfirmation,
-  type ContextualFacts,
-  type ContextualQuery,
-  type ContractVersion,
-  confirmContextualActor,
+  type Confirmation,
+  confirmActor,
+  contractVersion,
   type Description,
+  type DirectoryQuery,
   describedGroups,
   foundGroups,
   type ProviderAnswer,
@@ -23,9 +23,9 @@ import {
   type SubjectPair,
 } from './subject-confirmation'
 
-// The fixed endpoints on the application origin, each version on its own paths.
-const contextualPath = (version: ContractVersion, name: 'actor' | 'groups' | 'subjects') =>
-  `/forge-authority/v${version}/${name}`
+// The fixed endpoints on the application origin.
+const authorityPath = (name: 'actor' | 'groups' | 'subjects') =>
+  `/forge-authority/v${contractVersion}/${name}`
 // One deadline per call, covering the response body.
 export const providerDeadlineMs = 2000
 export const searchPageSize = 20
@@ -34,7 +34,7 @@ export const maxDescribedGroups = 2 * maxGroupGrants
 export const maxDescribedSubjects = 50
 
 // `channel` is the deployment's one channel to the application: a Workers mTLS certificate binding, which
-// presents Forge's client certificate and verifies the application's, or under contract version 3 a Service
+// presents Forge's client certificate and verifies the application's, or a Service
 // binding to its private entrypoint, where `application` is a logical origin only.
 export type Provider = { application: string; channel: Pick<Fetcher, 'fetch'> }
 
@@ -55,9 +55,9 @@ export type SubjectQuery = {
 
 // The kind of a directory exchange, for the operation's audit entry.
 export type DirectoryExchange = 'groups.describe' | 'groups.search' | 'subjects.describe' | 'subjects.search'
-export type ContextualLookup =
-  | Exclude<ContextualConfirmation, { outcome: 'confirmed' }>
-  | (Extract<ContextualConfirmation, { outcome: 'confirmed' }> & {
+export type ActorLookup =
+  | Exclude<Confirmation, { outcome: 'confirmed' }>
+  | (Extract<Confirmation, { outcome: 'confirmed' }> & {
       // The group query in one context. `sent` learns the exchange as it leaves, whatever its answer.
       groupsIn(context: string, sent: (exchange: DirectoryExchange) => void): GroupQuery
       subjects(sent: (exchange: DirectoryExchange) => void): SubjectQuery
@@ -92,8 +92,8 @@ async function post(
     })
     const text = await response.text()
     const body = JSON.parse(text)
-    // Under contract version 3 a repeated field, such as a rank given twice, makes the answer unusable.
-    if (payload.contract_version === '3' && repeatsJsonKey(text)) return failure
+    // A repeated field, such as a rank given twice, makes the answer unusable.
+    if (repeatsJsonKey(text)) return failure
     return Date.now() - start > providerDeadlineMs ? failure : { status: response.status, body }
   })().catch(() => failure)
   try {
@@ -115,7 +115,7 @@ function single() {
 function groupQuery(
   provider: Provider,
   path: string,
-  query: ContextualQuery,
+  query: DirectoryQuery,
   once: (exchange: DirectoryExchange) => void,
 ): GroupQuery {
   return {
@@ -137,10 +137,10 @@ function groupQuery(
 function subjectQuery(
   provider: Provider,
   query: ActorQuery,
-  facts: ContextualFacts,
+  facts: ActorFacts,
   once: (exchange: DirectoryExchange) => void,
 ): SubjectQuery {
-  const subjectsPath = contextualPath(query.contract_version, 'subjects')
+  const subjectsPath = authorityPath('subjects')
   return {
     self: query.actor.kind === 'human' ? query.actor.subject : null,
     async describe(pairs) {
@@ -163,16 +163,12 @@ function subjectQuery(
 // One actor lookup for one protected operation, whose answer covers every context at once. Every call is a new
 // operation with a new ID, so no answer is ever reused. Once the actor is confirmed, at most one query may
 // follow, of groups or of people, whatever the context. The ID is returned for the operation's audit entry.
-export async function lookupContextualOperation(
+export async function lookupOperation(
   provider: Provider,
   bound: BoundActor,
-  version: ContractVersion,
-): Promise<{ operationId: string; lookup: ContextualLookup }> {
-  const query = actorQuery(bound, version)
-  const confirmation = confirmContextualActor(
-    query,
-    await post(provider, contextualPath(version, 'actor'), query),
-  )
+): Promise<{ operationId: string; lookup: ActorLookup }> {
+  const query = actorQuery(bound)
+  const confirmation = confirmActor(query, await post(provider, authorityPath('actor'), query))
   if (confirmation.outcome !== 'confirmed') return { operationId: query.operation_id, lookup: confirmation }
   const once = single()
   type Sent = (exchange: DirectoryExchange) => void
@@ -181,7 +177,7 @@ export async function lookupContextualOperation(
     sent(exchange)
   }
   const groupsIn = (context: string, sent: Sent) =>
-    groupQuery(provider, contextualPath(version, 'groups'), { ...query, context }, reported(sent))
+    groupQuery(provider, authorityPath('groups'), { ...query, context }, reported(sent))
   const subjects = (sent: Sent) => subjectQuery(provider, query, confirmation.facts, reported(sent))
   return { operationId: query.operation_id, lookup: { ...confirmation, groupsIn, subjects } }
 }

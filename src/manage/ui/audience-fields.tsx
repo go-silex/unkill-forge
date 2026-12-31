@@ -3,24 +3,24 @@ import { internalAccessValues } from '../../core/artefact-access'
 import type { ArtefactDetails } from '../../core/artefacts'
 import type { AdminTranslate } from '../../i18n'
 import { artefactLabels } from './artefact-labels'
-import { inheritedLabels } from './inherited-labels'
+import { contextRankLabels } from './context-rank-labels'
 
-// Visibility and internal access, shared by the local and the delegated access forms. With
-// `changesOnly`, the current value submits as empty: nothing to change. An artefact without a stored
-// internal access (contract version 3) asks for visibility alone.
+// Visibility and internal access, shared by the local and the delegated access forms. With `changesOnly`, the
+// current visibility submits as empty: nothing to change. A delegated document has no internal access of
+// its own, so it asks for visibility alone.
 export function AudienceFields({
   config,
   artefact,
   t,
   changesOnly,
-  closed = {},
+  publicClosed,
 }: {
   config: Config
   artefact: Pick<ArtefactDetails, 'visibility' | 'internalAccess'>
   t: AdminTranslate
   changesOnly?: true
-  // Why the core refuses to open one of these further, when it does. What is already open stays available.
-  closed?: { public?: string; internal?: string }
+  // Why the core refuses to make the document public, when it does. One already public stays available.
+  publicClosed?: string
 }) {
   const copy = artefactLabels(config)
   const submitted = (value: string, current: string) => (changesOnly && value === current ? '' : value)
@@ -39,34 +39,27 @@ export function AudienceFields({
           <option
             value={submitted('public', artefact.visibility)}
             selected={artefact.visibility === 'public'}
-            disabled={closed.public !== undefined && artefact.visibility !== 'public'}
+            disabled={publicClosed !== undefined && artefact.visibility !== 'public'}
           >
             {t('public')}
           </option>
         </select>
       </label>
       {level !== undefined && (
-        <>
-          <label>
-            {copy.internalAccess}{' '}
-            <select name="internalAccess" aria-describedby={closed.internal && 'forge-internal-closed'}>
-              {internalAccessValues.map((value, rank) => (
-                <option
-                  value={submitted(value, level)}
-                  selected={level === value}
-                  disabled={closed.internal !== undefined && rank > internalAccessValues.indexOf(level)}
-                >
-                  {copy.levels[value]}
-                </option>
-              ))}
-            </select>
-          </label>
-          {closed.internal && <p id="forge-internal-closed">{closed.internal}</p>}
-        </>
+        <label>
+          {copy.internalAccess}{' '}
+          <select name="internalAccess">
+            {internalAccessValues.map((value) => (
+              <option value={value} selected={level === value}>
+                {copy.levels[value]}
+              </option>
+            ))}
+          </select>
+        </label>
       )}
       <p id="forge-visibility-help">
-        {level === undefined ? inheritedLabels(config).visibilityHelp : copy.visibilityHelp}
-        {closed.public && ` ${closed.public}`}
+        {level === undefined ? contextRankLabels(config).visibilityHelp : copy.visibilityHelp}
+        {publicClosed && ` ${publicClosed}`}
       </p>
     </>
   )

@@ -1,7 +1,6 @@
 import { z } from 'zod'
-import { artefactAccessValues, type InternalAccess, internalAccessValues } from '../../core/artefact-access'
+import { artefactAccessValues } from '../../core/artefact-access'
 import { maxGroupGrants } from '../../core/artefact-grants'
-import type { Visibility } from '../../core/artefact-head'
 
 // The wire format of the delegated access form (#354). References are opaque text: JSON keeps every
 // character, including line breaks that a form submission rewrites. The ownership form shares it.
@@ -25,106 +24,52 @@ export function grantValue(ref: string, access: (typeof artefactAccessValues)[nu
   return JSON.stringify([ref, access])
 }
 
-// Visibility and internal access are empty until the Manager picks another value, so an old form never
-// restores what someone else changed. Every grant shown is submitted with its choice, so removing one
-// is always explicit.
+// Visibility is empty until the Manager picks another value, so an old form never restores what someone else
+// changed. Every grant shown is submitted with its choice, so removing one is always explicit.
 const fields = {
-  action: z.literal('access'),
   artefactId: id,
   // No page that a read shows presents the groups, so a form that names none carries no presentation.
   presentation: z.string().min(1).max(64).optional(),
   visibility: z.enum(['', 'private', 'public']),
-  internalAccess: z.enum(['', ...internalAccessValues]),
+  // No page asks for an internal access level. One that arrives anyway, whatever it holds, goes to the core,
+  // which refuses the whole request.
+  internalAccess: z.string().optional(),
   [grantField]: z
     .array(decoded.pipe(z.tuple([reference, z.enum([...artefactAccessValues, removal])])))
     .max(maxRows)
     .default([]),
   removeHidden: z.literal('all').optional(),
-}
-type Submitted = Omit<z.output<z.ZodObject<typeof fields>>, 'action' | 'internalAccess'> & {
-  internalAccess?: z.output<typeof fields.internalAccess>
-}
-const submitted = (form: Submitted) => ({
-  artefactId: form.artefactId,
-  change: {
-    visibility: form.visibility || undefined,
-    internalAccess: form.internalAccess || undefined,
-    presentation: form.presentation,
-    groups: form[grantField].flatMap(([ref, access]) =>
-      access === removal ? [] : [{ reference: ref, access }],
-    ),
-    removed: form[grantField].flatMap(([ref, access]) => (access === removal ? [ref] : [])),
-    removeHidden: form.removeHidden && (true as const),
-  },
-})
-// `shareLink=create` also creates a share link, in the same write.
-const reviewFields = {
-  ...fields,
+  // Also creates a share link, in the same write.
   shareLink: z.literal('create').optional(),
   // What the review showed, sent back by its confirmation.
   fromVisibility: z.enum(['private', 'public']).optional(),
   fromLinks: z.string().max(64).optional(),
 }
-const contextualFields = { ...reviewFields, fromInternalAccess: z.enum(internalAccessValues).optional() }
-// Contract version 3: no page asks for an internal access level. One that arrives anyway, whatever it holds,
-// goes to the core, which refuses the whole request.
-const inheritedFields = { ...reviewFields, internalAccess: z.string().optional() }
-type ContextualFields = Submitted & {
-  shareLink?: 'create'
-  fromVisibility?: Visibility
-  fromInternalAccess?: InternalAccess
-  fromLinks?: string
-}
-const contextualChange = ({
-  shareLink,
-  fromVisibility,
-  fromInternalAccess,
-  fromLinks,
-  ...form
-}: ContextualFields) => {
-  const { change, ...document } = submitted(form)
-  return {
-    ...document,
-    action: 'contextual-access' as const,
-    change: {
-      ...change,
-      shareLink: shareLink && (true as const),
-      from: { visibility: fromVisibility, internalAccess: fromInternalAccess, links: fromLinks },
-    },
-  }
-}
-const inheritedChange = ({
-  internalAccess,
-  ...form
-}: Omit<ContextualFields, 'internalAccess'> & {
-  internalAccess?: string
-}) => {
-  const { change, ...document } = contextualChange(form)
-  return { ...document, change: { ...change, internalAccess: internalAccess as InternalAccess | undefined } }
-}
-export const contextualAccess = {
-  '2': z.strictObject(contextualFields).transform(contextualChange),
-  '3': z.strictObject(inheritedFields).transform(inheritedChange),
-}
-export type ContextualChange = z.output<(typeof contextualAccess)['2']>
-// The steps before that write, which change nothing: see the groups, with one to add, and review a change.
-const review = { action: z.literal('review-access') }
-const reviewGroups = z.strictObject({
-  action: z.literal('review-groups'),
-  artefactId: id,
-  add: decoded.pipe(reference).optional(),
+const submitted = ({ artefactId, [grantField]: grants, ...form }: z.output<z.ZodObject<typeof fields>>) => ({
+  artefactId,
+  change: {
+    visibility: form.visibility || undefined,
+    internalAccess: form.internalAccess,
+    presentation: form.presentation,
+    groups: grants.flatMap(([ref, access]) => (access === removal ? [] : [{ reference: ref, access }])),
+    removed: grants.flatMap(([ref, access]) => (access === removal ? [ref] : [])),
+    removeHidden: form.removeHidden && (true as const),
+    shareLink: form.shareLink && (true as const),
+    from: { visibility: form.fromVisibility, links: form.fromLinks },
+  },
 })
-export const contextualStep = {
-  '2': z.discriminatedUnion('action', [
-    z
-      .strictObject({ ...contextualFields, ...review })
-      .transform((form) => ({ ...contextualChange(form), action: 'review-access' as const })),
-    reviewGroups,
-  ]),
-  '3': z.discriminatedUnion('action', [
-    z
-      .strictObject({ ...inheritedFields, ...review })
-      .transform((form) => ({ ...inheritedChange(form), action: 'review-access' as const })),
-    reviewGroups,
-  ]),
-}
+export const delegatedAccess = z
+  .strictObject({ action: z.literal('access'), ...fields })
+  .transform((form) => ({ action: 'delegated-access' as const, ...submitted(form) }))
+export type DelegatedChange = z.output<typeof delegatedAccess>
+// The steps before that write, which change nothing: see the groups, with one to add, and review a change.
+export const delegatedStep = z.discriminatedUnion('action', [
+  z
+    .strictObject({ action: z.literal('review-access'), ...fields })
+    .transform((form) => ({ action: 'review-access' as const, ...submitted(form) })),
+  z.strictObject({
+    action: z.literal('review-groups'),
+    artefactId: id,
+    add: decoded.pipe(reference).optional(),
+  }),
+])

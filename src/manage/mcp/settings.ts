@@ -3,8 +3,8 @@ import type { Runtime } from '../../config'
 import { deleteArtefact, renameArtefact, setArtefactTags, setVisibility } from '../../core/artefacts'
 import { type OperationCaller, type OperationContext, runDocumentOperation } from '../../core/operation'
 import type { McpCaller } from './index'
-import { slug, tags } from './schemas'
-import { tool, unlisted } from './tool'
+import { internalLevel, slug, tags } from './schemas'
+import { tool } from './tool'
 
 // One call on the document its slug named on arrival, never one that took the slug during the lookup.
 export function documentOperation(runtime: Runtime, caller: OperationCaller) {
@@ -26,10 +26,7 @@ export function settingsTools(runtime: Runtime, caller: McpCaller) {
       z.strictObject({
         slug,
         visibility: z.enum(['private', 'public']),
-        // Contract version 3 refuses a collective level in the core, once the caller's rank is known.
-        ...(runtime.config.contractVersion === '3' && {
-          internalAccess: z.unknown().optional().meta(unlisted),
-        }),
+        ...(runtime.config.authority.mode === 'delegated' && { internalAccess: internalLevel }),
       }),
       (input) =>
         run('set_visibility', input.slug, ({ actor }, id) =>

@@ -1,11 +1,11 @@
 import { vi } from 'vitest'
 import { deleteArtefact, publish as publishRevision } from '../../src/core/artefacts'
-import { createArtefact } from '../../src/core/contextual-creation'
+import { createArtefact } from '../../src/core/delegated-creation'
 import { allPowers, db, grantReference, inheriting, seedFounder, unit } from '../actor-projection-helpers'
 import { consent, createToken } from '../conformance-fixture'
-import { contextualDirectory } from '../contextual-directory'
-import { contextualActor, contextualDocument } from '../contextual-documents'
-import { contextual, type Facts, instance } from '../contextual-operation-harness'
+import { delegatedDirectory } from '../delegated-directory'
+import { delegatedActor, delegatedDocument } from '../delegated-documents'
+import { type Facts, instance, replying } from '../delegated-examples-harness'
 import { audits, mcp, signedIn, toolResult } from '../delegated-operation-harness'
 import { type Browser, emptyStorage, type Handle, manage, runtime as worker } from '../http'
 import { mockProvider } from '../oidc'
@@ -101,12 +101,12 @@ function openingFiles(revision: number) {
   ]
 }
 
-// An installation of contract version 3 over a synthetic application: every page, form, file and asset comes
+// A delegated installation over a synthetic application: every page, form, file and asset comes
 // from the ordinary Worker, which admits its configuration from the environment.
 export function delegatedJourney() {
   let browser: Browser | undefined
   let facts: Facts | null = samples['delegated-sharing']
-  const { target, sent } = contextual(({ path, body }) => {
+  const { target, sent } = replying(({ path, body }) => {
     if (!facts) return { status: 503, body: {} }
     if (!path.endsWith('/groups')) return { body: { ...body, facts: { status: 'active', ...facts } } }
     const { search, ...echo } = body as { search?: { text: string }; describe?: string[] }
@@ -119,22 +119,22 @@ export function delegatedJourney() {
     const found = groups.filter(({ label }) => label.toLowerCase().includes(search.text.toLowerCase()))
     return { body: { ...echo, groups: found, next_cursor: null } }
   })
-  const administrator = contextualDirectory({ people }).target
+  const administrator = delegatedDirectory({ people }).target
   let installed = target
   const signIn = () =>
     mockProvider().signedIn(worker(installed.env), 'user-1001', { userinfo: { name: 'Robin Vale' } })
 
-  // Documents of contract version 3 store no internal level.
+  // Delegated documents store no internal level.
   const team = { reference: 'grp-team', affiliation: 'internal', access: 'reader' } as const
   const partners = ['grp-harbour', 'grp-hidden'].map(
     (reference) => ({ reference, affiliation: 'external', access: 'reader' }) as const,
   )
   const own = { context: unit, owner: 'user-1001' }
   async function shared() {
-    await contextualDocument({ ...own, slug: 'field-notes' })
-    await contextualDocument({ ...own, slug: 'river-atlas', grants: [team, ...partners] })
+    await delegatedDocument({ ...own, slug: 'field-notes' })
+    await delegatedDocument({ ...own, slug: 'river-atlas', grants: [team, ...partners] })
     // Someone else's, in the unit where only the group gives this person access.
-    await contextualDocument({
+    await delegatedDocument({
       slug: 'shore-survey',
       context: B.ref,
       owner: 'user-2009',
@@ -144,12 +144,12 @@ export function delegatedJourney() {
   // Documents an administrator recovers, one with no context and one in the trash, and a person to reset.
   async function recovery() {
     const document = { ...own, owner: 'user-2009' }
-    await contextualDocument({ ...own, slug: 'field-notes' })
-    await contextualDocument({ ...document, slug: 'coastal-survey', grants: [team] })
-    await contextualDocument({ ...document, slug: 'trail-atlas', owner: 'user-2010' })
-    await contextualDocument({ slug: 'old-map', context: null, owner: 'user-2009' })
-    const id = await contextualDocument({ ...document, slug: 'tide-tables', grants: [team, ...partners] })
-    const admin = await contextualActor('user-1001', { administration: { global: true, scopes: [] } })
+    await delegatedDocument({ ...own, slug: 'field-notes' })
+    await delegatedDocument({ ...document, slug: 'coastal-survey', grants: [team] })
+    await delegatedDocument({ ...document, slug: 'trail-atlas', owner: 'user-2010' })
+    await delegatedDocument({ slug: 'old-map', context: null, owner: 'user-2009' })
+    const id = await delegatedDocument({ ...document, slug: 'tide-tables', grants: [team, ...partners] })
+    const admin = await delegatedActor('user-1001', { administration: { global: true, scopes: [] } })
     await deleteArtefact(installed, admin, 'tide-tables', id)
     await signedIn('camille-moreau', 'user-2001')
     await db.batch([
@@ -162,7 +162,7 @@ export function delegatedJourney() {
   const publisher = { groups: ['grp-team'], contexts: [inheriting(unit, allPowers)] }
   async function opening() {
     await seedFounder()
-    const actor = await contextualActor('user-2009', publisher)
+    const actor = await delegatedActor('user-2009', publisher)
     // No group is requested, so creation never asks about one.
     const unasked = () => Promise.reject(new Error('Unexpected group query'))
     await createArtefact(
@@ -183,7 +183,7 @@ export function delegatedJourney() {
       .run()
   }
   async function publish(expectedRevision: number) {
-    await publishRevision(target, await contextualActor('user-2009', publisher), {
+    await publishRevision(target, await delegatedActor('user-2009', publisher), {
       slug: 'field-guide',
       mode: 'replace',
       expectedRevision,

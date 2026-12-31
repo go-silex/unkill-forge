@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { configuration } from '../src/config'
 import { actorQuery, describedGroups } from '../src/core/actor-confirmation'
-import { type DelegatedProjection, projectContextualActor } from '../src/core/actor-projection'
+import { type DelegatedProjection, projectDelegatedActor } from '../src/core/actor-projection'
 import { setAudience } from '../src/core/artefact-audience'
 import { ArtefactError } from '../src/core/artefact-error'
 import {
@@ -195,7 +195,7 @@ describe('presenting a delegated audience', () => {
       ],
       hidden: { active: 1, inactive: 2 },
     })
-    expect(view.internalAccess).toBeUndefined()
+    expect(view).not.toHaveProperty('internalAccess')
     expect(view.presentation).toMatch(/^[A-Za-z0-9_-]{43}$/)
     const shown = JSON.stringify(view)
     for (const secret of [...hiddenRefs, 'editor', 'external']) expect(shown).not.toContain(secret)
@@ -262,7 +262,7 @@ describe('changing a delegated audience', () => {
     const [audit] = await audits()
     expect(JSON.parse(audit.detail_json)).toEqual({
       before: {
-        internalAccess: 'reader',
+        internalAccess: 'none',
         groups: [
           { reference: 'grp-design', access: 'reader' },
           { reference: 'grp-team', access: 'manager' },
@@ -270,7 +270,7 @@ describe('changing a delegated audience', () => {
         hiddenGroups: 3,
       },
       after: {
-        internalAccess: 'reader',
+        internalAccess: 'none',
         groups: [
           { reference: 'grp-guests', access: 'reader' },
           { reference: 'grp-team', access: 'manager' },
@@ -332,11 +332,10 @@ describe('changing a delegated audience', () => {
       instance: 'forge-example',
       actor: { kind: 'agent', subject: 'agent-1', represents: { kind: 'human', subject: 'user-manager' } },
     }
-    const agent = await projectContextualActor(
+    const agent = await projectDelegatedActor(
       db,
       agentBound,
       confirmation(agentBound, { groups: ['grp-team'] }),
-      '3',
     )
     if (!agent) throw new Error('Expected a projected agent')
     expect(agent.id).toBe(manager.id)
@@ -402,11 +401,10 @@ describe('changing a delegated audience', () => {
     const id = await artefact({ slug: 'doc' })
     await grantReference(id, 'grp-team', 'reader')
     const first = bound('user-first')
-    const actor = await projectContextualActor(
+    const actor = await projectDelegatedActor(
       db,
       first,
       confirmation(first, { administration: { global: true, scopes: [] } }),
-      '3',
     )
     if (!actor) throw new Error('Expected a projected actor')
     const { presentation } = await present(actor)
@@ -428,7 +426,7 @@ describe('changing a delegated audience', () => {
   it('refuses a write when the provider omits a descriptor', async () => {
     const { manager, id } = await setup()
     const { presentation } = await present(manager)
-    const query = { ...actorQuery(bound('user-manager'), '3'), context: unit }
+    const query = { ...actorQuery(bound('user-manager')), context: unit }
     const partial: GroupDescriber = {
       describe: async (refs) =>
         describedGroups(query, refs, {
@@ -730,11 +728,10 @@ describe('a replacement grant whatever its recorded time', () => {
     async (_, gone, at) => {
       const { clock, manager, id } = await granted()
       const outer = bound('user-outer')
-      const actor = await projectContextualActor(
+      const actor = await projectDelegatedActor(
         db,
         outer,
         confirmation(outer, { administration: { global: true, scopes: [] } }),
-        '3',
       )
       if (!actor) throw new Error('Expected a projected actor')
       const { presentation } = await presentedAudience(runtime, actor, application(hidden).describer, 'doc')

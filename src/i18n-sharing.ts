@@ -36,8 +36,8 @@ export const enSharing = {
     'Nobody will be able to open new external access. External access that is already open stays open, but any access artefacts give to this group ends.',
   removeBody:
     'They will no longer be able to open new external access, from their next action, and will lose any access artefacts give to this group. External access that is already open stays open.',
-  // Contextual contract: why a new route is refused in the context of a document.
-  contextual: {
+  // Delegated mode: why a new route is refused in the context of a document.
+  byContext: {
     power_missing:
       'You don’t have the power this new access needs in the document’s context, or no longer have it. This is a refusal, not an outage. No artefact, access or link was changed. You can still edit, reduce access and revoke links within your access.',
     unbound_context:
@@ -86,7 +86,7 @@ export const frSharing: typeof enSharing = {
     'Plus personne ne pourra ouvrir de nouvel accès externe. Les accès externes déjà ouverts le restent, mais tout accès donné à ce groupe par des artefacts prend fin.',
   removeBody:
     'Cette personne ne pourra plus ouvrir de nouvel accès externe, dès sa prochaine action, et perdra tout accès donné à ce groupe par des artefacts. Les accès externes déjà ouverts le restent.',
-  contextual: {
+  byContext: {
     power_missing:
       'Vous n’avez pas, ou plus, le pouvoir que ce nouvel accès demande dans le contexte du document. C’est un refus, pas une panne. Aucun artefact, accès ou lien n’a été modifié. Vous pouvez toujours modifier, réduire les accès et révoquer les liens selon vos droits.',
     unbound_context:
@@ -107,10 +107,10 @@ export function sharingExplanation(decision: 'refused' | 'unavailable') {
 
 export const recipientExplanation = { en: enSharing.recipientRefused, fr: frSharing.recipientRefused }
 
-type OpeningRefusal = keyof typeof enSharing.contextual
+type OpeningRefusal = keyof typeof enSharing.byContext
 export const isOpeningRefusal = (reason: string): reason is OpeningRefusal =>
-  Object.hasOwn(enSharing.contextual, reason)
+  Object.hasOwn(enSharing.byContext, reason)
 export const openingExplanation = (reason: OpeningRefusal) => ({
-  en: enSharing.contextual[reason],
-  fr: frSharing.contextual[reason],
+  en: enSharing.byContext[reason],
+  fr: frSharing.byContext[reason],
 })

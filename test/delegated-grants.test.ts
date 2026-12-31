@@ -2,7 +2,7 @@ import { env } from 'cloudflare:test'
 import { expect, it } from 'vitest'
 import { configuration } from '../src/config'
 import type { Member } from '../src/core'
-import { actorQuery, confirmContextualActor } from '../src/core/actor-confirmation'
+import { actorQuery, confirmActor } from '../src/core/actor-confirmation'
 import { accessRankSql } from '../src/core/artefact-access'
 import { ArtefactError } from '../src/core/artefact-error'
 import { groupGrantsSql, prepareAudience, replaceGroupGrants } from '../src/core/artefact-grants'
@@ -73,8 +73,8 @@ const failure = (write: Promise<unknown>) =>
 it('creates, reads, updates and removes grants by reference, attributed to a delegated grantor', async () => {
   await seed()
   const bound: BoundActor = { instance, actor: { kind: 'human', subject: 'user-1' } }
-  const query = actorQuery(bound, '3')
-  const confirmation = confirmContextualActor(query, {
+  const query = actorQuery(bound)
+  const confirmation = confirmActor(query, {
     status: 200,
     body: {
       ...query,

@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:test'
-import { actorQuery, type ContextFacts, confirmContextualActor } from '../src/core/actor-confirmation'
-import { type Actor, actorFacts, projectContextualActor } from '../src/core/actor-projection'
+import { actorQuery, type ContextFacts, confirmActor } from '../src/core/actor-confirmation'
+import { type Actor, actorFacts, projectDelegatedActor } from '../src/core/actor-projection'
 import type { ArtefactAccess } from '../src/core/artefact-access'
 import { accessRankSql } from '../src/core/artefact-access'
 import { prepareDelegatedGrants, upsertDelegatedGrants } from '../src/core/delegated-grants'
@@ -54,9 +54,9 @@ export function bound(subject: string, kind: 'human' | 'service' = 'human', at =
 
 // The confirmation of one synthetic provider answer, or a failed exchange.
 export function confirmation(actor: BoundActor, facts: Partial<Facts> | 'unavailable' = {}) {
-  const query = actorQuery(actor, '3')
-  if (facts === 'unavailable') return confirmContextualActor(query, { failure: true })
-  return confirmContextualActor(query, {
+  const query = actorQuery(actor)
+  if (facts === 'unavailable') return confirmActor(query, { failure: true })
+  return confirmActor(query, {
     status: 200,
     body: { ...query, facts: { ...defaults(actor.actor, facts), ...facts } },
   })
@@ -65,7 +65,7 @@ export function confirmation(actor: BoundActor, facts: Partial<Facts> | 'unavail
 // A delegated actor for one operation, with its attribution reference already stored.
 export async function delegated(subject: string, facts: Partial<Facts> = {}, kind?: 'human' | 'service') {
   const actor = bound(subject, kind)
-  const projected = await projectContextualActor(db, actor, confirmation(actor, facts), '3')
+  const projected = await projectDelegatedActor(db, actor, confirmation(actor, facts))
   if (!projected) throw new Error('Expected a projected actor')
   await projected.delegated.ensure.run()
   return projected

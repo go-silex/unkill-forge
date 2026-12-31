@@ -1,11 +1,10 @@
 import type { Config } from '../config'
 import { type Actor, externalSharingSql, isDelegated } from './actor-projection'
-import type { InternalAccess } from './artefact-access'
 import { ArtefactError } from './artefact-error'
 import { resolveGroupGrantsSql } from './artefact-grants'
 import type { Visibility } from './artefact-head'
 import { diagnostic } from './artefact-head'
-import { contextualRefusalSql } from './contextual-opening'
+import { openingRefusalSql } from './context-powers'
 import { ContextRefusal } from './creation-context'
 import type { GroupStatus } from './group-metadata'
 import { describeByReference } from './group-query'
@@ -19,8 +18,8 @@ import type { GroupQuery } from './provider-client'
 // artefact authorizes no other route and replacing group A with group B opens B. A route that already
 // exists is never checked again.
 //
-// Delegated, separate powers by context are always required, for internal access too:
-// `contextual-opening.ts` holds that rule, applied here in the same way.
+// Delegated, separate powers by context are always required:
+// `context-powers.ts` holds that rule, applied here in the same way.
 //
 // The guard writes nothing: refused, it aborts the whole batch, so neither the operation nor its
 // audit entries, revision, link or attribution reference remain. The operation's own audit entries,
@@ -30,8 +29,6 @@ import type { GroupQuery } from './provider-client'
 export type Opening = {
   // The visibility it sets; only `public` over a non-public artefact opens a route.
   visibility?: Visibility | null
-  // The internal access it sets, which needs a power only under contract version 2, when it is raised.
-  internalAccess?: InternalAccess | null
   // The prepared local grant list; an external group without a grant opens a route, whatever the
   // other grants, and a kept grant opens none, even to an archived group.
   localGroups?: string | null
@@ -43,7 +40,7 @@ export type Opening = {
   link?: boolean
   // A restore from trash in this batch: every route the artefact still holds resumes, public
   // visibility, grants to external groups, active share links and the short links to them. A local
-  // archived group opens nothing. Delegated, internal access is a route too, and `inactive` names the
+  // archived group opens nothing. Delegated, the ranks its context gives are a route too, and `inactive` names the
   // application groups that do not count, or says that none does, for a listing that describes no group.
   restore?: true
   inactive?: string[] | 'all'
@@ -82,7 +79,7 @@ function refusal(
   const values: unknown[] = [artefactId]
   const bind = (value: unknown) => `?${values.push(value)}`
   if (isDelegated(actor)) {
-    const reason = contextualRefusalSql(actor, opening, bind)
+    const reason = openingRefusalSql(actor, opening, bind)
     if (reason === null) return null
     const rows = `FROM (SELECT live.id, ${reason} AS reason
       FROM (SELECT ?1 AS id) live LEFT JOIN artefacts a ON a.id = live.id) x WHERE x.reason IS NOT NULL`

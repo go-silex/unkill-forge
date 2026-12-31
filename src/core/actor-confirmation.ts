@@ -5,25 +5,23 @@ import { randomSecret } from './index'
 
 // What a provider answer means for one operation (ADR-0002 §2–§4). The provider client sends the
 // queries; this module alone decides what an answer establishes.
-// An installation speaks exactly one contract version: the query fixes it, and an answer in any other
-// version establishes nothing.
-// Versions 2 and 3 share everything but one field of each context: version 2 says whether the actor
-// receives the internal level a document stores, version 3 the actor's own internal rank there.
-export type ContractVersion = '2' | '3'
+// Forge speaks exactly one contract version (docs/authority-contract): the query names it, and an answer in
+// any other version establishes nothing.
+export const contractVersion = '3'
 export type ActorQuery = {
-  contract_version: ContractVersion
+  contract_version: typeof contractVersion
   instance: string
   operation_id: string
   actor: DelegatedActor
 }
-// A contextual group query concerns exactly one context; an answer about any other establishes nothing.
-export type ContextualQuery = ActorQuery & { context: string }
+// A group query concerns exactly one context; an answer about any other establishes nothing.
+export type DirectoryQuery = ActorQuery & { context: string }
 // A timeout, transport or mutual-authentication failure, or an answer past the deadline, is `failure`.
 export type ProviderAnswer = { status: number; body: unknown } | { failure: true }
 export type Unavailable = { outcome: 'unavailable' }
 export type Mismatch = { outcome: 'refused'; reason: 'identity_mismatch' }
-export type ContextualConfirmation =
-  | { outcome: 'confirmed'; facts: ContextualFacts }
+export type Confirmation =
+  | { outcome: 'confirmed'; facts: ActorFacts }
   | { outcome: 'refused'; reason: 'identity_mismatch' | 'inactive' | 'ceiling_violation' }
   | Unavailable
 
@@ -41,52 +39,40 @@ const echo = z.looseObject({
   actor,
   error: z.object({ class: z.string() }).optional(),
 })
-const factsSchema = z.object({
-  status: z.enum(['active', 'inactive']),
-  affiliation: z.enum(['internal', 'external']),
-  administration: z.object({ global: z.boolean(), scopes: z.array(reference) }),
-  groups: z.array(reference),
-})
 
-// Contract version 2 (docs/proposals/contextual-authority-v2 §5.1): each context the actor is attached
-// to, with its own powers. Being listed is the attachment; no power implies another.
+// Each context the actor is attached to, with its own powers and the actor's own internal rank there. Being
+// listed is the attachment, even with the rank `none`; no power implies another.
 const maxContexts = 100
-const contextShape = {
+const context = z.strictObject({
   ref: z.string().regex(/^[\x21-\x7e]{1,128}$/),
   kind: z.enum(['unit', 'aggregate']),
   create: z.boolean(),
   target_internal: z.boolean(),
   open_identified: z.boolean(),
   open_anonymous: z.boolean(),
-}
-const receivingContext = z.strictObject({ ...contextShape, receive_internal: z.boolean() })
-// Listed with `none`, the actor is attached without any inherited access.
-const inheritingContext = z.strictObject({
-  ...contextShape,
   inherited_rank: z.enum(['none', 'reader', 'editor', 'manager']),
 })
-export type InheritedRank = z.output<typeof inheritingContext>['inherited_rank']
-export type ContextFacts = z.output<typeof receivingContext> | z.output<typeof inheritingContext>
+export type ContextFacts = z.output<typeof context>
+export type InheritedRank = ContextFacts['inherited_rank']
 // One binary fact cannot stand for powers by context, so its presence invalidates the facts.
-const contextualFacts = <T extends typeof receivingContext | typeof inheritingContext>(context: T) =>
-  factsSchema.extend({
-    external_sharing: z.never().optional(),
-    contexts: z
-      .array(context)
-      .max(maxContexts)
-      .refine((contexts) => new Set(contexts.map(({ ref }) => ref)).size === contexts.length),
-  })
-const contextualFactsSchemas = {
-  '2': contextualFacts(receivingContext),
-  '3': contextualFacts(inheritingContext),
-}
-export type ContextualFacts = z.output<typeof factsSchema> & { contexts: ContextFacts[] }
+const factsSchema = z.object({
+  status: z.enum(['active', 'inactive']),
+  affiliation: z.enum(['internal', 'external']),
+  administration: z.object({ global: z.boolean(), scopes: z.array(reference) }),
+  groups: z.array(reference),
+  external_sharing: z.never().optional(),
+  contexts: z
+    .array(context)
+    .max(maxContexts)
+    .refine((contexts) => new Set(contexts.map(({ ref }) => ref)).size === contexts.length),
+})
+export type ActorFacts = z.output<typeof factsSchema>
 
 export const unavailable: Unavailable = { outcome: 'unavailable' }
 const mismatch: Mismatch = { outcome: 'refused', reason: 'identity_mismatch' }
 
-export function actorQuery({ instance, actor }: BoundActor, version: ContractVersion): ActorQuery {
-  return { contract_version: version, instance, operation_id: `op-${randomSecret()}`, actor }
+export function actorQuery({ instance, actor }: BoundActor): ActorQuery {
+  return { contract_version: contractVersion, instance, operation_id: `op-${randomSecret()}`, actor }
 }
 
 // Every answer, success or error, applies only when it echoes this exact operation and identity, and
@@ -117,12 +103,12 @@ export function correlate(
   return { body: body.data }
 }
 
-// Contextual facts: a complete set, or nothing. A context missing from a valid set is a detachment; an
+// The actor's facts: a complete set, or nothing. A context missing from a valid set is a detachment; an
 // invalid set proves nothing about any context.
-export function confirmContextualActor(query: ActorQuery, answer: ProviderAnswer): ContextualConfirmation {
+export function confirmActor(query: ActorQuery, answer: ProviderAnswer): Confirmation {
   const correlated = correlate(query, answer)
   if ('outcome' in correlated) return correlated
-  const facts = contextualFactsSchemas[query.contract_version].safeParse(correlated.body.facts)
+  const facts = factsSchema.safeParse(correlated.body.facts)
   if (!facts.success) return unavailable
   if (exceedsCeiling(query.actor.kind, facts.data)) return { outcome: 'refused', reason: 'ceiling_violation' }
   if (facts.data.status === 'inactive') return { outcome: 'refused', reason: 'inactive' }
@@ -130,10 +116,10 @@ export function confirmContextualActor(query: ActorQuery, answer: ProviderAnswer
 }
 
 // An external actor and a service hold no administration and no power in any context, except that a
-// service may receive the internal collection or inherit a rank.
+// service may inherit a rank.
 function exceedsCeiling(
   kind: DelegatedActor['kind'],
-  { affiliation, administration, contexts }: ContextualFacts,
+  { affiliation, administration, contexts }: ActorFacts,
 ): boolean {
   const external = affiliation === 'external'
   if (!external && kind !== 'service') return false
@@ -146,8 +132,7 @@ function exceedsCeiling(
         context.target_internal ||
         context.open_identified ||
         context.open_anonymous ||
-        (external &&
-          ('inherited_rank' in context ? context.inherited_rank !== 'none' : context.receive_internal)),
+        (external && context.inherited_rank !== 'none'),
     )
   )
 }
@@ -181,7 +166,7 @@ export type SearchPage =
 // One descriptor for each requested reference, in request order. A missing, duplicate or extra
 // descriptor makes the whole answer unavailable, so no grant can drop out of a partial answer.
 export function describedGroups(
-  query: ContextualQuery,
+  query: DirectoryQuery,
   refs: readonly string[],
   answer: ProviderAnswer,
 ): Description {
@@ -196,7 +181,7 @@ export function describedGroups(
 }
 
 // A search lists discoverable groups only: one hidden entry makes the page unavailable.
-export function foundGroups(query: ContextualQuery, limit: number, answer: ProviderAnswer): SearchPage {
+export function foundGroups(query: DirectoryQuery, limit: number, answer: ProviderAnswer): SearchPage {
   const correlated = correlate(query, answer)
   if ('outcome' in correlated) return correlated
   const body = foundAnswer.safeParse(correlated.body)

@@ -48,8 +48,8 @@ const groupChoices = [
   '>= 1 GROUP BY g.slug ORDER BY g.slug',
 ].join(' ')
 
-// Whether a page's group filter selects nothing. A delegated catalogue page asks the directory nothing
-// (contextual-authority-v2 §9), so no group is known to be discoverable: naming one never tells which
+// Whether a page's group filter selects nothing. A delegated catalogue page asks the directory nothing,
+// so no group is known to be discoverable: naming one never tells which
 // documents carry a hidden group's grant.
 export function hidesGroup(actor: Actor, ref: string | undefined): boolean {
   if (!isDelegated(actor) || ref === undefined) return false

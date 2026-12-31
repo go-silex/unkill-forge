@@ -7,8 +7,7 @@ import type { OperationContext } from './operation'
 
 type ViewOptions = { cursor?: string; ctx?: ExecutionContext; ui?: boolean }
 
-// The document detail of one operation. Delegated, a read asks the directory nothing (contextual-authority-v2
-// §9): no grant is named, only counted in the scope.
+// The document detail of one operation. Delegated, a read asks the directory nothing: no grant is named, only counted in the scope.
 export async function artefactView(
   runtime: Runtime,
   { actor }: OperationContext,

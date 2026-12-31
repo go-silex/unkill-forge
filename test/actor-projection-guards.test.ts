@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { configuration } from '../src/config'
-import { type Actor, projectContextualActor } from '../src/core/actor-projection'
+import { type Actor, projectDelegatedActor } from '../src/core/actor-projection'
 import { useApiToken } from '../src/core/admin'
 import { catalogueCounts, searchArtefacts } from '../src/core/catalogue'
 import { McpCredentialRevoked, mcpDatabase } from '../src/core/mcp-authority'
@@ -20,7 +20,7 @@ import {
   seedFounder,
   unit,
 } from './actor-projection-helpers'
-import { contextualActor } from './contextual-documents'
+import { delegatedActor } from './delegated-documents'
 import { configuredEnv, setupStorage } from './http'
 
 setupStorage()
@@ -131,7 +131,7 @@ describe('publication guards from the operation facts', () => {
     const audience = { internalAccess: null, groupsJson: '[]', visibility: null }
     await expect(
       commitRevision(core(), editor, { ...publication(id, 'team-doc', 2), audience }),
-    ).rejects.toMatchObject({ code: 'invalid_input' })
+    ).rejects.toThrow('A delegated revision sets no audience')
     expect(await count('SELECT COUNT(*) AS n FROM revisions')).toBe(1)
   })
 
@@ -147,13 +147,13 @@ describe('publication guards from the operation facts', () => {
     await db.prepare("UPDATE members SET status = 'pending' WHERE id = ?").bind(holder.id).run()
     const person = bound('user-1')
     const standalone = mcpDatabase(db, credential)
-    const actor = await projectContextualActor(standalone, person, confirmation(person, facts), '3')
+    const actor = await projectDelegatedActor(standalone, person, confirmation(person, facts))
     if (!actor) throw new Error('Expected an actor')
     await expect(commitRevision(core(standalone), actor, publication(id, 'kept', 1))).rejects.toBeInstanceOf(
       McpCredentialRevoked,
     )
     const delegatedDb = mcpDatabase(db, credential, true)
-    const confirmed = await projectContextualActor(delegatedDb, person, confirmation(person, facts), '3')
+    const confirmed = await projectDelegatedActor(delegatedDb, person, confirmation(person, facts))
     if (!confirmed) throw new Error('Expected an actor')
     expect(await commitRevision(core(delegatedDb), confirmed, publication(id, 'kept', 1))).toMatchObject({
       revision: 2,
@@ -236,10 +236,10 @@ describe('plans and a bounded sparse catalogue', () => {
     const contexts = Array.from({ length: 100 }, (_, index) =>
       inheriting(`ctx-${index}`, { inherited_rank: 'reader' }),
     )
-    const contextual = await contextualActor('user-2', { groups, contexts }, 'forge-example')
+    const ranked = await delegatedActor('user-2', { groups, contexts }, 'forge-example')
     const timings: number[] = []
     const recorded: Step[][][] = []
-    for (const [index, reader] of ([member, actor, contextual] as Actor[]).entries()) {
+    for (const [index, reader] of ([member, actor, ranked] as Actor[]).entries()) {
       const { database, calls } = recorder()
       const start = performance.now()
       const page = await searchArtefacts(core(database), reader, new URLSearchParams())

@@ -67,11 +67,14 @@ describe('authority mode', () => {
 
   // An installation made for a removed version must choose again: it never starts in another mode.
   it.each([
-    ['as it was', { ...delegated, mode: 'delegated', contractVersion: undefined }],
-    ['with the current version', { ...delegated, mode: 'delegated' }],
-    ['alone', { mode: 'delegated' }],
-  ])('refuses the removed version 1 mode %s and names the one to use', (_, authority) => {
-    expect(errorsOf({ AUTHORITY: JSON.stringify(authority) })).toEqual([removed('delegated')])
+    ['delegated', 'as it was', { ...delegated, mode: 'delegated', contractVersion: undefined }],
+    ['delegated', 'with the current version', { ...delegated, mode: 'delegated' }],
+    ['delegated', 'alone', { mode: 'delegated' }],
+    ['contextual', 'as it was', { ...delegated, mode: 'contextual', contractVersion: '2' }],
+    ['contextual', 'with the current version', { ...delegated, mode: 'contextual' }],
+    ['contextual', 'alone', { mode: 'contextual' }],
+  ])('refuses the removed %s mode %s and names the one to use', (mode, _, authority) => {
+    expect(errorsOf({ AUTHORITY: JSON.stringify(authority) })).toEqual([removed(mode)])
   })
 
   it.each([
@@ -82,6 +85,7 @@ describe('authority mode', () => {
       'AUTHORITY',
       `{"m\\u006fde":"standalone",${JSON.stringify(delegated).slice(1)}`,
     ],
+    ['two versions', 'AUTHORITY', `{"contractVersion":"2",${JSON.stringify(delegated).slice(1)}`],
     ['two instances', 'AUTHORITY', `{"instance":"other", ${JSON.stringify(delegated).slice(1)}`],
     [
       'two issuers',
@@ -111,9 +115,9 @@ describe('authority mode', () => {
   it('starts a complete delegated configuration', () => {
     const config = instanceConfiguration(delegatedEnv())?.default
     if (!config) throw new Error('Expected a delegated configuration')
-    expect(config.contractVersion).toBe('3')
     expect(config.externalSharing).toEqual({ restricted: false })
-    expect(config.authority).toMatchObject({ ...delegated, mode: 'delegated' })
+    const { contractVersion: _, ...inputs } = delegated
+    expect(config.authority).toEqual({ ...inputs, mode: 'delegated' })
     // Omitted standalone defaults never open a local admission or group path.
     expect(config.allowManualGroups).toBe(false)
     expect(config.providers[0]).toMatchObject({ accessRequests: false, autoJoin: false })
@@ -133,17 +137,16 @@ describe('authority mode', () => {
       application: `https://${name}.invalid`,
     })
 
-    it.each(['example-authority', 'a', '7', 'a'.repeat(63)])('starts version 3 with service %s', (name) => {
+    it.each(['example-authority', 'a', '7', 'a'.repeat(63)])('starts with service %s', (name) => {
       const config = instanceConfiguration(
         delegatedEnv({ AUTHORITY: JSON.stringify(service(name)) }),
       )?.default
-      expect(config?.contractVersion).toBe('3')
       expect(config?.authority).toMatchObject({ service: name, application: `https://${name}.invalid` })
       expect(config?.authorityChannel).toBe(channel)
     })
 
     it.each([
-      ['version 2', { ...inherited, mode: 'contextual', contractVersion: '2' }],
+      ['a removed mode', { ...inherited, mode: 'contextual', contractVersion: '2' }],
       ['standalone', { mode: 'standalone', service: 'example-authority' }],
       ['an empty service', service('')],
       ['a null service', { ...inherited, service: null }],
@@ -174,57 +177,8 @@ describe('authority mode', () => {
     '{"restricted":true,"restricted":false}',
   ])('rejects the binary sharing setting %s', (value) => {
     expect(errorsOf({ EXTERNAL_SHARING: value })).toEqual([
-      'EXTERNAL_SHARING: Must be omitted under contract version 3',
+      'EXTERNAL_SHARING: Must be omitted in delegated mode',
     ])
-  })
-
-  describe('under contract version 2', () => {
-    const contextual = { ...delegated, mode: 'contextual', contractVersion: '2' }
-    const errorsOfContextual = (authority: object | string, overrides = {}) =>
-      errorsOf({
-        AUTHORITY: typeof authority === 'string' ? authority : JSON.stringify(authority),
-        ...overrides,
-      })
-
-    it('starts a complete contextual configuration', () => {
-      const config = instanceConfiguration(delegatedEnv({ AUTHORITY: JSON.stringify(contextual) }))?.default
-      expect(config?.contractVersion).toBe('2')
-      expect(config?.authority).toMatchObject({ ...contextual, mode: 'delegated' })
-      expect(config?.authorityChannel).toBe(channel)
-      expect(config?.allowManualGroups).toBe(false)
-      expect(config?.providers[0]).toMatchObject({ accessRequests: false, autoJoin: false })
-    })
-
-    it.each([
-      ['no version', { ...contextual, contractVersion: undefined }],
-      ['version 1', { ...contextual, contractVersion: '1' }],
-      ['a later version', { ...contextual, contractVersion: '3' }],
-      ['a numeric version', { ...contextual, contractVersion: 2 }],
-      ['several versions', { ...contextual, contractVersion: ['1', '2'] }],
-      ['no mode', { ...contextual, mode: undefined }],
-      ['no instance', { ...contextual, instance: undefined }],
-      ['an unknown key', { ...contextual, externalSharing: false }],
-    ])('rejects %s', (_, authority) => {
-      expect(errorsOfContextual(authority)).toEqual([expect.stringMatching(/^AUTHORITY/)])
-    })
-
-    it.each([
-      ['two versions', `{"contractVersion":"1",${JSON.stringify(contextual).slice(1)}`],
-      ['two modes', `{"mode":"delegated",${JSON.stringify(contextual).slice(1)}`],
-    ])('rejects %s in one setting', (_, authority) => {
-      expect(errorsOfContextual(authority)).toEqual(['AUTHORITY: A key appears twice'])
-    })
-
-    it.each([
-      '{"restricted":false}',
-      '{"restricted":true}',
-      '{"restricted":true,"group":"sharing"}',
-      '{"restricted":true,"restricted":false}',
-    ])('rejects the binary sharing setting %s', (value) => {
-      expect(errorsOfContextual(contextual, { EXTERNAL_SHARING: value })).toEqual([
-        'EXTERNAL_SHARING: Must be omitted under contract version 2',
-      ])
-    })
   })
 
   it('accepts explicit values that agree with delegated mode', () => {
