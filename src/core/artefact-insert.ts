@@ -14,6 +14,7 @@ export type DelegatedCreator = {
   context: string
   // The initial audience the operation decided; `grants` as `planInitialGrants` prepared them.
   visibility: Visibility
+  inheritsAccess: boolean
   grants: string
 }
 
@@ -29,18 +30,22 @@ export function insertArtefact(
   { id, slug, title, now }: { id: string; slug: string; title: string; now: number },
 ) {
   if (isCreator(author)) {
-    const { id: actorId, instance, context, visibility, grants } = author
+    const { id: actorId, instance, context, visibility, inheritsAccess, grants } = author
     const statements = [
       db
         .prepare(`INSERT INTO artefacts
         (id, slug, title, visibility, current_revision, created_by, created_at, updated_at, owner_id,
-          internal_access, context_instance, context_ref)
+          internal_access, context_instance, context_ref, inherits_access)
         VALUES (?1, CASE WHEN NOT EXISTS (
           SELECT 1 FROM reserved_lifecycle_slugs WHERE slug = ?2
-        ) THEN ?2 END, ?3, ?6, 0, ?4, ?5, ?5, ?4, 'none', ?7, ?8)`)
-        .bind(id, slug, title, actorId, now, visibility, instance, context),
+        ) THEN ?2 END, ?3, ?6, 0, ?4, ?5, ?5, ?4, 'none', ?7, ?8, ?9)`)
+        .bind(id, slug, title, actorId, now, visibility, instance, context, Number(inheritsAccess)),
     ]
-    // Openings are recorded against an empty document: private and without groups.
+    // Choices are recorded against the default document: private, without groups, open to its context.
+    if (!inheritsAccess)
+      statements.push(
+        auditChange(db, now, actorId, 'artefact.inherited_access', { before: true, after: false }, id),
+      )
     if (visibility === 'public')
       statements.push(auditChange(db, now, actorId, 'artefact.visibility', { visibility }, id))
     const writes = parseDelegatedGrants(grants)

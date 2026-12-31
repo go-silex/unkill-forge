@@ -1,97 +1,20 @@
-import type { Child } from 'hono/jsx'
-import type { Config } from '../../config'
-import type { ArtefactGroupOption } from '../../core/artefact-group-options'
-import type { RevisionSummary } from '../../core/artefact-queries'
-import type { ArtefactDetails, EligibleOwner } from '../../core/artefacts'
-import type { DocumentSharing } from '../../core/document-sharing'
+import { deletedRetentionMs } from '../../core/artefacts'
 import { time } from '../../dates'
-import { type AdminTranslate, messages } from '../../i18n'
+import { messages } from '../../i18n'
 import { roomPath } from '../../reading-room/paths'
 import { TagChips } from '../../tag-chips'
+import { nextPage } from './admin-browser'
 import { artefactLabels } from './artefact-labels'
 import { OwnerTransfer } from './artefact-owners'
 import { RevisionFiles, RevisionMessage } from './artefact-revisions'
-import { AccessSettings, ManagerSettings, ShareLinks, TagSettings } from './artefact-settings'
-import { contextRankLabels } from './context-rank-labels'
-import { CopyField } from './copy'
-import { DelegatedAccess } from './delegated-access'
-import { DocumentContext } from './document-context'
-import { groupKindLabel } from './group-labels'
+import { DocumentAccess } from './artefact-sharing'
+import type { DocumentView } from './document-view'
 import { Action, AudienceBadges, Badge, pageLink } from './page'
-import { SharingNote } from './sharing-notes'
 
-type DetailProps = {
-  config: Config
-  artefact: ArtefactDetails
-  path: string
-  t: AdminTranslate
-  groupOptions: ArtefactGroupOption[]
-  // Delegated, only controls backed by operations on its facts show (#353, #354, #355).
-  delegated?: boolean
-  // Whether a Manager may open external access; null when nothing restricts it.
-  capable: boolean | null
-  // Delegated: the document's context and what the actor may open in it.
-  sharing?: DocumentSharing
-}
-
-function EffectiveAudience(props: DetailProps) {
-  const { config, artefact, delegated, capable, sharing } = props
-  const { detail: labels } = messages(config)
+function RevisionHistory({ config, t, place, artefact, delegated, history }: DocumentView) {
+  const { confirmation, detail: labels } = messages(config)
   const copy = artefactLabels(config)
-  const grants = (
-    <ul class="forge-group-grants">
-      {artefact.groups.map(({ group, access, kind, status }) => (
-        <li key={group}>
-          <code>{group}</code> · {groupKindLabel(config, kind)} · {copy.levels[access]}{' '}
-          {status === 'archived' && <Badge variant="warn">{copy.archivedGrant}</Badge>}
-        </li>
-      ))}
-    </ul>
-  )
-  return (
-    <section class="forge-panel-card">
-      <h2>{labels.effectiveAudience}</h2>
-      <dl class="forge-detail__audience">
-        {artefact.internalAccess !== undefined && (
-          <>
-            <dt>{copy.internalAccess}</dt>
-            <dd>{copy.levels[artefact.internalAccess]}</dd>
-          </>
-        )}
-        <dt>{copy.accessLevel}</dt>
-        <dd>{copy.levels[artefact.access]}</dd>
-      </dl>
-      {artefact.internalAccess === undefined && <p>{contextRankLabels(config).rule}</p>}
-      {!delegated &&
-        (artefact.groups.length === 0 ? (
-          <p>{copy.noGroupGrants}</p>
-        ) : artefact.groups.length <= 3 ? (
-          <>
-            <p>{copy.groupGrants}</p>
-            {grants}
-          </>
-        ) : (
-          <details>
-            <summary>{labels.groupCount(artefact.groups.length)}</summary>
-            {grants}
-          </details>
-        ))}
-      <SharingNote config={config} capable={capable} />
-      {!delegated && <AccessSettings {...props} />}
-      {sharing && artefact.access === 'manager' && <DelegatedAccess {...props} sharing={sharing} />}
-    </section>
-  )
-}
-
-function RevisionHistory({
-  revisions,
-  artefact,
-  config,
-  t,
-  path,
-  delegated,
-}: DetailProps & { revisions: RevisionSummary[] }) {
-  const { detail: labels } = messages(config)
+  const revisions = history.revisions.filter(({ number }) => number < artefact.revision)
   return revisions.length > 0 ? (
     // biome-ignore lint/a11y/noRedundantRoles: Safari removes unstyled lists from the accessibility tree.
     <ol class="forge-versions" role="list">
@@ -108,8 +31,14 @@ function RevisionHistory({
             <Action
               action="restore-revision"
               label={t('restoreRevision')}
-              path={path}
+              path={place.action}
               fields={{ revision: entry.number, artefactId: artefact.id }}
+              sheet={{
+                title: copy.restoreTitle(entry.number),
+                body: copy.restoreBody,
+                label: t('restoreRevision'),
+                cancel: confirmation.cancel,
+              }}
             />
           )}
         </li>
@@ -120,44 +49,161 @@ function RevisionHistory({
   )
 }
 
-export function ArtefactDetail({
-  config,
-  artefact,
-  path,
-  t,
-  preview,
-  revisions,
-  filesNext,
-  revisionsNext,
-  eligibleOwners,
-  params,
-  query,
-  customKeys,
-  groupOptions,
-  delegated,
-  capable,
-  sharing,
-}: DetailProps & {
-  // The cover's address, as the page's decision issued it.
-  preview?: string
-  revisions: RevisionSummary[]
-  filesNext: Child
-  revisionsNext: Child
-  eligibleOwners?: readonly EligibleOwner[]
-  params: URLSearchParams
-  query: string
-  customKeys: boolean
-}) {
-  const copy = messages(config)
-  const { detail: labels } = copy
+function TagSettings({ artefact, place, t }: DocumentView) {
+  return (
+    <section class="forge-panel-card">
+      <h3>{t('tags')}</h3>
+      <p id="forge-tags-help">{t('tagsHelp')}</p>
+      <Action action="tags" label={t('saveTags')} fields={{ artefactId: artefact.id }} path={place.action}>
+        <label>
+          {t('tags')}{' '}
+          <input name="tags" value={artefact.tags.join(', ')} aria-describedby="forge-tags-help" />
+        </label>
+      </Action>
+    </section>
+  )
+}
+
+function ManagerSettings({ config, artefact, place, t }: DocumentView) {
+  const { confirmation, detail: labels } = messages(config)
+  const fields = { artefactId: artefact.id }
+  return (
+    <>
+      <section class="forge-panel-card">
+        <h3>{t('rename')}</h3>
+        <p>{labels.renameHint}</p>
+        <Action
+          action="rename"
+          label={t('rename')}
+          fields={fields}
+          path={place.action}
+          sheet={{
+            title: t('rename'),
+            body: labels.renameHint,
+            label: t('rename'),
+            cancel: confirmation.cancel,
+          }}
+        >
+          <label>
+            {t('newSlug')} <input name="slug" required maxlength={64} />
+          </label>
+        </Action>
+      </section>
+      <section class="forge-panel-card">
+        <h3>{t('delete')}</h3>
+        <p>{t('deleteHelp')}</p>
+        <Action
+          action="delete"
+          variant="danger"
+          label={t('delete')}
+          fields={fields}
+          path={place.action}
+          confirm={{
+            title: confirmation.deleteTitle(artefact.title.trim() || artefact.slug),
+            body: confirmation.deleteBody(deletedRetentionMs / (24 * 60 * 60 * 1_000)),
+            label: confirmation.deleteLabel,
+            cancel: confirmation.cancel,
+          }}
+        />
+      </section>
+    </>
+  )
+}
+
+function fileCount(count: number, label: (count: number | '200+') => string) {
+  return label(count === 201 ? '200+' : count)
+}
+
+// The facts of a document, its versions and files and, for an Editor, its advanced settings.
+export function DocumentDetails(view: DocumentView) {
+  const { config, t, place, artefact, delegated, history, eligibleOwners, query, cursors } = view
+  const { detail: labels } = messages(config)
   const audience = artefactLabels(config)
-  const settings = { config, artefact, path, t, groupOptions, capable }
-  const readBase = `${config.readOrigin}/a/${artefact.slug}/`
   const { revisionMeta } = artefact
-  const fileCount =
-    revisionMeta && labels.fileCount(revisionMeta.fileCount === 201 ? '200+' : revisionMeta.fileCount)
+  const files = revisionMeta && fileCount(revisionMeta.fileCount, labels.fileCount)
+  const params = new URLSearchParams(place.params)
+  if (cursors.files) params.set('files', cursors.files)
+  if (cursors.revisions) params.set('revisions', cursors.revisions)
+  const paged = new URLSearchParams(params)
+  if (query && artefact.canTransfer) paged.set('ownerQuery', query)
   return (
     <div class="forge-detail">
+      <dl class="forge-detail__audience">
+        <dt>{audience.owner}</dt>
+        <dd>
+          {artefact.owner.name}{' '}
+          {artefact.owner.active === false && <Badge variant="warn">{audience.inactive}</Badge>}
+        </dd>
+        <dt>{t('created')}</dt>
+        <dd>{time(config, artefact.createdAt)}</dd>
+        <dt>{t('updated')}</dt>
+        <dd>{time(config, artefact.updatedAt)}</dd>
+        <dt>{t('slug')}</dt>
+        <dd>
+          <code>{artefact.slug}</code>
+        </dd>
+      </dl>
+      <TagChips tags={artefact.tags} />
+      <section class="forge-panel-card forge-detail__current">
+        <h3>{t('currentRevision')}</h3>
+        <strong>{labels.version(artefact.revision)}</strong>
+        {revisionMeta?.message && (
+          <RevisionMessage message={revisionMeta.message} label={labels.fullMessage} />
+        )}
+        {revisionMeta && (
+          <p class="forge-detail__meta">
+            {time(config, revisionMeta.createdAt)} · {revisionMeta.author} · {files}
+          </p>
+        )}
+        <p>
+          {artefact.entryPath === 'index.html'
+            ? audience.linkStays
+            : audience.linkStaysWithEntry(artefact.entryPath)}
+        </p>
+        <p>
+          <a href={artefact.url}>{labels.openWithoutComments}</a>
+        </p>
+      </section>
+      <details class="forge-detail__disclosure" open={!!cursors.revisions}>
+        <summary>{t('revisions')}</summary>
+        <RevisionHistory {...view} />
+        {nextPage(place.path, history.nextCursor, t('nextRevisions'), paged, 'revisions')}
+      </details>
+      <details class="forge-detail__disclosure" open={!!cursors.files}>
+        <summary>{t('files')}</summary>
+        <RevisionFiles {...{ artefact, readBase: `${config.readOrigin}/a/${artefact.slug}/`, labels, t }} />
+        {nextPage(place.path, artefact.nextCursor, t('nextFiles'), paged, 'files')}
+      </details>
+      {artefact.access !== 'reader' && (
+        <details class="forge-detail__disclosure" open={!!query}>
+          <summary>{labels.settings}</summary>
+          <div class="forge-detail__aside">
+            {delegated && artefact.canTransfer && pageLink(place.owner, audience.transfer)}
+            {eligibleOwners && (
+              <section class="forge-panel-card">
+                <h3>{audience.transfer}</h3>
+                <OwnerTransfer
+                  {...{ config, t, artefact, query, params, path: place.path, action: place.action }}
+                  owners={eligibleOwners}
+                />
+              </section>
+            )}
+            <TagSettings {...view} />
+            {artefact.access === 'manager' && <ManagerSettings {...view} />}
+          </div>
+        </details>
+      )}
+    </div>
+  )
+}
+
+// The separate page of a document, with the content of both panels, until #450 retires it.
+export function ArtefactDetail({ preview, ...view }: DocumentView & { preview?: string }) {
+  const { config, artefact, t } = view
+  const { detail: labels } = messages(config)
+  const copy = artefactLabels(config)
+  return (
+    <div class="forge-detail-page">
       <div class="forge-detail__meta">
         <AudienceBadges
           config={config}
@@ -166,34 +212,13 @@ export function ArtefactDetail({
           t={t}
           groupsKnown={artefact.access === 'manager'}
         />
-        <span>
-          {audience.owner}: {artefact.owner.name}{' '}
-          {artefact.owner.active === false && <Badge variant="warn">{audience.inactive}</Badge>}
-        </span>
-        <span>
-          v{artefact.revision}
-          {revisionMeta && (
-            <>
-              {' '}
-              {labels.by} {revisionMeta.author} · {time(config, revisionMeta.createdAt)}
-            </>
-          )}
-        </span>
-        <span>
-          {t('updated')} {time(config, artefact.updatedAt)}
-        </span>
-        {fileCount && <span>{fileCount}</span>}
-        <TagChips tags={artefact.tags} />
       </div>
       <div class="forge-detail__actions">
         <a class="forge-button forge-button--primary" href={roomPath(artefact.slug)}>
           {labels.readAndComment}
         </a>
-        <a class="forge-button" href={artefact.url}>
-          {labels.openWithoutComments}
-        </a>
       </div>
-      <div class="forge-detail__document">
+      <section class="forge-detail">
         {preview && (
           <a class="forge-detail__cover" href={roomPath(artefact.slug)} aria-label={labels.readAndComment}>
             <img
@@ -206,63 +231,13 @@ export function ArtefactDetail({
             />
           </a>
         )}
-        <section class="forge-panel-card forge-detail__current">
-          <h2>{t('currentRevision')}</h2>
-          <strong>{labels.version(artefact.revision)}</strong>
-          {revisionMeta?.message && (
-            <RevisionMessage message={revisionMeta.message} label={labels.fullMessage} />
-          )}
-          {revisionMeta && (
-            <p class="forge-detail__meta">
-              {time(config, revisionMeta.createdAt)} · {revisionMeta.author} · {fileCount}
-            </p>
-          )}
-        </section>
-        <details class="forge-detail__disclosure" open={params.has('revisions')}>
-          <summary>{t('revisions')}</summary>
-          <RevisionHistory
-            {...settings}
-            delegated={delegated}
-            revisions={revisions.filter(({ number }) => number < artefact.revision)}
-          />
-          {revisionsNext}
-        </details>
-        <details class="forge-detail__disclosure" open={params.has('files')}>
-          <summary>{t('files')}</summary>
-          <RevisionFiles {...{ artefact, readBase, labels, t }} />
-          {filesNext}
-        </details>
-        {artefact.access !== 'reader' && (
-          <details class="forge-detail__disclosure" open={!!query}>
-            <summary>{labels.settings}</summary>
-            <div class="forge-detail__aside">
-              {delegated && artefact.canTransfer && pageLink(`${path}/owner`, audience.transfer)}
-              {eligibleOwners && (
-                <section class="forge-panel-card">
-                  <h2>{audience.transfer}</h2>
-                  <OwnerTransfer {...{ config, t, artefact, query, params, path }} owners={eligibleOwners} />
-                </section>
-              )}
-              <TagSettings {...settings} />
-              {artefact.access === 'manager' && <ManagerSettings {...settings} />}
-            </div>
-          </details>
-        )}
-      </div>
-      <div class="forge-detail__overview">
-        {sharing && (
-          <DocumentContext config={config} sharing={sharing} manager={artefact.access === 'manager'} />
-        )}
-        <EffectiveAudience {...settings} delegated={delegated} sharing={sharing} />
-        <section class="forge-panel-card">
-          <h2>{labels.canonicalAddress}</h2>
-          <p>{artefact.visibility === 'public' ? labels.canonicalPublic : labels.canonicalRestricted}</p>
-          <CopyField value={artefact.url} labels={{ ...copy, copy: labels.copyAddress }} />
-        </section>
-        {(!delegated || artefact.access === 'manager') && (
-          <ShareLinks {...settings} customKeys={customKeys} openings={sharing?.openings} />
-        )}
-      </div>
+        <h2>{copy.roomDetails}</h2>
+        <DocumentDetails {...view} />
+      </section>
+      <section>
+        <h2>{labels.effectiveAudience}</h2>
+        <DocumentAccess {...view} />
+      </section>
     </div>
   )
 }

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { deleteArtefact, restoreDeletedArtefact } from '../src/core/artefacts'
 import { grantField, grantValue } from '../src/manage/ui/delegated-access-form'
 import { db, inheriting } from './actor-projection-helpers'
@@ -174,6 +174,12 @@ describe('a document page', () => {
     const mine = (await get('/artefacts/mine')).html
     expect(mine).toContain(`<code dir="ltr">${a}</code>`)
     expect(mine).not.toContain(b)
+    expect(mine).toContain('the people with a role in its context')
+    expect(mine).toContain('its owner while attached to its context')
+    await db.prepare("UPDATE artefacts SET inherits_access = 0 WHERE slug = 'mine'").run()
+    const apart = (await get('/artefacts/mine')).html
+    expect(apart).not.toContain('the people with a role in its context')
+    expect(apart).toContain('its owner while attached to its context')
     const labels = [
       'Your role',
       'You can open documents to its internal people, one of the powers needed to create or restore one',
@@ -190,6 +196,7 @@ describe('a document page', () => {
     const theirs = await get('/artefacts/theirs')
     expect(labels.map((label) => fact(theirs.html, label))).toEqual(['Reader', 'Yes', 'Yes', 'Yes'])
     expect(theirs.html).toContain('Only a Manager of this document can change who has access.')
+    expect(theirs.html).toContain('It does not show comments or details.')
     expect(theirs.html).not.toMatch(/value="(review-access|review-groups|create-share)"/)
     // No page asked the application about groups.
     expect(new Set(exchanges())).toEqual(new Set(['actor']))
@@ -238,7 +245,7 @@ describe('changing groups in Manage', () => {
     await seedLink(id)
     app.facts = { contexts: [inheriting(a, powers)] }
     const before = await stored()
-    const found = await get('/groups?artefact=doc&query=grp')
+    const found = await get('/groups?artefact=doc&query=grp&panel=share')
     expect(text(found.html)).toMatch(/Label grp-elsewhere .{0,80}Unavailable for this document/)
     expect(found.html).not.toContain('grp-hidden')
     expect(found.html.match(/value="review-groups"/g)).toHaveLength(3)
@@ -248,6 +255,9 @@ describe('changing groups in Manage', () => {
     expect(edit.status).toBe(200)
     expect(exchanges()).toEqual(['actor', 'groups'])
     expect(edit.html).not.toContain('grp-hidden')
+    // The step opens in the room with every panel, so that leaving it for another keeps the document.
+    for (const name of ['comments', 'share', 'details'])
+      expect(edit.html).toContain(`id="forge-room-panel-${name}"`)
     expect(text(edit.html)).toContain('1 group you cannot see is on the access list')
     // Nothing is chosen for the new group until the person chooses.
     expect(edit.html).toMatch(/<option value="">Choose an access level/)
@@ -273,13 +283,46 @@ describe('changing groups in Manage', () => {
       [grantField, grantValue('grp-others', 'reader')],
       [grantField, grantValue('grp-partners', 'remove')],
     ])
-    expect(saved.location).toMatch(/^\/artefacts\/doc\?/)
+    expect(saved.location).toMatch(/^\/view\/doc\?_forge_room=1&panel=share&flash-id=/)
     expect(text((await get(saved.location ?? '')).html)).toContain('Access saved. Share link created.')
     expect(await granted()).toEqual(['grp-hidden reader', 'grp-others reader'])
     const { results } = await db.prepare('SELECT id FROM share_links WHERE revoked_at IS NULL').all()
     expect(results).toHaveLength(2)
     expect(await db.prepare('SELECT visibility FROM artefacts').first('visibility')).toBe('private')
   })
+
+  it.each([
+    ['review-groups', []],
+    ['review-access', [['visibility', 'private']]],
+  ] as [string, [string, string][]][])(
+    'never shows the room of another document around %s',
+    async (action, change) => {
+      const { app, post } = await browser()
+      const id = await delegatedDocument({ slug: 'doc', context: a, owner: 'user-1' })
+      await delegatedDocument({ slug: 'successor', context: a, owner: 'user-1' })
+      app.facts = { contexts: [inheriting(a, powers)] }
+      const ask = () =>
+        post('/artefacts/doc/access?panel=share', [['action', action], ['artefactId', id], ...change])
+      expect((await ask()).html).toContain('forge-room')
+      // The slug names another document once the step is decided, before the room loads.
+      const [prepare, batch] = [db.prepare.bind(db), db.batch.bind(db)]
+      let [loading, moved] = [false, false]
+      vi.spyOn(db, 'prepare').mockImplementation((sql) => {
+        loading ||= sql.includes(' AS hasNotes FROM artefacts a ')
+        return prepare(sql)
+      })
+      vi.spyOn(db, 'batch').mockImplementation(async (statements) => {
+        if (loading && !moved) {
+          moved = true
+          await prepare("UPDATE artefacts SET slug = 'former' WHERE slug = 'doc'").run()
+          await prepare("UPDATE artefacts SET slug = 'doc' WHERE slug = 'successor'").run()
+        }
+        return batch(statements)
+      })
+      const { status, html } = await ask().finally(() => vi.restoreAllMocks())
+      expect([moved, status, html.includes('forge-room')]).toEqual([true, 404, false])
+    },
+  )
 
   it('answers alike for every group it cannot add, and says when the power is the reason', async () => {
     const { app, post, get } = await browser()
@@ -291,6 +334,8 @@ describe('changing groups in Manage', () => {
         ['add', JSON.stringify(reference)],
       ])
       expect([status, html.includes(reference)]).toEqual([200, false])
+      // Coming from the separate page, whose session may never have read the document, it stays there.
+      expect(html).not.toContain('forge-room')
       return text(html)
     }
     app.facts = { contexts: [inheriting(a, powers)] }
@@ -745,7 +790,7 @@ it('says what a restore brings back, and when a power is missing', async () => {
   app.facts = { administration, contexts: [inheriting(a, powers)] }
   const allowed = text((await get('/admin/deleted')).html)
   expect(allowed).toContain(
-    'Restoring brings back: Access inherited from its context, Group access, Share links (1), Short links to them (1).',
+    'Restoring brings back: Access inherited from its context, Access of its active groups, Share links (1), Short links to them (1).',
   )
   expect(allowed).not.toContain('the restore will be refused')
   app.facts = {
@@ -753,7 +798,9 @@ it('says what a restore brings back, and when a power is missing', async () => {
     contexts: [inheriting(a, { ...powers, open_anonymous: false }), inheriting(b, powers)],
   }
   const refused = (await get('/admin/deleted')).html
-  expect(text(refused)).toContain('You lack one of them: the restore will be refused.')
+  expect(text(refused)).toContain(
+    'You do not have the power to open all of this access in this context: the restore will be refused.',
+  )
   expect(refused).not.toContain('grp-')
 })
 
@@ -864,7 +911,7 @@ it('gives one same warning whatever hidden group appears while the page is read'
 it('predicts in the trash what the restore answers', async () => {
   const { app, get, submit } = await browser()
   const administration = { global: true, scopes: [] }
-  const power = 'You lack one of them'
+  const power = 'You do not have the power to open all'
   for (const [seed, held, warning] of [
     [{}, { ...powers, target_internal: false }, power],
     [{ visibility: 'public' }, { ...powers, open_anonymous: false }, power],
@@ -926,7 +973,7 @@ it('never tells in the trash whether a group is external', async () => {
     await deleteArtefact(runtime, admin, 'gone', id)
     const page = text((await get('/admin/deleted')).html)
     expect(page).toContain('if one of its groups is external and active, the restore will be refused')
-    expect(page).not.toContain('You lack one of them')
+    expect(page).not.toContain('You do not have the power to open all')
     pages.add(page.slice(page.indexOf('Restoring brings back')))
     await db.batch([db.prepare('DELETE FROM artefact_grants'), db.prepare('DELETE FROM artefacts')])
   }

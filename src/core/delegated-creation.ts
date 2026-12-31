@@ -46,6 +46,8 @@ type RequestedGrant = { reference: string; access: ArtefactAccess }
 type InitialAudience = {
   // Always refused: collective access is each person's own rank in the context.
   internalAccess?: unknown
+  // Whether the ranks people hold in the context apply to the document. They do unless it is `false`.
+  inheritsAccess?: boolean
   visibility?: Visibility
   groups?: RequestedGrant[]
 }
@@ -78,10 +80,18 @@ async function slugHeld(
   return holder !== null
 }
 
+export type UploadPreparation = {
+  slug: string
+  context?: ContextChoice
+  files: UploadRequest[]
+  // The choice the document will be created with. Nothing stores it: the publication decides on its own.
+  inheritsAccess?: boolean
+}
+
 export async function prepareCreation(
   { env: { DB: db }, config }: Runtime,
   operation: ContextBinding,
-  { slug, context, files }: { slug: string; context?: ContextChoice; files: UploadRequest[] },
+  { slug, context, files, inheritsAccess = true }: UploadPreparation,
   arrivedHeld = false,
 ) {
   const { actor, bindContext } = operation
@@ -90,7 +100,7 @@ export async function prepareCreation(
   const facts = creationContext(actor, context)
   const { ref } = facts
   bindContext(ref)
-  requirePower(facts, 'internal')
+  if (inheritsAccess) requirePower(facts, 'internal')
   if (files.length === 0) throw new ArtefactError('invalid_input', 'Name at least one file to upload')
   checkUploadFiles(config, files)
   if (held) throw slugTaken()
@@ -145,14 +155,15 @@ async function preparedContext(
   return [...refs][0] ?? undefined
 }
 
-// The visibility a new document starts with, private unless named. It is always open to its context, even
-// when its author inherits no rank there. Groups are decided afterwards, on their description.
-function initialVisibility(facts: ContextFacts, requested: Omit<InitialAudience, 'groups'>): Visibility {
+// What a new document starts with beside its groups: private and open to its context unless named, even when
+// its author inherits no rank there. Groups are decided afterwards, on their description.
+function initialRoutes(facts: ContextFacts, requested: Omit<InitialAudience, 'groups'>) {
   refuseInternalLevel(requested)
-  requirePower(facts, 'internal')
+  const { inheritsAccess = true } = requested
+  if (inheritsAccess) requirePower(facts, 'internal')
   const visibility = prepareAudience({ visibility: requested.visibility }).visibility ?? 'private'
   if (visibility === 'public') requirePower(facts, 'anonymous')
-  return visibility
+  return { visibility, inheritsAccess }
 }
 
 // The context a choice settles, once a document could be created there with the default audience, for a
@@ -160,7 +171,7 @@ function initialVisibility(facts: ContextFacts, requested: Omit<InitialAudience,
 export function previewCreation({ actor, bindContext }: ContextBinding, context?: ContextChoice) {
   const facts = creationContext(actor, context)
   bindContext(facts.ref)
-  initialVisibility(facts, {})
+  initialRoutes(facts, {})
   return { ref: facts.ref, kind: facts.kind }
 }
 
@@ -211,7 +222,7 @@ export async function createArtefact(
   const { ref } = facts
   bindContext(ref)
   const { groups: requested = [], ...opening } = input.audience ?? {}
-  const visibility = initialVisibility(facts, opening)
+  const routes = initialRoutes(facts, opening)
   checkRequestedGrants(requested)
   const tags = input.tags === undefined ? undefined : normaliseTags(input.tags)
   const notes = input.notes === undefined ? undefined : normaliseNotes(input.notes)
@@ -232,7 +243,7 @@ export async function createArtefact(
   try {
     const { url, revision } = await commitRevision(
       runtime,
-      { id, ensure, instance, context: ref, visibility, grants },
+      { id, ensure, instance, context: ref, ...routes, grants },
       {
         id: crypto.randomUUID(),
         slug,
@@ -253,7 +264,7 @@ export async function createArtefact(
       url,
       revision,
       context: ref,
-      audience: { visibility, groups: requested },
+      audience: { ...routes, groups: requested },
     }
   } catch (error) {
     checkDelegatedGrantWrite(error)

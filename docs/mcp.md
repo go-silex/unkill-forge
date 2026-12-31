@@ -47,8 +47,9 @@ tools work by context: see [creating a document](delegated-operations.md#creatin
 every reader: `true` when internal people have on this artefact the rank they hold in its context, `false`
 when it [opted out](authority-contract/README.md#inherited-access-of-one-document) and that rank gives them
 nothing. Its owner, global administrators, granted groups, public visibility and share links work the same in
-both cases. `set_audience` returns it too. The field names no group, and a standalone installation never
-returns it.
+both cases. `set_audience` returns it too. A Manager changes it with `set_audience`, and `publish` accepts
+`audience.inheritsAccess` for a new artefact only; pass the same choice to `create_uploads`.
+The field names no group, and a standalone installation never returns it.
 
 `?` marks optional inputs. `tools/list` has the live schemas. Active members can read public artefacts and artefacts within their access; only internal members can create artefacts. On an existing artefact, Editor access is required for file, revision, speaker-note and tag writes, and Manager access for audience, visibility, share links, rename and deletion. Only an admin can add aliases or supply a share key. External members can call `whoami`, `list_artefacts`, `get_artefact`, `read_file`, `list_revisions` and the comment tools.
 

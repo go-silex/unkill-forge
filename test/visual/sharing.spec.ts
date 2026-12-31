@@ -36,12 +36,8 @@ test('an administrator manages the sharing group and reads each decision with th
   await page.goto(`${manage}/artefacts/plan`)
   await expect(main).toContainText(missing)
   await shot('artefact-without-capability')
-  await press(page.locator('details:has(button[value="create-share"]) > summary'))
-  await press(page.locator('button[value="create-share"]'))
-  await expect(page.locator('body')).toContainText(
-    french ? 'Cette action ouvrirait un nouvel accès externe' : 'This would open new external access',
-  )
-  await shot('refused')
+  await expect(page.locator('button[value="create-share"]')).toHaveCount(0)
+  await expect(page.locator('option[value="public"]')).toBeDisabled()
 
   await page.goto(`${manage}/groups`)
   await expect(policy).toContainText(french ? 'Personne ne peut' : 'Nobody can')

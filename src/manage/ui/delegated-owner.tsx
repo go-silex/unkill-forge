@@ -11,6 +11,7 @@ import { artefactLabels } from './artefact-labels'
 import { cataloguePath } from './catalogue-page'
 import { decoded } from './delegated-access-form'
 import { delegatedOwnerLabels } from './delegated-owner-labels'
+import { documentPlace, roomPanelPath } from './document-place'
 import { Action, page, pageLink, Table } from './page'
 
 const ownerPage = `${cataloguePath}/:slug/owner`
@@ -23,6 +24,8 @@ const search = z.strictObject({
   query: z.string().max(100).default(''),
   cursor: issued.optional(),
   'flash-id': z.string().optional(),
+  // Opened from the Details panel, which the transfer then returns to.
+  panel: z.literal('details').optional(),
 })
 const ownerAction = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('transfer'), ...shown, recipient: decoded.pipe(issued) }),
@@ -60,8 +63,9 @@ export function registerDelegatedOwnerPage(app: Hono<{ Bindings: Runtime }>) {
           cursor,
         )
         const labels = delegatedOwnerLabels(config)
-        const detail = `${cataloguePath}/${currentSlug}`
-        const path = `${detail}/owner`
+        const { panel } = parsed.data
+        const place = documentPlace(currentSlug, panel ?? null)
+        const path = place.owner
         const fields = { artefactId: artefact.id, expectedOwnerId: artefact.ownerId }
         const { cancel } = messages(config).confirmation
         return page(
@@ -70,6 +74,7 @@ export function registerDelegatedOwnerPage(app: Hono<{ Bindings: Runtime }>) {
           labels.title(artefact.title),
           <>
             <form method="get" action={path} class="forge-action" aria-label={labels.search}>
+              {panel && <input type="hidden" name="panel" value={panel} />}
               <label>
                 {labels.search} <input type="search" name="query" value={query} maxlength={100} />
               </label>
@@ -107,7 +112,12 @@ export function registerDelegatedOwnerPage(app: Hono<{ Bindings: Runtime }>) {
             ) : (
               <p class="forge-empty">{labels.empty}</p>
             )}
-            {nextPage(path, nextCursor, t('next'), new URLSearchParams(query ? { query } : {}))}
+            {nextPage(
+              documentPlace(currentSlug, null).owner,
+              nextCursor,
+              t('next'),
+              new URLSearchParams({ ...(panel && { panel }), ...(query && { query }) }),
+            )}
             {recoverable && (
               <section class="forge-panel-card">
                 <h2>{labels.recover}</h2>
@@ -130,7 +140,10 @@ export function registerDelegatedOwnerPage(app: Hono<{ Bindings: Runtime }>) {
           {
             lead: labels.lead,
             actor: context.actor,
-            beforeTitle: pageLink(detail, labels.back(currentSlug)),
+            beforeTitle: pageLink(
+              panel ? roomPanelPath(currentSlug, panel) : place.view,
+              labels.back(currentSlug),
+            ),
           },
         )
       })
@@ -142,12 +155,12 @@ export function registerDelegatedOwnerPage(app: Hono<{ Bindings: Runtime }>) {
     delegatedOwner(async (currentSlug, c, session, t, run) => {
       const input = await readAction(c, t, ownerAction)
       if (input instanceof Response) return input
-      const detail = `${cataloguePath}/${currentSlug}`
+      const place = documentPlace(currentSlug, c.req.query('panel') === 'details' ? 'details' : null)
       const { artefactId, expectedOwnerId } = input
       return settleAction(
         c,
         session,
-        `${detail}/owner`,
+        place.owner,
         () =>
           run('manage.transfer', async (context, runtime): Promise<ActionResult> => {
             const newOwner = input.action === 'recover' ? 'self' : { subject: input.recipient }
@@ -159,7 +172,7 @@ export function registerDelegatedOwnerPage(app: Hono<{ Bindings: Runtime }>) {
             let path = cataloguePath
             try {
               // A former owner may keep no access.
-              if (await canReadArtefact(runtime, context.actor, currentSlug, artefactId)) path = detail
+              if (await canReadArtefact(runtime, context.actor, currentSlug, artefactId)) path = place.view
             } catch (error) {
               // The transfer is already recorded; a failed lookup must not invite a second submission.
               console.error('Forge redirect unavailable', error instanceof Error ? error.name : 'unknown')

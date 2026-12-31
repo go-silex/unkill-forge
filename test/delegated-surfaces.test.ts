@@ -281,7 +281,7 @@ describe('Manage and the reading room', () => {
       }
       const calls = sent.length
       const { html } = await shown(await visit(session, '/artefacts', {}, target))
-      expect(html).toContain(`/artefacts/${open}`)
+      expect(html).toContain(`/view/${open}"`)
       expect(html).not.toContain(closed)
       expect(sent).toHaveLength(calls + 1)
       for (const path of [
