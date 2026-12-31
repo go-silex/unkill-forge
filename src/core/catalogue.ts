@@ -26,13 +26,14 @@ const columns = (facts?: string) =>
   (SELECT group_concat(tag, ',' ORDER BY tag) FROM artefact_tags WHERE artefact_id = a.id) AS tagList,
   current_revision AS revision, updated_at AS updatedAt`,
   ].join(' ')
-// Seek the member's saved IDs first for sparse favourites. Otherwise merge the two
-// ordered visibility seeks. Both paths apply access and filters before LIMIT.
+// Seek the member's saved IDs first for sparse favourites, then the documents they own in order.
+// Otherwise merge the two ordered visibility seeks. Every path applies access and filters before LIMIT.
 // A delegated actor's facts take ?9 and move the tags one place.
 const orderedCandidates = (
   sort: 'recent' | 'title',
   tagCount: number,
   favourites: boolean,
+  mine: boolean,
   delegated: boolean,
 ) => {
   const title = sort === 'title'
@@ -44,14 +45,17 @@ const orderedCandidates = (
     title ? ', a.display_title_key AS titleKey' : '',
     favourites
       ? 'FROM artefact_favourites f CROSS JOIN artefacts a ON a.id = f.artefact_id WHERE f.member_id = ?1 AND'
-      : `FROM artefacts a INDEXED BY artefacts_catalogue_${title ? 'title_seek' : 'recent'} WHERE`,
+      : mine
+        ? `FROM artefacts a INDEXED BY artefacts_owner_${title ? 'title' : 'recent'} WHERE`
+        : `FROM artefacts a INDEXED BY artefacts_catalogue_${title ? 'title_seek' : 'recent'} WHERE`,
+    mine ? 'a.owner_id = ?1 AND' : '',
     catalogueEligibleSql(facts),
     'AND',
     catalogueFilterSql('?1', '?5', delegated ? 10 : 9, tagCount, facts),
     title ? 'AND (a.display_title_key, a.id) > (?3, ?4)' : 'AND (updated_at, id) < (?3, ?4)',
   ].join(' ')
   const order = title ? 'ORDER BY titleKey, id LIMIT ?6' : 'ORDER BY updatedAt DESC, id DESC LIMIT ?6'
-  return favourites
+  return favourites || mine
     ? `${candidate} AND visibility IN (?2, ?8) ${order}`
     : `${candidate} AND visibility = ?2 UNION ALL ${candidate} AND visibility = ?8 ${order}`
 }
@@ -150,6 +154,13 @@ export async function publicArtefacts({ env: { DB: db }, config }: Runtime, ctx?
   return artefacts
 }
 
+function checked(params: URLSearchParams, name: 'favourites' | 'mine') {
+  const values = params.getAll(name)
+  if (values.length > 1 || (values.length === 1 && values[0] !== '1'))
+    throw new ArtefactError('invalid_input', `Invalid ${name} filter`)
+  return values.length === 1
+}
+
 export async function searchArtefacts(
   { env: { DB: db }, config }: Runtime,
   member: Actor,
@@ -162,10 +173,8 @@ export async function searchArtefacts(
   requireMember(member)
   const search = catalogueSearch(params.get('q') ?? '')
   const { tag, facets, group, filter } = manageFilters(params, config.catalogueFacets, isDelegated(member))
-  const favouriteParams = params.getAll('favourites')
-  if (favouriteParams.length > 1 || (favouriteParams.length === 1 && favouriteParams[0] !== '1'))
-    throw new ArtefactError('invalid_input', 'Invalid favourites filter')
-  const favourites = favouriteParams.length === 1
+  const favourites = checked(params, 'favourites')
+  const mine = checked(params, 'mine')
   const sort = params.get('sort') || 'recent'
   if (sort !== 'recent' && sort !== 'title')
     throw new ArtefactError('invalid_input', 'Invalid catalogue sort')
@@ -177,6 +186,7 @@ export async function searchArtefacts(
     sort,
     filter: filter.key,
     favourites,
+    mine,
   } as const
   const after = await readCatalogueContinuation(config, cursor, settings)
   const result = {
@@ -186,6 +196,7 @@ export async function searchArtefacts(
     facets,
     group,
     favourites,
+    mine,
     continued: after !== undefined,
   } as const
   if (filter.tags.length > 10 || hiddenGroup)
@@ -202,7 +213,9 @@ export async function searchArtefacts(
       : access === 'private' || access === 'internal' || access === 'groups'
         ? ['private']
         : ['private', 'public']
-  const statement = db.prepare(orderedCandidates(sort, filter.tags.length, favourites, facts !== undefined))
+  const statement = db.prepare(
+    orderedCandidates(sort, filter.tags.length, favourites, mine, facts !== undefined),
+  )
   const { artefacts, next } = await scanCataloguePage(
     search,
     after,
