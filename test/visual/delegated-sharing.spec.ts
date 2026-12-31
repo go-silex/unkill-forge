@@ -155,7 +155,7 @@ test('a form left open restores no value, and removing one’s own last grant la
   await page.locator('.forge-detail__access summary').click()
   await forge.tool('set_visibility', { slug: 'river-atlas', visibility: 'public' })
   await press(page.locator('.forge-detail__access button[value="review-access"]'))
-  await expect(page.locator('.forge-table tbody tr').first()).toContainText(
+  await expect(page.locator('.forge-table tbody tr').nth(1)).toContainText(
     say('Public, unchanged', 'Public, inchangé'),
   )
   await expect(page.getByRole('status')).toContainText(
