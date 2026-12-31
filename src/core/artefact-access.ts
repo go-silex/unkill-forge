@@ -38,13 +38,13 @@ function inContextSql(artefact: string, facts: string, list: ContextList): strin
 }
 
 // The internal access level that applies to the actor: standalone, the one the artefact stores; delegated,
-// their own rank in the artefact's context, whatever the artefact stores.
+// their own rank in the artefact's context, unless the artefact opted out of it. No other source is read here.
 function receivedLevelSql(artefact: string, facts?: string): string {
   if (facts === undefined) return `${artefact}.internal_access`
   const inherited = artefactAccessValues
     .map((rank) => `WHEN ${inContextSql(artefact, facts, `inherits.${rank}`)} THEN '${rank}'`)
     .join(' ')
-  return `CASE ${inherited} END`
+  return `CASE WHEN ${artefact}.inherits_access = 0 THEN NULL ${inherited} END`
 }
 
 // Whether the actor owns the artefact. Delegated, only a delegated reference row owns for the actor,
