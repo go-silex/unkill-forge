@@ -158,7 +158,7 @@ describe('the agents of one person', () => {
 
   it('never include a local robot, refused without asking the application', async () => {
     new SyntheticApplication({ [ada]: person() })
-    await document('internal', {}, { internal: 'editor' })
+    await document('internal')
     const bearer = `fgt_${'r'.repeat(43)}`
     const id = crypto.randomUUID()
     await db.batch([

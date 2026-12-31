@@ -8,7 +8,7 @@ import worker from '../src/index'
 import { oauthFetch } from '../src/manage/oauth'
 import { manageUi } from '../src/manage/ui'
 import { manageUpload } from '../src/manage/upload'
-import { db, localMember, seedFounder } from './actor-projection-helpers'
+import { allPowers, db, inheriting, localMember, seedFounder, unit } from './actor-projection-helpers'
 import { clientId, configuredEnv, manage, navigation, provider } from './http'
 
 // A delegated runtime whose application is reached only through the configured channel. Tests set
@@ -26,38 +26,39 @@ export type Call = {
   path: string
   body: Record<string, unknown> & {
     operation_id: string
-    actor: { subject: string }
+    actor: { kind: string; subject: string }
     describe?: string[]
     search?: { text: string; limit: number; cursor?: string }
   }
 }
 export type Answer = { status: number; body: unknown } | 'fail'
-// The contract version of the suite. Every suite of ADR-0002 runs under version 1;
-// `contextual-conformance-*.test.ts` run those of its conformance again under version 2.
-export let contract: '1' | '2' = '1'
-export const unit = 'ctx-unit-a'
-const facts = (overrides: { affiliation?: string } = {}) => ({
+// The contract version of the suite: 3, but for the conformance that `contextual-conformance-*.test.ts` run
+// again under version 2.
+export let contract: '2' | '3' = '3'
+// Everybody is attached to the one context of the documents. An internal person also holds every power there.
+const attachment = (internal: boolean, powers: boolean) => {
+  const held = inheriting(unit, powers ? allPowers : {})
+  if (contract === '3') return held
+  const { inherited_rank: _, ...shared } = held as Extract<typeof held, { inherited_rank: unknown }>
+  return { ...shared, receive_internal: internal }
+}
+const facts = (kind: string, overrides: { affiliation?: string } = {}) => ({
   status: 'active',
   affiliation: 'internal',
   administration: { global: false, scopes: [] },
   groups: [],
-  // Under version 2 everybody is attached to the one context of the documents, and only insiders receive it.
-  ...(contract === '2'
-    ? {
-        contexts: [
-          {
-            ref: unit,
-            kind: 'unit',
-            create: false,
-            receive_internal: overrides.affiliation !== 'external',
-            target_internal: false,
-            open_identified: false,
-            open_anonymous: false,
-          },
-        ],
-      }
-    : { external_sharing: false }),
+  contexts: [
+    attachment(
+      overrides.affiliation !== 'external',
+      overrides.affiliation !== 'external' && kind !== 'service',
+    ),
+  ],
   ...overrides,
+})
+
+// The facts of an internal person who also holds `rank` in the context of the documents, with every power.
+export const holding = (rank: 'reader' | 'editor' | 'manager') => ({
+  contexts: [inheriting(unit, { ...allPowers, inherited_rank: rank })],
 })
 
 // The application, reached only through the configured channel. Every answer echoes its query.
@@ -75,11 +76,12 @@ export const confirm =
               label: `Label ${ref}`,
               kind: 'team',
               affiliation: 'internal',
+              eligible: true,
             },
       )
       return { status: 200, body: { ...body, groups } }
     }
-    return { status: 200, body: { ...body, facts: facts(overrides) } }
+    return { status: 200, body: { ...body, facts: facts(body.actor.kind, overrides) } }
   }
 // A synthetic application directory: an entry with a label is discoverable, one without is hidden, and
 // an unknown reference is hidden and inactive. A search page holds two groups, in directory order.
@@ -92,7 +94,7 @@ export const directory =
     const descriptor = (ref: string) => {
       const { label, active = !!entries[ref], affiliation = 'internal' } = entries[ref] ?? {}
       return label
-        ? { ref, discoverable: true, active, label, kind: 'team', affiliation }
+        ? { ref, discoverable: true, active, eligible: active, label, kind: 'team', affiliation }
         : { ref, discoverable: false, active }
     }
     if (!body.search) return { status: 200, body: { ...body, groups: (body.describe ?? []).map(descriptor) } }
@@ -131,18 +133,22 @@ const asked = (query: string) =>
 export const groupQueries = () => asked('groups')
 export const lookups = () => asked('actor')
 
+// `AUTHORITY` of an installation under contract version 3.
+export const inheritedAuthority = (instance: string) =>
+  JSON.stringify({
+    mode: 'contextual-inherited',
+    contractVersion: '3',
+    instance,
+    application: 'https://app.example',
+    identitySource: 'team',
+  })
 export const shortOrigin = 'https://short.forge.example'
 export let environment: Env = configuredEnv({
   ADMIN_EMAILS: '',
   ALLOW_DCR: 'true',
   SHORT_ORIGIN: shortOrigin,
   AUTH_PROVIDERS: JSON.stringify([source]),
-  AUTHORITY: JSON.stringify({
-    mode: 'delegated',
-    instance,
-    application: 'https://app.example',
-    identitySource: 'team',
-  }),
+  AUTHORITY: inheritedAuthority(instance),
   AUTHORITY_CHANNEL: channel,
 })
 const admitted = new WeakSet<Config>()

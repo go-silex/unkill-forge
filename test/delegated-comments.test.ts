@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { projectDelegatedActor } from '../src/core/actor-projection'
+import { projectContextualActor } from '../src/core/actor-projection'
 import { addComment } from '../src/core/comment-writes'
 import { roomComments } from '../src/manage/ui/room-comments'
 import { artefact, bound, confirmation, db, grantReference } from './actor-projection-helpers'
@@ -7,6 +7,7 @@ import {
   application,
   audits,
   confirm,
+  holding,
   lookups,
   mcp,
   runtime,
@@ -50,7 +51,7 @@ function room(session: { cookie: string }, slug: string) {
 
 it('lets confirmed facts list, add, reply, edit, resolve and delete', async () => {
   const bearer = await token('user-comments')
-  const id = await artefact({ slug: 'granted', internal: 'none' })
+  const id = await artefact({ slug: 'granted' })
   await grantReference(id, 'grp-1', 'editor')
   application.answer = confirm({ groups: ['grp-1'] })
 
@@ -102,7 +103,7 @@ it('lets confirmed facts list, add, reply, edit, resolve and delete', async () =
 
 it('hides an artefact without access and refuses an external internal post without writing', async () => {
   const bearer = await token('user-deny')
-  await artefact({ slug: 'closed', internal: 'none' })
+  await artefact({ slug: 'closed' })
   expect(await toolResult(await mcp(bearer, 'list_comments', { slug: 'closed' }))).toMatchObject({
     isError: true,
     value: { error: 'not_found' },
@@ -122,7 +123,7 @@ it('hides an artefact without access and refuses an external internal post witho
 
 it('writes nothing when authority is unavailable', async () => {
   const bearer = await token('user-down')
-  await artefact({ slug: 'down', internal: 'reader' })
+  await artefact({ slug: 'down' })
   application.answer = () => 'fail'
   expect(await toolResult(await mcp(bearer, 'add_comment', { slug: 'down', body: 'no' }))).toMatchObject({
     isError: true,
@@ -135,7 +136,8 @@ it('writes nothing when authority is unavailable', async () => {
 
 it('checks a room session again and reads a public artefact at rank 1', async () => {
   const session = await signedIn('alice', 'user-room')
-  await artefact({ slug: 'private-room', internal: 'reader' })
+  application.answer = confirm(holding('reader'))
+  await artefact({ slug: 'private-room' })
   const panel = room(session, 'private-room')
   const first = await panel.post({ action: 'add', body: 'Team' })
   expect(first.status).toBe(200)
@@ -154,7 +156,7 @@ it('checks a room session again and reads a public artefact at rank 1', async ()
     ['room.comments', 'denied'],
   ])
 
-  await artefact({ slug: 'public-room', visibility: 'public', internal: 'none' })
+  await artefact({ slug: 'public-room', visibility: 'public' })
   application.answer = confirm()
   const open = await room(session, 'public-room').get()
   expect(open.status).toBe(200)
@@ -167,8 +169,9 @@ it('checks a room session again and reads a public artefact at rank 1', async ()
 
 it('keeps the room on its document when the slug changes hands during the lookup', async () => {
   const session = await signedIn('eve', 'user-room-moved')
-  await artefact({ slug: 'shown', internal: 'reader' })
-  await artefact({ slug: 'successor', internal: 'reader' })
+  application.answer = confirm(holding('reader'))
+  await artefact({ slug: 'shown' })
+  await artefact({ slug: 'successor' })
   expect((await room(session, 'successor').post({ action: 'add', body: 'Elsewhere' })).status).toBe(200)
   const before = await stored()
   const swap = async () => {
@@ -194,7 +197,7 @@ it('keeps the room on its document when the slug changes hands during the lookup
 
 it('rejects a malformed room body before any lookup', async () => {
   const session = await signedIn('cara', 'user-malformed')
-  await artefact({ slug: 'malformed', internal: 'reader' })
+  await artefact({ slug: 'malformed' })
   const response = await room(session, 'malformed').post({ action: 'nope' })
   expect(response.status).toBe(400)
   expect(await response.json()).toEqual({ error: 'invalid_input' })
@@ -204,7 +207,7 @@ it('rejects a malformed room body before any lookup', async () => {
 
 it('returns retryable 503 from the room and leaves no comment', async () => {
   const session = await signedIn('bob', 'user-room-down')
-  await artefact({ slug: 'room-down', internal: 'reader' })
+  await artefact({ slug: 'room-down' })
   application.answer = () => 'fail'
   const response = await room(session, 'room-down').post({ action: 'add', body: 'no' })
   expect(response.status).toBe(503)
@@ -217,10 +220,11 @@ it('returns retryable 503 from the room and leaves no comment', async () => {
 it('rolls a direct delegated refusal back and keeps a later allowed write', async () => {
   await artefact({ slug: 'direct', visibility: 'public' })
   const identity = bound('direct-user')
-  const external = await projectDelegatedActor(
+  const external = await projectContextualActor(
     db,
     identity,
     confirmation(identity, { affiliation: 'external' }),
+    '3',
   )
   if (!external) throw new Error('Expected a projected actor')
   await expect(
@@ -228,7 +232,7 @@ it('rolls a direct delegated refusal back and keeps a later allowed write', asyn
   ).rejects.toMatchObject({ code: 'forbidden' })
   expect(await stored()).toEqual({ comments: 0, refs: 0, writes: 0 })
 
-  const internal = await projectDelegatedActor(db, identity, confirmation(identity))
+  const internal = await projectContextualActor(db, identity, confirmation(identity), '3')
   if (!internal) throw new Error('Expected a projected actor')
   expect(await addComment(db, internal, { slug: 'direct', body: 'yes' })).toMatchObject({
     scope: 'internal',

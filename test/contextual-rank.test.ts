@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import access from '../docs/proposals/contextual-authority-v2/fixtures/access-and-ownership.json'
+import access from '../docs/authority-contract/fixtures/access-and-ownership.json'
 import type { ContextualProjection } from '../src/core/actor-projection'
 import { accessLevel } from '../src/core/artefact-access'
 import { head, noDocument } from '../src/core/artefact-head'
@@ -30,8 +30,8 @@ import { commitRevision } from '../src/core/revision-commit'
 import { getNotes } from '../src/core/revision-notes'
 import { createShareLink } from '../src/core/share-management'
 import { createUploads } from '../src/core/uploads'
-import { db, rank } from './actor-projection-helpers'
-import { attached, contextualActor, contextualDocument, type DocumentSeed } from './contextual-documents'
+import { db, inheriting, rank } from './actor-projection-helpers'
+import { contextualActor, contextualDocument } from './contextual-documents'
 import {
   callerFor,
   contextual,
@@ -91,7 +91,6 @@ type Example = {
         context: string | null
         owner: { subject: string }
         visibility: 'private' | 'public'
-        internal_access: DocumentSeed['internalAccess']
         grants: { group: string; affiliation: 'internal' | 'external'; access: 'reader' }[]
       }[]
     }
@@ -112,7 +111,6 @@ describe('the adopted rank examples', () => {
       context: seed.context,
       owner: seed.owner.subject,
       visibility: seed.visibility,
-      internalAccess: seed.internal_access,
       grants: seed.grants.map(({ group, ...grant }) => ({ reference: group, ...grant })),
     })
     const actor = await contextualActor(engine.operation.actor, wire[0].response.body?.facts)
@@ -132,7 +130,6 @@ describe('the adopted rank examples', () => {
       context: seed.context,
       owner: seed.owner.subject,
       visibility: seed.visibility,
-      internalAccess: seed.internal_access,
       grants: seed.grants.map(({ group, ...grant }) => ({ reference: group, ...grant })),
     })
     const replay = await replayOf(example.wire)
@@ -155,70 +152,6 @@ describe('the adopted rank examples', () => {
 })
 
 describe('roles held in two contexts', () => {
-  it('reads each document with the facts of its own context only', async () => {
-    const seeds = [
-      { slug: 'a-open', context: a, internalAccess: 'manager' },
-      { slug: 'b-open', context: b, internalAccess: 'reader' },
-      { slug: 'b-private', context: b },
-      { slug: 'b-public', context: b, visibility: 'public', internalAccess: 'manager' },
-    ] as const
-    for (const seed of seeds) await contextualDocument({ owner: 'someone', ...seed })
-    await contextualDocument({
-      slug: 'a-foreign',
-      context: a,
-      owner: 'someone',
-      internalAccess: 'manager',
-      at: 'forge-other',
-    })
-    const seen = async (facts: Partial<Facts>, who = 'user-1') => {
-      const actor = await contextualActor(who, facts)
-      const ranks: Record<string, string | null> = {}
-      for (const { slug } of [...seeds, { slug: 'a-foreign' }])
-        ranks[slug] = (await decided(actor, slug)).access
-      return ranks
-    }
-    const none = {
-      'a-open': null,
-      'b-open': null,
-      'b-private': null,
-      'b-public': 'reader',
-      'a-foreign': null,
-    }
-    const receives = { receive_internal: true }
-    const everythingElse = {
-      create: true,
-      target_internal: true,
-      open_identified: true,
-      open_anonymous: true,
-    }
-    expect(await seen({ contexts: [attached(a, receives), attached(b, everythingElse)] })).toEqual({
-      ...none,
-      'a-open': 'manager',
-    })
-    expect(await seen({ contexts: [attached(a, everythingElse), attached(b, receives)] })).toEqual({
-      ...none,
-      'b-open': 'reader',
-      'b-public': 'manager',
-    })
-    // A recipient in both keeps each document's own level: Manager in A lends nothing in B.
-    expect(await seen({ contexts: [attached(a, receives), attached(b, receives)] })).toEqual({
-      ...none,
-      'a-open': 'manager',
-      'b-open': 'reader',
-      'b-public': 'manager',
-    })
-    // A scope is never a right, not even one named like the context; nor is an equal group reference.
-    const scoped = { administration: { global: false, scopes: [a, b] }, groups: [a, b] }
-    expect(await seen(scoped)).toEqual(none)
-    expect(await seen({ administration: { global: true, scopes: [] } })).toEqual({
-      'a-open': 'manager',
-      'b-open': 'manager',
-      'b-private': 'manager',
-      'b-public': 'manager',
-      'a-foreign': 'manager',
-    })
-  })
-
   it('keeps explicit group grants independent of every context power', async () => {
     const team = { reference: 'grp-team', affiliation: 'internal', access: 'editor' } as const
     const partners = { reference: 'grp-partners', affiliation: 'external', access: 'reader' } as const
@@ -226,25 +159,24 @@ describe('roles held in two contexts', () => {
     const access = async (facts: Partial<Facts>) =>
       (await decided(await contextualActor('user-1', facts), 'shared')).access
     expect(await access({ groups: ['grp-team'] })).toBe('editor')
-    expect(await access({ groups: ['grp-team'], contexts: [attached(b, { create: true })] })).toBe('editor')
+    expect(await access({ groups: ['grp-team'], contexts: [inheriting(b, { create: true })] })).toBe('editor')
     expect(await access({ affiliation: 'external', groups: ['grp-partners'] })).toBe('reader')
     expect(await access({ affiliation: 'external', groups: ['grp-team'] })).toBeNull()
-    expect(await access({ contexts: [attached(a, { create: true, target_internal: true })] })).toBeNull()
+    expect(await access({ contexts: [inheriting(a, { create: true, target_internal: true })] })).toBeNull()
   })
 
   it('filters within the readable documents and restarts a cursor when a context changes', async () => {
     const team = { reference: 'grp-team', affiliation: 'internal', access: 'reader' } as const
     for (let index = 0; index < 52; index++)
-      await contextualDocument({ slug: `a-${index}`, context: a, owner: 'someone', internalAccess: 'reader' })
+      await contextualDocument({ slug: `a-${index}`, context: a, owner: 'someone' })
     await contextualDocument({
       slug: 'b-team',
       context: b,
       owner: 'someone',
-      internalAccess: 'reader',
       grants: [team],
     })
-    const inA = await contextualActor('user-1', { contexts: [attached(a, { receive_internal: true })] })
-    const inB = await contextualActor('user-1', { contexts: [attached(b, { receive_internal: true })] })
+    const inA = await contextualActor('user-1', { contexts: [inheriting(a, { inherited_rank: 'reader' })] })
+    const inB = await contextualActor('user-1', { contexts: [inheriting(b, { inherited_rank: 'reader' })] })
     const search = async (
       actor: ContextualProjection,
       query = '',
@@ -257,8 +189,8 @@ describe('roles held in two contexts', () => {
     // The filter names a grant the reader does not hold: it narrows and never opens.
     expect((await search(inA, 'group=grp-team')).slugs).toEqual([])
     expect((await search(inB, 'group=grp-team')).slugs).toEqual(['b-team'])
-    expect(await catalogueCounts(runtime, inA)).toMatchObject({ all: 52, internal: 52, groups: 0 })
-    expect(await catalogueCounts(runtime, inB)).toMatchObject({ all: 1, internal: 0, groups: 1 })
+    expect(await catalogueCounts(runtime, inA)).toMatchObject({ all: 52, groups: 0 })
+    expect(await catalogueCounts(runtime, inB)).toMatchObject({ all: 1, groups: 1 })
     const first = await search(inA)
     expect(first.nextCursor).toBeDefined()
     expect((await search(inA, '', undefined, first.nextCursor)).slugs).toHaveLength(2)
@@ -268,7 +200,7 @@ describe('roles held in two contexts', () => {
     expect(await code(moved)).toBe('invalid_input')
     // Losing or gaining a power that lists no document leaves the page where it was.
     const creating = await contextualActor('user-1', {
-      contexts: [attached(a, { receive_internal: true, create: true })],
+      contexts: [inheriting(a, { inherited_rank: 'reader', create: true })],
     })
     expect((await search(creating, '', undefined, first.nextCursor)).slugs).toHaveLength(2)
   })
@@ -276,9 +208,9 @@ describe('roles held in two contexts', () => {
 
 describe('effective ownership', () => {
   const team = { reference: 'grp-managers', affiliation: 'internal', access: 'manager' } as const
-  const owning = { contexts: [attached(a)] }
+  const owning = { contexts: [inheriting(a)] }
   const elsewhere = {
-    contexts: [attached(b, { create: true, receive_internal: true, target_internal: true })],
+    contexts: [inheriting(b, { create: true, inherited_rank: 'reader', target_internal: true })],
   }
   const agent = {
     kind: 'agent',
@@ -299,7 +231,7 @@ describe('effective ownership', () => {
     expect(await power(elsewhere, agent)).toEqual(nothing)
     expect(await power({ ...elsewhere, administration: { global: false, scopes: [a] } })).toEqual(nothing)
     expect(await power(owning, 'someone')).toEqual(nothing)
-    expect(await power({ affiliation: 'external', contexts: [attached(a)] })).toEqual(nothing)
+    expect(await power({ affiliation: 'external', contexts: [inheriting(a)] })).toEqual(nothing)
     expect(await power({ administration: { global: true, scopes: [] } }, 'admin')).toEqual(manager)
     expect(await power(owning)).toEqual(manager)
   })
@@ -334,14 +266,11 @@ describe('effective ownership', () => {
 
   it('is not effective on a document without a context', async () => {
     const grants = [{ ...team, access: 'reader' as const }]
-    await contextualDocument({
-      slug: 'legacy',
-      context: null,
-      owner: 'owner',
-      internalAccess: 'manager',
-      grants,
-    })
-    const contexts = [attached(a, { receive_internal: true }), attached(b, { receive_internal: true })]
+    await contextualDocument({ slug: 'legacy', context: null, owner: 'owner', grants })
+    const contexts = [
+      inheriting(a, { inherited_rank: 'reader' }),
+      inheriting(b, { inherited_rank: 'reader' }),
+    ]
     const at = async (facts: Partial<Facts>) =>
       (await head(db, 'legacy', await contextualActor('owner', { contexts, ...facts })))?.rank
     expect(await at({})).toBe(0)
@@ -365,9 +294,9 @@ describe('effective ownership', () => {
 })
 
 describe('guarded writes', () => {
-  const owning = { contexts: [attached(a, { create: true })] }
+  const owning = { contexts: [inheriting(a, { create: true })] }
   const detached = {
-    contexts: [attached(b, { create: true, receive_internal: true, target_internal: true })],
+    contexts: [inheriting(b, { create: true, inherited_rank: 'reader', target_internal: true })],
   }
 
   // Each write by the recorded owner of a document in A, with the facts given.
@@ -384,7 +313,7 @@ describe('guarded writes', () => {
       uploads: (by) => createUploads(runtime, by, upload),
       rename: (by) => renameArtefact(runtime, by, 'owned', 'renamed', id),
       remove: (by) => deleteArtefact(runtime, by, 'owned', id),
-      audience: (by) => setDelegatedAudience(runtime, by, null, 'owned', { internalAccess: 'none' }),
+      audience: (by) => setDelegatedAudience(runtime, by, null, 'owned', { visibility: 'private' }),
       visibility: (by) => setVisibility(runtime, by, 'owned', 'private'),
       link: (by) => createShareLink(runtime, by, { slug: 'owned' }),
       comment: (by) => addComment(db, by, { slug: 'owned', body: 'Synthetic' }),
@@ -413,13 +342,8 @@ describe('guarded writes', () => {
   })
 
   it('serve the effective owner, and revise without touching the context', async () => {
-    const id = await contextualDocument({
-      slug: 'owned',
-      context: a,
-      owner: 'owner',
-      internalAccess: 'reader',
-    })
-    const owner = await contextualActor('owner', { contexts: [attached(a)] })
+    const id = await contextualDocument({ slug: 'owned', context: a, owner: 'owner' })
+    const owner = await contextualActor('owner', { contexts: [inheriting(a)] })
     const revision = { slug: 'owned', files: [page], mode: 'merge' as const }
     expect(await publish(runtime, owner, revision, undefined, id)).toMatchObject({ revision: 2 })
     expect(await getNotes(runtime, owner, 'owned')).toMatchObject({ revision: 2 })
@@ -434,68 +358,46 @@ describe('guarded writes', () => {
       context_instance: instance,
       context_ref: a,
       owner_id: owner.id,
-      internal_access: 'reader',
+      internal_access: 'none',
     })
   })
 
   it('open no route on the powers of another context, whoever asks, and still reduce', async () => {
-    const id = await contextualDocument({
-      slug: 'owned',
-      context: a,
-      owner: 'owner',
-      internalAccess: 'reader',
-    })
+    const id = await contextualDocument({ slug: 'owned', context: a, owner: 'owner' })
     const every = { create: true, target_internal: true, open_identified: true, open_anonymous: true }
-    const contexts = [attached(a), attached(b, every)]
+    const contexts = [inheriting(a), inheriting(b, every)]
     const facts = { contexts, administration: { global: true, scopes: [] } }
     const by = await contextualActor('owner', facts)
-    const raised = { internalAccess: 'editor' as const }
-    const revision = { slug: 'owned', files: [page], mode: 'merge' as const }
     const before = await state()
     for (const opening of [
       () => setVisibility(runtime, by, 'owned', 'public'),
-      () => setDelegatedAudience(runtime, by, null, 'owned', raised),
       () => setDelegatedAudience(runtime, by, null, 'owned', { visibility: 'public' }),
-      () => publish(runtime, by, { ...revision, audience: raised }),
       () => createShareLink(runtime, by, { slug: 'owned' }),
     ]) {
       expect(await code(opening())).toBe('forbidden')
       expect(await state()).toEqual(before)
     }
-    expect(await code(setDelegatedAudience(runtime, by, null, 'owned', { internalAccess: 'reader' }))).toBe(
+    // A reduction needs no power.
+    await db.prepare("UPDATE artefacts SET visibility = 'public'").run()
+    expect(await code(setDelegatedAudience(runtime, by, null, 'owned', { visibility: 'private' }))).toBe(
       'allowed',
     )
     // A restore would resume the internal audience.
     await deleteArtefact(runtime, by, 'owned', id)
     expect(await code(restoreDeletedArtefact(runtime, by, 'owned', id))).toBe('forbidden')
-    const kept = await contextualDocument({
-      slug: 'closed',
-      context: a,
-      owner: 'owner',
-      internalAccess: 'reader',
-    })
-    expect(await code(setDelegatedAudience(runtime, by, null, 'closed', { internalAccess: 'none' }))).toBe(
-      'allowed',
-    )
-    await deleteArtefact(runtime, by, 'closed', kept)
-    expect(await code(restoreDeletedArtefact(runtime, by, 'closed', kept))).toBe('allowed')
-    // The grant of an internal group needs no power: its members already belong inside.
+    // With that power, the grant of an internal group needs no other: its members already belong inside.
     const team = { reference: 'grp-team', affiliation: 'internal', access: 'reader' } as const
     const granted = await contextualDocument({ slug: 'team', context: a, owner: 'owner', grants: [team] })
-    await deleteArtefact(runtime, by, 'team', granted)
-    expect(await code(restoreDeletedArtefact(runtime, by, 'team', granted))).toBe('allowed')
+    const powered = [inheriting(a, { target_internal: true })]
+    const inside = await contextualActor('owner', { ...facts, contexts: powered })
+    await deleteArtefact(runtime, inside, 'team', granted)
+    expect(await code(restoreDeletedArtefact(runtime, inside, 'team', granted))).toBe('allowed')
   })
 
   it('show a Manager that groups hold access without naming them', async () => {
     const grants = [{ reference: 'grp-team', affiliation: 'internal', access: 'reader' }] as const
-    await contextualDocument({
-      slug: 'owned',
-      context: a,
-      owner: 'owner',
-      internalAccess: 'editor',
-      grants: [...grants],
-    })
-    const by = await contextualActor('owner', owning)
+    await contextualDocument({ slug: 'owned', context: a, owner: 'owner', grants: [...grants] })
+    const by = await contextualActor('owner', { contexts: [inheriting(a, { open_anonymous: true })] })
     // No directory exchange: a query would fail on the missing one.
     const context = { actor: by, groups: null }
     const { artefact, audience } = await artefactView(runtime, context, 'owned')
@@ -504,12 +406,13 @@ describe('guarded writes', () => {
     expect((await catalogueFacets(runtime, context, 'grp-team')).groups).toEqual([])
     expect(await selectableGroup(context, 'grp-team')).toBe(false)
     const change = (input: object) => setDelegatedAudience(runtime, by, null, 'owned', input)
-    expect(await change({ internalAccess: 'reader' })).toMatchObject({ internalAccess: 'reader', groups: [] })
+    for (const visibility of ['public', 'private'])
+      expect(await change({ visibility })).toMatchObject({ visibility, groups: [] })
     const member = await contextualActor('user-1', { groups: ['grp-team'] })
     expect((await decided(member, 'owned')).access).toBe('reader')
   })
 
-  it('never create through the paths of version 1, nor say whether the slug is free', async () => {
+  it('never create through the writes that take no context, nor say whether the slug is free', async () => {
     await contextualDocument({ slug: 'hidden', context: b, owner: 'someone' })
     const by = await contextualActor('owner', owning)
     const answers = async (slug: string) =>
@@ -540,7 +443,9 @@ describe('one publication by slug', () => {
       operation: { actor, operationId: 'op', bindContext, groups: null as never, subjects: null as never },
     }
   }
-  const both = { contexts: [attached(a, { create: true }), attached(b, { create: true })] }
+  // What a creation needs in its context.
+  const creating = { create: true, target_internal: true }
+  const both = { contexts: [inheriting(a, creating), inheriting(b, creating)] }
   const content = { slug: 'doc', files: [page], mode: 'merge' as const }
 
   it('creates in the chosen context, then revises there whatever the actor may create', async () => {
@@ -555,14 +460,14 @@ describe('one publication by slug', () => {
     expect(await run({ ...content, context: b })).toEqual([1, b])
     expect(await run(content)).toEqual([2, b])
     expect(await run({ ...content, context: b, expectedRevision: 2 })).toEqual([3, b])
-    expect(await run(content, { contexts: [attached(b), attached(a, { create: true })] })).toEqual([4, b])
+    expect(await run(content, { contexts: [inheriting(b), inheriting(a, { create: true })] })).toEqual([4, b])
     const before = await state()
     expect(await run({ ...content, context: a })).toEqual(['context_change_refused', b])
     expect(await run({ ...content, context: [b] })).toEqual(['context_not_single', b])
     expect(await run({ ...content, expectedRevision: 1 })).toEqual(['conflict', b])
     expect(await run({ ...content, audience: { visibility: 'private' } })).toEqual(['invalid_input', b])
     // Detached, the recorded owner is anyone else: the slug is only unavailable.
-    expect(await run(content, { contexts: [attached(a, { create: true })] })).toEqual(['conflict', a])
+    expect(await run(content, { contexts: [inheriting(a, creating)] })).toEqual(['conflict', a])
     expect(await state()).toEqual(before)
   })
 
@@ -723,9 +628,7 @@ describe('one publication by slug', () => {
 
   it('never turns a revision into a creation when the slug is freed during the call', async () => {
     const id = await contextualDocument({ slug: 'doc', context: a, owner: 'owner' })
-    const { operation } = operating(
-      await contextualActor('owner', { contexts: [attached(b, { create: true })] }),
-    )
+    const { operation } = operating(await contextualActor('owner', { contexts: [inheriting(b, creating)] }))
     const freeing = {
       prepare(sql: string) {
         if (!sql.startsWith('SELECT id FROM artefacts WHERE slug = ?1')) return db.prepare(sql)
@@ -750,7 +653,7 @@ describe('one publication by slug', () => {
     const other = operating(await contextualActor('someone', both)).operation
     await publishInContext(runtime, other, { slug: 'hidden', context: a, files: [secret] })
     await contextualDocument({ slug: 'doc', context: b, owner: 'owner' })
-    const { operation } = operating(await contextualActor('owner', { contexts: [attached(b)] }))
+    const { operation } = operating(await contextualActor('owner', { contexts: [inheriting(b)] }))
     const config = { ...runtime.config, maxBlobWritesPerCall: 1 }
     const attempt = (guess: string) => {
       const files = [
@@ -771,7 +674,7 @@ describe('one publication by slug', () => {
       expectedId?: string,
       facts: Partial<Facts> = {},
     ) => {
-      const actor = await contextualActor('owner', { contexts: [attached(a)], ...facts })
+      const actor = await contextualActor('owner', { contexts: [inheriting(a)], ...facts })
       const call = { slug, files: [page], ...input }
       return publishInContext(runtime, operating(actor).operation, call, undefined, expectedId).catch(
         ({ code, message, reason }) => ({ code, message, reason }),
@@ -780,7 +683,10 @@ describe('one publication by slug', () => {
     for (const input of [{}, { context: b }, { delete: ['x'] }, { expectedRevision: 3 }])
       expect(await answer('hidden', input)).toEqual(await answer('free', input))
     // The slug moved while the request waited for its lookup.
-    const admin = { administration: { global: true, scopes: [] }, contexts: [attached(a, { create: true })] }
+    const admin = {
+      administration: { global: true, scopes: [] },
+      contexts: [inheriting(a, creating)],
+    }
     const before = await state()
     expect(await answer('free', {}, id, admin)).toMatchObject({ code: 'conflict' })
     expect(await answer('hidden', {}, 'another', admin)).toMatchObject({ code: 'conflict' })
@@ -789,8 +695,10 @@ describe('one publication by slug', () => {
   })
 
   it('refuses a Reader without a word about contexts they do not hold', async () => {
-    await contextualDocument({ slug: 'doc', context: b, owner: 'someone', internalAccess: 'reader' })
-    const reader = await contextualActor('user-1', { contexts: [attached(b, { receive_internal: true })] })
+    await contextualDocument({ slug: 'doc', context: b, owner: 'someone' })
+    const reader = await contextualActor('user-1', {
+      contexts: [inheriting(b, { inherited_rank: 'reader' })],
+    })
     for (const context of [undefined, a, b]) {
       const { operation } = operating(reader)
       expect(await code(publishInContext(runtime, operation, { ...content, context }))).toBe('forbidden')
@@ -805,13 +713,12 @@ describe('external readers', () => {
       slug: 'shared',
       context: a,
       owner: 'owner',
-      internalAccess: 'manager',
       grants: [partners],
     })
-    const owner = await contextualActor('owner', { contexts: [attached(a)] })
+    const owner = await contextualActor('owner', { contexts: [inheriting(a)] })
     const inside = await addComment(db, owner, { slug: 'shared', body: 'Inside', scope: 'internal' })
     await addComment(db, owner, { slug: 'shared', body: 'Shared', scope: 'shared' })
-    const facts = { affiliation: 'external' as const, contexts: [attached(a)] }
+    const facts = { affiliation: 'external' as const, contexts: [inheriting(a)] }
     const guest = await contextualActor('guest', { ...facts, groups: ['grp-partners'] })
     expect((await decided(guest, 'shared')).access).toBe('reader')
     const before = await state()

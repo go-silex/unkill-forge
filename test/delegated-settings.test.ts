@@ -206,7 +206,7 @@ describe('writes decided during a lookup', () => {
     })
     expect(await state(replacement)).toMatchObject({ slug: 'swap', deletedAt: null })
     expect(await changes(replacement)).toEqual([])
-    expect(await outcomes()).toEqual([['mcp.delete_artefact', 'failed']])
+    expect(await outcomes()).toEqual([['mcp.delete_artefact', 'denied']])
   })
 
   it('commits nothing for a session revoked during the lookup', async () => {
@@ -349,20 +349,19 @@ describe('delegated document settings in Manage', () => {
     expect(unavailable.status).toBe(503)
     expect(unavailable.headers.get('Retry-After')).toBe('5')
     // A form of an action that delegated mode does not serve is refused before any lookup.
-    const access = await post(session, '/artefacts/reused', {
-      action: 'access',
-      visibility: 'public',
-      internalAccess: 'manager',
+    const restore = await post(session, '/artefacts/reused', {
+      action: 'restore-revision',
+      revision: '1',
       artefactId: replacement,
     })
-    expect(access.status).toBe(400)
+    expect(restore.status).toBe(400)
 
     expect(await state(replacement)).toMatchObject({ slug: 'reused', visibility: 'private', tags: null })
     expect(await changes(replacement)).toEqual([])
     expect(await references()).toBe(0)
     expect(lookups()).toHaveLength(3)
     expect(await outcomes()).toEqual([
-      ['manage.artefact_action', 'failed'],
+      ['manage.artefact_action', 'denied'],
       ['manage.artefact_action', 'denied'],
       ['manage.artefact_action', 'unavailable'],
     ])

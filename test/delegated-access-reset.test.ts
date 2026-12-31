@@ -3,12 +3,9 @@ import { resetAccess } from '../src/core/access-reset'
 import { createOwnToken } from '../src/core/own-tokens'
 import { db, delegated, localMember } from './actor-projection-helpers'
 import {
-  admit,
   application,
   audits,
   confirm,
-  contextualAuthority,
-  environment,
   instance,
   mcp,
   putUpload,
@@ -383,21 +380,7 @@ describe('delegated access reset', () => {
     expect((await revocations())[0].actor).toBe('user-chief')
   })
 
-  it('works under a contextual contract, and does not exist in standalone', async () => {
-    const chief = await signedIn('chief', 'user-chief')
-    await signedIn('target', 'user-target')
-    const contextual = admit({ ...environment, AUTHORITY: contextualAuthority(instance) })
-    application.answer = ({ body }) => ({
-      status: 200,
-      body: {
-        ...body,
-        facts: { status: 'active', affiliation: 'internal', ...admin, groups: [], contexts: [] },
-      },
-    })
-    expect(await (await visit(chief, show('user-target'), {}, contextual)).text()).toContain('value="reset"')
-    expect((await post(chief, reset('target', 'user-target'), contextual)).status).toBe(200)
-    expect((await revocations())[0].actor).toBe('user-chief')
-
+  it('does not exist in standalone', async () => {
     const owner = await mockProvider().signedIn(send, 'someone')
     await db
       .prepare(

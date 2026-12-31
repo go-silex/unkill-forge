@@ -1,7 +1,11 @@
 import { env } from 'cloudflare:test'
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose'
 import { describe, expect, it } from 'vitest'
-import { actorQuery, type Confirmation, confirmActor } from '../src/core/actor-confirmation'
+import {
+  actorQuery,
+  type ContextualConfirmation,
+  confirmContextualActor,
+} from '../src/core/actor-confirmation'
 import { useApiToken } from '../src/core/admin'
 import { attribution } from '../src/core/attribution'
 import { auditAttribution, type BoundActor, verifyServiceToken } from '../src/core/delegated-identity'
@@ -30,16 +34,17 @@ const activeFacts = {
   affiliation: 'internal',
   administration: { global: false, scopes: [] },
   groups: ['team-a'],
-  external_sharing: false,
+  contexts: [],
 }
-// The provider's answer as the client hands it over, interpreted by the #296 confirmation.
+// The provider's answer as the client hands it over, interpreted by the confirmation.
 function confirm(bound: BoundActor, answer: { status?: number; facts?: object; error?: object } = {}) {
-  const query = actorQuery(bound)
+  const query = actorQuery(bound, '3')
   const { status = 200, facts = activeFacts, error } = answer
-  return confirmActor(query, { status, body: { ...query, facts, ...(error && { error }) } })
+  // An error beside facts contradicts itself: a refusal by the application carries the error alone.
+  return confirmContextualActor(query, { status, body: { ...query, ...(error ? { error } : { facts }) } })
 }
 
-async function reference(bound: BoundActor, confirmation: Confirmation = confirm(bound)) {
+async function reference(bound: BoundActor, confirmation: ContextualConfirmation = confirm(bound)) {
   const resolved = await attribution(db, bound, confirmation)
   if (!resolved) throw new Error('Expected a confirmed attribution')
   return resolved
@@ -202,7 +207,7 @@ describe('delegated attribution references', () => {
     const bound = human('user-3003')
     const admin = { ...activeFacts, administration: { global: true, scopes: [] } }
     const outcomes = [
-      confirmActor(actorQuery(bound), { failure: true }),
+      confirmContextualActor(actorQuery(bound, '3'), { failure: true }),
       confirm(bound, { status: 503 }),
       confirm(bound, { status: 403, error: { class: 'identity_mismatch' } }),
       confirm(bound, { facts: { ...activeFacts, status: 'inactive' } }),
@@ -216,7 +221,7 @@ describe('delegated attribution references', () => {
       'refused',
     ])
     for (const outcome of outcomes) expect(await attribution(db, bound, outcome)).toBeNull()
-    expect(await attribution(db, service('svc-admin'), outcomes[4] as Confirmation)).toBeNull()
+    expect(await attribution(db, service('svc-admin'), outcomes[4] as ContextualConfirmation)).toBeNull()
     expect(await delegatedRows()).toEqual([])
   })
 

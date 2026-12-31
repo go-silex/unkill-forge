@@ -1,7 +1,7 @@
 import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test'
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { Runtime } from '../src/config'
-import { type DelegatedProjection, projectDelegatedActor } from '../src/core/actor-projection'
+import { type DelegatedProjection, projectContextualActor } from '../src/core/actor-projection'
 import {
   createShareLink,
   getShareLink,
@@ -165,8 +165,8 @@ describe('delegated share links over MCP', () => {
       ['mcp.get_share_link', 'denied'],
     ])
     expect(lookups()).toHaveLength(7)
-    // Only the detail describes the audience.
-    expect(groupQueries()).toHaveLength(1)
+    // No read asks the directory about groups.
+    expect(groupQueries()).toEqual([])
     const stored = await state(id)
     expect(stored.entries).toEqual([
       { action: 'share.create', detail_json: JSON.stringify({ id: link }) },
@@ -342,7 +342,7 @@ describe('changes between the decision and the commit', () => {
     const before = await state(id)
     // Projected without its reference: a refused write must not create it either.
     const identity = bound('racer')
-    const actor = await projectDelegatedActor(db, identity, confirmation(identity, { groups: [team] }))
+    const actor = await projectContextualActor(db, identity, confirmation(identity, { groups: [team] }), '3')
     if (!actor) throw new Error('Expected a projected actor')
     const on = racing(() => db.prepare(sql).bind(id).run())
     await expect(write(on, actor, id, link)).rejects.toMatchObject({ code })

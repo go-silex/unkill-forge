@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { type Actor, projectDelegatedActor } from '../src/core/actor-projection'
+import type { Actor } from '../src/core/actor-projection'
 import { arrivalId } from '../src/core/artefact-head'
 import { editFile, editNotes, publish, restoreRevision } from '../src/core/artefacts'
 import { addComment } from '../src/core/comment-writes'
-import { artefact, bound, confirmation, db } from './actor-projection-helpers'
+import { artefact, db, delegated } from './actor-projection-helpers'
 import {
   application,
   audits,
   confirm,
+  holding,
   mcp,
   racing,
   runtime,
@@ -39,7 +40,7 @@ const tools: [name: string, args: object, variant?: string][] = [
   ['publish', { ...release, expectedRevision: 1 }, 'with an expected revision'],
   [
     'publish',
-    { ...release, audience: { groups: [{ group: 'team', access: 'reader' }] } },
+    { ...release, audience: { groups: [{ reference: 'team', access: 'reader' }] } },
     'with an audience',
   ],
   ['edit_file', { slug, path: 'index.html', oldText: 'hello', newText: 'world', expectedRevision: 1 }],
@@ -95,9 +96,9 @@ describe.each([
   ['a caller whose credential ends meanwhile', {}, true],
 ])('a hidden document whose slug moves during the lookup, for %s', (_caller, facts, ends) => {
   // The caller sees neither document: whatever happens to the slug, the request answers the same.
-  it.each(journeys)('answers %s as if it had stayed', async (_journey, send) => {
-    await artefact({ slug, internal: 'none' })
-    await artefact({ slug: 'other', internal: 'none' })
+  it.each(journeys)('answers %s as if it had stayed', async (journey, send) => {
+    await artefact({ slug })
+    await artefact({ slug: 'other' })
     const bearer = await token('user-outside')
     const session = await signedIn('outside', 'user-outside-room')
     application.answer = confirm(facts)
@@ -117,7 +118,19 @@ describe.each([
       if (change === replace) await db.batch(reset)
       else if (change === free) await rename('away', slug).run()
     }
-    expect(answers).toEqual([answers[0], answers[0], answers[0]])
+    // One difference: a caller who may create nowhere is told so, but a publication that could create hears
+    // that the slug is unavailable when the document it named leaves it during the lookup.
+    const [stayed, , replaced] = answers
+    const creatorless = 'affiliation' in facts && /^publish with(out| an audience)/.test(journey)
+    if (creatorless) expect(stayed).toMatchObject({ value: { reason: 'no_creation_context' } })
+    expect(answers).toEqual([
+      stayed,
+      creatorless
+        ? { isError: true, value: { error: 'conflict', message: 'The slug is unavailable' } }
+        : stayed,
+      replaced,
+    ])
+    expect(replaced).toEqual(stayed)
     expect(await written()).toEqual(before)
     const outcomes = (await audits()).map(({ detail }) => detail.outcome)
     expect(outcomes).toHaveLength(answers.length)
@@ -150,13 +163,14 @@ describe('a reading-room comment whose body is still arriving', () => {
 
   it('writes to no successor, for any action', async () => {
     const session = await signedIn('writer', 'user-writer')
-    await artefact({ slug: 'other', internal: 'manager' })
+    application.answer = confirm(holding('manager'))
+    await artefact({ slug: 'other' })
     // The caller's own comment on the successor: each action would succeed there.
     await rename('other', slug).run()
     const added = await posting(session, JSON.stringify({ action: 'add', body: 'Mine' }), settle([]))
     const { id } = await added.json<{ id: string }>()
     await rename(slug, 'other').run()
-    await artefact({ slug, internal: 'manager' })
+    await artefact({ slug })
     const [before, rows] = [await written(), await comments()]
     for (const action of [
       { action: 'add', body: 'Late' },
@@ -177,8 +191,8 @@ describe('a reading-room comment whose body is still arriving', () => {
 
   it('refuses alike for a hidden document and an ended session, wherever the slug goes', async () => {
     const session = await signedIn('outside', 'user-outside')
-    await artefact({ slug, internal: 'none' })
-    await artefact({ slug: 'other', internal: 'none' })
+    await artefact({ slug })
+    await artefact({ slug: 'other' })
     const before = await written()
     for (const [ends, status] of [
       [false, 404],
@@ -199,7 +213,8 @@ describe('a reading-room comment whose body is still arriving', () => {
 
   it('reads the document ID once and makes no lookup for an invalid body', async () => {
     const session = await signedIn('reader', 'user-reader')
-    await artefact({ slug, internal: 'reader' })
+    application.answer = confirm(holding('reader'))
+    await artefact({ slug })
     const arrivals: string[] = []
     const DB = new Proxy(db, {
       get(inner, property) {
@@ -222,11 +237,13 @@ describe('a reading-room comment whose body is still arriving', () => {
 
 describe('a visible document whose slug moves before the commit', () => {
   it('writes to neither document, retries included', async () => {
-    const identity = bound('mover')
-    const actor = await projectDelegatedActor(db, identity, confirmation(identity))
-    if (!actor) throw new Error('Expected a projected actor')
-    await publish(runtime, actor, { ...release, slug })
-    await publish(runtime, actor, { ...release, slug: 'other' })
+    const bearer = await token('mover')
+    for (const name of [slug, 'other'])
+      expect((await toolResult(await mcp(bearer, 'publish', { slug: name, files: [page] }))).isError).toBe(
+        false,
+      )
+    // The same person, who owns both documents.
+    const actor = await delegated('mover')
     const arrival = await arrivalId(db, slug)
     const before = await written()
     type Write = (on: typeof runtime, actor: Actor) => Promise<unknown>

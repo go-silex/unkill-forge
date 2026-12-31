@@ -7,9 +7,9 @@ import { getArtefactDetails } from '../src/core/artefact-queries'
 import { editNotes, listArtefacts } from '../src/core/artefacts'
 import { catalogueCounts, searchArtefacts } from '../src/core/catalogue'
 import { runContextualOperation } from '../src/core/operation'
-import { db, rank } from './actor-projection-helpers'
+import { db, inheriting, rank } from './actor-projection-helpers'
 import { contextualDirectory, type Person } from './contextual-directory'
-import { attached, contextualActor, contextualDocument, inheriting } from './contextual-documents'
+import { attached, contextualActor, contextualDocument } from './contextual-documents'
 import { type Facts, human, instance } from './contextual-operation-harness'
 import { runtime, setupDelegatedOperations } from './delegated-operation-harness'
 import { setupStorage } from './http'
@@ -96,6 +96,9 @@ describe('the rank inherited in a context', () => {
       administration: { global: false, scopes: [a, b] },
     })
     expect(await decided(without, seeded)).toEqual(onlyA(null))
+    // Global administration alone reaches them all, another instance included.
+    const admin = await inherits({ administration: { global: true, scopes: [] } })
+    expect(await decided(admin, seeded)).toEqual(Object.fromEntries(seeded.map((slug) => [slug, 'manager'])))
   })
 
   const grants = (access: 'reader' | 'editor' | 'manager') => [
@@ -197,16 +200,19 @@ describe('the rank inherited in a context', () => {
 describe('the same documents under contract version 2', () => {
   it('still give a recipient the level each document stores', async () => {
     await seedLevels()
-    const receiving = await contextualActor('user-1', {
-      contexts: [attached(a, { receive_internal: true }), attached(b)],
-    })
+    const receiving = await contextualActor(
+      'user-1',
+      { contexts: [attached(a, { receive_internal: true }), attached(b)] },
+      instance,
+      '2',
+    )
     expect(await decided(receiving, seeded)).toEqual({
       ...onlyA(null),
       'a-reader': 'reader',
       'a-editor': 'editor',
       'a-manager': 'manager',
     })
-    const attachedOnly = await contextualActor('user-2', { contexts: [attached(a)] })
+    const attachedOnly = await contextualActor('user-2', { contexts: [attached(a)] }, instance, '2')
     expect(await decided(attachedOnly, seeded)).toEqual(onlyA(null))
   })
 })

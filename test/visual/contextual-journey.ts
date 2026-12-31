@@ -2,10 +2,10 @@ import { expect, vi } from 'vitest'
 import { deleteArtefact } from '../../src/core/artefacts'
 import { manageHeaders } from '../../src/manage/origin'
 import { manageUi } from '../../src/manage/ui'
-import { db } from '../actor-projection-helpers'
+import { db, inheriting } from '../actor-projection-helpers'
 import { consent, createToken } from '../conformance-fixture'
 import { contextualDirectory } from '../contextual-directory'
-import { contextualActor, contextualDocument, type DocumentSeed, inheriting } from '../contextual-documents'
+import { contextualActor, contextualDocument, type DocumentSeed } from '../contextual-documents'
 import { contextual } from '../contextual-operation-harness'
 import { audits, mcp, toolResult } from '../delegated-operation-harness'
 import { type Browser, emptyStorage, type Handle, manage, runtime as worker } from '../http'
@@ -16,7 +16,7 @@ const context = (ref: string, kind: 'unit' | 'aggregate', opens = true) => ({
   ref,
   kind,
   create: true,
-  receive_internal: true,
+  inherited_rank: 'reader' as const,
   target_internal: opens,
   open_identified: false,
   open_anonymous: false,
@@ -29,7 +29,7 @@ const north = context('ctx-agg-north', 'aggregate')
 // person in A, and no power to open internally in B.
 const inheritedA = inheriting(A.ref, {
   create: true,
-  inherited_rank: 'reader',
+  inherited_rank: 'reader' as const,
   target_internal: true,
   open_identified: true,
   open_anonymous: true,

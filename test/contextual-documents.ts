@@ -15,7 +15,8 @@ import { db } from './actor-projection-helpers'
 import { type Facts, instance } from './contextual-operation-harness'
 import { runtime } from './delegated-operation-harness'
 
-// Synthetic documents and confirmed actors of the contextual versions, for the rules on existing documents.
+// Synthetic documents and confirmed actors, for the rules on existing documents.
+// One attachment under contract version 2.
 export const attached = (ref: string, held: Partial<ContextFacts> = {}): ContextFacts => ({
   ref,
   kind: 'unit',
@@ -27,26 +28,11 @@ export const attached = (ref: string, held: Partial<ContextFacts> = {}): Context
   ...held,
 })
 
-// The same attachment under contract version 3, inheriting nothing and without powers unless named.
-export const inheriting = (
-  ref: string,
-  held: Partial<Extract<ContextFacts, { inherited_rank: unknown }>> = {},
-): ContextFacts => ({
-  ref,
-  kind: 'unit',
-  create: false,
-  inherited_rank: 'none',
-  target_internal: false,
-  open_identified: false,
-  open_anonymous: false,
-  ...held,
-})
-
 export async function contextualActor(
   who: string | DelegatedActor,
   facts: Partial<Facts> = {},
   at = instance,
-  version: ContextualVersion = '2',
+  version: ContextualVersion = '3',
 ) {
   const actor = typeof who === 'string' ? { kind: 'human' as const, subject: who } : who
   const bound = { instance: at, actor }
@@ -92,7 +78,7 @@ export async function contextualDocument(seed: DocumentSeed) {
   const { memberId, ensure } = await attributionReference(db, at, { kind: 'human', subject: seed.owner })
   const written = prepareDelegatedGrants(grants)
   if (context === null) {
-    // Data that predates contract version 2: no contextual write ever creates it.
+    // Data that predates contexts: no contextual write ever creates it.
     await db.batch([
       ensure,
       db

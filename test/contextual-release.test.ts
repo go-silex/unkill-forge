@@ -1,8 +1,8 @@
 import { exportJWK, generateKeyPair, SignJWT } from 'jose'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Runtime } from '../src/config'
-import { db } from './actor-projection-helpers'
-import { attached, contextualActor, contextualDocument } from './contextual-documents'
+import { db, inheriting } from './actor-projection-helpers'
+import { contextualActor, contextualDocument } from './contextual-documents'
 import { contextual, type Facts, type Sent } from './contextual-operation-harness'
 import { owned, withdrawnAtEachRead } from './contextual-release-harness'
 import { audits, mcp, setupDelegatedOperations, token, toolResult } from './delegated-operation-harness'
@@ -10,8 +10,8 @@ import { manage, provider, setupStorage, runtime as standalone } from './http'
 import { authorize, tokens } from './oauth-flow'
 import { mockProvider, setupOidc } from './oidc'
 
-// Who gets the answer of a group search or an audience change under contract version 2, when the Manager
-// rank or the identity ends while it is prepared (`releaseToManager`).
+// Who gets the answer of a group search or an audience change under a contextual authority, when the
+// Manager rank or the identity ends while it is prepared (`releaseToManager`).
 setupStorage()
 setupOidc()
 setupDelegatedOperations()
@@ -21,9 +21,11 @@ const powers = {
   target_internal: true,
   open_identified: true,
   open_anonymous: true,
-  receive_internal: true,
+  inherited_rank: 'reader' as const,
 }
 const partners = { reference: 'grp-partners', affiliation: 'external', access: 'reader' } as const
+// A grant that makes its members Managers.
+const team = { reference: 'grp-team', affiliation: 'internal', access: 'manager' } as const
 
 type Group = { affiliation?: 'internal'; hidden?: true; eligible?: false }
 const directory: Record<string, Group> = {
@@ -95,7 +97,7 @@ const granted = async () => {
 }
 
 const lostRank = { error: 'forbidden', message: 'manager access is required' }
-const seed = { slug: 'doc', context: a, owner: 'user-1', internalAccess: 'reader' } as const
+const seed = { slug: 'doc', context: a, owner: 'user-1' } as const
 const add = (reference: string) => ({ slug: 'doc', groups: [{ reference, access: 'reader' }] })
 // Each asks the application about groups, then refuses or answers with what it learned.
 const exchanging: [string, object][] = [
@@ -122,7 +124,7 @@ describe.each([
     const { app, target } = installed()
     await contextualDocument({ ...seed, grants: [...grants] })
     await contextualActor('user-9')
-    app.facts = { contexts: [attached(a, powers)] }
+    app.facts = { contexts: [inheriting(a, powers)] }
     const before = await stored()
     const empty: [string, object] = ['set_audience', { slug: 'doc', groups: [] }]
     for (const [name, args] of [...exchanging, empty]) {
@@ -153,14 +155,14 @@ describe.each([
         addable || reason,
       ])
     }
-    app.facts = { contexts: [attached(a, powers)] }
+    app.facts = { contexts: [inheriting(a, powers)] }
     expect(await reasons()).toEqual([
       ['grp-partners', true],
       ['grp-others', true],
       ['grp-elsewhere', 'target_not_eligible'],
       ['grp-team', true],
     ])
-    app.facts = { contexts: [attached(a)] }
+    app.facts = { contexts: [inheriting(a)] }
     expect(await reasons()).toEqual([
       ['grp-partners', 'power_missing'],
       ['grp-others', 'power_missing'],
@@ -176,10 +178,13 @@ describe.each([
   it('reports as done a change that ends the Manager access of its author', async () => {
     const bearer = await connect()
     const { app, target } = installed()
-    await contextualDocument({ ...seed, owner: 'user-9', internalAccess: 'manager' })
-    app.facts = { contexts: [attached(a, powers)] }
-    const change = () => call(bearer, target, 'set_audience', { slug: 'doc', internalAccess: 'reader' })
-    expect(await change()).toEqual({ visibility: 'private', internalAccess: 'reader' })
+    await contextualDocument({ ...seed, owner: 'user-9', grants: [team] })
+    app.facts = { groups: ['grp-team'], contexts: [inheriting(a, powers)] }
+    const lower = { slug: 'doc', groups: [{ reference: 'grp-team', access: 'reader' }] }
+    const { presentation } = (await call(bearer, target, 'set_audience', lower)).audience
+    const change = () => call(bearer, target, 'set_audience', { ...lower, presentation })
+    expect(await change()).toMatchObject({ visibility: 'private' })
+    expect(await granted()).toEqual(['grp-team'])
     expect((await change()).error).toBe('forbidden')
   })
 })
@@ -198,7 +203,7 @@ describe.each(exchanging)('%s %j', (name, args) => {
     const { app, target } = installed()
     await contextualDocument({ ...seed, grants: [partners] })
     await contextualActor('user-9')
-    app.facts = { contexts: [attached(a, powers)] }
+    app.facts = { contexts: [inheriting(a, powers)] }
     app.during = async () => {
       await endAccess(target)
       await change()
@@ -215,7 +220,7 @@ describe.each(exchanging)('%s %j', (name, args) => {
     const { app, target } = installed()
     await contextualDocument({ ...seed, grants: [partners] })
     await contextualActor('user-9')
-    app.facts = { contexts: [attached(a, powers)] }
+    app.facts = { contexts: [inheriting(a, powers)] }
     app.during = change
     app.fails = 'mismatch'
     expect(await call(bearer, target, name, args)).toEqual({
@@ -253,6 +258,7 @@ describe('an application service that manages the document', () => {
       .sign(privateKey)
   }
   const hidden = { ...partners, reference: 'grp-hidden' }
+  const managing = { contexts: [inheriting(a, { inherited_rank: 'manager' })] }
 
   // What is recorded of the operations since the last look, which the service never sees.
   const recorded = async () => {
@@ -266,12 +272,12 @@ describe('an application service that manages the document', () => {
     async (state) => {
       const bearer = await serviceAccess()
       const { app, target } = installed()
-      app.facts = { contexts: [attached(a, { receive_internal: true })] }
+      app.facts = managing
       if (state === 'down') app.fails = state
       const answers = new Set<string>()
       for (const grants of [[hidden], []]) {
         await db.batch([db.prepare('DELETE FROM artefact_grants'), db.prepare('DELETE FROM artefacts')])
-        await contextualDocument({ ...seed, owner: 'user-9', internalAccess: 'manager', grants })
+        await contextualDocument({ ...seed, owner: 'user-9', grants })
         const before = await stored()
         for (const reference of ['grp-hidden', 'grp-unknown', 'grp-others', 'grp-team']) {
           app.asked = 0
@@ -294,28 +300,26 @@ describe('an application service that manages the document', () => {
   it('leaves the outage recorded when its Manager access ends while the directory is asked', async () => {
     const bearer = await serviceAccess()
     const { app, target } = installed()
-    app.facts = { contexts: [attached(a, { receive_internal: true })] }
-    await contextualDocument({ ...seed, owner: 'user-9', internalAccess: 'manager', grants: [hidden] })
+    app.facts = { groups: ['grp-team'] }
+    await contextualDocument({ ...seed, owner: 'user-9', grants: [hidden, team] })
     app.fails = 'down'
-    app.during = () => db.prepare("UPDATE artefacts SET internal_access = 'reader'").run()
+    const lowering = "UPDATE artefact_grants SET access = 'reader' WHERE delegated_group = 'grp-team'"
+    app.during = () => db.prepare(lowering).run()
     const before = await stored()
     const refused = await call(bearer, target, 'set_audience', add('grp-hidden'))
     expect(refused).toMatchObject({ error: 'forbidden' })
     expect(refused).not.toHaveProperty('reason')
     expect(refused).not.toHaveProperty('groups')
     expect(await recorded()).toEqual([['unavailable', 'groups.describe', a]])
-    const lowered = JSON.stringify(before).replace(
-      '"internal_access":"manager"',
-      '"internal_access":"reader"',
-    )
+    const lowered = JSON.stringify(before).replace('"access":"manager"', '"access":"reader"')
     expect(JSON.stringify(await stored())).toBe(lowered)
   })
 
   it('is told that its access ended, not of the outage, when both happen while the directory is asked', async () => {
     const bearer = await serviceAccess()
     const { app, target } = installed()
-    app.facts = { contexts: [attached(a, { receive_internal: true })] }
-    await contextualDocument({ ...seed, owner: 'user-9', internalAccess: 'manager', grants: [hidden] })
+    app.facts = managing
+    await contextualDocument({ ...seed, owner: 'user-9', grants: [hidden] })
     app.fails = 'down'
     const later = Date.now() + 301_000
     app.during = async () => vi.spyOn(Date, 'now').mockReturnValue(later)
@@ -329,14 +333,14 @@ describe('an application service that manages the document', () => {
   it('is told of an outage when it names no group, as a person always is', async () => {
     const bearer = await serviceAccess()
     const { app, target } = installed()
-    await contextualDocument({ ...seed, owner: 'user-9', internalAccess: 'manager', grants: [partners] })
+    await contextualDocument({ ...seed, owner: 'user-9', grants: [partners] })
     app.fails = 'down'
     const temporary = { error: 'unavailable', retryable: true }
-    app.facts = { contexts: [attached(a, { receive_internal: true })] }
+    app.facts = managing
     expect(await call(bearer, target, 'set_audience', { slug: 'doc', groups: [] })).toMatchObject(temporary)
     expect(await recorded()).toEqual([['unavailable', 'groups.describe', a]])
     const person = await token('user-1')
-    app.facts = { contexts: [attached(a, powers)] }
+    app.facts = { contexts: [inheriting(a, { ...powers, inherited_rank: 'manager' })] }
     for (const reference of ['grp-partners', 'grp-others']) {
       expect(await call(person, target, 'set_audience', add(reference))).toMatchObject(temporary)
       expect(await recorded()).toEqual([['unavailable', 'groups.describe', a]])

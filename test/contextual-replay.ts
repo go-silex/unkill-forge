@@ -2,9 +2,9 @@ import { vi } from 'vitest'
 import { attributionReference } from '../src/core/attribution'
 import type { DelegatedActor } from '../src/core/delegated-identity'
 import { grantField, grantValue } from '../src/manage/ui/delegated-access-form'
-import { db } from './actor-projection-helpers'
+import { db, inheriting } from './actor-projection-helpers'
 import { consent, createToken, identitySource, state } from './conformance-fixture'
-import { attached, contextualDocument } from './contextual-documents'
+import { contextualDocument } from './contextual-documents'
 import {
   contextual,
   type Facts,
@@ -18,7 +18,7 @@ import { type Browser, formValue, jsonHeaders, manage, navigation, runtime as wo
 import { agentReference } from './oauth-flow'
 import { mockProvider } from './oidc'
 
-// Plays one adopted example of contract version 2 as its actor's real client: sign-in, credentials, the
+// Plays one published example as its actor's real client: sign-in, credentials, the
 // documents of `engine.before` and the operation itself all enter through the Worker, which admits its
 // configuration from the environment. Until the operation, the application grants what the preparation
 // needs; then it gives the recorded answers and nothing else.
@@ -29,7 +29,6 @@ export type Stored = {
   context: string | null
   owner: { kind: 'human'; subject: string }
   visibility: 'private' | 'public'
-  internal_access: 'none' | 'reader' | 'editor' | 'manager'
   grants: Grant[]
   share_links: { id: string; active: boolean }[]
   short_links: { code: string; target: string }[]
@@ -40,9 +39,10 @@ type Input = {
   slug?: string
   context?: string | string[]
   upload?: string
-  audience?: Pick<Partial<Stored>, 'visibility' | 'internal_access'> & { groups?: Grant[] }
+  audience?: Pick<Partial<Stored>, 'visibility'> & { internal_access?: string; groups?: Grant[] }
   groups?: Pick<Grant, 'group' | 'access'>[]
   visibility?: string
+  // Stands for the `internalAccess` argument, which every request is refused for naming.
   internal_access?: string
   share_link?: string
   code?: string
@@ -84,10 +84,10 @@ export type Answer =
   | { channel: Exclude<Channel, 'browser'>; isError: boolean; value: Record<string, unknown> }
 
 const page = [{ path: 'index.html', content: '<p>Synthetic</p>' }]
-const units = ['ctx-unit-a', 'ctx-unit-b']
+const units = ['ctx-unit-a', 'ctx-unit-b', 'ctx-unit-c']
 const powers = {
   create: true,
-  receive_internal: true,
+  inherited_rank: 'reader' as const,
   target_internal: true,
   open_identified: true,
   open_anonymous: true,
@@ -97,13 +97,13 @@ const everything: Facts & { status: string } = {
   affiliation: 'internal',
   administration: { global: true, scopes: [] },
   groups: [],
-  contexts: units.map((ref) => attached(ref, powers)),
+  contexts: units.map((ref) => inheriting(ref, powers)),
 }
 
 // The documents as the examples describe them, in their order. A link is known by its presence only.
 export async function documents() {
   const { results } = await db
-    .prepare(`SELECT a.id, a.slug, a.context_ref, a.visibility, a.internal_access, a.deleted_at,
+    .prepare(`SELECT a.id, a.slug, a.context_ref, a.visibility, a.deleted_at,
       m.delegated_subject AS owner FROM artefacts a JOIN members m ON m.id = a.owner_id ORDER BY a.slug`)
     .all<Record<string, string | null>>()
   const documents = []
@@ -121,7 +121,6 @@ export async function documents() {
       context: row.context_ref,
       owner: row.owner,
       visibility: row.visibility,
-      internal_access: row.internal_access,
       grants,
       share_links: links.map(({ active }) => active === 1),
       short_links: codes.map(({ code }) => code),
@@ -201,11 +200,11 @@ export async function replaying({ wire, engine }: Example) {
   let deletedAt = ''
   // The first example of a page is its most recent document.
   for (const document of [...before.artefacts].reverse()) {
-    const { id: slug, context, grants, visibility, internal_access: internalAccess } = document
+    const { id: slug, context, grants, visibility } = document
     if (context === null) {
-      // No write of version 2 makes such a document: only its row can exist, from before.
+      // No write makes such a document: only its row can exist, from before.
       const owner = document.owner.subject
-      ids.set(slug, await contextualDocument({ slug, context, owner, visibility, internalAccess }))
+      ids.set(slug, await contextualDocument({ slug, context, owner, visibility }))
       continue
     }
     const { bearer } = await person(document.owner.subject)
@@ -214,7 +213,7 @@ export async function replaying({ wire, engine }: Example) {
       slug,
       context,
       files: page,
-      audience: { visibility, internalAccess, ...(first.length > 0 && { groups: first }) },
+      audience: { visibility, ...(first.length > 0 && { groups: first }) },
     })
     for (let revision = 1; revision <= (input.revision ?? 0); revision++)
       await prepared(bearer, 'publish', {
@@ -299,8 +298,9 @@ export async function replaying({ wire, engine }: Example) {
         ['action', 'access'],
         ['artefactId', artefactId],
         ['visibility', input.visibility ?? ''],
-        ['internalAccess', input.internal_access ?? ''],
       ]
+      // The form has no such field: any value that arrives is a request that names a level.
+      if (input.internal_access) fields.push(['internalAccess', input.internal_access])
       if (presentation) fields.push(['presentation', presentation])
       if (input.share_link) fields.push(['shareLink', 'create'])
       for (const { group, access } of input.groups ?? []) fields.push([grantField, grantValue(group, access)])

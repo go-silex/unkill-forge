@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import creation from '../docs/proposals/contextual-authority-v2/fixtures/creation.json'
+import creation from '../docs/authority-contract/fixtures/creation.json'
 import type { Runtime } from '../src/config'
 import type { ContextFacts } from '../src/core/actor-confirmation'
 import { manageUpload } from '../src/manage/upload'
@@ -7,7 +7,6 @@ import { db } from './actor-projection-helpers'
 import { contextual, type Sent } from './contextual-operation-harness'
 import {
   audits,
-  runtime as delegatedV1,
   mcp,
   setupDelegatedOperations,
   signedIn,
@@ -15,11 +14,11 @@ import {
   toolResult,
   visit,
 } from './delegated-operation-harness'
-import { manage, setupStorage, runtime as standalone } from './http'
+import { setupStorage, runtime as standalone } from './http'
 import { authorize, tokens } from './oauth-flow'
 import { mockProvider, setupOidc } from './oidc'
 
-// Creation through the real channels of contract version 2: MCP with a personal API token, MCP with a
+// Creation through the real channels of contract version 3: MCP with a personal API token, MCP with a
 // consented OAuth connection, and the Manage form. `contextual-startup.test.ts` starts it from settings.
 setupStorage()
 setupOidc()
@@ -45,7 +44,7 @@ type Example = {
     outcome: string
     reason?: string
     context?: string
-    after: { visibility: string; internal_access: string }
+    after: { visibility: string }
   }
 }
 const examples = creation as unknown as Example[]
@@ -63,7 +62,7 @@ const context = (ref: string, held: Partial<ContextFacts> = {}): ContextFacts =>
   ref,
   kind: 'unit',
   create: true,
-  receive_internal: true,
+  inherited_rank: 'reader' as const,
   target_internal: true,
   open_identified: false,
   open_anonymous: false,
@@ -114,7 +113,7 @@ const stored = (slug: string) =>
     .first()
 
 describe.each(Object.entries(bearers))('MCP creation with %s', (_, connect) => {
-  it('gives every adopted creation example its outcome', async () => {
+  it('gives every published creation example its outcome', async () => {
     const bearer = await connect()
     for (const [index, example] of single.entries()) {
       const { input } = example.engine.operation
@@ -146,12 +145,14 @@ describe.each(Object.entries(bearers))('MCP creation with %s', (_, connect) => {
         isError: false,
         revision: 1,
         context: chosen,
-        audience: { visibility: after.visibility, internalAccess: after.internal_access },
+        audience: { visibility: after.visibility },
       })
+      expect(value.audience).not.toHaveProperty('internalAccess')
+      // The column of a level that counts for nobody.
       expect(await stored(slug)).toEqual({
         context_ref: chosen,
         visibility: after.visibility,
-        internal_access: after.internal_access,
+        internal_access: 'none',
         current_revision: 1,
       })
     }
@@ -296,7 +297,7 @@ describe('the Manage preparation form', () => {
     expect(sole.html).toContain('You can create in only one unit')
   })
 
-  it('gives the adopted examples the outcome of the other channels', async () => {
+  it('gives the published examples the outcome of the other channels', async () => {
     // Those without an audience of their own, which the form does not choose, and without a list.
     for (const example of single.filter(({ id }) => /C0[1-79]|C13/.test(id))) {
       const { context: named } = example.engine.operation.input
@@ -304,12 +305,13 @@ describe('the Manage preparation form', () => {
       const body = new URLSearchParams(typeof named === 'string' ? { context: named } : {})
       const response = await visit(session, '/create', { method: 'POST', body }, replay(example))
       const html = await response.text()
-      const { outcome, context: chosen, after } = example.expected
+      const { outcome, context: chosen } = example.expected
       const status = outcome === 'allowed' ? 200 : outcome === 'denied' ? 403 : 400
       expect([example.id, response.status]).toEqual([example.id, status])
       if (outcome !== 'allowed') continue
       expect(html).toContain(`<code dir="ltr">${chosen}</code>`)
-      expect(html.includes('Internal access: Editor')).toBe(after.internal_access === 'editor')
+      expect(html).toContain('Internal people have the rank they currently hold')
+      expect(html).not.toContain('Internal access: ')
     }
   })
 
@@ -376,25 +378,8 @@ describe('the Manage preparation form', () => {
   })
 })
 
-describe('installations of version 1 and standalone', () => {
-  it('have neither the form nor a context to choose', async () => {
-    const session = await signedIn('reader-one', 'user-1001')
-    const body = new URLSearchParams({ context: 'ctx-unit-a' })
-    const form = { method: 'POST', headers: { origin: manage }, body }
-    for (const init of [{}, form]) expect((await visit(session, '/create', init)).status).toBe(404)
+describe('a standalone installation', () => {
+  it('has no form to choose a context', async () => {
     expect((await standalone()('/create', { headers: { accept: 'text/html' } })).status).toBe(404)
-
-    const listed = await mcp(await token('user-1002'), '', {}, 'tools/list', delegatedV1)
-    const { result } = await listed.json<{ result: { tools: { name: string; inputSchema: object }[] } }>()
-    expect(result.tools.map(({ name }) => name)).toContain('edit_file')
-    const publish = result.tools.find(({ name }) => name === 'publish')
-    expect(publish?.inputSchema).not.toHaveProperty('properties.context')
-  })
-
-  it('never fall back to a version 1 query under version 2', async () => {
-    const { target, sent } = contextual(() => ({ status: 409, body: { contract_version: '1' } }))
-    const session = await signedIn('reader-one', 'user-1001')
-    expect((await visit(session, '/artefacts', {}, target)).status).toBe(503)
-    expect(sent.map(({ body }) => body.contract_version)).toEqual(['2'])
   })
 })

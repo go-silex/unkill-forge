@@ -1,12 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { deleteArtefact, restoreDeletedArtefact } from '../src/core/artefacts'
 import { grantField, grantValue } from '../src/manage/ui/delegated-access-form'
-import { db } from './actor-projection-helpers'
-import { attached, contextualActor, contextualDocument, deletion } from './contextual-documents'
+import { db, inheriting } from './actor-projection-helpers'
+import { contextualActor, contextualDocument, deletion } from './contextual-documents'
 import { contextual, type Facts, type Sent } from './contextual-operation-harness'
 import { observed, owned, withdrawnAtEachRead } from './contextual-release-harness'
 import {
-  audits,
   mcp,
   runtime,
   setupDelegatedOperations,
@@ -19,8 +18,8 @@ import { setupStorage, runtime as standalone } from './http'
 import { authorize, tokens } from './oauth-flow'
 import { mockProvider, setupOidc } from './oidc'
 
-// What Manage and MCP show and say about sharing under contract version 2, next to what the writes decide
-// (contextual-sharing.test.ts) and what the core releases (contextual-release.test.ts).
+// What Manage and MCP show and say about sharing, next to what the writes decide (contextual-sharing.test.ts)
+// and what the core releases (contextual-release.test.ts).
 setupStorage()
 setupOidc()
 setupDelegatedOperations()
@@ -161,40 +160,35 @@ const text = (html: string) =>
     .join(' ')
 
 describe('a document page', () => {
-  it('shows receiving and opening as two facts, and gives neither to the other', async () => {
-    const { app, get, submit, exchanges } = await browser()
+  it('shows the inherited rank and each opening as separate facts, and gives neither to the other', async () => {
+    const { app, get, exchanges } = await browser()
     await contextualDocument({ slug: 'mine', context: a, owner: 'user-1' })
-    await contextualDocument({ slug: 'theirs', context: a, owner: 'user-9', internalAccess: 'reader' })
-    // A restricted owner; every power of B stays in B.
+    await contextualDocument({ slug: 'theirs', context: a, owner: 'user-9' })
+    // An owner without a rank; every power of B, and the rank, stay in B.
     app.facts = {
-      contexts: [attached(a, { target_internal: true }), attached(b, { ...powers, receive_internal: true })],
+      contexts: [
+        inheriting(a, { target_internal: true }),
+        inheriting(b, { ...powers, inherited_rank: 'reader' }),
+      ],
     }
     const mine = (await get('/artefacts/mine')).html
     expect(mine).toContain(`<code dir="ltr">${a}</code>`)
     expect(mine).not.toContain(b)
     const labels = [
-      'You receive its internal documents',
-      'You can open documents to its internal audience',
+      'Your inherited rank',
+      'You can open documents to its internal people, one of the powers needed to create or restore one',
       'You can open documents to external groups',
       'You can open documents to anyone, publicly or by link',
     ]
-    expect(labels.map((label) => fact(mine, label))).toEqual(['No', 'Yes', 'No', 'No'])
+    expect(labels.map((label) => fact(mine, label))).toEqual(['None', 'Yes', 'No', 'No'])
     expect(option(mine, 'visibility', 'Public')).toContain('disabled')
-    expect(option(mine, 'internalAccess', 'Reader')).not.toContain('disabled')
     for (const absent of ['create-share"', 'name="shareLink"']) expect(mine).not.toContain(absent)
     expect((await get('/artefacts/theirs')).status).toBe(404)
 
-    const review = await submit(mine, 'review-access', [['internalAccess', 'reader']])
-    expect(text(review.html)).toContain('Internal access None → Reader')
-    expect((await submit(review.html, 'access')).status).toBe(303)
-    expect(await db.prepare("SELECT internal_access FROM artefacts WHERE slug = 'mine'").first()).toEqual({
-      internal_access: 'reader',
-    })
-
-    // Receiving, with every power, opens nothing on a document of someone else.
-    app.facts = { contexts: [attached(a, { ...powers, receive_internal: true })] }
+    // A rank, with every power, opens nothing on a document of someone else.
+    app.facts = { contexts: [inheriting(a, { ...powers, inherited_rank: 'reader' })] }
     const theirs = await get('/artefacts/theirs')
-    expect(labels.map((label) => fact(theirs.html, label))).toEqual(['Yes', 'Yes', 'Yes', 'Yes'])
+    expect(labels.map((label) => fact(theirs.html, label))).toEqual(['Reader', 'Yes', 'Yes', 'Yes'])
     expect(theirs.html).toContain('Only a Manager of this document can change who has access.')
     expect(theirs.html).not.toMatch(/value="(review-access|review-groups|create-share)"/)
     // No page asked the application about groups.
@@ -212,7 +206,7 @@ describe('a document page', () => {
     })
     await contextualDocument({ slug: 'far', context: b, owner: 'user-9', grants: [team] })
     // Global administration reaches both documents, with no attachment to B.
-    app.facts = { administration: { global: true, scopes: [] }, contexts: [attached(a, powers)] }
+    app.facts = { administration: { global: true, scopes: [] }, contexts: [inheriting(a, powers)] }
     const page = (await get('/artefacts/old')).html
     expect(page).toContain('This document has no context.')
     expect(page).not.toMatch(/value="review-groups"|href="\/groups/)
@@ -242,7 +236,7 @@ describe('changing groups in Manage', () => {
       grants: [partners, hidden],
     })
     await seedLink(id)
-    app.facts = { contexts: [attached(a, powers)] }
+    app.facts = { contexts: [inheriting(a, powers)] }
     const before = await stored()
     const found = await get('/groups?artefact=doc&query=grp')
     expect(text(found.html)).toMatch(/Label grp-elsewhere .{0,80}Unavailable for this document/)
@@ -298,13 +292,13 @@ describe('changing groups in Manage', () => {
       expect([status, html.includes(reference)]).toEqual([200, false])
       return text(html)
     }
-    app.facts = { contexts: [attached(a, powers)] }
+    app.facts = { contexts: [inheriting(a, powers)] }
     const answers = new Set<string>()
     for (const reference of ['grp-hidden', 'grp-elsewhere', 'grp-unknown'])
       answers.add(await choose(reference))
     expect(answers.size).toBe(1)
     expect([...answers][0]).toContain('The group you chose cannot be added.')
-    app.facts = { contexts: [attached(a, { target_internal: true }), attached(b, powers)] }
+    app.facts = { contexts: [inheriting(a, { target_internal: true }), inheriting(b, powers)] }
     expect(await choose('grp-others')).toContain('You cannot add this external group')
     const page = text((await get('/groups?artefact=doc')).html)
     expect(page.match(/you cannot open to external groups/g)).toHaveLength(3)
@@ -313,7 +307,7 @@ describe('changing groups in Manage', () => {
   it('shows the current access after a concurrent change, and replays nothing', async () => {
     const { app, post, submit } = await browser()
     const id = await contextualDocument({ slug: 'doc', context: a, owner: 'user-1', grants: [partners] })
-    app.facts = { contexts: [attached(a, powers)] }
+    app.facts = { contexts: [inheriting(a, powers)] }
     const see: [string, string][] = [
       ['action', 'review-groups'],
       ['artefactId', id],
@@ -347,7 +341,7 @@ describe('changing groups in Manage', () => {
   it('tells a power lost since the review from an outage, and shows nothing after a lost rank', async () => {
     const { app, post, submit } = await browser()
     const id = await contextualDocument({ slug: 'doc', context: a, owner: 'user-1', grants: [partners] })
-    app.facts = { contexts: [attached(a, powers)] }
+    app.facts = { contexts: [inheriting(a, powers)] }
     const see: [string, string][] = [
       ['action', 'review-groups'],
       ['artefactId', id],
@@ -360,11 +354,11 @@ describe('changing groups in Manage', () => {
     ]
     const review = await submit(edit.html, 'review-access', both)
     const before = await stored()
-    app.facts = { contexts: [attached(a), attached(b, powers)] }
+    app.facts = { contexts: [inheriting(a), inheriting(b, powers)] }
     const refused = await submit(review.html, 'access', both)
     expect(refused.status).toBe(403)
     expect(text(refused.html)).toContain('This is a refusal, not an outage.')
-    app.facts = { contexts: [attached(a, powers)] }
+    app.facts = { contexts: [inheriting(a, powers)] }
     app.down = true
     for (const outage of [
       await submit(review.html, 'access', both),
@@ -393,11 +387,12 @@ describe('changing groups in Manage', () => {
 
   it('reports a saved change that takes the person’s own access away', async () => {
     const { app, get, submit } = await browser()
-    await contextualDocument({ slug: 'doc', context: a, owner: 'user-9', internalAccess: 'manager' })
-    app.facts = { contexts: [attached(a, { ...powers, receive_internal: true })] }
-    const managed = (await get('/artefacts/doc')).html
-    const lower = await submit(managed, 'review-access', [
-      ['internalAccess', 'reader'],
+    await contextualDocument({ slug: 'doc', context: a, owner: 'user-9', grants: [team] })
+    const groups = ['grp-team']
+    app.facts = { groups, contexts: [inheriting(a, { ...powers, inherited_rank: 'reader' })] }
+    const edit = async () => submit((await get('/artefacts/doc')).html, 'review-groups')
+    const lower = await submit((await edit()).html, 'review-access', [
+      [grantField, grantValue('grp-team', 'reader')],
       ['shareLink', 'create'],
     ])
     const kept = await submit(lower.html, 'access')
@@ -405,9 +400,12 @@ describe('changing groups in Manage', () => {
     const reader = await get(kept.location ?? '')
     expect(text(reader.html)).toContain('no longer manage it. A share link was also created')
     expect(reader.html).not.toContain('/s/doc/')
-    await db.prepare("UPDATE artefacts SET internal_access = 'manager'").run()
-    const page = (await get('/artefacts/doc')).html
-    const review = await submit(page, 'review-access', [['internalAccess', 'none']])
+    // Without a rank in the context, the group is all that gives this person the document.
+    await db.prepare("UPDATE artefact_grants SET access = 'manager'").run()
+    app.facts = { groups, contexts: [inheriting(a, powers)] }
+    const review = await submit((await edit()).html, 'review-access', [
+      [grantField, grantValue('grp-team', 'remove')],
+    ])
     expect(text(review.html)).toContain('you may lose this document')
     const saved = await submit(review.html, 'access')
     expect(saved.location).toMatch(/^\/artefacts\?/)
@@ -416,15 +414,18 @@ describe('changing groups in Manage', () => {
     expect((await get('/artefacts/doc')).status).toBe(404)
   })
 
-  it('writes a reduction only against the access that was reviewed', async () => {
+  it('writes a change only against the visibility that was reviewed', async () => {
     const { app, get, submit } = await browser()
-    await contextualDocument({ slug: 'doc', context: a, owner: 'user-1', internalAccess: 'manager' })
-    app.facts = { contexts: [attached(a, powers)] }
+    await contextualDocument({ slug: 'doc', context: a, owner: 'user-1', visibility: 'public' })
+    app.facts = { contexts: [inheriting(a, powers)] }
     const page = (await get('/artefacts/doc')).html
-    const review = await submit(page, 'review-access', [['internalAccess', 'reader']])
-    expect(text(review.html)).toContain('Internal access Manager → Reader')
-    // Someone else closes it before the confirmation, which would now open it again.
-    await db.prepare("UPDATE artefacts SET internal_access = 'none'").run()
+    const review = await submit(page, 'review-access', [
+      ['visibility', 'private'],
+      ['shareLink', 'create'],
+    ])
+    expect(text(review.html)).toContain('Visibility Public → Private')
+    // Someone else closes it before the confirmation, whose new link would now open it again.
+    await db.prepare("UPDATE artefacts SET visibility = 'private'").run()
     const before = await stored()
     const late = await submit(review.html, 'access')
     expect(late.location).toMatch(/^\/artefacts\/doc\?/)
@@ -432,17 +433,12 @@ describe('changing groups in Manage', () => {
       'Access changed since you last saw it. Nothing was saved.',
     )
     expect(await stored()).toEqual(before)
-    // A public document made private meanwhile is not reopened by a review of something else either.
-    const again = await submit(page, 'review-access', [['visibility', 'public']])
-    await db.prepare("UPDATE artefacts SET internal_access = 'editor'").run()
-    await submit(again.html, 'access')
-    expect(await db.prepare('SELECT visibility FROM artefacts').first('visibility')).toBe('private')
   })
 
   it('creates the one link of a review once, however often it is confirmed', async () => {
     const { app, get, submit } = await browser()
     await contextualDocument({ slug: 'doc', context: a, owner: 'user-1' })
-    app.facts = { contexts: [attached(a, powers)] }
+    app.facts = { contexts: [inheriting(a, powers)] }
     const count = () => db.prepare('SELECT count(*) AS links FROM share_links').first('links')
     const page = (await get('/artefacts/doc')).html
     const review = await submit(page, 'review-access', [['shareLink', 'create']])
@@ -458,7 +454,7 @@ describe('changing groups in Manage', () => {
   it('confirms nothing once the links are not those of the review, even at the same count', async () => {
     const { app, get, submit } = await browser()
     const id = await contextualDocument({ slug: 'doc', context: a, owner: 'user-1', visibility: 'public' })
-    app.facts = { contexts: [attached(a, powers)] }
+    app.facts = { contexts: [inheriting(a, powers)] }
     await seedLink(id)
     const close = async () =>
       submit((await get('/artefacts/doc')).html, 'review-access', [['visibility', 'private']])
@@ -479,7 +475,7 @@ describe('changing groups in Manage', () => {
     const { app, post } = await browser()
     const id = await contextualDocument({ slug: 'doc', context: a, owner: 'user-1', grants: [partners] })
     const other = await contextualDocument({ slug: 'other', context: b, owner: 'user-1' })
-    app.facts = { contexts: [attached(a, powers), attached(b, powers)] }
+    app.facts = { contexts: [inheriting(a, powers), inheriting(b, powers)] }
     const name = (slug: string, target: string) =>
       db.prepare('UPDATE artefacts SET slug = ? WHERE id = ?').bind(slug, target)
     // The other document holds the slug when the request arrives, and gives it back meanwhile.
@@ -487,7 +483,6 @@ describe('changing groups in Manage', () => {
     const change: [string, string][] = [
       ['artefactId', id],
       ['visibility', ''],
-      ['internalAccess', ''],
       ['presentation', 'none'],
       [grantField, grantValue('grp-team', 'reader')],
     ]
@@ -506,7 +501,7 @@ describe('changing groups in Manage', () => {
   it('reviews no change that the limits of the write refuse', async () => {
     const { app, get, post, submit } = await browser()
     const id = await contextualDocument({ slug: 'doc', context: a, owner: 'user-1' })
-    app.facts = { contexts: [attached(a, powers)] }
+    app.facts = { contexts: [inheriting(a, powers)] }
     const edit = await post('/artefacts/doc/access', [
       ['action', 'review-groups'],
       ['artefactId', id],
@@ -536,7 +531,7 @@ describe('changing groups in Manage', () => {
         owner: 'user-1',
         grants: [partners, hidden, reader],
       })
-      app.facts = { contexts: [attached(a, powers)] }
+      app.facts = { contexts: [inheriting(a, powers)] }
       const edit = await post('/artefacts/doc/access', [
         ['action', 'review-groups'],
         ['artefactId', id],
@@ -559,7 +554,7 @@ describe('changing groups in Manage', () => {
   it('searches for the document it started from, and shows nothing once its Manager rank is lost', async () => {
     const { app, get } = await browser()
     const id = await contextualDocument({ slug: 'doc', context: a, owner: 'user-1' })
-    app.facts = { contexts: [attached(a, powers)] }
+    app.facts = { contexts: [inheriting(a, powers)] }
     const page = (await get('/artefacts/doc')).html
     const link = /href="(\/groups\?[^"]*)"/.exec(page)?.[1].replaceAll('&amp;', '&') ?? ''
     expect(link).toContain(id)
@@ -586,11 +581,10 @@ describe('changing groups in Manage', () => {
       slug: 'doc',
       context: a,
       owner: 'user-1',
-      internalAccess: 'reader',
       grants: [partners],
     })
     for (let link = 0; link < links; link++) await seedLink(id)
-    app.facts = { contexts: [attached(a, { ...powers, receive_internal: true })] }
+    app.facts = { contexts: [inheriting(a, { ...powers, inherited_rank: 'reader' })] }
     const see = await post('/artefacts/doc/access', [
       ['action', 'review-groups'],
       ['artefactId', id],
@@ -604,7 +598,6 @@ describe('changing groups in Manage', () => {
     const change = (reference: string, token: string): [string, string][] => [
       ['artefactId', id],
       ['visibility', ''],
-      ['internalAccess', ''],
       ['presentation', token],
       ['shareLink', 'create'],
       [grantField, grantValue('grp-partners', 'reader')],
@@ -640,10 +633,7 @@ describe('changing groups in Manage', () => {
     [100, 'a group', [partners]],
   ])('with %i active links and %s', (links, _, grants) => {
     const access = '/artefacts/doc/access'
-    const form: [string, string][] = [
-      ['visibility', ''],
-      ['internalAccess', ''],
-    ]
+    const form: [string, string][] = [['visibility', '']]
     const linked: [string, string] = ['shareLink', 'create']
     const added: [string, string][] = [
       [grantField, grantValue('grp-others', 'reader')],
@@ -662,11 +652,11 @@ describe('changing groups in Manage', () => {
 
     async function document() {
       const manage = await browser()
-      const seed = { slug: 'doc', context: a, owner: 'user-1', internalAccess: 'reader' } as const
+      const seed = { slug: 'doc', context: a, owner: 'user-1' } as const
       const id = await contextualDocument({ ...seed, grants: [...grants] })
       for (let link = 0; link < links; link++) await seedLink(id)
       await contextualActor('user-9')
-      manage.app.facts = { contexts: [attached(a, { ...powers, receive_internal: true })] }
+      manage.app.facts = { contexts: [inheriting(a, { ...powers, inherited_rank: 'reader' })] }
       return { ...manage, id, before: await stored() }
     }
 
@@ -696,7 +686,7 @@ describe('changing groups in Manage', () => {
     const { app, post } = await browser()
     const id = await contextualDocument({ slug: 'doc', context: a, owner: 'user-1', grants: [partners] })
     await contextualActor('user-9')
-    app.facts = { contexts: [attached(a, powers)] }
+    app.facts = { contexts: [inheriting(a, powers)] }
     app.down = true
     app.during = () => owned('user-9')
     const { status, html } = await post('/artefacts/doc/access', [
@@ -710,7 +700,7 @@ describe('changing groups in Manage', () => {
   it('answers a refused identity alike, whatever became of the document meanwhile', async () => {
     const { app, post } = await browser()
     await contextualActor('user-9')
-    app.facts = { contexts: [attached(a, powers)] }
+    app.facts = { contexts: [inheriting(a, powers)] }
     app.mismatch = true
     const answers = new Set<string>()
     for (const during of [
@@ -725,7 +715,6 @@ describe('changing groups in Manage', () => {
         ['action', 'review-access'],
         ['artefactId', id],
         ['visibility', ''],
-        ['internalAccess', ''],
         ['presentation', 'none'],
         [grantField, grantValue('grp-others', 'reader')],
       ])
@@ -733,20 +722,6 @@ describe('changing groups in Manage', () => {
       answers.add(text(html))
     }
     expect(answers.size).toBe(1)
-  })
-
-  it('serves these steps under contract version 2 only', async () => {
-    const session = await signedIn('member-1', 'user-1')
-    const id = await contextualDocument({ slug: 'doc', context: a, owner: 'user-1' })
-    const body = new URLSearchParams({ action: 'review-groups', artefactId: id })
-    const count = (await audits()).length
-    const response = await visit(session, '/artefacts/doc/access', {
-      method: 'POST',
-      body,
-      headers: { origin: runtime.config.manageOrigin },
-    })
-    expect(response.status).toBe(404)
-    expect(await audits()).toHaveLength(count)
   })
 })
 
@@ -758,7 +733,6 @@ it('says what a restore brings back, and when a power is missing', async () => {
     slug: 'gone',
     context: a,
     owner: 'user-9',
-    internalAccess: 'reader',
     grants: [partners],
   })
   await seedLink(id)
@@ -767,25 +741,25 @@ it('says what a restore brings back, and when a power is missing', async () => {
       SELECT 'short-1', 'trail', id, created_by, 1, created_by, 1 FROM share_links`)
     .run()
   await deleteArtefact(runtime, admin, 'gone', id)
-  app.facts = { administration, contexts: [attached(a, powers)] }
+  app.facts = { administration, contexts: [inheriting(a, powers)] }
   const allowed = text((await get('/admin/deleted')).html)
   expect(allowed).toContain(
-    'Restoring brings back: Internal access (Reader), Group access, Share links (1), Short links to them (1).',
+    'Restoring brings back: Access inherited from its context, Group access, Share links (1), Short links to them (1).',
   )
-  expect(allowed).not.toContain('The restore will be refused')
+  expect(allowed).not.toContain('the restore will be refused')
   app.facts = {
     administration,
-    contexts: [attached(a, { ...powers, open_anonymous: false }), attached(b, powers)],
+    contexts: [inheriting(a, { ...powers, open_anonymous: false }), inheriting(b, powers)],
   }
   const refused = (await get('/admin/deleted')).html
-  expect(text(refused)).toContain('The restore will be refused')
+  expect(text(refused)).toContain('You lack one of them: the restore will be refused.')
   expect(refused).not.toContain('grp-')
 })
 
 it('restores only the deletion that the page showed', async () => {
   const { app, get, submit } = await browser()
   const administration = { global: true, scopes: [] }
-  const contexts = [attached(a, powers)]
+  const contexts = [inheriting(a, powers)]
   const admin = await contextualActor('user-1', { administration, contexts })
   const id = await contextualDocument({ slug: 'gone', context: a, owner: 'user-9' })
   app.facts = { administration, contexts }
@@ -813,7 +787,7 @@ async function trashAtEachRead(
   check: (html: string) => Promise<void>,
 ) {
   const administration = { global: true, scopes: [] }
-  app.facts = { administration, contexts: [attached(a, { ...powers, open_identified: false })] }
+  app.facts = { administration, contexts: [inheriting(a, { ...powers, open_identified: false })] }
   for (let at = 1; ; at++) {
     await db.batch(
       ['artefact_grants', 'share_links', 'artefacts'].map((table) =>
@@ -889,17 +863,17 @@ it('gives one same warning whatever hidden group appears while the page is read'
 it('predicts in the trash what the restore answers', async () => {
   const { app, get, submit } = await browser()
   const administration = { global: true, scopes: [] }
-  const power = 'You lack a power'
+  const power = 'You lack one of them'
   for (const [seed, held, warning] of [
-    [{ internalAccess: 'reader' }, { ...powers, target_internal: false }, power],
+    [{}, { ...powers, target_internal: false }, power],
     [{ visibility: 'public' }, { ...powers, open_anonymous: false }, power],
-    [{ context: null, internalAccess: 'reader' }, powers, 'has no context'],
-    [{ internalAccess: 'reader', visibility: 'public' }, powers, null],
+    [{ context: null }, powers, 'has no context'],
+    [{ visibility: 'public' }, powers, null],
   ] as const) {
     await db.prepare('DELETE FROM artefacts').run()
-    const id = await contextualDocument({ slug: 'gone', context: a, owner: 'user-9', ...seed })
+    await contextualDocument({ slug: 'gone', context: a, owner: 'user-9', ...seed })
     await db.prepare('UPDATE artefacts SET deleted_at = ?').bind(Date.now()).run()
-    app.facts = { administration, contexts: [attached(a, held)] }
+    app.facts = { administration, contexts: [inheriting(a, held)] }
     const { html } = await get('/admin/deleted')
     for (const reason of [power, 'has no context'])
       expect(text(html).includes(reason), reason).toBe(reason === warning)
@@ -907,10 +881,10 @@ it('predicts in the trash what the restore answers', async () => {
   }
 })
 
-it('requires the current deletion date from a version 2 form, and compares any date in the core', async () => {
+it('requires the current deletion date from a form, and compares any date in the core', async () => {
   const { app, post } = await browser()
   const administration = { global: true, scopes: [] }
-  const contexts = [attached(a, powers)]
+  const contexts = [inheriting(a, powers)]
   const admin = await contextualActor('user-1', { administration, contexts })
   app.facts = { administration, contexts }
   const id = await contextualDocument({ slug: 'gone', context: a, owner: 'user-9' })
@@ -939,7 +913,7 @@ it('never tells in the trash whether a group is external', async () => {
   const { app, get } = await browser()
   const administration = { global: true, scopes: [] }
   const admin = await contextualActor('user-1', { administration })
-  app.facts = { administration, contexts: [attached(a, { ...powers, open_identified: false })] }
+  app.facts = { administration, contexts: [inheriting(a, { ...powers, open_identified: false })] }
   const pages = new Set<string>()
   for (const affiliation of ['internal', 'external'] as const) {
     const id = await contextualDocument({
@@ -951,7 +925,7 @@ it('never tells in the trash whether a group is external', async () => {
     await deleteArtefact(runtime, admin, 'gone', id)
     const page = text((await get('/admin/deleted')).html)
     expect(page).toContain('if one of its groups is external and active, the restore will be refused')
-    expect(page).not.toContain('You lack a power')
+    expect(page).not.toContain('You lack one of them')
     pages.add(page.slice(page.indexOf('Restoring brings back')))
     await db.batch([db.prepare('DELETE FROM artefact_grants'), db.prepare('DELETE FROM artefacts')])
   }
@@ -966,7 +940,7 @@ async function connection() {
 
 it('announces in MCP the rules that the core applies', async () => {
   const { app, target } = installed()
-  app.facts = { contexts: [attached(a)] }
+  app.facts = { contexts: [inheriting(a)] }
   const response = await mcp(await token('user-1'), 'tools', {}, 'tools/list', target)
   const { result } = await response.json<{
     result: { tools: { name: string; description: string; inputSchema: object }[] }
@@ -990,11 +964,11 @@ describe.each([
     const { app, target } = installed()
     const call = async (name: string, args: object) =>
       toolResult(await mcp(bearer, name, args, 'tools/call', target))
-    const seed = { slug: 'doc', context: a, owner: 'user-1', internalAccess: 'reader' } as const
+    const seed = { slug: 'doc', context: a, owner: 'user-1' } as const
     const id = await contextualDocument({ ...seed, grants: [partners] })
     for (let link = 0; link < links; link++) await seedLink(id)
     await contextualActor('user-9')
-    app.facts = { contexts: [attached(a, { ...powers, receive_internal: true })] }
+    app.facts = { contexts: [inheriting(a, { ...powers, inherited_rank: 'reader' })] }
     const { presentation } = (await call('set_audience', { slug: 'doc', groups: [] })).value.audience
     const before = await stored()
     app.during = () => owned('user-9')
@@ -1021,12 +995,12 @@ describe.each([
     const call = async (name: string, args: object) =>
       toolResult(await mcp(bearer, name, args, 'tools/call', target))
     await contextualDocument({ slug: 'doc', context: a, owner: 'user-1', grants: [hidden] })
-    await contextualDocument({ slug: 'theirs', context: a, owner: 'user-9', internalAccess: 'editor' })
-    app.facts = { contexts: [attached(a, { target_internal: true }), attached(b, powers)] }
+    await contextualDocument({ slug: 'theirs', context: a, owner: 'user-9' })
+    app.facts = { contexts: [inheriting(a, { target_internal: true }), inheriting(b, powers)] }
     expect((await call('get_artefact', { slug: 'doc' })).value.sharing).toEqual({
       attachment: 'attached',
       context: { ref: a, kind: 'unit' },
-      receivesInternal: false,
+      inheritedRank: 'none',
       openings: { internal: true, identified: false, anonymous: false },
     })
     exchanges()
@@ -1048,8 +1022,8 @@ describe.each([
     expect(link.explanation.fr).toContain('C’est un refus, pas une panne.')
     expect(link).not.toHaveProperty('retryable')
 
-    // Someone who only receives the document searches nothing, and the application is not asked.
-    app.facts = { contexts: [attached(a, { ...powers, receive_internal: true })] }
+    // Someone who only reads the document searches nothing, and the application is not asked.
+    app.facts = { contexts: [inheriting(a, { ...powers, inherited_rank: 'reader' })] }
     exchanges()
     expect((await list('theirs')).error).toBe('forbidden')
     expect((await list('missing')).error).toBe('not_found')
@@ -1072,6 +1046,8 @@ describe.each([
     app.down = true
     expect(await list('doc')).toMatchObject({ error: 'unavailable', retryable: true })
     app.down = false
+    // Without a rank, ownership is all that shows the document, and it goes during the call.
+    app.facts = { contexts: [inheriting(a, powers)] }
     app.during = () =>
       db
         .prepare("UPDATE artefacts SET owner_id = (SELECT owner_id FROM artefacts WHERE slug = 'theirs')")

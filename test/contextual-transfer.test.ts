@@ -1,17 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import access from '../docs/proposals/contextual-authority-v2/fixtures/access-and-ownership.json'
+import access from '../docs/authority-contract/fixtures/access-and-ownership.json'
 import { attributionReference } from '../src/core/attribution'
 import { transferToRecipient } from '../src/core/delegated-transfer'
 import { runOperation } from '../src/core/operation'
-import { db } from './actor-projection-helpers'
+import { db, inheriting } from './actor-projection-helpers'
 import { contextualDirectory, type Directory } from './contextual-directory'
-import { attached, contextualDocument } from './contextual-documents'
+import { contextualDocument } from './contextual-documents'
 import { contextual, instance, replayOf, type Sent, service } from './contextual-operation-harness'
 import { audits, setupDelegatedOperations, signedIn, visit } from './delegated-operation-harness'
 import { manage, setupStorage } from './http'
 
-// Ownership transfer and recovery of contract version 2, from the real Manage pages
-// (docs/proposals/contextual-authority-v2 §8).
+// Ownership transfer and recovery under a contextual authority, from the real Manage pages.
 setupStorage()
 setupDelegatedOperations()
 
@@ -99,7 +98,6 @@ describe('the adopted transfer and recovery examples', () => {
           context: string
           owner: { subject: string }
           visibility: 'private' | 'public'
-          internal_access: 'none' | 'reader' | 'editor' | 'manager'
           grants: { group: string; affiliation: 'internal' | 'external'; access: 'reader' }[]
         }[]
       }
@@ -137,7 +135,6 @@ describe('the adopted transfer and recovery examples', () => {
           context: seed.context,
           owner: seed.owner.subject,
           visibility: seed.visibility,
-          internalAccess: seed.internal_access,
           grants: seed.grants.map(({ group, ...grant }) => ({ reference: group, ...grant })),
         }),
       )
@@ -189,8 +186,7 @@ describe('the adopted transfer and recovery examples', () => {
 })
 
 describe('contextual ownership transfer', () => {
-  const owned = (slug = 'doc') =>
-    contextualDocument({ slug, context: a, owner: 'owner', internalAccess: 'reader', grants: [team] })
+  const owned = (slug = 'doc') => contextualDocument({ slug, context: a, owner: 'owner', grants: [team] })
 
   it('searches and confirms in the document’s context, one query per operation, and keeps the audience', async () => {
     const id = await owned()
@@ -261,7 +257,7 @@ describe('contextual ownership transfer', () => {
     await app.session('manager')
     await app.session('owner')
     await refused('manager')
-    app.directory.people.manager = { label: 'Scoped', contexts: [attached(a, { create: true })] }
+    app.directory.people.manager = { label: 'Scoped', contexts: [inheriting(a, { create: true })] }
     await refused('manager')
     // Detached here while active elsewhere, even as a Manager through the audience.
     app.directory.people.owner = { label: 'Owner', contexts: [b], groups: ['grp-managers'] }
@@ -274,7 +270,7 @@ describe('contextual ownership transfer', () => {
     expect((await app.post(back, 'doc', await app.form(id, 'next'))).status).toBe(303)
     expect(await ownerOf(id)).toBe(await reference('next'))
     // Back in the context after the transfer, the former owner displaces nobody.
-    app.directory.people.owner = { label: 'Owner', contexts: [attached(a, { create: true })] }
+    app.directory.people.owner = { label: 'Owner', contexts: [inheriting(a, { create: true })] }
     expect((await app.get(back, '/artefacts/doc/owner')).status).toBe(404)
     expect(await ownerOf(id)).toBe(await reference('next'))
   })
@@ -332,7 +328,7 @@ describe('contextual ownership transfer', () => {
     ['without a name', altered(({ label: _, ...entry }) => [entry])],
     ['eligible but unknown', altered(({ label: _, ...entry }) => [{ ...entry, known: false }])],
     ['of another operation', ({ body }: Reply) => ({ body: { ...body, operation_id: 'op-other' } })],
-    ['in version 1', ({ body }: Reply) => ({ body: { ...body, contract_version: '1' } })],
+    ['in another contract version', ({ body }: Reply) => ({ body: { ...body, contract_version: '2' } })],
     ['shaped as a search', ({ body }: Reply) => ({ body: { ...body, context: a, next_cursor: null } })],
     ['an outage', () => ({ status: 503, body: {} })],
   ] as [string, NonNullable<Directory['distort']>][])(

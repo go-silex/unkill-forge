@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import creation from '../docs/proposals/contextual-authority-v2/fixtures/creation.json'
+import creation from '../docs/authority-contract/fixtures/creation.json'
 import { validateConfiguration } from '../src/config'
 import { actorQuery, type ContextFacts, confirmContextualActor } from '../src/core/actor-confirmation'
 import { projectContextualActor } from '../src/core/actor-projection'
@@ -18,15 +18,15 @@ import { type ContextualOperation, runContextualOperation } from '../src/core/op
 import { lookupAuditAction } from '../src/core/operation-audit'
 import { receiveUpload } from '../src/core/upload-receive'
 import { createUploads } from '../src/core/uploads'
-import { db, delegated, localMember } from './actor-projection-helpers'
-import { contextualDocument, type DocumentSeed } from './contextual-documents'
+import { db, delegated, inheriting, localMember } from './actor-projection-helpers'
+import { contextualDocument } from './contextual-documents'
 import {
   callerFor,
   contextual,
   decision,
+  instance as exampleInstance,
   replayOf,
   type Sent,
-  instance as v2Instance,
 } from './contextual-operation-harness'
 import { audits, racing, runtime, setupDelegatedOperations } from './delegated-operation-harness'
 import { configuredEnv, setupStorage } from './http'
@@ -51,7 +51,6 @@ type Scenario = {
         context: string
         owner: { subject: string }
         visibility: 'private'
-        internal_access: DocumentSeed['internalAccess']
       }[]
     }
     operation: {
@@ -69,7 +68,7 @@ type Scenario = {
   }
   wire: {
     path: string
-    request: { operation_id: string; actor: DelegatedActor }
+    request: { operation_id: string; actor: DelegatedActor; instance: string }
     response: { status: number; body: { facts: Facts } }
   }[]
   expected: {
@@ -78,7 +77,6 @@ type Scenario = {
     context?: string
     after: {
       visibility: string
-      internal_access: string
       owner: { subject: string }
       grants: { group: string; affiliation: string; access: string }[]
     }
@@ -88,27 +86,16 @@ type Scenario = {
 const scenarios = creation as unknown as Scenario[]
 const scenario = (id: string) => scenarios.find((entry) => entry.id === id) as Scenario
 
-const powers = {
-  create: false,
-  receive_internal: false,
-  target_internal: false,
-  open_identified: false,
-  open_anonymous: false,
-}
-const context = (ref: string, held: Partial<ContextFacts> = {}): ContextFacts => ({
-  ref,
-  kind: 'unit',
-  ...powers,
-  ...held,
-})
-const A = context('ctx-unit-a', { create: true })
-const B = context('ctx-unit-b', { create: true })
-const north = context('ctx-agg-north', { kind: 'aggregate', create: true })
+// What a creation needs: the power to create, and the one to open to the internal people of the context.
+const creates = { create: true, target_internal: true }
+const A = inheriting('ctx-unit-a', creates)
+const B = inheriting('ctx-unit-b', creates)
+const north = inheriting('ctx-agg-north', { kind: 'aggregate', ...creates })
 
 // One operation: the confirmed facts of `actor`, and the context it settled for the audit.
 async function operation(actor: DelegatedActor, facts: object) {
   const bound: BoundActor = { instance, actor }
-  const query = actorQuery(bound, '2')
+  const query = actorQuery(bound, '3')
   const body = {
     ...query,
     facts: {
@@ -123,7 +110,7 @@ async function operation(actor: DelegatedActor, facts: object) {
     db,
     bound,
     confirmContextualActor(query, { status: 200, body }),
-    '2',
+    '3',
   )
   if (!projected) throw new Error('Expected confirmed facts')
   const settled = new Set<string>()
@@ -168,7 +155,7 @@ const grantsOf = async (slug: string) =>
       .prepare(`SELECT delegated_group AS "group", delegated_affiliation AS affiliation, access
         FROM artefact_grants WHERE delegated_instance = ? AND artefact_id = (
           SELECT id FROM artefacts WHERE slug = ?) ORDER BY delegated_group`)
-      .bind(v2Instance, slug)
+      .bind(exampleInstance, slug)
       .all()
   ).results
 
@@ -200,7 +187,7 @@ const uploads = () =>
     .all()
     .then(({ results }) => results)
 
-const groupsPath = '/forge-authority/v2/groups'
+const groupsPath = '/forge-authority/v3/groups'
 type Run = (by: ContextualOperation, target: typeof runtime) => Promise<unknown>
 // Runs one real operation against `reply` and returns its result, its calls and its audit entry.
 async function operate(reply: (sent: Sent) => object, name: string, actor: DelegatedActor, run: Run) {
@@ -211,7 +198,7 @@ async function operate(reply: (sent: Sent) => object, name: string, actor: Deleg
   return { result, sent, audit: (await audits()).at(-1)?.detail }
 }
 
-describe('the adopted creation examples, through the real operation', () => {
+describe('the published creation examples, through the real operation', () => {
   async function play(task: { meta: object }, example: Scenario, run: Run) {
     const { wire, expected, engine } = example
     const replay = await replayOf(wire)
@@ -219,7 +206,7 @@ describe('the adopted creation examples, through the real operation', () => {
     const { result, sent, audit } = await operate(replay.reply, entry.operation, engine.operation.actor, run)
     decision(task, example as unknown as Parameters<typeof decision>[1], { result, audit })
     await replay.conforms(sent)
-    expect(audit).toMatchObject({ contract_version: '2', confirmation: 'confirmed', ...entry })
+    expect(audit).toMatchObject({ contract_version: '3', confirmation: 'confirmed', ...entry })
     expect(result).toBe(expected.reason ?? 'allowed')
   }
 
@@ -240,10 +227,10 @@ describe('the adopted creation examples, through the real operation', () => {
     const { outcome, context: chosen, after } = entry.expected
     if (outcome !== 'allowed') return expect(await state()).toEqual(before)
     expect(await document(input.slug)).toMatchObject({
-      context_instance: v2Instance,
+      context_instance: exampleInstance,
       context_ref: chosen,
       visibility: after.visibility,
-      internal_access: after.internal_access,
+      internal_access: 'none',
       owner_kind: 'human',
       owner: after.owner.subject,
       current_revision: 1,
@@ -281,7 +268,6 @@ describe('the adopted creation examples, through the real operation', () => {
       context: stored.context,
       owner: stored.owner.subject,
       visibility: stored.visibility,
-      internalAccess: stored.internal_access,
     })
     const before = await state()
     await play(task, entry, ({ actor: by, bindContext }) =>
@@ -316,7 +302,11 @@ describe('initial groups', () => {
       held = {},
       audience = {},
       reply,
-    }: { held?: Partial<ContextFacts>; audience?: object; reply?: (sent: Sent) => object } = {},
+    }: {
+      held?: Parameters<typeof inheriting>[1]
+      audience?: object
+      reply?: (sent: Sent) => object
+    } = {},
   ) {
     const contexts = [
       { ...A, ...held },
@@ -419,7 +409,8 @@ describe('initial groups', () => {
   it('asks nothing when an earlier step refuses', async () => {
     const cases: [Parameters<typeof attempt>, string | RegExp][] = [
       [[['partners'], { held: external, audience: { visibility: 'public' } }], 'power_missing'],
-      [[['team'], { audience: { internalAccess: 'reader' } }], 'power_missing'],
+      [[['team'], { held: { target_internal: false } }], 'power_missing'],
+      [[['team'], { audience: { internalAccess: 'reader' } }], 'inherited_access_fixed'],
       [[['team'], { held: { create: false } }], 'context_not_allowed'],
       [[['team', 'team']], neutral],
       [[Array.from({ length: 51 }, (_, index) => `team-${index}`)], neutral],
@@ -466,7 +457,7 @@ describe('the choice of a context', () => {
   })
 
   it('takes no power from administration', async () => {
-    const facts = { administration: { global: true, scopes: [] }, contexts: [context('ctx-unit-a')] }
+    const facts = { administration: { global: true, scopes: [] }, contexts: [inheriting('ctx-unit-a')] }
     const admin = await operation({ kind: 'human', subject: 'user-1' }, facts)
     expect(await reason(create(admin, 'doc'))).toBe('no_creation_context')
     expect(await reason(create(admin, 'doc', { context: A.ref }))).toBe('context_not_allowed')
@@ -474,45 +465,26 @@ describe('the choice of a context', () => {
 })
 
 describe('the initial audience', () => {
-  it.each([
-    [false, false, 'none'],
-    [true, false, 'none'],
-    [false, true, 'none'],
-    [true, true, 'editor'],
-  ])('with receipt %s and targeting %s defaults to %s', async (receive_internal, target_internal, access) => {
-    const facts = { ...A, receive_internal, target_internal }
-    expect((await create(await human(facts, B), 'doc', { context: A.ref })).audience).toEqual({
-      internalAccess: access,
-      visibility: 'private',
+  it('needs the power of each route it opens in this context, whatever another holds', async () => {
+    const closed = { ...A, target_internal: false }
+    const open = { ...B, open_anonymous: true }
+    const before = await state()
+    // The internal people of a context are a route of every document created there.
+    expect(await reason(create(await human(closed, open), 'doc', { context: A.ref }))).toBe('power_missing')
+    const by = await human(A, open)
+    const audience = { visibility: 'public' }
+    expect(await reason(create(by, 'doc', { context: A.ref, audience }))).toBe('power_missing')
+    expect(await state()).toEqual(before)
+    expect((await create(by, 'doc', { context: B.ref, audience })).audience).toEqual({
+      visibility: 'public',
       groups: [],
     })
-    expect(await document('doc')).toMatchObject({ internal_access: access, visibility: 'private' })
-  })
-
-  it('needs the power of each route it opens in this context, whatever another holds', async () => {
-    const open = { target_internal: true, open_anonymous: true }
-    const by = await human(A, { ...B, ...open })
-    const before = await state()
-    for (const audience of [{ internalAccess: 'reader' }, { visibility: 'public' }])
-      expect(await reason(create(by, 'doc', { context: A.ref, audience }))).toBe('power_missing')
-    expect(await state()).toEqual(before)
-    await create(by, 'doc', { context: B.ref, audience: { visibility: 'public', internalAccess: 'manager' } })
-    expect(await document('doc')).toMatchObject({ visibility: 'public', internal_access: 'manager' })
+    expect(await document('doc')).toMatchObject({ visibility: 'public', internal_access: 'none' })
     const { results } = await db
       .prepare('SELECT action, detail_json FROM audit_log WHERE artefact_id IS NOT NULL ORDER BY rowid')
       .all<{ action: string; detail_json: string }>()
-    expect(results.map(({ action }) => action)).toEqual([
-      'artefact.visibility',
-      'artefact.audience',
-      'artefact.publish',
-    ])
-    expect(JSON.parse(results[2].detail_json)).toMatchObject({ context: B.ref })
-  })
-
-  it('may be closed explicitly', async () => {
-    const by = await human({ ...A, receive_internal: true, target_internal: true })
-    await create(by, 'doc', { audience: { internalAccess: 'none', visibility: 'private' } })
-    expect(await document('doc')).toMatchObject({ internal_access: 'none', visibility: 'private' })
+    expect(results.map(({ action }) => action)).toEqual(['artefact.visibility', 'artefact.publish'])
+    expect(JSON.parse(results[1].detail_json)).toMatchObject({ context: B.ref })
   })
 })
 
@@ -526,7 +498,7 @@ describe('a prepared choice', () => {
   })
 
   it.each([
-    ['withdrawn', [context(A.ref), B]],
+    ['withdrawn', [inheriting(A.ref), B]],
     ['detached', [B]],
   ])(
     'CTX-C08: is refused once its context is %s, never moved to the sole remaining unit',
@@ -568,7 +540,7 @@ describe('a prepared choice', () => {
       )
     expect(await attempt(undefined, A, B)).toBe('context_required')
     expect(await attempt(undefined, north)).toBe('context_required')
-    expect(await attempt(undefined, context(A.ref))).toBe('no_creation_context')
+    expect(await attempt(undefined, inheriting(A.ref))).toBe('no_creation_context')
     expect(await attempt('ctx-unknown', A)).toBe('context_not_allowed')
     expect(await state()).toEqual(before)
   })
@@ -731,17 +703,14 @@ describe('a prepared choice', () => {
     expect((await state())[0]).toEqual(before[0])
   })
 
-  describe.each(['version 1', 'standalone', 'version 2'])('a %s revision', (mode) => {
+  describe.each(['standalone', 'contextual'])('a %s revision', (mode) => {
     // A document at revision 1, one stored upload for it, and `publish` as its owner.
     async function publishing() {
-      const by = mode === 'version 2' ? await human(A) : null
-      const standalone = mode === 'standalone'
+      const by = mode === 'contextual' ? await human(A) : null
       const configuration = validateConfiguration(configuredEnv())
       if (!('config' in configuration)) throw new Error(configuration.errors.join('; '))
-      const core = standalone ? { ...runtime, config: configuration.config } : runtime
-      const actor =
-        by?.actor ??
-        (standalone ? { ...(await localMember('local')), generation: 1 } : await delegated('user-1'))
+      const core = by ? runtime : { ...runtime, config: configuration.config }
+      const actor = by?.actor ?? { ...(await localMember('local')), generation: 1 }
       const send = (files: Parameters<typeof publish>[2]['files'], env = core.env, more: object = {}) =>
         publish({ ...core, env }, actor, { slug: 'doc', files, mode: 'merge', ...more })
       if (by) await create(by, 'doc')
@@ -858,15 +827,6 @@ describe('a prepared choice', () => {
     expect(await document('doc')).toBeNull()
     expect(await uploads()).toEqual([{ state: 'stored', context_ref: null }])
   })
-
-  it('is not usable by a version 1 publication', async () => {
-    const { file: ready } = await prepared(await human(A), 'doc')
-    const actor = await delegated('user-1')
-    expect(await reason(publish(runtime, actor, { slug: 'doc', files: [ready], mode: 'merge' }))).toMatch(
-      /^not_found/,
-    )
-    expect(await uploads()).toEqual([{ state: 'stored', context_ref: A.ref }])
-  })
 })
 
 describe('a slug that is taken', () => {
@@ -877,7 +837,7 @@ describe('a slug that is taken', () => {
     await create(by, 'doc', { context: A.ref })
     const before = await state()
     const other = { kind: 'human', subject: 'user-2' } as const
-    const powerless = await operation(other, { contexts: [context(A.ref), context(B.ref)] })
+    const powerless = await operation(other, { contexts: [inheriting(A.ref), inheriting(B.ref)] })
     for (const [slug, refused] of [
       ['doc', 'context_not_allowed'],
       ['free', 'context_not_allowed'],
@@ -898,8 +858,8 @@ describe('a slug that is taken', () => {
   it('CTX-C14: refuses its owner another context, in the context it keeps', async () => {
     const { engine, wire, expected } = scenario('CTX-C14')
     const { actor, input } = engine.operation
-    const author = await operation(actor, { contexts: [{ ...A, target_internal: true }] })
-    await create(author, 'doc', { audience: { internalAccess: 'reader' } })
+    const author = await operation(actor, { contexts: [A] })
+    await create(author, 'doc')
     const before = await state()
     const { facts } = wire[0].response.body
     const attempts = [
@@ -971,7 +931,7 @@ describe('the stored context', () => {
     const before = await state()
     const check = async (by: ContextBinding, named?: string | string[]) =>
       checkOwnedContext(db, by, id, named).catch((error: ContextRefusal) => error.reason)
-    for (const held of [[A, B], [context(A.ref), B], [context(A.ref)]]) {
+    for (const held of [[A, B], [inheriting(A.ref), B], [inheriting(A.ref)]]) {
       const by = await human(...held)
       expect(await check(by, B.ref)).toBe('context_change_refused')
       expect(await check(by, [A.ref, B.ref])).toBe('context_not_single')
@@ -993,8 +953,9 @@ describe('the stored context', () => {
 
   it('is never replaced, removed or given afterwards', async () => {
     await create(await human(A), 'doc')
-    await publish(runtime, await delegated('user-1'), { slug: 'unbound', files: [page], mode: 'merge' })
-    expect(await document('unbound')).toMatchObject({ context_ref: null, internal_access: 'editor' })
+    // No write makes such a document: only its row can exist, from before.
+    await contextualDocument({ slug: 'unbound', context: null, owner: 'user-1', at: instance })
+    expect(await document('unbound')).toMatchObject({ context_ref: null })
     for (const [slug, at, ref] of [
       ['doc', instance, B.ref],
       ['doc', 'forge-other', A.ref],

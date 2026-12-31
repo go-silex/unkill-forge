@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { Runtime } from '../src/config'
-import { type DelegatedProjection, projectDelegatedActor } from '../src/core/actor-projection'
+import { type DelegatedProjection, projectContextualActor } from '../src/core/actor-projection'
 import { createShareLink, setRedirects } from '../src/core/artefacts'
 import { createShortLink, deleteShortLink, updateShortLink } from '../src/core/short-links'
 import { resolveShortLink } from '../src/core/short-redirect'
@@ -81,7 +81,7 @@ function duringLookup(change: () => Promise<unknown>) {
 // Projected without its reference: a refused write must not create it either.
 async function newcomer(facts: Parameters<typeof confirmation>[1]) {
   const identity = bound('racer')
-  const actor = await projectDelegatedActor(db, identity, confirmation(identity, facts))
+  const actor = await projectContextualActor(db, identity, confirmation(identity, facts), '3')
   if (!actor) throw new Error('Expected a projected actor')
   return actor
 }
@@ -236,7 +236,7 @@ describe('delegated short links over MCP', () => {
       ['delete_short_link', { code: 'deck' }],
       ['list_short_links', {}],
       ['set_redirects', { add: [], remove: ['/a/old/'] }],
-      ['list_groups', {}],
+      ['list_groups', { slug: 'doc' }],
     ]
     for (const [index, [name, args]] of calls.entries()) {
       const bearer = await token(`user-revoked-${index}`)
@@ -352,9 +352,9 @@ describe('delegated redirects over MCP', () => {
       'unavailable',
       'allowed',
       'allowed',
-      'failed',
-      'failed',
-      'failed',
+      'denied',
+      'denied',
+      'denied',
     ])
     expect(lookups()).toHaveLength(8)
     expect(groupQueries()).toEqual([])

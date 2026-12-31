@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { hexChecksum } from '../src/core/blobs'
 import { maintain } from '../src/core/maintenance'
 import { pagePreviewMs } from '../src/core/page-previews'
@@ -7,6 +7,7 @@ import { artefact, db, grantLocal, grantReference, localGroup } from './actor-pr
 import {
   application,
   confirm,
+  holding,
   lookups,
   runtime,
   setupDelegatedOperations,
@@ -17,6 +18,9 @@ import { manage, setupStorage } from './http'
 
 setupStorage()
 setupDelegatedOperations()
+beforeEach(() => {
+  application.answer = confirm(holding('reader'))
+})
 afterEach(() => vi.restoreAllMocks())
 
 const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 7])
@@ -48,9 +52,9 @@ async function revision(id: string, number = 1, cover?: { path: string; type: st
   await db.batch(statements)
 }
 
-// A document readable by internal facts, with a publisher cover, a generated cover or none.
+// A document readable by the rank of its context, with a publisher cover, a generated cover or none.
 async function document(slug: string, cover: 'publisher' | 'generated' | 'none', options = {}) {
-  const id = await artefact({ slug, internal: 'reader', ...options })
+  const id = await artefact({ slug, ...options })
   await revision(id, 1, cover === 'publisher' ? { path: 'og.png', type: 'image/png', bytes: png } : undefined)
   if (cover === 'generated') await generated(id, 1)
   return id
@@ -258,12 +262,12 @@ describe('delegated page previews', () => {
 
   it('finishes the decided cover after a withdrawal, and the next page decides again', async () => {
     const alice = await signedIn('alice', 'user-alice')
-    const granted = await artefact({ slug: 'granted', internal: 'none' })
+    const granted = await artefact({ slug: 'granted' })
     await revision(granted, 1, { path: 'og.png', type: 'image/png', bytes: png })
     await grantReference(granted, 'grp-1', 'reader')
     // A local grant never selects a delegated cover.
     await localGroup('local-team', ['alice'])
-    const localOnly = await artefact({ slug: 'local-only', internal: 'none' })
+    const localOnly = await artefact({ slug: 'local-only' })
     await revision(localOnly, 1, { path: 'og.png', type: 'image/png', bytes: png })
     await grantLocal(localOnly, 'local-team', 'manager')
     application.answer = confirm({ groups: ['grp-1', 'local-team'] })
@@ -306,7 +310,7 @@ describe('delegated page previews', () => {
 
   it('keeps the cover order and raster validation, and never adds a cover captured after the decision', async () => {
     const alice = await signedIn('alice', 'user-alice')
-    const ordered = await artefact({ slug: 'ordered', internal: 'reader', at: 2 })
+    const ordered = await artefact({ slug: 'ordered', at: 2 })
     await revision(ordered, 1, { path: 'og.png', type: 'image/png', bytes: png })
     // `og.jpg` comes first but its bytes are not a JPEG: delivery falls through to `og.png`.
     const sha = hexChecksum(await crypto.subtle.digest('SHA-256', png))
@@ -315,7 +319,7 @@ describe('delegated page previews', () => {
         VALUES (?, 1, 'og.jpg', ?, ?, 'image/jpeg')`)
       .bind(ordered, sha, png.byteLength)
       .run()
-    const invalid = await artefact({ slug: 'invalid', internal: 'reader', at: 1 })
+    const invalid = await artefact({ slug: 'invalid', at: 1 })
     await revision(invalid)
     await db
       .prepare(`INSERT INTO files (artefact_id, revision, path, sha256, size, content_type)

@@ -74,6 +74,7 @@ function application() {
         label,
         kind: 'team',
         affiliation: 'internal' as const,
+        eligible: true,
       }))
       lookup.ms += performance.now() - start
       return { outcome: 'described', groups }
@@ -200,9 +201,11 @@ const workloads: [string, Workload][] = [
 it.for(workloads)('reads and edits an audience with %s', async ([, workload], { annotate }) => {
   const measured = await measure(workload)
   const { grants, ignored, published } = workload
-  // One statement reads; an edit adds one batch. Each asks the application for one description.
-  expect(measured.read.rowsPerStatement).toEqual([[expect.any(Number)]])
-  expect(measured.edit.rowsPerStatement).toEqual([[expect.any(Number)], Array(5).fill(expect.any(Number))])
+  // One statement reads; an edit adds the check of what it may open and one batch. Each asks the
+  // application for one description.
+  const one = [expect.any(Number)]
+  expect(measured.read.rowsPerStatement).toEqual([one])
+  expect(measured.edit.rowsPerStatement).toEqual([one, one, Array(6).fill(expect.any(Number))])
   expect([measured.read.lookups, measured.edit.lookups]).toEqual([1, 1])
   // The version is evaluated by the read, the guard and the result, each through the index entries of the
   // document alone.

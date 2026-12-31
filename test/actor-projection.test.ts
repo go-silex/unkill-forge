@@ -3,7 +3,7 @@ import {
   type Actor,
   externalSharingSql,
   isDelegated,
-  projectDelegatedActor,
+  projectContextualActor,
 } from '../src/core/actor-projection'
 import type { ArtefactAccess } from '../src/core/artefact-access'
 import { requireMember } from '../src/core/artefact-access'
@@ -16,10 +16,12 @@ import {
   delegated,
   grantLocal,
   grantReference,
+  inheriting,
   localGroup,
   localMember,
   rank,
   seedFounder,
+  unit,
 } from './actor-projection-helpers'
 import { setupStorage } from './http'
 
@@ -36,7 +38,9 @@ type Example = {
   expected: number
 }
 // The same situation stated once and built in each source: D1 rows standalone, facts and references
-// delegated. Both must give the same rank.
+// delegated. Both must give the same rank. `internal` is the collective access: the level a standalone
+// document stores, and delegated the rank inherited in its context, whatever level the document stores.
+// An external person inherits none.
 const examples: Example[] = [
   { name: 'internal access', internal: 'reader', expected: 1 },
   { name: 'group grant', grants: [{ access: 'editor', member: true }], expected: 2 },
@@ -80,12 +84,15 @@ describe('one actor projection for the document rank', () => {
       administration: { global: example.admin === true, scopes: [] },
       // The provider lists active groups only; an archived local group keeps its rows.
       groups: groups.filter((_, index) => grants[index]?.member && !grants[index]?.archived),
+      ...(affiliation === 'internal' && {
+        contexts: [inheriting(unit, { inherited_rank: (example.internal ?? 'none') as 'none' })],
+      }),
     })
     const documents = []
     for (const actor of [local, remote]) {
       const id = await artefact({
         owner: example.owner ? actor.id : undefined,
-        internal: example.internal,
+        internal: actor === local ? example.internal : 'manager',
         visibility: example.visibility,
       })
       for (const [index, grant] of grants.entries()) {
@@ -141,7 +148,7 @@ describe('one actor projection for the document rank', () => {
   it('never takes ownership from a local row occupying the reference ID', async () => {
     await seedFounder()
     const person = bound('user-1')
-    const actor = await projectDelegatedActor(db, person, confirmation(person))
+    const actor = await projectContextualActor(db, person, confirmation(person), '3')
     if (!actor) throw new Error('Expected an actor')
     await localMember(actor.id)
     const id = await artefact({ owner: actor.id })
@@ -156,11 +163,12 @@ describe('one actor projection for the document rank', () => {
     const id = await artefact()
     await grantReference(id, 'grp-1', 'editor')
     expect(await rank(await delegated('user-1', { groups: ['grp-1'] }), id)).toBe(2)
-    // Losing the group removes that source only; internal access still applies.
-    const open = await artefact({ internal: 'reader' })
+    // Losing the group removes that source only; the inherited rank still applies.
+    const open = await artefact()
     await grantReference(open, 'grp-1', 'manager')
-    expect(await rank(await delegated('user-1', { groups: ['grp-1'] }), open)).toBe(3)
-    expect(await rank(await delegated('user-1'), open)).toBe(1)
+    const contexts = [inheriting(unit, { inherited_rank: 'reader' })]
+    expect(await rank(await delegated('user-1', { contexts, groups: ['grp-1'] }), open)).toBe(3)
+    expect(await rank(await delegated('user-1', { contexts }), open)).toBe(1)
   })
 
   it('suspends and restores ownership, and an intervening transfer wins', async () => {
@@ -169,15 +177,16 @@ describe('one actor projection for the document rank', () => {
       const owner = await delegated(`${kind}-owner`, { groups: ['grp-1'] }, kind)
       const id = await artefact({ owner: owner.id })
       await grantReference(id, 'grp-1', 'reader')
-      // Group loss keeps Manager for an active internal owner, services included.
-      expect(await rank(await delegated(`${kind}-owner`, {}, kind), id)).toBe(3)
+      // Group loss keeps Manager for an active internal owner. A service recorded as owner holds nothing
+      // from it.
+      expect(await rank(await delegated(`${kind}-owner`, {}, kind), id)).toBe(kind === 'service' ? 0 : 3)
       if (kind === 'service') continue
       // External or inactive suspends ownership; the reference stays.
       expect(await rank(await delegated(`${kind}-owner`, { affiliation: 'external' }), id)).toBe(0)
       const inactive = bound(`${kind}-owner`)
-      expect(await projectDelegatedActor(db, inactive, confirmation(inactive, { status: 'inactive' }))).toBe(
-        null,
-      )
+      expect(
+        await projectContextualActor(db, inactive, confirmation(inactive, { status: 'inactive' }), '3'),
+      ).toBe(null)
       expect(await db.prepare('SELECT owner_id FROM artefacts WHERE id = ?').bind(id).first('owner_id')).toBe(
         owner.id,
       )
@@ -193,9 +202,9 @@ describe('one actor projection for the document rank', () => {
   it('projects no actor for unavailable facts or a service with administration', async () => {
     const human = bound('user-1')
     const service = bound('svc-1', 'service')
-    expect(await projectDelegatedActor(db, human, confirmation(human, 'unavailable'))).toBe(null)
+    expect(await projectContextualActor(db, human, confirmation(human, 'unavailable'), '3')).toBe(null)
     const admin = { administration: { global: true, scopes: [] } }
-    expect(await projectDelegatedActor(db, service, confirmation(service, admin))).toBe(null)
+    expect(await projectContextualActor(db, service, confirmation(service, admin), '3')).toBe(null)
     expect(await db.prepare("SELECT COUNT(*) AS n FROM members WHERE kind = 'delegated'").first('n')).toBe(0)
   })
 
@@ -205,10 +214,7 @@ describe('one actor projection for the document rank', () => {
     const member = await delegated('local-admin')
     expect(() => requireMember(member, 'internal')).not.toThrow()
     expect(() => requireMember(member, 'admin')).toThrow('An active admin is required')
-    const external = await delegated('user-2', {
-      affiliation: 'external',
-      administration: { global: true, scopes: [] },
-    })
+    const external = await delegated('user-2', { affiliation: 'external' })
     expect(() => requireMember(external, 'internal')).toThrow('An active internal member is required')
     const admin = await delegated('user-3', { administration: { global: true, scopes: [] } })
     expect(() => requireMember(admin, 'admin')).not.toThrow()
@@ -222,7 +228,7 @@ describe('external-sharing capability', () => {
       .bind(...(isDelegated(actor) ? [] : [actor.id, group]))
       .first<number>('allowed')
 
-  it('uses the designated active internal group standalone, and only the fact delegated', async () => {
+  it('uses the designated active internal group standalone, and no group delegated', async () => {
     await seedFounder()
     const sharer = await localMember('sharer')
     const outsider = await localMember('outsider')
@@ -237,9 +243,5 @@ describe('external-sharing capability', () => {
     expect(await capability(sharer, 'missing')).toBe(0)
     // Delegated: membership of a local or provider group named like the designated one is irrelevant.
     expect(await capability(await delegated('sharer', { groups: ['sharing'] }), 'sharing')).toBe(0)
-    expect(await capability(await delegated('user-1', { external_sharing: true }), null)).toBe(1)
-    // The capability implies no document right.
-    const id = await artefact()
-    expect(await rank(await delegated('user-1', { external_sharing: true }), id)).toBe(0)
   })
 })

@@ -1,10 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { BoundActor } from '../src/core/delegated-identity'
 import {
-  type ActorLookup,
-  actorFactsPath,
-  groupsPath,
-  lookupActor,
+  type ContextualLookup,
+  lookupContextualOperation,
   maxDescribedGroups,
   type Provider,
   providerDeadlineMs,
@@ -12,6 +10,9 @@ import {
 } from '../src/core/provider-client'
 
 const application = 'https://app.example'
+const actorFactsPath = '/forge-authority/v3/actor'
+const groupsPath = '/forge-authority/v3/groups'
+const context = 'ctx-a'
 const agent: BoundActor = {
   instance: 'forge-example',
   actor: { kind: 'agent', subject: 'agent-2001', represents: { kind: 'human', subject: 'user-1001' } },
@@ -22,7 +23,17 @@ const facts = {
   affiliation: 'internal',
   administration: { global: false, scopes: [] },
   groups: ['grp-7c41', 'grp-03d2'],
-  external_sharing: false,
+  contexts: [
+    {
+      ref: context,
+      kind: 'unit',
+      create: false,
+      inherited_rank: 'none',
+      target_internal: false,
+      open_identified: false,
+      open_anonymous: false,
+    },
+  ],
 }
 const visible = (ref: string) => ({
   ref,
@@ -31,6 +42,7 @@ const visible = (ref: string) => ({
   label: `Group ${ref}`,
   kind: 'team',
   affiliation: 'internal',
+  eligible: true,
 })
 
 type Sent = { url: string; init: RequestInit; body: Record<string, unknown> }
@@ -38,8 +50,9 @@ type Reply = (sent: Sent) => Response | Promise<Response>
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status })
 // Echoes the request's identity fields, as the contract requires, beside `extra`.
 const echoed = (sent: Sent) => {
-  const { contract_version, instance, operation_id, actor } = sent.body
-  return { contract_version, instance, operation_id, actor }
+  const { contract_version, instance, operation_id, actor, context } = sent.body
+  // A group query names its context; the actor lookup has none.
+  return { contract_version, instance, operation_id, actor, context }
 }
 const ok = (extra: (sent: Sent) => object) => (sent: Sent) => json(200, { ...echoed(sent), ...extra(sent) })
 const factsReply = ok(() => ({ facts }))
@@ -61,7 +74,12 @@ function channel(...replies: Reply[]) {
   }
   return { provider, sent }
 }
-function confirmed(lookup: ActorLookup) {
+type Confirmed = Extract<ContextualLookup, { outcome: 'confirmed' }>
+const lookupActor = async (provider: Provider, bound: BoundActor) =>
+  (await lookupContextualOperation(provider, bound, '3')).lookup
+// The group query of an operation, in its one context.
+const groupsOf = (lookup: Confirmed) => lookup.groupsIn(context, () => {})
+function confirmed(lookup: ContextualLookup) {
   if (lookup.outcome !== 'confirmed') throw new Error(`Expected confirmation, got ${lookup.outcome}`)
   return lookup
 }
@@ -81,7 +99,7 @@ describe('actor lookup', () => {
     expect(init).toMatchObject({ method: 'POST', redirect: 'manual', cache: 'no-store' })
     expect(init.headers).toMatchObject({ 'content-type': 'application/json' })
     // The represented human travels with the agent; no document, action or credential does.
-    expect(body).toEqual({ contract_version: '1', ...agent, operation_id: expect.stringMatching(/^op-/) })
+    expect(body).toEqual({ contract_version: '3', ...agent, operation_id: expect.stringMatching(/^op-/) })
   })
 
   it('confirms a plain service and refuses one given administration', async () => {
@@ -89,7 +107,7 @@ describe('actor lookup', () => {
     const admin = ok(() => ({ facts: { ...facts, administration: { global: false, scopes: ['grp-7c41'] } } }))
     expect(await lookupActor(channel(admin).provider, service)).toEqual({
       outcome: 'refused',
-      reason: 'service_administration',
+      reason: 'ceiling_violation',
     })
   })
 
@@ -119,7 +137,14 @@ describe('actor lookup', () => {
       'another represented human',
       ok(() => ({ actor: { ...agent.actor, represents: { kind: 'human', subject: 'user-1002' } }, facts })),
     ],
-    ['an unknown version', ok(() => ({ contract_version: '2', facts }))],
+    ['an unknown version', ok(() => ({ contract_version: '4', facts }))],
+    [
+      'a field given twice',
+      (sent) => {
+        const text = JSON.stringify({ ...echoed(sent), facts })
+        return new Response(text.replace('"status":', '"status":"inactive","status":'), { status: 200 })
+      },
+    ],
     ['partial facts', ok(() => ({ facts: { ...facts, groups: undefined } }))],
   ])('treats %s as unavailable after one attempt', async (_, reply) => {
     const { provider, sent } = channel(reply)
@@ -135,7 +160,7 @@ describe('actor lookup', () => {
       aborted = sent.init.signal
       const body = new ReadableStream({
         start(controller) {
-          controller.enqueue(new TextEncoder().encode('{"contract_version":"1",'))
+          controller.enqueue(new TextEncoder().encode('{"contract_version":"3",'))
         },
       })
       return new Response(body, { status: 200 })
@@ -168,7 +193,7 @@ describe('actor lookup', () => {
     const inactive = ok(() => ({ facts: { ...facts, status: 'inactive' } }))
     const lookup = await lookupActor(channel(inactive).provider, agent)
     expect(lookup).toEqual({ outcome: 'refused', reason: 'inactive' })
-    expect('groups' in lookup).toBe(false)
+    expect('groupsIn' in lookup).toBe(false)
   })
 })
 
@@ -176,7 +201,7 @@ describe('group description', () => {
   async function describe_(refs: string[], reply: Reply) {
     const { provider, sent } = channel(factsReply, reply)
     const lookup = confirmed(await lookupActor(provider, agent))
-    return { result: await lookup.groups.describe(refs), sent }
+    return { result: await groupsOf(lookup).describe(refs), sent }
   }
   const hidden = (ref: string, active: boolean) => ({ ref, discoverable: false, active })
   const describing = (groups: (refs: string[]) => object[]) =>
@@ -195,7 +220,7 @@ describe('group description', () => {
     expect(sent).toHaveLength(2)
     const [factsCall, groupsCall] = sent
     expect(groupsCall.url).toBe(`${application}${groupsPath}`)
-    expect(groupsCall.body).toEqual({ ...factsCall.body, describe: [...existing, ...requested] })
+    expect(groupsCall.body).toEqual({ ...factsCall.body, context, describe: [...existing, ...requested] })
     if (result.outcome !== 'described') throw new Error('Expected a description')
     expect(result.groups.map((group) => group.ref)).toEqual([...existing, ...requested])
     expect(result.groups[0]).toEqual(hidden('grp-existing-0', true))
@@ -247,11 +272,16 @@ describe('group description', () => {
     )
     const lookup = confirmed(await lookupActor(provider, agent))
     const tooMany = Array.from({ length: maxDescribedGroups + 1 }, (_, index) => `grp-${index}`)
-    await expect(lookup.groups.describe(tooMany)).rejects.toThrow(RangeError)
-    await expect(lookup.groups.describe([])).rejects.toThrow(RangeError)
-    expect((await lookup.groups.describe(['grp-7c41'])).outcome).toBe('described')
-    await expect(lookup.groups.describe(['grp-7c41'])).rejects.toThrow('at most one group or recipient query')
-    await expect(lookup.groups.search('design')).rejects.toThrow('at most one group or recipient query')
+    await expect(groupsOf(lookup).describe(tooMany)).rejects.toThrow(RangeError)
+    await expect(groupsOf(lookup).describe([])).rejects.toThrow(RangeError)
+    expect((await groupsOf(lookup).describe(['grp-7c41'])).outcome).toBe('described')
+    // No second query follows, of groups or of people, whatever the context.
+    for (const again of [
+      () => groupsOf(lookup).describe(['grp-7c41']),
+      () => lookup.groupsIn('ctx-b', () => {}).search('design'),
+      () => lookup.subjects(() => {}).search(context, 'design'),
+    ])
+      await expect(again()).rejects.toThrow('at most one')
     expect(sent).toHaveLength(2)
   })
 })
@@ -261,11 +291,14 @@ describe('group search', () => {
     const page = (groups: object[], next_cursor: string | null) => ok(() => ({ groups, next_cursor }))
     const { provider, sent } = channel(
       factsReply,
-      page([visible('grp-7c41'), { ...visible('grp-19ae'), active: false }], 'cursor-opaque-1'),
+      page(
+        [visible('grp-7c41'), { ...visible('grp-19ae'), active: false, eligible: false }],
+        'cursor-opaque-1',
+      ),
       factsReply,
       page([visible('grp-03d2')], null),
     )
-    const first = await confirmed(await lookupActor(provider, agent)).groups.search('design')
+    const first = await groupsOf(confirmed(await lookupActor(provider, agent))).search('design')
     if (first.outcome !== 'found') throw new Error('Expected a page')
     expect(first.groups.map((group) => [group.ref, group.active])).toEqual([
       ['grp-7c41', true],
@@ -273,7 +306,7 @@ describe('group search', () => {
     ])
     expect(first.next).toBe('cursor-opaque-1')
     const cursor = first.next ?? undefined
-    const second = await confirmed(await lookupActor(provider, agent)).groups.search('design', cursor)
+    const second = await groupsOf(confirmed(await lookupActor(provider, agent))).search('design', cursor)
     expect(second).toMatchObject({ outcome: 'found', next: null })
     expect(sent[1].body.search).toEqual({ text: 'design', limit: searchPageSize })
     expect(sent[3].body.search).toEqual({ text: 'design', limit: searchPageSize, cursor: 'cursor-opaque-1' })
@@ -294,7 +327,7 @@ describe('group search', () => {
       ok(() => ({ groups, next_cursor: null })),
     )
     const lookup = confirmed(await lookupActor(provider, agent))
-    expect(await lookup.groups.search('design')).toEqual({ outcome: 'unavailable' })
+    expect(await groupsOf(lookup).search('design')).toEqual({ outcome: 'unavailable' })
   })
 })
 
@@ -324,7 +357,7 @@ describe('deadline at body completion', () => {
       const describing = ok((call) => ({ groups: (call.body.describe as string[]).map(visible) }))
       const { provider, sent } = channel(factsReply, completedAfter(elapsed, describing))
       const lookup = confirmed(await lookupActor(provider, agent))
-      const result = await lookup.groups.describe(['grp-7c41'])
+      const result = await groupsOf(lookup).describe(['grp-7c41'])
       expect(result.outcome).toBe(elapsed > providerDeadlineMs ? 'unavailable' : 'described')
       expect(sent).toHaveLength(2)
     },
@@ -337,7 +370,7 @@ describe('deadline at body completion', () => {
     expect(await lookupActor(channel(late).provider, agent)).toEqual({ outcome: 'unavailable' })
     const { provider } = channel(factsReply, late)
     const lookup = confirmed(await lookupActor(provider, agent))
-    expect(await lookup.groups.search('design')).toEqual({ outcome: 'unavailable' })
+    expect(await groupsOf(lookup).search('design')).toEqual({ outcome: 'unavailable' })
     const onTime = completedAfter(providerDeadlineMs, mismatch)
     expect(await lookupActor(channel(onTime).provider, agent)).toEqual({
       outcome: 'refused',

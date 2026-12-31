@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { Runtime } from '../src/config'
 import { validateConfiguration } from '../src/config'
-import { projectDelegatedActor } from '../src/core/actor-projection'
+import { projectContextualActor } from '../src/core/actor-projection'
 import { ArtefactError } from '../src/core/artefact-error'
-import { publish } from '../src/core/artefacts'
 import { mcpDatabase } from '../src/core/mcp-authority'
 import { runOperation } from '../src/core/operation'
 import { createOwnToken } from '../src/core/own-tokens'
@@ -15,15 +14,14 @@ import {
   confirmation,
   db,
   delegated,
-  grantLocal,
   grantReference,
-  localGroup,
   localMember,
 } from './actor-projection-helpers'
 import {
   application,
   audits,
   confirm,
+  holding,
   mcp,
   runtime,
   setupDelegatedOperations,
@@ -84,7 +82,9 @@ async function storeAudits() {
 
 describe('delegated publication review guards', () => {
   it('refuses a capability PUT that reaches a runtime that did not issue it', async () => {
-    const actor = await delegated('author')
+    // Each upload revises a document the issuer may edit.
+    const actor = await delegated('author', holding('editor'))
+    for (const slug of ['issued-delegated', 'issued-elsewhere', 'issued-here']) await artefact({ slug })
     const standalone = runtimeOf()
     const authority = runtime.config.authority
     if (authority.mode !== 'delegated') throw new Error('Expected a delegated runtime')
@@ -123,33 +123,16 @@ describe('delegated publication review guards', () => {
     expect((await put(same.url, runtime, same.bytes)).status).toBe(204)
   })
 
-  it('returns internal access only when a delegated publish meets a local group grant', async () => {
-    const actor = await delegated('manager', { groups: ['desk'] })
-    const id = await artefact({ slug: 'shared', internal: 'none' })
-    await localGroup('locals', [])
-    await grantLocal(id, 'locals', 'reader')
-    await grantReference(id, 'desk', 'manager')
-    const published = await publish(runtime, actor, {
-      slug: 'shared',
-      mode: 'replace',
-      files: [{ path: 'index.html', content: 'hello' }],
-      audience: { internalAccess: 'reader' },
-    })
-    if (!('audience' in published)) throw new Error('Expected an audience')
-    expect(published.audience).toEqual({ internalAccess: 'reader' })
-    expect(published.audience).not.toHaveProperty('groups')
-  })
-
   it('leaves no attribution reference when delegated issuance is refused inside the batch', async () => {
     const subject = bound('fresh')
-    const actor = await projectDelegatedActor(db, subject, confirmation(subject))
+    const actor = await projectContextualActor(db, subject, confirmation(subject, { groups: ['desk'] }), '3')
     if (!actor) throw new Error('Expected a projected actor')
     const slug = 'ranked'
-    await artefact({ slug, internal: 'editor' })
+    await grantReference(await artefact({ slug }), 'desk', 'editor')
     const wrapped = {
       prepare: db.prepare.bind(db),
       batch: async (statements: D1PreparedStatement[]) => {
-        await db.prepare("UPDATE artefacts SET internal_access = 'none' WHERE slug = ?").bind(slug).run()
+        await db.prepare('DELETE FROM artefact_grants').run()
         return db.batch(statements)
       },
       exec: db.exec.bind(db),
@@ -209,7 +192,7 @@ describe('delegated publication review guards', () => {
   })
 
   it('denies a publish after the only delegated grant is withdrawn', async () => {
-    const id = await artefact({ slug: 'draft', internal: 'none' })
+    const id = await artefact({ slug: 'draft' })
     await grantReference(id, 'desk', 'editor')
     const bearer = await token('editor')
     application.answer = confirm({ groups: ['desk'] })
@@ -243,7 +226,8 @@ describe('delegated publication review guards', () => {
   })
 
   it('shows the catalogue navigation on a detail page whose local row is still pending', async () => {
-    const id = await artefact({ slug: 'room', internal: 'reader' })
+    const id = await artefact({ slug: 'room' })
+    application.answer = confirm(holding('reader'))
     await db
       .prepare(`INSERT INTO revisions (artefact_id, number, created_by, created_at, entry_path)
         VALUES (?, 1, 'founder', 1, 'index.html')`)

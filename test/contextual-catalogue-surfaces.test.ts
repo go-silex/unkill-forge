@@ -21,7 +21,7 @@ afterEach(() => vi.restoreAllMocks())
 
 const named = (id: string) => scenarios.find((one) => one.id === id) as unknown as Example
 const example = named('CTX-A22')
-// The adopted unfiltered page of the same documents, facts and person: the oracle of the unfiltered rows.
+// The published unfiltered page of the same documents, facts and person: the oracle of the unfiltered rows.
 const unfiltered = named('CTX-A21')
 const ranks = ({ expected }: Example) =>
   Object.fromEntries((expected.rows ?? []).map(({ artefact, rank }) => [artefact, rank]))
@@ -142,7 +142,7 @@ type Installation = {
   provider: { signedIn: (send: Handle, subject: string) => Promise<Browser> }
   observe: <T>(act: () => Promise<T>) => Promise<Observed<T>>
 }
-// One installation of contract version 2 that records what a request reads, asks and binds.
+// One installation of contract version 3 that records what a request reads, asks and binds.
 async function installation(documents: DocumentSeed[]): Promise<Installation> {
   const [{ response }] = example.wire
   const { target, sent } = contextual(({ path, body }) => {
@@ -191,7 +191,7 @@ async function installation(documents: DocumentSeed[]): Promise<Installation> {
     },
   })
   const env = { ...target.env, DB, PUBLIC_INDEX: 'true' } as Env
-  expect(configuration(env)?.contractVersion).toBe('2')
+  expect(configuration(env)?.contractVersion).toBe('3')
   const admitted = admit(env)
   const send = start(env)
   const provider = mockProvider()
@@ -237,12 +237,11 @@ async function installation(documents: DocumentSeed[]): Promise<Installation> {
 }
 
 const seeds = example.engine.before.artefacts.map(
-  ({ id, context, owner, visibility, internal_access: internalAccess, grants }): DocumentSeed => ({
+  ({ id, context, owner, visibility, grants }): DocumentSeed => ({
     slug: id,
     context,
     owner: owner.subject,
     visibility,
-    internalAccess,
     grants: grants.map(({ group, affiliation, access }) => ({ reference: group, affiliation, access })),
   }),
 )
@@ -256,7 +255,7 @@ async function page(ask: Ask, path: string): Promise<Seen> {
     status: response.status,
     text: await plain(html),
     rows: rowsOf(html),
-    slugs: [...new Set(Array.from(html.matchAll(/(?:art|pub|gone)-[ab]-[a-z]+/g), ([slug]) => slug))].sort(),
+    slugs: [...new Set(Array.from(html.matchAll(/(?:art|pub|gone)-[abc]-[a-z]+/g), ([slug]) => slug))].sort(),
     controls: [
       ...new Set([
         ...Array.from(
@@ -423,7 +422,7 @@ describe('CTX-A22, whether any surface accepts a filter by context', () => {
 
   it('no page of an administrator, public page or HTTP API does', { timeout: 240_000 }, async ({ task }) => {
     inapplicable(task, 'pages of an administrator, public pages and HTTP API')
-    const open = { visibility: 'public', internalAccess: 'reader', owner: 'user-2002' } as const
+    const open = { visibility: 'public', owner: 'user-2002' } as const
     const forge = await installation([
       ...seeds,
       { slug: 'pub-a-open', context: 'ctx-unit-a', ...open },

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { Runtime } from '../src/config'
-import { type ContextualProjection, contextFacts, projectDelegatedActor } from '../src/core/actor-projection'
+import { type ContextualProjection, contextFacts, projectContextualActor } from '../src/core/actor-projection'
 import type { ArtefactAccess } from '../src/core/artefact-access'
 import { ArtefactError } from '../src/core/artefact-error'
 import { delegatedAudience, setDelegatedAudience } from '../src/core/delegated-audience'
@@ -8,12 +8,7 @@ import { type Descriptor, planInitialGrants } from '../src/core/delegated-audien
 import { checkRequestedGrants, upsertDelegatedGrants } from '../src/core/delegated-grants'
 import { describeByReference, discoverTargets } from '../src/core/group-query'
 import type { Affiliation } from '../src/core/index'
-import {
-  type ContextualOperation,
-  type OperationCaller,
-  runContextualOperation,
-  runOperation,
-} from '../src/core/operation'
+import { type ContextualOperation, type OperationCaller, runContextualOperation } from '../src/core/operation'
 import { artefact, bound, confirmation, db, grantReference } from './actor-projection-helpers'
 import {
   callerFor,
@@ -26,13 +21,13 @@ import {
   scenario,
   wireFacts,
 } from './contextual-operation-harness'
-import { audits, environment, racing, runtime, setupDelegatedOperations } from './delegated-operation-harness'
+import { audits, racing, setupDelegatedOperations } from './delegated-operation-harness'
 import { setupStorage } from './http'
 
 setupStorage()
 setupDelegatedOperations()
 
-const groupsPath = '/forge-authority/v2/groups'
+const groupsPath = '/forge-authority/v3/groups'
 const [unitA, unitB] = ['ctx-unit-a', 'ctx-unit-b']
 
 // A synthetic application: whom each group is visible to, and the contexts it may be added in.
@@ -64,18 +59,21 @@ function application(directory: Directory, facts: object = wireFacts('CTX-A01'))
   }
 }
 
-// The document rank under version 2 is not part of this slice, so a global administrator of the same
-// instance stands in for the Manager. The groups and their eligibility come from the version 2 operation.
+// The document rank is not part of this suite, so a global administrator of the same instance stands in
+// for the Manager. The groups and their eligibility come from the contextual operation.
 async function manager(subject: string) {
   const who = bound(subject, 'human', instance)
-  const actor = await projectDelegatedActor(
+  const actor = await projectContextualActor(
     db,
     who,
     confirmation(who, { administration: { global: true, scopes: [] } }),
+    '3',
   )
   if (!actor) throw new Error('Expected a projected actor')
   return actor
 }
+// A private document of the installation under test.
+const document = (slug?: string) => artefact({ slug, installation: instance })
 type Grant = { reference: string; access: ArtefactAccess }
 const reader = (reference: string): Grant => ({ reference, access: 'reader' })
 
@@ -139,8 +137,6 @@ const grants = async (id: string) => {
     .all<{ group: string; affiliation: Affiliation; access: ArtefactAccess }>()
   return results
 }
-const internalAccess = (id: string) =>
-  db.prepare('SELECT internal_access FROM artefacts WHERE id = ?').bind(id).first('internal_access')
 const changes = () =>
   db.prepare("SELECT count(*) AS n FROM audit_log WHERE action LIKE 'artefact.%'").first<number>('n')
 const lastAudit = async () => {
@@ -155,7 +151,6 @@ type Example = {
     before: {
       artefacts: {
         id: string
-        internal_access: string
         grants: { group: string; affiliation: Affiliation; access: ArtefactAccess }[]
       }[]
     }
@@ -164,7 +159,6 @@ type Example = {
       input: {
         artefact: string
         text?: string
-        internal_access?: 'none'
         groups: { group: string; access: ArtefactAccess }[]
         audience?: { groups: { group: string; access: ArtefactAccess }[] }
         presented: { groups: { group: string }[] }
@@ -173,7 +167,7 @@ type Example = {
   }
   expected: {
     outcome: string
-    after: 'unchanged' | { internal_access: string; grants: object[] }
+    after: 'unchanged' | { grants: object[] }
     choices: string[]
     unavailable_choices: string[]
     next_cursor: string | null
@@ -207,7 +201,7 @@ describe('the adopted examples of an audience change, through the real write', (
     const { engine, expected, reply, conforms, audit, actor } = await example(`CTX-${name}`)
     const [before] = engine.before.artefacts
     const { input } = engine.operation
-    const id = await artefact({ slug: before.id, internal: before.internal_access })
+    const id = await document(before.id)
     const store = (list: typeof before.grants) =>
       Promise.all(
         list.map(({ group, access, affiliation }) =>
@@ -228,7 +222,6 @@ describe('the adopted examples of an audience change, through the real write', (
       reply,
       {
         groups: input.groups.map(({ group, access }) => ({ reference: group, access })),
-        internalAccess: input.internal_access,
         presentation,
       },
       { subject: actor.subject, slug: before.id },
@@ -239,11 +232,9 @@ describe('the adopted examples of an audience change, through the real write', (
     expect(await lastAudit()).toEqual(audit)
     if (expected.after === 'unchanged') {
       expect(await grants(id)).toEqual(stored)
-      expect(await internalAccess(id)).toBe(before.internal_access)
       expect(await changes()).toBe(0)
     } else {
       expect(await grants(id)).toEqual(expected.after.grants)
-      expect(await internalAccess(id)).toBe(expected.after.internal_access)
     }
   })
 })
@@ -256,7 +247,7 @@ describe('the initial grants of a new artefact', () => {
     checkPowers: (described: Map<string, Descriptor>) => void = () => {},
   ) {
     const { target, sent } = contextual(reply)
-    const id = await artefact()
+    const id = await document()
     const result = await outcome(
       run(target, 'artefact.create', null, 'user-2001', async ({ bindContext, groups }) => {
         bindContext(unitA)
@@ -387,7 +378,7 @@ describe('finding targets', () => {
       context: unitA,
       search: { text: 'read', limit: 20, cursor: 'opaque' },
     })
-    expect(second.sent.map(({ path }) => path)).toEqual(['/forge-authority/v2/actor', groupsPath])
+    expect(second.sent.map(({ path }) => path)).toEqual(['/forge-authority/v3/actor', groupsPath])
     expect(second.sent[1].body.operation_id).toBe(second.sent[0].body.operation_id)
     expect(second.sent[0].body.operation_id).not.toBe(first.sent[0].body.operation_id)
     expect(await outcome(search(page(21)).page)).toBe('unavailable')
@@ -426,7 +417,7 @@ describe('one group seen by two actors of the same context', () => {
       ['grp-seen', false],
     ])
 
-    const id = await artefact({ slug: 'doc' })
+    const id = await document('doc')
     const refusals = []
     for (const ref of ['grp-partial', 'grp-seen']) {
       const { result, error } = await change(application(directory), [reader(ref)], { subject: 'user-2002' })
@@ -451,7 +442,7 @@ describe('one group seen by two actors of the same context', () => {
   })
 
   it('offers a saved choice only while it may still be added', async () => {
-    await artefact({ slug: 'doc' })
+    await document('doc')
     const choose = (subject: string, ref: string) =>
       present(application(directory), subject, 'doc', unitA, ref)
     expect(await choose('user-2001', 'grp-partial')).toMatchObject({ offered: { reference: 'grp-partial' } })
@@ -468,7 +459,7 @@ describe('one group seen by two actors of the same context', () => {
 
 describe('one context per operation', () => {
   it('never admits an answer or an eligibility of A for a document of B', async () => {
-    const id = await artefact({ slug: 'doc' })
+    const id = await document('doc')
     const inB = { context: unitB }
     const both: Directory = { 'grp-both': { eligibleIn: [unitA, unitB] } }
     // The recipient is known in both contexts, but the application answered about A.
@@ -570,7 +561,7 @@ describe('an answer that does not settle the groups', () => {
       'unavailable',
       (body) => ({ body: { ...body, actor: { kind: 'human', subject: 'x' } } }),
     ],
-    ['version 1', 'unavailable', (body) => ({ body: { ...body, contract_version: '1' } })],
+    ['another contract version', 'unavailable', (body) => ({ body: { ...body, contract_version: '2' } })],
     ['a missing descriptor', 'unavailable', (body) => ({ body: { ...body, groups: body.groups.slice(1) } })],
     [
       'a repeated descriptor',
@@ -601,7 +592,7 @@ describe('an answer that does not settle the groups', () => {
   ]
 
   it.each(answers)('%s: %s, nothing written', async (_, expected, alter) => {
-    const id = await artefact({ slug: 'doc' })
+    const id = await document('doc')
     const { result } = await change(altered(alter), [reader('grp-a'), reader('grp-b')], {
       presented: application(directory),
     })
@@ -614,36 +605,13 @@ describe('an answer that does not settle the groups', () => {
       outcome: expected === 'unavailable' ? 'unavailable' : 'denied',
     })
   })
-
-  it('keeps version 1 without eligibility', async () => {
-    const facts = { ...wireFacts('CTX-A01'), contexts: undefined, external_sharing: false }
-    const group = {
-      ref: 'grp-a',
-      discoverable: true,
-      active: true,
-      label: 'A',
-      kind: 'team',
-      affiliation: 'internal',
-    }
-    const answered = (extra: object) => {
-      const reply = ({ path, body }: Sent) => ({
-        body: { ...body, ...(path.endsWith('/groups') ? { groups: [{ ...group, ...extra }] } : { facts }) },
-      })
-      const { target } = contextual(reply, runtime, String(environment.AUTHORITY))
-      return runOperation(target, 'artefact.read', human('user-2001'), async ({ groups }) =>
-        groups?.describe(['grp-a']),
-      )
-    }
-    expect(await answered({})).toEqual({ outcome: 'described', groups: [group] })
-    expect(await answered({ eligible: true })).toEqual({ outcome: 'unavailable' })
-  })
 })
 
 describe('the write under a description', () => {
   const directory: Directory = { 'grp-a': {}, 'grp-b': {}, 'grp-late': {} }
 
   it('decides with the eligibility of the writing operation, not an earlier one', async () => {
-    const id = await artefact({ slug: 'doc' })
+    const id = await document('doc')
     const withdrawn: Directory = { 'grp-a': { eligibleIn: [] } }
     const { result } = await change(application(withdrawn), [reader('grp-a')], {
       presented: application(directory),
@@ -653,7 +621,7 @@ describe('the write under a description', () => {
   })
 
   it('refuses the whole change when a grant appears before the batch', async () => {
-    const id = await artefact({ slug: 'doc' })
+    const id = await document('doc')
     const from = racing(() => grantReference(id, 'grp-late', 'reader', 'internal', instance))
     const { result } = await change(application(directory), [reader('grp-a')], { from })
     expect(result).toBe('refused: conflict')
@@ -663,7 +631,7 @@ describe('the write under a description', () => {
   })
 
   it('refuses a bearer credential that ends during the group exchange', async () => {
-    const id = await artefact({ slug: 'doc' })
+    const id = await document('doc')
     const { target, sent } = contextual(application(directory))
     const actor = await manager('user-2001')
     const caller = { ...human('user-2001'), live: () => sent.length < 2 }
@@ -684,7 +652,7 @@ describe('a retained grant', () => {
   const team = 'grp-ext-team'
   let id: string
   beforeEach(async () => {
-    id = await artefact({ slug: 'doc', internal: 'reader' })
+    id = await document('doc')
     await grantReference(id, 'grp-one', 'reader', 'internal', instance)
     await grantReference(id, team, 'reader', 'external', instance)
   })
@@ -719,16 +687,16 @@ describe('a retained grant', () => {
     expect((await change(application(archived), [reader('grp-one'), reader(team)])).result).toBe('confirmed')
   })
 
-  // Membership of a group and receipt of the internal collection are two facts of the actor lookup;
-  // neither asks the directory, and no change of either touches a stored grant.
-  it('CTX-S20 to CTX-S23: serves its members whatever the collection and the author’s assignment', async () => {
+  // Membership of a group and the rank inherited in a context are two facts of the actor lookup; neither
+  // asks the directory, and no change of either touches a stored grant.
+  it('CTX-S20 to CTX-S23: serves its members whatever their rank and the author’s attachment', async () => {
     const [member, partner] = ['grp-team-a1', 'grp-ext-reader-a']
-    const shared = await artefact({ slug: 'shared', internal: 'editor' })
+    const shared = await document('shared')
     await grantReference(shared, member, 'reader', 'internal', instance)
     await grantReference(shared, partner, 'reader', 'external', instance)
     const before = await grants(shared)
-    // One lookup of an example's actor: whether they receive the collection, and the stored grants that
-    // name a group of their facts. The rank these sources give together is not decided here.
+    // One lookup of an example's actor: the rank they inherit, and the stored grants that name a group of
+    // their facts. The rank these sources give together is not decided here.
     const look = async (name: string) => {
       const { reply, conforms, audit, actor } = await example(name)
       const { target, sent } = contextual(reply)
@@ -744,14 +712,14 @@ describe('a retained grant', () => {
       const attachment = contextFacts(reader, unitA)
       return {
         subject,
-        collection: attachment !== null && 'receive_internal' in attachment && attachment.receive_internal,
+        inherited: attachment && 'inherited_rank' in attachment ? attachment.inherited_rank : null,
         held: held.map(({ group }) => group),
       }
     }
     const recipient = 'user-2003'
-    const out = { subject: recipient, collection: false, held: [member] }
-    const back = { subject: recipient, collection: true, held: [member] }
-    // The same recipient, in the collection, out of it and in again, keeps the explicit grant.
+    const out = { subject: recipient, inherited: 'none', held: [member] }
+    const back = { subject: recipient, inherited: 'editor', held: [member] }
+    // The same person, with a rank, without it and with it again, keeps the explicit grant.
     expect(await look('CTX-S22')).toEqual(back)
     expect(await look('CTX-S21')).toEqual(out)
     // Meanwhile the author loses the context, and neither group may be added any more.
@@ -767,9 +735,9 @@ describe('a retained grant', () => {
     expect(await changes()).toBe(0)
     expect(await look('CTX-S21')).toEqual(out)
     expect(await look('CTX-S22')).toEqual(back)
-    expect(await look('CTX-S23')).toEqual({ subject: 'user-2004', collection: false, held: [partner] })
+    expect(await look('CTX-S23')).toEqual({ subject: 'user-2004', inherited: null, held: [partner] })
     // Without the membership, or once the grant is removed, nothing serves the same recipient.
-    expect(await look('CTX-S20')).toEqual({ subject: recipient, collection: false, held: [] })
+    expect(await look('CTX-S20')).toEqual({ subject: recipient, inherited: 'none', held: [] })
     await change(application(ineligible), [reader(partner)], { slug: 'shared' })
     expect(await look('CTX-S22')).toEqual({ ...back, held: [] })
   })

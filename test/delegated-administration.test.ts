@@ -28,7 +28,7 @@ import {
 } from '../src/core/invites'
 import { openInvite } from '../src/manage/login'
 import { oauthFetch } from '../src/manage/oauth'
-import { artefact, db, delegated, grantReference, localGroup, localMember } from './actor-projection-helpers'
+import { artefact, db, delegated, localGroup, localMember } from './actor-projection-helpers'
 import {
   application,
   audits,
@@ -143,14 +143,13 @@ describe('delegated local administration', () => {
     const before = await localState()
     for (const answer of [confirm(), confirm(admin)]) {
       application.answer = answer
-      for (const path of ['/admin/members', '/admin/bots', '/admin/owners'])
+      for (const path of ['/admin/members', '/admin/bots', '/groups/local-team'])
         expect((await visit(session, path)).status, path).toBe(404)
       const forms: [string, Record<string, string>][] = [
         ['/admin/members', { action: 'remove', id: 'target' }],
         ['/admin/members', { action: 'create-invite', role: 'admin', affiliation: 'internal' }],
         ['/admin/bots', { action: 'create', name: 'Automation' }],
         ['/groups', { name: 'Team', slug: 'team', affiliation: 'internal' }],
-        ['/admin/owners', { action: 'transfer' }],
       ]
       for (const [path, fields] of forms) expect((await post(session, path, fields)).status, path).toBe(404)
     }
@@ -203,7 +202,12 @@ describe('delegated trash', () => {
     const id = await trashed('binned')
     const session = await signedIn('chief', 'user-chief')
     await promoteLocally('chief')
-    const restore = { action: 'restore', slug: 'binned', artefactId: id }
+    const restore = {
+      action: 'restore',
+      slug: 'binned',
+      artefactId: id,
+      deletedAt: String(await deletedAt(id)),
+    }
     application.answer = confirm({ administration: { global: false, scopes: ['grp-7'] } })
     expect((await visit(session, '/admin/deleted')).status).toBe(403)
     expect((await post(session, '/admin/deleted', restore)).status).toBe(403)
@@ -219,21 +223,13 @@ describe('delegated trash', () => {
     const html = await (await visit(session, '/admin/deleted')).text()
     expect(html).toContain('binned')
     expect(html).toContain('href="/admin/redirects"')
-    for (const path of ['members', 'bots', 'owners']) expect(html).not.toContain(`href="/admin/${path}"`)
+    for (const path of ['members', 'bots']) expect(html).not.toContain(`href="/admin/${path}"`)
     expect((await post(session, '/admin/deleted', restore)).status).toBe(303)
     expect(await deletedAt(id)).toBeNull()
 
-    // Contract version 1 has no deletion date in this form, whichever date is sent.
-    const now = Date.now()
-    await db.prepare('UPDATE artefacts SET deleted_at = ? WHERE id = ?').bind(now, id).run()
-    for (const date of [now - 1, now]) {
-      const dated = { ...restore, deletedAt: String(date) }
-      expect((await post(session, '/admin/deleted', dated)).status).toBe(400)
-      expect(await deletedAt(id)).toBe(now)
-    }
-
     // A concurrent restore leaves nothing behind.
     await db.prepare('UPDATE artefacts SET deleted_at = ? WHERE id = ?').bind(Date.now(), id).run()
+    restore.deletedAt = String(await deletedAt(id))
     const other = await signedIn('deputy', 'user-deputy')
     const raced = racing(() =>
       db.prepare('UPDATE artefacts SET deleted_at = NULL WHERE id = ?').bind(id).run(),
@@ -280,23 +276,6 @@ describe('delegated trash', () => {
     await post(session, '/admin/deleted', { ...stale, slug: 'renamed' })
     expect(await db.prepare('SELECT count(*) AS n FROM artefact_purges').first('n')).toBe(0)
     expect(await reference('user-chief')).not.toBeNull()
-  })
-
-  it('needs the sharing capability to resume an external route when restricted', async () => {
-    const restricted = {
-      ...runtime,
-      config: { ...runtime.config, externalSharing: { restricted: true as const } },
-    }
-    const id = await trashed('exposed')
-    await grantReference(id, 'grp-ext', 'reader', 'external')
-    const session = await signedIn('chief', 'user-chief')
-    const restore = { action: 'restore', slug: 'exposed', artefactId: id }
-    application.answer = confirm(admin)
-    await post(session, '/admin/deleted', restore, restricted)
-    expect(await deletedAt(id)).not.toBeNull()
-    application.answer = confirm({ ...admin, external_sharing: true })
-    await post(session, '/admin/deleted', restore, restricted)
-    expect(await deletedAt(id)).toBeNull()
   })
 })
 

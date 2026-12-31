@@ -3,14 +3,8 @@ import type { Runtime } from '../src/config'
 import { deleteArtefact } from '../src/core/artefacts'
 import type { Locale } from '../src/i18n'
 import { grantField, grantValue } from '../src/manage/ui/delegated-access-form'
-import { db } from './actor-projection-helpers'
-import {
-  contextualActor,
-  contextualDocument,
-  type DocumentSeed,
-  deletion,
-  inheriting,
-} from './contextual-documents'
+import { db, inheriting } from './actor-projection-helpers'
+import { contextualActor, contextualDocument, type DocumentSeed, deletion } from './contextual-documents'
 import { contextual, type Facts, instance, type Sent } from './contextual-operation-harness'
 import { audits, runtime, setupDelegatedOperations, signedIn, visit } from './delegated-operation-harness'
 import { setupStorage } from './http'

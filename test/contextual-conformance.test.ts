@@ -2,9 +2,9 @@ import { isDeepStrictEqual } from 'node:util'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Env } from '../src/config'
 import { publish } from '../src/core/artefacts'
-import { db } from './actor-projection-helpers'
+import { db, inheriting } from './actor-projection-helpers'
 import { consent, state } from './conformance-fixture'
-import { attached, contextualActor, contextualDocument } from './contextual-documents'
+import { contextualActor, contextualDocument } from './contextual-documents'
 import { audited, contextual, scenarios } from './contextual-operation-harness'
 import {
   type Answer,
@@ -19,8 +19,8 @@ import { admit, audits, environment, mcp, toolResult } from './delegated-operati
 import { manage, navigation, setupStorage, runtime as start } from './http'
 import { mockProvider, setupOidc } from './oidc'
 
-// The adopted examples of contract version 2 (contextual-authority-v2 §11), each played as its real client
-// on a new installation that starts from its environment. docs/contextual-conformance.md reads the result.
+// The published examples of contract version 3 (docs/authority-contract/fixtures), each played as its real
+// client on a new installation that starts from its environment.
 setupStorage()
 setupOidc()
 afterEach(() => vi.restoreAllMocks())
@@ -64,6 +64,11 @@ const refusals: Record<string, { status?: number; page?: RegExp; error?: string;
   context_required: { error: 'invalid_input' },
   context_change_refused: { error: 'invalid_input' },
   context_not_single: { error: 'invalid_input' },
+  inherited_access_fixed: {
+    status: 400,
+    page: /Internal access cannot be set on a document here/,
+    error: 'invalid_input',
+  },
 }
 // These say no reason: the client learns no more than the refusal.
 const silent = ['not_found', 'rank_insufficient', 'inactive', 'identity_mismatch', 'ceiling_violation']
@@ -188,7 +193,7 @@ function expectAllowed({ id, expected, engine }: Example, answer: Answer) {
   if (name === 'artefact.restore_revision') expect(value.revision).toBe((input.revision ?? 0) + 2)
 }
 
-describe('every adopted example', () => {
+describe('every published example', () => {
   const plays = examples
     .filter(({ id }) => !unfiltered.includes(id) && !standalone.includes(id))
     .flatMap((example) => {
@@ -255,7 +260,7 @@ describe('every adopted example', () => {
     expect(asked).toHaveLength(wire.length)
     const { outcome, context, directory } = expected.audit[0]
     expect(audit).toHaveLength(1)
-    expect(audit[0]).toMatchObject({ outcome, context, directory, contract_version: '2' })
+    expect(audit[0]).toMatchObject({ outcome, context, directory, contract_version: '3' })
     expect(audit[0]).toMatchObject({
       operation_id: asked[0].body.operation_id,
       ...audited(acting),
@@ -317,8 +322,8 @@ describe('every adopted example', () => {
       toolResult(await mcp(bearer, name, { slug: artefact, ...args }, 'tools/call', target))
     // A document that has a context from elsewhere: here the context decides nothing.
     const [stored] = named('CTX-A20').engine.before.artefacts
-    const { id, context, owner, internal_access: internalAccess } = stored
-    await contextualDocument({ slug: id, context, owner: owner.subject, internalAccess })
+    const { id, context, owner } = stored
+    await contextualDocument({ slug: id, context, owner: owner.subject })
     await db
       .prepare('UPDATE artefacts SET owner_id = (SELECT member_id FROM identities WHERE subject = ?)')
       .bind(owner.subject)
@@ -350,7 +355,7 @@ describe('every adopted example', () => {
 // Examples that name Manage for an operation none of its forms performs. The core decides for the person in
 // contextual-creation, contextual-rank and contextual-sharing, and their agent's call is played above: neither
 // stands for the form, so the evidence of the run says `not_offered`.
-describe('an adopted example that names a form Manage does not have', () => {
+describe('a published example that names a form Manage does not have', () => {
   const formless = examples
     .filter(({ engine: { operation } }) => {
       const { name, surface, actor } = operation
@@ -386,7 +391,7 @@ describe('an adopted example that names a form Manage does not have', () => {
     }))
     const browser = await mockProvider().signedIn(start(target.env), actor.subject)
     const ids = new Map<string, string>()
-    for (const { id: slug, context, owner, visibility, internal_access, grants } of engine.before.artefacts)
+    for (const { id: slug, context, owner, visibility, grants } of engine.before.artefacts)
       ids.set(
         slug,
         await contextualDocument({
@@ -394,13 +399,12 @@ describe('an adopted example that names a form Manage does not have', () => {
           context,
           owner: owner.subject,
           visibility,
-          internalAccess: internal_access,
           grants: grants.map(({ group, ...grant }) => ({ reference: group, ...grant })),
         }),
       )
     // An earlier revision for the history of each document to list: what a restoring form would act on.
     for (const { id: slug, context, owner } of engine.before.artefacts) {
-      const author = await contextualActor(owner.subject, { contexts: [attached(`${context}`)] })
+      const author = await contextualActor(owner.subject, { contexts: [inheriting(`${context}`)] })
       const files = [{ path: 'index.html', content: '<p>Synthetic</p>' }]
       for (let head = 1; head <= (input.revision ?? 1); head++)
         await publish(target, author, { slug, files, mode: 'merge', expectedRevision: head })

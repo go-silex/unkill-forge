@@ -31,7 +31,7 @@ beforeEach(async () => {
 })
 
 async function document(slug: string, visibility = 'private') {
-  const id = await artefact({ slug, visibility, internal: 'none' })
+  const id = await artefact({ slug, visibility })
   await db.batch([
     db.prepare(`UPDATE artefacts SET title = ? WHERE id = ?`).bind(title, id),
     db
@@ -80,8 +80,8 @@ describe('delegated document reads', () => {
       title,
       access: 'manager',
       hasNotes: true,
-      // A Manager also sees the application groups they may edit (#354), never the local grant.
-      audience: { internalAccess: 'none', groups: [{ reference: 'grp-7', access: 'manager' }] },
+      // A Manager learns that application groups are granted; the read names none.
+      audience: { hasGroups: true },
     })
     expect(head.value.shareLinks).toEqual([])
     expect(
@@ -102,8 +102,8 @@ describe('delegated document reads', () => {
       isError: true,
       value: { error: 'not_found' },
     })
-    // Only the Manager's detail describes groups, once.
-    expect(groupQueries()).toHaveLength(1)
+    // No read asks the directory about groups.
+    expect(groupQueries()).toEqual([])
     expect(lookups()).toHaveLength(5)
     expect(await outcomes()).toEqual([
       ['mcp.get_artefact', 'allowed'],
@@ -125,7 +125,7 @@ describe('delegated document reads', () => {
     // Only controls backed by delegated operations show (#353, #354, #355).
     expect(html).toContain('Advanced settings')
     expect(html).toContain('value="rename"')
-    expect(html).toContain('value="access"')
+    expect(html).toContain('value="review-access"')
     expect(html).not.toContain('grantSnapshot')
     expect(html).not.toContain('Restore revision')
     expect(html).toContain('Create share link')

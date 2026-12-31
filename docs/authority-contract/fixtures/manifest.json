@@ -1,0 +1,24 @@
+{
+  "contract_version": "3",
+  "fixture_format": 1,
+  "instance": "forge-example-v3",
+  "files": [
+    {
+      "path": "actor-and-failures.json",
+      "scenarios": 22
+    },
+    {
+      "path": "creation.json",
+      "scenarios": 16
+    },
+    {
+      "path": "access-and-ownership.json",
+      "scenarios": 25
+    },
+    {
+      "path": "sharing.json",
+      "scenarios": 33
+    }
+  ],
+  "scenario_count": 96
+}

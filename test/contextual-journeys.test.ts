@@ -1,17 +1,17 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Env } from '../src/config'
 import { attributionReference } from '../src/core/attribution'
-import { db } from './actor-projection-helpers'
+import { db, inheriting } from './actor-projection-helpers'
 import { consent, createToken, state } from './conformance-fixture'
 import { contextualDirectory, type Directory, type Person } from './contextual-directory'
-import { attached } from './contextual-documents'
+
 import { instance } from './contextual-operation-harness'
 import { documents } from './contextual-replay'
 import { audits, mcp, toolResult } from './delegated-operation-harness'
 import { type Browser, navigation, setupStorage, runtime as worker } from './http'
 import { mockProvider, setupOidc } from './oidc'
 
-// Whole journeys of contract version 2 on one synthetic authority: each person holds a browser session, a
+// Whole journeys of contract version 3 on one synthetic authority: each person holds a browser session, a
 // consented connection and an API token at once, and every step is observed on all three and in the
 // stored documents. Every request enters through the Worker.
 setupStorage()
@@ -21,7 +21,7 @@ afterEach(() => vi.restoreAllMocks())
 const a = 'ctx-unit-a'
 const b = 'ctx-unit-b'
 const files = [{ path: 'index.html', content: '<p>Synthetic</p>' }]
-const creates = { create: true, receive_internal: true, target_internal: true }
+const creates = { create: true, inherited_rank: 'reader', target_internal: true } as const
 const opens = { ...creates, open_identified: true }
 
 async function installation(people: Record<string, Person>, groups: Directory['groups'] = {}) {
@@ -78,38 +78,33 @@ async function transfer(browser: Browser, slug: string, recipient: string, from:
 }
 
 describe('creation', { timeout: 20_000 }, () => {
-  it('takes the only unit, asks between two, and opens to that unit at most', async () => {
+  it('takes the only unit, asks between two, and opens to the people of that unit only', async () => {
     const people = {
-      'user-ada': { label: 'Ada', contexts: [attached(a, creates)] },
-      'user-eli': { label: 'Eli', contexts: [attached(a, { receive_internal: true })] },
-      'user-ben': { label: 'Ben', contexts: [attached(a), attached(b, { receive_internal: true })] },
+      'user-ada': { label: 'Ada', contexts: [inheriting(a, creates)] },
+      'user-eli': { label: 'Eli', contexts: [inheriting(a, { inherited_rank: 'reader' })] },
+      'user-ben': { label: 'Ben', contexts: [inheriting(a), inheriting(b, { inherited_rank: 'reader' })] },
     } as Record<string, Person>
     const forge = await installation(people)
     const ada = await forge.clients('user-ada')
     const eli = await forge.clients('user-eli')
     const ben = await forge.clients('user-ben')
-    const closed = { visibility: 'private', internal_access: 'none', grants: [], share_links: [] }
+    const closed = { visibility: 'private', grants: [], share_links: [] }
 
-    // One unit: every client creates there, open to those who receive its internal documents.
+    // One unit: every client creates there, and its people have the document by their own rank.
     const preparing = await ada.browser.request('/create', { headers: navigation })
     expect(await preparing.text()).toContain(a)
     for (const client of ['token', 'connection'] as const) {
       const slug = `only-${client}`
       expect((await ada[client]('publish', { slug, files })).value).toMatchObject({ context: a })
       expect(await lastAudit()).toEqual(['allowed', a, null])
-      expect(await shown(slug)).toMatchObject({
-        ...closed,
-        context: a,
-        owner: 'user-ada',
-        internal_access: 'editor',
-      })
+      expect(await shown(slug)).toMatchObject({ ...closed, context: a, owner: 'user-ada' })
       expect(await access(ada, slug)).toEqual(every('manager'))
-      expect(await access(eli, slug)).toEqual(every('editor'))
+      expect(await access(eli, slug)).toEqual(every('reader'))
       expect(await access(ben, slug)).toEqual(none)
     }
 
     // Two units: no client chooses for the person, and both choices are kept apart.
-    people['user-ada'].contexts = [attached(a, creates), attached(b, { create: true })]
+    people['user-ada'].contexts = [inheriting(a, creates), inheriting(b, { create: true })]
     const before = await state()
     for (const client of ['token', 'connection'] as const) {
       const { value } = await ada[client]('publish', { slug: 'two', files })
@@ -119,10 +114,15 @@ describe('creation', { timeout: 20_000 }, () => {
     expect(await state()).toEqual(before)
     const choosing = await (await ada.browser.request('/create', { headers: navigation })).text()
     for (const ref of [a, b]) expect(choosing).toContain(ref)
+    // A unit that one may not open to internally takes no document.
+    const unopened = await ada.connection('publish', { slug: 'two', files, context: b })
+    expect(unopened.value.reason).toBe('power_missing')
+    expect(await state()).toEqual(before)
+    people['user-ada'].contexts = [inheriting(a, creates), inheriting(b, creates)]
     await ada.connection('publish', { slug: 'two', files, context: b })
-    // The unit that opens nothing internally starts closed.
     expect(await shown('two')).toMatchObject({ context: b, ...closed })
-    expect(await access(ben, 'two')).toEqual(none)
+    expect(await access(ben, 'two')).toEqual(every('reader'))
+    expect(await access(eli, 'two')).toEqual(none)
 
     // A person who may create nowhere is offered nothing, whatever they are attached to.
     expect((await eli.token('publish', { slug: 'three', files })).value.reason).toBe('no_creation_context')
@@ -134,7 +134,7 @@ describe('creation', { timeout: 20_000 }, () => {
 
   it('separates losing the creation from losing the attachment', async () => {
     const people = {
-      'user-ada': { label: 'Ada', contexts: [attached(a, creates)] },
+      'user-ada': { label: 'Ada', contexts: [inheriting(a, creates)] },
       'user-root': { label: 'Root', admin: true },
       'user-ben': { label: 'Ben', contexts: [a] },
       'user-cam': { label: 'Cam', contexts: [a] },
@@ -143,9 +143,9 @@ describe('creation', { timeout: 20_000 }, () => {
     const ada = await forge.clients('user-ada')
     const root = await forge.clients('user-root')
     const ben = await forge.clients('user-ben')
-    await ada.token('publish', { slug: 'guide', files, audience: { internalAccess: 'none' } })
+    await ada.token('publish', { slug: 'guide', files })
 
-    people['user-ada'].contexts = [attached(a)]
+    people['user-ada'].contexts = [inheriting(a)]
     expect(await access(ada, 'guide')).toEqual(every('manager'))
     const revise = (tool: Clients['token'], expectedRevision: number) =>
       tool('publish', { slug: 'guide', files, mode: 'replace', expectedRevision })
@@ -169,18 +169,18 @@ describe('creation', { timeout: 20_000 }, () => {
     expect(await shown('guide')).toMatchObject({ owner: 'user-ben', context: a })
     expect(await access(ben, 'guide')).toEqual(every('manager'))
 
-    // Attached again, the former owner is not given back what was transferred.
-    people['user-ada'].contexts = [attached(a, creates)]
-    expect(await access(ada, 'guide')).toEqual(none)
+    // Attached again, the former owner has the rank of the context, not what was transferred.
+    people['user-ada'].contexts = [inheriting(a, creates)]
+    expect(await access(ada, 'guide')).toEqual(every('reader'))
   })
 })
 
 describe('sharing', { timeout: 20_000 }, () => {
   it('adds up no power across contexts, and lets one recipient hold documents of both', async () => {
     const people = {
-      'user-ada': { label: 'Ada', contexts: [attached(a, opens), attached(b, creates)] },
+      'user-ada': { label: 'Ada', contexts: [inheriting(a, opens), inheriting(b, creates)] },
       'user-pat': { label: 'Pat', affiliation: 'external', groups: ['grp-partners'] },
-      'user-ben': { label: 'Ben', contexts: [attached(b, opens)] },
+      'user-ben': { label: 'Ben', contexts: [inheriting(b, opens)] },
     } as Record<string, Person>
     const forge = await installation(people, { 'grp-partners': 'external' })
     const ada = await forge.clients('user-ada')
@@ -215,10 +215,10 @@ describe('sharing', { timeout: 20_000 }, () => {
 
   it('keeps an explicit grant through a reassignment, which gives and takes only what its context does', async () => {
     const people = {
-      'user-ada': { label: 'Ada', contexts: [attached(a, creates)] },
+      'user-ada': { label: 'Ada', contexts: [inheriting(a, creates)] },
       'user-eli': {
         label: 'Eli',
-        contexts: [attached(a, { receive_internal: true })],
+        contexts: [inheriting(a, { inherited_rank: 'reader' })],
         groups: ['grp-team'],
       },
     } as Record<string, Person>
@@ -226,7 +226,7 @@ describe('sharing', { timeout: 20_000 }, () => {
     const ada = await forge.clients('user-ada')
     const eli = await forge.clients('user-eli')
     await ada.token('publish', { slug: 'granted', files })
-    await ada.token('publish', { slug: 'internal', files, audience: { internalAccess: 'reader' } })
+    await ada.token('publish', { slug: 'internal', files })
     await share(ada, 'granted', 'grp-team')
     expect(await lastAudit()).toEqual(['allowed', a, 'groups.describe'])
     const stored = await documents()
@@ -235,7 +235,7 @@ describe('sharing', { timeout: 20_000 }, () => {
     ])
     for (const slug of ['granted', 'internal']) expect((await access(eli, slug))[0]).toBe(200)
 
-    people['user-eli'].contexts = [attached(b, creates)]
+    people['user-eli'].contexts = [inheriting(b, creates)]
     // Decided and recorded in the unit of the document, not in the reader's new one, on all three clients.
     const read = async (slug: string, seen: unknown[], outcome: string) => {
       const from = (await audits()).length
