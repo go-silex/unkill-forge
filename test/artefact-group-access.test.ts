@@ -68,8 +68,8 @@ it('gives an external group reader precisely its private artefact and keeps exis
   expect(await own('create_share_link', { slug: hidden })).toMatchObject({ id: expect.any(String) })
 
   const ownerPage = await page(owner, detail(slug))
-  expect(ownerPage).toContain('Effective audience')
-  expect(ownerPage).toMatch(/<summary>Manage audience<\/summary>[\s\S]*?partner-review reader/)
+  expect(ownerPage).toContain('Who can access this document?')
+  expect(ownerPage).toMatch(/<summary>Manage access<\/summary>[\s\S]*?partner-review reader/)
   expect(ownerPage).toContain('Secret link label')
   const guestPage = await page(guest.browser, detail(slug))
   expect(guestPage).toContain(`href="${canonical(slug)}"`)

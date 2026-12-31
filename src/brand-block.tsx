@@ -7,7 +7,7 @@ export function BrandBlock({
   icon,
 }: {
   config: Config
-  variant?: 'heading' | 'home-link'
+  variant?: 'home-link'
   icon?: boolean
 }) {
   const content = (
@@ -17,7 +17,6 @@ export function BrandBlock({
       {config.brand.label ?? config.name}
     </>
   )
-  if (variant === 'heading') return <h1 class="forge-brand forge-title">{content}</h1>
   if (variant === 'home-link')
     return (
       <a class="forge-brand" href="/">

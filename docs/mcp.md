@@ -22,7 +22,7 @@ The manage host's **Connect an agent** page (`/connect`) shows the URL and clien
 
 **Codex OAuth:** `codex mcp add` may start login itself; complete it in your browser. Run `codex mcp login forge` only if login did not complete.
 
-For a browser client that sends `Origin`, add just that client's exact HTTPS origin to the comma-separated `MCP_ALLOWED_ORIGINS`; do not add the artefact (read) origin. Native clients generally do not need this setting. Follow client-side approval and organization policies as well as Forge's role checks.
+Forge refuses an MCP request that carries an `Origin` header, which browsers add: a client that runs inside a web page cannot connect. Native clients and hosted agents generally do not send it. Follow client-side approval and organization policies as well as Forge's role checks.
 
 OMP example:
 

@@ -16,7 +16,11 @@ export const commentsStyle = `
   .forge-comments__composer-footer label { display: grid; gap: calc(.5 * var(--forge-space)); color: var(--forge-muted); font-size: var(--forge-text-small) }
   .forge-comments__composer-footer label > select { width: 100%; min-width: 0; padding-inline: var(--forge-space) calc(2 * var(--forge-space)); font: inherit; color: var(--forge-ink) }
   .forge-comments__composer-footer button { justify-self: end }
-  .forge-comments__composer-footer select:disabled { opacity: 1 }
+  .forge-comments .forge-comments__outside { grid-template-columns: auto minmax(0, 1fr); align-items: start; color: var(--forge-ink); overflow-wrap: anywhere }
+  .forge-comments__outside input { min-height: 0; margin: .2em 0 0; padding: 0; accent-color: var(--forge-accent) }
+  .forge-comments__readers { margin: 0; overflow-wrap: anywhere }
+  .forge-comments__composer:has(.forge-comments__outside input:checked) [data-readers="team"],
+  .forge-comments__composer:not(:has(.forge-comments__outside input:checked)) [data-readers="outside"] { display: none }
   .forge-comment__actions .forge-button, .forge-thread__actions .forge-button { color: var(--forge-muted); font-size: var(--forge-text-small) }
   .forge-comments textarea { inline-size: 100%; resize: vertical }
   .forge-comments .forge-button { min-height: 2rem; padding-block: calc(.5 * var(--forge-space)) }

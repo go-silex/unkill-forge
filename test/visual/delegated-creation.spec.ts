@@ -42,8 +42,8 @@ test('a person prepares a creation choice with the keyboard, and a withdrawn cho
   await expect(review.locator('section').first().locator('code')).toHaveText('ctx-unit-a')
   // The context gives internal access: nothing asks for a level, and the review says so.
   const rule = french
-    ? 'Les personnes internes ont le rang qu’elles détiennent actuellement'
-    : 'Internal people have the rank they currently hold'
+    ? 'Les personnes internes ont le rôle qu’elles détiennent actuellement'
+    : 'Internal people have the role they currently hold'
   await expect(page.locator('main')).toContainText(rule)
   await expect(review.locator('section').nth(1)).not.toContainText(french ? 'Éditeur' : 'Editor')
   await expect(review.locator('pre')).toContainText('ctx-unit-a')

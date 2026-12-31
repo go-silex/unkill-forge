@@ -1,3 +1,4 @@
+import type { OutsideReaders } from '../../core/document-readers'
 import type { Locale } from '../../i18n'
 
 const en = {
@@ -15,17 +16,21 @@ const en = {
   selection: 'Selected text',
   slide: 'Slide',
   artefact: 'Whole document',
-  scope: 'Visible to',
-  internal: 'Internal members',
-  shared: 'Every reader',
-  sharedNote: 'Every reader of this artefact can see your comment.',
+  teamReads: 'Only your team can see this comment.',
+  everyoneReads: 'Everyone with an account who can open this document can see this comment.',
+  showOutside: (who: string) => `Also show it outside the team: ${who}`,
+  outsideReads: (who: string) =>
+    `Your team and ${who} can see this comment, as can anyone given access later.`,
+  anyone: 'anyone with an account',
+  groups: 'the outside groups that can open this document',
+  noScript: 'Turn on JavaScript to read and write comments.',
   body: 'Comment',
   post: 'Post',
   client: {
     loading: 'Loading comments…',
     slide: 'Slide {n}',
     passage: 'In the document',
-    artefact: 'Whole artefact',
+    artefact: 'Whole document',
     elsewhere: 'On {path}',
     entry: 'On the main document',
     pending: 'Locating…',
@@ -37,6 +42,8 @@ const en = {
     deleted: 'Comment deleted',
     resolvedBy: 'Resolved by {name}',
     reply: 'Reply',
+    replyInternal: 'Only your team can see this reply.',
+    replyShared: 'Everyone with an account who can open this document can see this reply.',
     send: 'Send',
     edit: 'Edit',
     save: 'Save',
@@ -47,10 +54,10 @@ const en = {
     confirmDelete: 'Confirm deletion',
     errors: {
       forbidden: 'You cannot make this change.',
-      not_found: 'This comment or artefact is no longer available. Reload the page.',
+      not_found: 'This comment or document is no longer available. Reload the page.',
       conflict: 'Reload the page and try again.',
       invalid_input: 'Write between 1 and 5,000 characters.',
-      too_large: 'This comment is too long, or the artefact has reached its comment limit.',
+      too_large: 'This comment is too long, or the document has reached its comment limit.',
       rate_limited: 'You are posting too quickly. Try again in a few minutes.',
       session: 'Your session has ended. Reload the page to sign in again.',
       unavailable: 'Comments are unavailable right now. Try again.',
@@ -73,17 +80,21 @@ const fr: typeof en = {
   selection: 'Le texte sélectionné',
   slide: 'Diapositive',
   artefact: 'Tout le document',
-  scope: 'Visible par',
-  internal: 'Les membres internes',
-  shared: 'Tous les lecteurs',
-  sharedNote: 'Tous les lecteurs de cet artefact pourront voir votre commentaire.',
+  teamReads: 'Seule votre équipe peut voir ce commentaire.',
+  everyoneReads: 'Toute personne qui a un compte et peut ouvrir ce document peut voir ce commentaire.',
+  showOutside: (who) => `Le montrer aussi hors de l’équipe : ${who}`,
+  outsideReads: (who) =>
+    `Votre équipe et ${who} peuvent voir ce commentaire, comme toute personne qui recevra l’accès plus tard.`,
+  anyone: 'toute personne qui a un compte',
+  groups: 'les groupes extérieurs qui peuvent ouvrir ce document',
+  noScript: 'Activez JavaScript pour lire et écrire des commentaires.',
   body: 'Commentaire',
   post: 'Publier',
   client: {
     loading: 'Chargement des commentaires…',
     slide: 'Diapositive {n}',
     passage: 'Dans le document',
-    artefact: 'Artefact entier',
+    artefact: 'Tout le document',
     elsewhere: 'Sur {path}',
     entry: 'Sur le document principal',
     pending: 'Localisation…',
@@ -95,6 +106,8 @@ const fr: typeof en = {
     deleted: 'Commentaire supprimé',
     resolvedBy: 'Résolu par {name}',
     reply: 'Répondre',
+    replyInternal: 'Seule votre équipe peut voir cette réponse.',
+    replyShared: 'Toute personne qui a un compte et peut ouvrir ce document peut voir cette réponse.',
     send: 'Envoyer',
     edit: 'Modifier',
     save: 'Enregistrer',
@@ -105,10 +118,10 @@ const fr: typeof en = {
     confirmDelete: 'Confirmer la suppression',
     errors: {
       forbidden: 'Vous ne pouvez pas effectuer cette modification.',
-      not_found: 'Ce commentaire ou cet artefact n’est plus disponible. Rechargez la page.',
+      not_found: 'Ce commentaire ou ce document n’est plus disponible. Rechargez la page.',
       conflict: 'Rechargez la page et réessayez.',
       invalid_input: 'Écrivez entre 1 et 5 000 caractères.',
-      too_large: 'Ce commentaire est trop long, ou l’artefact a atteint sa limite de commentaires.',
+      too_large: 'Ce commentaire est trop long, ou le document a atteint sa limite de commentaires.',
       rate_limited: 'Vous publiez trop vite. Réessayez dans quelques minutes.',
       session: 'Votre session a pris fin. Rechargez la page pour vous reconnecter.',
       unavailable: 'Les commentaires sont indisponibles pour le moment. Réessayez.',
@@ -118,4 +131,10 @@ const fr: typeof en = {
 
 export function commentLabels({ locale }: { locale: Locale }) {
   return locale === 'fr' ? fr : en
+}
+
+export function outsideReaders({ locale }: { locale: Locale }, outside: OutsideReaders) {
+  const labels = commentLabels({ locale })
+  if (typeof outside === 'string') return labels[outside]
+  return new Intl.ListFormat(locale, { type: 'conjunction' }).format(outside)
 }

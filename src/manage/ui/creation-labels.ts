@@ -29,8 +29,8 @@ const en = {
   reviewLead: 'Nothing is saved or published. Forge checks the choice again when the document is created.',
   context: 'Context',
   contextHelp:
-    'The document will belong to it for good. Internal people who hold a rank in this context can open it, at that rank.',
-  audience: 'Initial audience',
+    'The document will belong to it for good. Internal people who have a role in this context can open it, with that role.',
+  audience: 'Access at the start',
   private: 'Private: no public access, group or share link.',
   audienceHelp:
     'This is a separate decision. To start with public access or groups, tell your assistant; Forge refuses what this context does not allow. The access inherited from the context cannot be changed.',
@@ -66,8 +66,8 @@ const fr: typeof en = {
   reviewLead: 'Rien n’est enregistré ni publié. Forge vérifie de nouveau le choix à la création du document.',
   context: 'Contexte',
   contextHelp:
-    'Le document y restera définitivement. Les personnes internes qui détiennent un rang dans ce contexte pourront l’ouvrir, à ce rang.',
-  audience: 'Audience initiale',
+    'Le document y restera définitivement. Les personnes internes qui ont un rôle dans ce contexte pourront l’ouvrir, avec ce rôle.',
+  audience: 'Accès au départ',
   private: 'Privé : ni accès public, ni groupe, ni lien de partage.',
   audienceHelp:
     'C’est une décision distincte. Pour commencer avec un accès public ou des groupes, dites-le à votre assistant ; Forge refuse ce que ce contexte ne permet pas. L’accès hérité du contexte ne se modifie pas.',

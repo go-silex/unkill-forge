@@ -23,15 +23,15 @@ const administration = { global: true, scopes: [] }
 
 const copy = {
   en: {
-    rule: 'Internal people have the rank they currently hold in the document’s context.',
-    rank: 'Your inherited rank',
+    rule: 'Internal people have the role they currently hold in the document’s context.',
+    rank: 'Your role',
     reader: 'Reader',
     level: 'Internal access',
     refused: 'Internal access cannot be set on a document here',
   },
   fr: {
-    rule: 'Les personnes internes ont le rang qu’elles détiennent actuellement dans le contexte du document.',
-    rank: 'Votre rang hérité',
+    rule: 'Les personnes internes ont le rôle qu’elles détiennent actuellement dans le contexte du document.',
+    rank: 'Votre rôle',
     reader: 'Lecteur',
     level: 'Accès interne',
     refused: 'L’accès interne ne se règle pas sur un document ici',

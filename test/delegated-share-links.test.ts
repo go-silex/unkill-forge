@@ -422,7 +422,7 @@ describe('delegated share links in Manage', () => {
       on,
     )
     expect(await (await open(session, target(revoked), on)).text()).toContain(
-      text('Share link revoked.', 'Lien de partage révoqué.'),
+      text('Share link disabled.', 'Lien de partage désactivé.'),
     )
     expect((await open(session, `${detail}/share-links/${link}`, on)).status).toBe(404)
     expect(await outcomes()).toEqual([

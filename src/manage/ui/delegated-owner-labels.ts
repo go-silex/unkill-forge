@@ -10,12 +10,12 @@ const en = {
   choose: 'Transfer ownership',
   confirmTitle: (person: string) => `Transfer ownership to ${person}?`,
   confirmBody:
-    'The audience and share links stay the same. The current owner keeps only the access they give them.',
-  ineligible: 'This person cannot receive the artefact. Its owner has not changed.',
+    'Access and share links stay the same. The current owner keeps only the access they give them.',
+  ineligible: 'This person cannot receive the document. Its owner has not changed.',
   recover: 'Take ownership',
   recoverHelp:
-    'As a global administrator, you can become the owner of this artefact if the application confirms that you are attached to its context.',
-  recoverTitle: 'Take ownership of this artefact?',
+    'As a global administrator, you can become the owner of this document if the application confirms that you are attached to its context.',
+  recoverTitle: 'Take ownership of this document?',
   back: (slug: string) => `Back to ${slug}`,
   recovery: {
     title: 'Document owners',
@@ -46,11 +46,11 @@ const fr: typeof en = {
   confirmTitle: (person) => `Transférer la propriété à ${person} ?`,
   recover: 'Prendre la propriété',
   recoverHelp:
-    'En tant qu’administrateur global, vous pouvez devenir propriétaire de cet artefact si l’application confirme que vous êtes rattaché à son contexte.',
-  recoverTitle: 'Prendre la propriété de cet artefact ?',
-  ineligible: 'Cette personne ne peut pas recevoir l’artefact. Son propriétaire n’a pas changé.',
+    'En tant qu’administrateur global, vous pouvez devenir propriétaire de ce document si l’application confirme que vous êtes rattaché à son contexte.',
+  recoverTitle: 'Prendre la propriété de ce document ?',
+  ineligible: 'Cette personne ne peut pas recevoir le document. Son propriétaire n’a pas changé.',
   confirmBody:
-    'L’audience et les liens de partage ne changent pas. Le propriétaire actuel garde seulement l’accès qu’ils lui donnent.',
+    'Les accès et les liens de partage ne changent pas. Le propriétaire actuel garde seulement l’accès qu’ils lui donnent.',
   back: (slug) => `Retour à ${slug}`,
   recovery: {
     title: 'Propriétaires des documents',

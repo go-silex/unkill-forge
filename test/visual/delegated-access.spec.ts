@@ -79,7 +79,7 @@ test('a delegated Manager creates, copies and revokes a share link with the keyb
   await shot('share-revoke-all')
   await dialog.locator('button[value="revoke-all"]').focus()
   await page.keyboard.press('Enter')
-  await expect(notice).toContainText(french ? 'ont été révoqués' : 'share links revoked')
+  await expect(notice).toContainText(french ? 'ont été désactivés' : 'share links disabled')
   await expect(links.locator('.forge-share-links')).toHaveCount(0)
 })
 

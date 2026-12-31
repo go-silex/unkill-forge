@@ -53,14 +53,9 @@ An artefact form submits the displayed stable ID with the slug. Most mutations r
 
 ### Layout decision
 
-For [#229](https://github.com/go-silex/unkill-forge/issues/229), the maintainer chose **two independent instance settings**. Forge decides which controls to render and in what order. A theme styles those controls; it does not select a layout.
+Every instance has the same layout. Manage shows its sections in a sidebar, and behind one Menu on narrow screens. The public grid gives its first result a full row when it has a cover and others follow. Forge decides which controls to render and in what order; a theme sets the [listed properties](self-hosting.md#css-custom-properties) and nothing else.
 
-- **Manage navigation:** a civic directory like Atlas benefits from visible sections. A technical workspace like Relay can trade one Menu action for more space for wide tables. On a phone both use the same disclosure.
-- **Public grid:** a publication like Press can lead with its latest illustrated result. A directory can give all results equal weight without changing which documents appear or which one comes first.
-
-CSS alone cannot remove the redundant desktop navigation or decide whether to render the lead's reading label. Two bundled presets would tie the public editorial choice to the team's workspace. Free-form templates could reorder landmarks or drop role-specific actions. Instead, the four combinations share the same header, permitted links, search, account, main heading and content. Filters, favourites, access and Read remain available in Manage. The public gallery keeps language, sign-in, search, view links, document links and footer. Neither choice changes permissions, the reading room or published files.
-
-See [layout settings and examples](self-hosting.md#layout-settings) for the values and rollback.
+This replaces the decision in [#229](https://github.com/go-silex/unkill-forge/issues/229), which made both choices instance settings. No known installation used the alternatives, and every interface change had to work in each combination. [#440](https://github.com/go-silex/unkill-forge/issues/440) and [#470](https://github.com/go-silex/unkill-forge/issues/470) removed them.
 
 ## Maintenance
 

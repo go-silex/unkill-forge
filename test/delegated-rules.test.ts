@@ -175,7 +175,7 @@ describe('the delegated access form', () => {
     const id = await shared()
     const session = await signedIn('ada', 'user-ada')
     const html = await editor(session, id)
-    expect(html).toContain('Remove all 2 grants to groups I cannot see')
+    expect(html).toContain('Remove all 2 groups I cannot see')
     expect(html).not.toMatch(/grp-board|grp-old/)
     const before = await stored(id)
     const unchecked = form(html, 'review-access')
@@ -207,7 +207,7 @@ describe('the delegated access form', () => {
       for (const row of rows) lossy.append(grantField, row)
       const next = await shownNext(session, await submit(session, lossy))
       // No row names no group: the change is empty, and every grant stays.
-      expect(next.html).toContain(rows.length ? 'invalid values' : 'Access updated.')
+      expect(next.html).toContain(rows.length ? 'invalid values' : 'Access saved.')
       expect(await stored(id)).toEqual(before)
     }
     expect(await changes(id)).toEqual(recorded)
@@ -255,7 +255,7 @@ describe('the delegated access form', () => {
     // The page claims neither success nor refusal, and asks for no automatic retry.
     expect(response.status).toBe(503)
     expect(response.headers.get('retry-after')).toBeNull()
-    expect(await response.text()).not.toContain('Access updated.')
+    expect(await response.text()).not.toContain('Access saved.')
     expect(writes).toBe(1)
     expect(lookups()).toHaveLength(1)
     expect((await audits()).at(-1)?.detail).toMatchObject({ outcome: 'failed' })
@@ -278,7 +278,7 @@ describe('removing one’s own last grant', () => {
     application.calls = []
     const next = await shownNext(session, await submit(session, confirmation))
     expect(next.pathname).toBe('/artefacts')
-    expect(next.html).toContain('Access updated. You no longer have access to this document.')
+    expect(next.html).toContain('Access saved. You no longer have access to this document.')
     expect(next.html).not.toContain('/artefacts/doc')
     // One lookup for the save and one for the next page; none to choose where to land.
     expect(lookups()).toHaveLength(2)

@@ -4,6 +4,7 @@ import type { Config } from '../../config'
 import type { Member } from '../../core'
 import { DocumentHead } from '../../head'
 import { messages } from '../../i18n'
+import { PageTitle } from '../../page-title'
 import { accessResetLabels } from './access-reset-labels'
 import { AccountMenu } from './account-menu'
 import { delegatedOwnerLabels } from './delegated-owner-labels'
@@ -63,7 +64,6 @@ export function ManageShell({
   children: Child
 } & PageHead) {
   const t = messages(config)
-  const topbar = config.manageNavigation === 'topbar' && !path.startsWith('/view/')
   const navigation = member.status === 'active' && (
     <>
       {path !== '/artefacts' && <TraySearch label={t.tray.search} placeholder={t.tray.searchPlaceholder} />}
@@ -114,7 +114,7 @@ export function ManageShell({
       </nav>
     </>
   )
-  const titleElement = <h1 class="forge-title">{title}</h1>
+  const titleElement = <PageTitle>{title}</PageTitle>
   const heading =
     lead || actions ? (
       <header class="forge-page-head">
@@ -131,7 +131,7 @@ export function ManageShell({
     <html lang={config.locale} data-forge-scheme={config.scheme}>
       <DocumentHead config={config} title={`${title} · ${config.name}`} />
       <body>
-        <div class={topbar ? 'forge-shell forge-shell--topbar' : 'forge-shell'}>
+        <div class="forge-shell">
           <header class="forge-tray">
             <div class="forge-bar">
               <BrandBlock config={config} variant="home-link" icon />
@@ -149,18 +149,16 @@ export function ManageShell({
                 </div>
               </details>
             </div>
-            {!topbar && (
-              <div class="forge-tray__sections">
-                {navigation}
-                <AccountMenu
-                  config={config}
-                  member={member}
-                  unconfirmed={unconfirmed}
-                  path={path}
-                  place="tray"
-                />
-              </div>
-            )}
+            <div class="forge-tray__sections">
+              {navigation}
+              <AccountMenu
+                config={config}
+                member={member}
+                unconfirmed={unconfirmed}
+                path={path}
+                place="tray"
+              />
+            </div>
           </header>
           <main class="forge-content">
             {beforeTitle}

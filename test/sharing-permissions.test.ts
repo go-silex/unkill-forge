@@ -201,8 +201,8 @@ it('states that a designated group also carries the access artefacts give it', a
   await call('publish', { slug: 'plan', title: 'Plan', mode: 'replace', files, audience })
   configure({ restricted: true, group: group.groupId })
   const html = await page(owner, group.path)
-  expect(html).toContain('will lose any access artefacts give to this group')
-  expect(html).toContain('any access artefacts give to this group ends')
+  expect(html).toContain('will lose any access documents give to this group')
+  expect(html).toContain('any access documents give to this group ends')
 
   await page(reader.browser, detail)
   await groupChange(owner, group, 'remove-member', { memberId: reader.id })

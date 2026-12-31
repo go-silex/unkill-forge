@@ -13,7 +13,7 @@ export async function wrapped(locator: Locator) {
     range.selectNodeContents(element)
     const style = getComputedStyle(element)
     return {
-      lines: range.getClientRects().length,
+      lines: new Set(Array.from(range.getClientRects(), ({ top }) => Math.round(top))).size,
       overflow: style.overflow,
       whiteSpace: style.whiteSpace,
     }
@@ -53,40 +53,43 @@ export async function contrast(locator: Locator, target: 'text' | 'outline' = 't
       context.fillRect(0, 0, 1, 1)
       return Array.from(context.getImageData(0, 0, 1, 1).data, (channel) => channel / 255)
     }
-    const layers: number[][] = []
+    // Each layer is every colour it can show: its background, under each colour of a gradient.
+    const layers: number[][][] = []
     // The Forge focus ring sits outside the control, on its parent's background.
     const backdrop = target === 'outline' ? element.parentElement : element
     for (let node: Element | null = backdrop; node; node = node.parentElement) {
       const style = getComputedStyle(node)
-      if (style.backgroundImage !== 'none' || Number(style.opacity) !== 1)
-        throw new Error('Contrast requires a solid, opaque text backdrop')
+      if (style.backgroundImage.includes('url(') || Number(style.opacity) !== 1)
+        throw new Error('Contrast requires an opaque text backdrop without a picture')
       const background = color(style.backgroundColor)
-      layers.push(background)
+      const stops = style.backgroundImage.match(/(?:rgba?|color|oklab)\([^()]*\)/g) ?? []
+      if (/gradient/.test(style.backgroundImage) && !stops.length) throw new Error('Unreadable gradient')
+      if (stops.length) layers.push([[0, 0, 0, 0], ...stops.map(color)])
+      layers.push([background])
       if (background[3] === 1) break
     }
-    let background = [1, 1, 1]
-    for (const [r, g, b, alpha] of layers.reverse()) {
-      background = [
-        r * alpha + background[0] * (1 - alpha),
-        g * alpha + background[1] * (1 - alpha),
-        b * alpha + background[2] * (1 - alpha),
-      ]
-    }
-    const [r, g, b, alpha] = color(target === 'outline' ? ink.outlineColor : ink.color)
-    const foreground = [
-      r * alpha + background[0] * (1 - alpha),
-      g * alpha + background[1] * (1 - alpha),
-      b * alpha + background[2] * (1 - alpha),
+    const over = ([r, g, b, alpha]: number[], below: number[]) => [
+      r * alpha + below[0] * (1 - alpha),
+      g * alpha + below[1] * (1 - alpha),
+      b * alpha + below[2] * (1 - alpha),
     ]
+    let backgrounds = [[1, 1, 1]]
+    for (const layer of layers.reverse())
+      backgrounds = backgrounds.flatMap((below) => layer.map((above) => over(above, below)))
+    const front = color(target === 'outline' ? ink.outlineColor : ink.color)
     const luminance = (channels: number[]) => {
       const linear = channels.map((channel) =>
         channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4,
       )
       return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
     }
-    const a = luminance(foreground)
-    const bkg = luminance(background)
-    return (Math.max(a, bkg) + 0.05) / (Math.min(a, bkg) + 0.05)
+    const pairs = backgrounds.map((background) => [luminance(over(front, background)), luminance(background)])
+    // Lighter than one colour of a gradient and darker than another: unreadable in between.
+    if (new Set(pairs.map(([text, back]) => text > back)).size > 1) return 1
+    // The least readable place decides.
+    return Math.min(
+      ...pairs.map(([text, back]) => (Math.max(text, back) + 0.05) / (Math.min(text, back) + 0.05)),
+    )
   }, target)
   expect(ratio).toBeGreaterThanOrEqual(target === 'outline' ? 3 : 4.5)
 }

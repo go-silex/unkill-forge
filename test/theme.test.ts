@@ -230,7 +230,7 @@ it.each(['/login', `${read}/`])(
     expect(fallback).not.toContain('/_theme/')
     expect(fallback).toContain('href="/favicon.svg"')
     expect(fallback).toContain('src="/logo.svg"')
-    expect(fallback).toContain(`Gate 0 Test Forge</${path === '/login' ? 'a' : 'h1'}>`)
+    expect(fallback).toContain(`Gate 0 Test Forge</${path === '/login' ? 'a' : 'span></span></h1'}>`)
     const missing = await unthemed(`${new URL(path, manage).origin}/_theme/theme.css`)
     expect(missing.status).toBe(404)
     expect(Object.fromEntries(missing.headers)).toEqual(themeHeaders)

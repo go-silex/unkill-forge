@@ -4,6 +4,14 @@
 
 - **Breaking, delegated mode only:** Forge speaks one [authority contract](docs/authority-contract/README.md), version 3. Versions 1 and 2 are removed. The Worker and `bun run deploy` refuse `AUTHORITY` with `"mode":"delegated"` or `"mode":"contextual"` and name the configuration to use: `"contextual-inherited"` with `"contractVersion":"3"`. Forge never switches by itself, and an installation in use does not change version: keep it on its current release until the application answers version 3, then start a new, empty one ([upgrade note](docs/authority-contract/README.md#upgrading-from-contract-version-1-or-2)). Standalone installations are unchanged.
 - In delegated mode, the MCP instructions now tell agents that short links are public and need explicit approval, as in standalone.
+- **Upgrade:** delete `MANAGE_NAVIGATION`, `PUBLIC_GALLERY_LAYOUT` and `MCP_ALLOWED_ORIGINS` from your configuration; `bun run deploy` stops and names each one still there. Manage always uses the sidebar, the public gallery always leads with its first illustrated result, and MCP refuses requests sent from a web page, as it already did by default.
+- A theme can now set the sidebar background, the current sidebar entry, the page background image, the card corners, and the title's font, weight, case, colour and highlight. The [property list](docs/self-hosting.md#css-custom-properties) is now the whole theme contract: existing themes still load, but class names may change without notice. With a theme, the public gallery title follows the title properties too, so it is bolder unless you set `--forge-title-weight: 400`.
+- Cards show the whole cover in the same frame, never cropped. An automatic cover of a page to read is now a portrait view of its first page; a slide deck keeps a landscape cover. Forge replaces existing automatic covers in the background, one at a time, without republishing.
+- **Upgrade:** apply [D1 migration 0033](docs/self-hosting.md#upgrades-maintenance-and-backups) before activating the new Worker. It marks existing automatic covers for replacement; documents, supplied covers and access are unchanged.
+- Manage and the reading room say **document** instead of artefact, and name access and sharing in plain words, in English and French: **Who can access this document?**, **Manage access**, **Team link**, **Create a share link**, **Disable link** and **Your role**. URLs, MCP tools and error codes are unchanged.
+- The Manage catalogue shows **Apply** only when its filters cannot apply by themselves, for example without JavaScript.
+- A document now opens over the whole window under one bar: home, back, title, who has access, Comment, Share, Details and Full screen. No panel is open at first, the keyboard goes straight to the document, and Back returns to the same filters and place in the list.
+- The comment form says in one sentence who will see a comment. Showing it outside the team is a checkbox, offered only when someone outside can read the document; it names those groups and starts unchecked for every comment.
 
 ## v2.30.0 — 2026-12-30
 
@@ -66,7 +74,7 @@
 ## v2.23.0 — 2026-12-14
 
 - Browse the [read-only Éditions demo](https://go-silex.github.io/unkill-forge/) without a Forge account. Follow the same shore walk from outline to internal review in the [local demo](examples/demo/README.md).
-- Self-hosters can [move Manage navigation into Menu or use equal-width public cards](docs/self-hosting.md#layout-settings) independently, with or without a theme. Existing installations keep the sidebar and illustrated lead by default.
+- Self-hosters can [move Manage navigation into Menu or use equal-width public cards](https://github.com/go-silex/unkill-forge/blob/v2.23.0/docs/self-hosting.md#layout-settings) independently, with or without a theme. Existing installations keep the sidebar and illustrated lead by default.
 - Star documents in Manage and choose **Favourites** to find them again on any device. Only you see your selection. On small screens, **Filters** folds away without hiding your active criteria.
 - Manage updates the catalogue as you change filters or pause typing. Configure [tag families](docs/self-hosting.md#catalogue-filters) to combine menus such as Client and Type with a granted group. `list_artefacts` accepts multiple exact `tags` and a `group` even without menu configuration.
 - Preview the [public showcase](examples/showcase/README.md) locally with `bun run showcase`. Browse three redistributable publications in Éditions, Atlas, Press or Relay without changing a deployment.

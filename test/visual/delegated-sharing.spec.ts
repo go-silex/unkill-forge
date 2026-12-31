@@ -27,8 +27,8 @@ test('a Manager finds a group, reviews the effect and confirms it, or is told wh
     await page.keyboard.press(key)
   }
   const rule = say(
-    'Internal people have the rank they currently hold',
-    'Les personnes internes ont le rang qu’elles détiennent actuellement',
+    'Internal people have the role they currently hold',
+    'Les personnes internes ont le rôle qu’elles détiennent actuellement',
   )
   const main = page.locator('main')
   const levels = page.locator('[name="internalAccess"], [name="fromInternalAccess"]')
@@ -38,7 +38,7 @@ test('a Manager finds a group, reviews the effect and confirms it, or is told wh
   await expect(page.locator('html')).toHaveAttribute('lang', french ? 'fr' : 'en')
   await expect(main).toContainText(rule)
   await expect(main).not.toContainText(say('Internal access', 'Accès interne :'))
-  await expect(page.locator('dt', { hasText: say('Your inherited rank', 'Votre rang hérité') })).toBeVisible()
+  await expect(page.locator('dt', { hasText: say('Your role', 'Votre rôle') })).toBeVisible()
   const access = page.locator('.forge-detail__access')
   await focused(access.locator('summary'), page)
   await page.keyboard.press('Enter')
@@ -97,7 +97,7 @@ test('a Manager finds a group, reviews the effect and confirms it, or is told wh
   await press('Enter', review)
   const effect = page.locator('.forge-table')
   await expect(effect).toContainText(say('Access removed', 'Accès retiré'))
-  await expect(effect).toContainText(say('1 grant removed', '1 accès accordé retiré'))
+  await expect(effect).toContainText(say('1 group removed', '1 groupe retiré'))
   await expect(effect).not.toContainText(say('Internal access', 'Accès interne'))
   await expect(main).toContainText(rule)
   await expect(levels).toHaveCount(0)

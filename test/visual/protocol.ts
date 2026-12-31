@@ -6,17 +6,7 @@ export const longTitle =
 
 export const showcaseThemes = ['editions', 'atlas', 'press', 'relay'] as const
 export type Theme = Exclude<(typeof showcaseThemes)[number], 'editions'>
-export type Mode =
-  | 'default'
-  | 'off'
-  | 'themed'
-  | 'facets'
-  | 'bindings'
-  | 'atlas-directory'
-  | 'press-publication'
-  | 'delegated'
-  | 'sharing'
-  | Theme
+export type Mode = 'default' | 'off' | 'themed' | 'facets' | 'bindings' | 'delegated' | 'sharing' | Theme
 // What the application answers about the signed-in person (`delegated-journey.ts`).
 export type DelegatedSample =
   | 'delegated-choices'

@@ -66,8 +66,6 @@ export type Config = {
   theme?: Fetcher
   // Present exactly in delegated mode: the only channel of actor lookups.
   authorityChannel?: Pick<Fetcher, 'fetch'>
-  manageNavigation: z.output<typeof settings>['MANAGE_NAVIGATION']
-  publicGalleryLayout: z.output<typeof settings>['PUBLIC_GALLERY_LAYOUT']
   readOrigin: string
   manageOrigin: string
   shortOrigin?: string
@@ -75,7 +73,6 @@ export type Config = {
   providers: Provider[]
   cookieKey: string
   sealKey: string
-  mcpAllowedOrigins: string[]
   allowDcr: boolean
   publicIndex: boolean
   allowIndexing: boolean
@@ -162,8 +159,6 @@ export function validateConfiguration(env: Env): { config: Config } | { errors: 
       brand: value.BRAND,
       theme: value.THEME,
       ...(delegated && { authorityChannel: value.AUTHORITY_CHANNEL }),
-      manageNavigation: value.MANAGE_NAVIGATION,
-      publicGalleryLayout: value.PUBLIC_GALLERY_LAYOUT,
       readOrigin: value.READ_ORIGIN,
       manageOrigin: value.MANAGE_ORIGIN,
       shortOrigin: value.SHORT_ORIGIN,
@@ -171,7 +166,6 @@ export function validateConfiguration(env: Env): { config: Config } | { errors: 
       providers,
       cookieKey: value.FORGE_COOKIE_KEY,
       sealKey: value.FORGE_SEAL_KEY,
-      mcpAllowedOrigins: value.MCP_ALLOWED_ORIGINS,
       allowDcr: value.ALLOW_DCR,
       publicIndex: value.PUBLIC_INDEX,
       allowIndexing: value.ALLOW_INDEXING,

@@ -310,7 +310,7 @@ describe('the Manage preparation form', () => {
       expect([example.id, response.status]).toEqual([example.id, status])
       if (outcome !== 'allowed') continue
       expect(html).toContain(`<code dir="ltr">${chosen}</code>`)
-      expect(html).toContain('Internal people have the rank they currently hold')
+      expect(html).toContain('Internal people have the role they currently hold')
       expect(html).not.toContain('Internal access: ')
     }
   })
@@ -373,7 +373,7 @@ describe('the Manage preparation form', () => {
 
   it('speaks French', async () => {
     const { html } = await open(holding(A, B), { context: 'ctx-unit-a' }, 'fr')
-    expect(html).toContain('Audience initiale')
+    expect(html).toContain('Accès au départ')
     expect(html).toContain('dans ce contexte (Unité) :\nctx-unit-a\n')
   })
 })

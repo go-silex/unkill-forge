@@ -3,40 +3,30 @@ import { startAudience } from '../../src/reading-room/browser/audience-runtime'
 import { startPresenter } from '../../src/reading-room/browser/presenter-runtime'
 import { startRoom } from '../../src/reading-room/browser/room-runtime'
 
-import { base, command, element, frame, page, readOrigin, ready, slide } from './reading-room-fixture'
+import { base, command, element, frame, page, readOrigin, ready, room, slide } from './reading-room-fixture'
 
 test('room navigates only after the guest is ready, without leaving the session marker in history', () => {
   vi.useFakeTimers()
   try {
-    const room = page(`${base}?_forge_room=1&mode=review`)
     const guest = frame()
     const status = element({ loading: 'Loading', unavailable: 'Unavailable', ready: 'Ready' })
     const next = element()
     const position = element({ unknown: 'Unknown', template: '{index} / {total}' })
-    room.nodes.set('forge-room-guest', guest)
-    room.nodes.set('forge-room-status', status)
-    room.nodes.set('forge-room-next', next)
-    room.nodes.set('forge-room-position', position)
-    for (const id of [
-      '.forge-room',
-      'forge-room-retry',
-      'forge-room-present',
-      'forge-room-navigation',
-      'forge-room-previous',
-      'forge-comments',
-      'forge-room-comments-link',
-    ]) {
-      room.nodes.set(id, element())
-    }
-    startRoom(room.window, room.document)
-    expect(room.history.replaceState).toHaveBeenLastCalledWith(null, '', new URL(`${base}?mode=review`))
-    room.message(guest, ready, 'https://elsewhere.example')
+    const view = room(`${base}?_forge_room=1&mode=review`, {
+      'forge-room-guest': guest,
+      'forge-room-status': status,
+      'forge-room-next': next,
+      'forge-room-position': position,
+    })
+    startRoom(view.window, view.document)
+    expect(view.history.replaceState).toHaveBeenLastCalledWith(null, '', new URL(`${base}?mode=review`))
+    view.message(guest, ready, 'https://elsewhere.example')
     next.emit('click')
     expect(guest.contentWindow.postMessage).not.toHaveBeenCalled()
     vi.advanceTimersByTime(12000)
     expect(status.textContent).toBe('Unavailable')
-    room.message(guest, ready)
-    room.message(guest, slide(1))
+    view.message(guest, ready)
+    view.message(guest, slide(1))
     expect(status.textContent).toBe('Ready')
     expect(position.textContent).toBe('1 / 3')
     next.emit('click')

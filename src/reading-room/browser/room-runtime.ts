@@ -1,4 +1,5 @@
 import { roomSessionMarker } from '../room-marker'
+import { startBar } from './room-bar'
 import { ready, slide } from './wire'
 
 export function startRoom(window: Window, document: Document) {
@@ -11,8 +12,6 @@ export function startRoom(window: Window, document: Document) {
   const previous = document.getElementById('forge-room-previous') as HTMLButtonElement
   const next = document.getElementById('forge-room-next') as HTMLButtonElement
   const position = document.getElementById('forge-room-position') as HTMLElement
-  const comments = document.getElementById('forge-comments') as HTMLDetailsElement
-  const commentsLink = document.getElementById('forge-room-comments-link') as HTMLElement
   const readOrigin = new URL(frame.src).origin
   let total = 0,
     current = 0,
@@ -24,7 +23,6 @@ export function startRoom(window: Window, document: Document) {
     retry.hidden = true
     present.hidden = true
     nav.hidden = true
-    room?.removeAttribute('data-deck')
     total = 0
     current = 0
     timer = window.setTimeout(() => {
@@ -33,15 +31,17 @@ export function startRoom(window: Window, document: Document) {
       retry.hidden = false
     }, 12000)
   }
+  // Keys go to the document inside the guest page, which alone can pass the focus on.
+  const focusDocument = () => {
+    frame.focus()
+    frame.contentWindow!.postMessage({ forge: 1, type: 'focus' }, readOrigin)
+  }
   if (room) {
     loading()
     retry.addEventListener('click', () => {
       loading()
       // biome-ignore lint/correctness/noSelfAssign: The src setter reloads the iframe.
       frame.src = frame.src
-    })
-    commentsLink.addEventListener('click', () => {
-      comments.open = true
     })
     const command = (delta: number) => {
       if (!current) return
@@ -60,7 +60,6 @@ export function startRoom(window: Window, document: Document) {
       retry.hidden = true
       const model = event.data
       const deck = model.slides.length > 0
-      room.toggleAttribute('data-deck', deck)
       present.hidden = !deck && model.anchors.length === 0
       total =
         deck && model.drivable && model.slides.every((item, i) => item.index === i + 1)
@@ -71,6 +70,8 @@ export function startRoom(window: Window, document: Document) {
       position.textContent = position.dataset.unknown ?? null
       previous.disabled = true
       next.disabled = true
+      // Never take the focus from a person already typing or moving through the bar.
+      if (document.activeElement === document.body || document.activeElement === frame) focusDocument()
     } else if (room && total && slide(event, readOrigin, frame.contentWindow) && event.data.index <= total) {
       current = event.data.index
       position.textContent = position.dataset
@@ -83,4 +84,5 @@ export function startRoom(window: Window, document: Document) {
   const url = new URL(window.location.href)
   url.searchParams.delete(roomSessionMarker)
   window.history.replaceState(window.history.state, '', url)
+  if (room) startBar(window, document, frame, focusDocument)
 }

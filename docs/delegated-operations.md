@@ -358,7 +358,7 @@ share links, and [`share-link-stats.ts`](../src/core/share-link-stats.ts) reads 
   another document. Forms and copy requests carry the document ID, and the link must belong to it.
 - **Writes.** The guarded write checks the document ID, slug when given, liveness, Manager rank and the
   active link or links again, with the same facts. A refusal aborts the batch: no link, revocation,
-  audit entry or attribution reference is written. **Revoke all** also compares the confirmed number
+  audit entry or attribution reference is written. **Disable all links** also compares the confirmed number
   with the current one in the write itself; the notice of a stale number does not repeat it. Only an
   administrator in the facts may supply a key.
 - **One delivery of a new URL.** MCP returns it once, in the result. Manage redirects after the

@@ -23,7 +23,7 @@ const labels = {
   slide: 'Slide {n}',
   elsewhere: 'Elsewhere {path}',
   entry: 'Other entry',
-  artefact: 'Whole artefact',
+  artefact: 'Whole document',
   pending: 'Locating',
   orphaned: 'Lost',
   passage: 'Passage',
@@ -168,15 +168,16 @@ function fixture(fetcher: (url: string, init: RequestInit) => Promise<Response>)
   const target = options(['artefact', 'selection', 'slide'])
   target.setAttribute('name', 'forge-comment-target')
   for (const option of target.children.slice(1)) option.disabled = option.hidden = true
-  const scope = options(['internal', 'shared'])
-  scope.setAttribute('name', 'forge-comment-scope')
+  const outside = new Node('input')
+  outside.setAttribute('name', 'forge-comment-outside')
   const body = new Node('textarea')
   body.setAttribute('name', 'body')
   const submit = new Node('button')
   submit.setAttribute('type', 'submit')
   submit.disabled = true
   const composer = new Node('form')
-  composer.append(target, scope, body, submit)
+  composer.dataset.scope = 'internal'
+  composer.append(target, outside, body, submit)
   root.append(list, orphanSection, orphans, empty, error, status, quote, filter, composer)
   const radios: Record<string, Node> = {}
   for (const [name, values] of Object.entries({
@@ -246,7 +247,7 @@ function fixture(fetcher: (url: string, init: RequestInit) => Promise<Response>)
     status,
     quote,
     target,
-    scope,
+    outside,
     body,
     submit,
     composer,
@@ -424,6 +425,32 @@ test('surfaces session and write errors without discarding composer input', asyn
   expect(second.error.textContent).toBe('Not allowed')
   expect(second.body.value).toBe('Do not lose this')
   expect(second.submit.disabled).toBe(false)
+})
+
+test('showing a comment outside the team lasts for one comment', async () => {
+  const scopes: string[] = []
+  let accept = false
+  const page = fixture(async (_url, init) => {
+    if (init.method !== 'POST') return ok({ viewer, threads: [], missingPaths: [], revision: 1, origins: {} })
+    scopes.push(JSON.parse(init.body as string).scope)
+    if (accept) return ok({})
+    throw new TypeError('offline')
+  })
+  await settled(() => page.status.textContent === '')
+  const send = async () => {
+    page.body.value = 'Note'
+    page.submitForm(page.composer)
+    await settled(() => !page.root.attrs['aria-busy'])
+  }
+  page.outside.checked = true
+  await send()
+  // A refused comment keeps its text and its choice.
+  expect(page.outside.checked).toBe(true)
+  accept = true
+  await send()
+  expect(page.outside.checked).toBe(false)
+  await send()
+  expect(scopes).toEqual(['shared', 'shared', 'internal'])
 })
 
 test('composer posts slide and selection targets, and ignores invalid and stale guest hints', async () => {

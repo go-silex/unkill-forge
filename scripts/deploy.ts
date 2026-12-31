@@ -17,6 +17,8 @@ if (args.length !== 0 && (args.length !== 2 || args[0] !== '--config' || !args[1
 
 const root = join(import.meta.dir, '..')
 const wrangler = join(root, 'node_modules/wrangler/bin/wrangler.js')
+// Settings that no longer exist. The Worker ignores them, so only this check can say so.
+const removedSettings = ['MANAGE_NAVIGATION', 'PUBLIC_GALLERY_LAYOUT', 'MCP_ALLOWED_ORIGINS']
 const copy = args[1] && join(root, `.wrangler-deploy-${process.pid}.jsonc`)
 // The one section checked and deployed: this process's CLOUDFLARE_ENV, or the root when unset or empty.
 // Every Wrangler call gets it as `--env`, which wins over a CLOUDFLARE_ENV in Wrangler's .env files.
@@ -68,6 +70,8 @@ let proof: string | undefined
       .superRefine((value, ctx) => checkAuthority(value, vars, ctx))
       .safeParse({ ...vars, THEME: assets?.binding === 'THEME' || undefined })
     problems.push(...blockedSettings(rawConfig))
+    for (const name of removedSettings)
+      if (Object.hasOwn(vars, name)) problems.push(`vars.${name}: This setting was removed; delete it`)
     if (!parsed.success) problems.push(...settingsIssues(parsed.error).map((issue) => `vars.${issue}`))
     if (parsed.success) {
       // Only here can the type and target of the channel be told: the Worker sees just its `fetch`.

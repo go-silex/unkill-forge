@@ -1,6 +1,6 @@
 export const enShareVisits = {
   statistics: 'Statistics',
-  back: 'Back to artefact',
+  back: 'Back to document',
   firstVisit: 'First visit',
   lastVisit: 'Last visit',
   none: 'No visits yet.',
@@ -9,7 +9,7 @@ export const enShareVisits = {
 
 export const frShareVisits: typeof enShareVisits = {
   statistics: 'Statistiques',
-  back: 'Retour à l’artefact',
+  back: 'Retour au document',
   firstVisit: 'Première visite',
   lastVisit: 'Dernière visite',
   none: 'Aucune visite pour l’instant.',

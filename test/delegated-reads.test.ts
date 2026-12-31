@@ -128,7 +128,7 @@ describe('delegated document reads', () => {
     expect(html).toContain('value="review-access"')
     expect(html).not.toContain('grantSnapshot')
     expect(html).not.toContain('Restore revision')
-    expect(html).toContain('Create share link')
+    expect(html).toContain('Create a share link')
     expect(html).not.toContain('forge-detail__preview')
     const spoken = await notes(session, 'session-doc')
     expect(spoken.status).toBe(200)
