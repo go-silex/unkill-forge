@@ -24,21 +24,20 @@ const visible = (subject: string) =>
 
 function delegation({ authority, providers }: Config) {
   if (authority.mode !== 'delegated') throw new Error('An access reset requires delegated mode')
-  const { application, identitySource, instance } = authority
+  const { application, identitySource } = authority
   const source = providers.find(({ id }) => id === identitySource)?.label ?? identitySource
-  return { application: new URL(application).host, source, instance }
+  return { application: new URL(application).host, source }
 }
 
 function Target({ config, target, self }: { config: Config; target: ResetTarget; self: boolean }) {
   const labels = accessResetLabels(config)
-  const { application, source, instance } = delegation(config)
+  const { application, source } = delegation(config)
   const { memberId, subject, name, email, lastSignIn } = target
   const facts = [
     [labels.name, <strong dir="auto">{name}</strong>],
     [labels.identifier, <code>{visible(subject)}</code>],
     [labels.email, email ?? labels.noEmail],
     [labels.source, source],
-    [labels.installation, <code>{instance}</code>],
     [labels.lastSignIn, time(config, lastSignIn)],
   ] as const
   return (

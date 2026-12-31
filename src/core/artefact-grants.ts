@@ -1,3 +1,4 @@
+import type { Config } from '../config'
 import {
   type ArtefactAccess,
   artefactAccessValues,
@@ -31,13 +32,20 @@ export type PreparedAudience = {
 }
 type AudienceWrite = { id: string; actorId: string; now: number }
 
-export function prepareAudience({
-  internalAccess,
-  groups,
-  visibility,
-}: Audience & { visibility?: Visibility }): PreparedAudience {
+type InternalPolicy = Pick<Config, 'requireInternalAccess'>
+type AudienceInput = Audience & { visibility?: Visibility }
+
+// Every requested audience passes here, whether it creates a document or changes one, so this is the one
+// place that refuses `none`. The types demand the policy from any caller that can carry an internal level.
+export function prepareAudience(input: Omit<AudienceInput, 'internalAccess'>): PreparedAudience
+export function prepareAudience(input: AudienceInput, policy: InternalPolicy): PreparedAudience
+export function prepareAudience(
+  { internalAccess, groups, visibility }: AudienceInput,
+  policy?: InternalPolicy,
+): PreparedAudience {
   if (internalAccess !== undefined && !internalAccessValues.includes(internalAccess))
     throw new ArtefactError('invalid_input', 'Invalid internal access')
+  if (internalAccess === 'none' && policy?.requireInternalAccess) throw new InternalAccessRequiredError()
   if (visibility !== undefined && visibility !== 'private' && visibility !== 'public')
     throw new ArtefactError('invalid_input', 'Invalid visibility')
   let groupsJson = null
@@ -211,6 +219,15 @@ export function replaceGroupGrants(db: D1Database, { id, actorId, now }: Audienc
     db.prepare(upsertGroupGrantsSql).bind(id, groupsJson, actorId, now),
     db.prepare(pruneGroupGrantsSql).bind(id, groupsJson),
   ]
+}
+
+export class InternalAccessRequiredError extends ArtefactError {
+  constructor() {
+    super(
+      'invalid_input',
+      'Every document on this instance is open to its internal members, so internal access cannot be none. Nothing was changed. Choose reader, editor or manager, or omit internalAccess.',
+    )
+  }
 }
 
 export class GroupGrantWriteError extends ArtefactError {

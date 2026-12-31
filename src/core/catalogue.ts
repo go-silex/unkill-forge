@@ -11,7 +11,7 @@ import {
   listedSql,
 } from './catalogue-consistency'
 import { encodeCatalogueCursor, readCatalogueContinuation } from './catalogue-cursor'
-import { catalogueFilterSql, manageFilters } from './catalogue-filter'
+import { catalogueFilterSql, checked, manageFilters } from './catalogue-filter'
 import { catalogueCountLimit, catalogueSearch, scanCataloguePage } from './catalogue-search'
 import { cacheRevisionEntries, computeRevisionEntry, entryUrl, type RevisionEntry } from './revision-entry'
 
@@ -40,6 +40,7 @@ const orderedCandidates = (
   favourites: boolean,
   mine: boolean,
   delegated: boolean,
+  without: boolean,
 ) => {
   const title = sort === 'title'
   const facts = delegated ? '?9' : undefined
@@ -56,7 +57,7 @@ const orderedCandidates = (
     mine ? 'a.owner_id = ?1 AND' : '',
     catalogueEligibleSql(facts),
     'AND',
-    catalogueFilterSql('?1', '?5', delegated ? 10 : 9, tagCount, delegated),
+    catalogueFilterSql('?1', '?5', delegated ? 10 : 9, tagCount, delegated, without),
     title ? 'AND (a.display_title_key, a.id) > (?3, ?4)' : 'AND (updated_at, id) < (?3, ?4)',
   ].join(' ')
   const order = title ? 'ORDER BY titleKey, id LIMIT ?6' : 'ORDER BY updatedAt DESC, id DESC LIMIT ?6'
@@ -161,13 +162,6 @@ export async function publicArtefacts({ env: { DB: db }, config }: Runtime, ctx?
   return artefacts
 }
 
-function checked(params: URLSearchParams, name: 'favourites' | 'mine') {
-  const values = params.getAll(name)
-  if (values.length > 1 || (values.length === 1 && values[0] !== '1'))
-    throw new ArtefactError('invalid_input', `Invalid ${name} filter`)
-  return values.length === 1
-}
-
 export async function searchArtefacts(
   { env: { DB: db }, config }: Runtime,
   member: Actor,
@@ -179,7 +173,11 @@ export async function searchArtefacts(
 ) {
   requireMember(member)
   const search = catalogueSearch(params.get('q') ?? '')
-  const { tag, facets, group, filter } = manageFilters(params, config.catalogueFacets, isDelegated(member))
+  const { tag, facets, group, folder, filter } = manageFilters(
+    params,
+    config.catalogueFacets,
+    isDelegated(member),
+  )
   const favourites = checked(params, 'favourites')
   const mine = checked(params, 'mine')
   const sort = params.get('sort') || 'recent'
@@ -202,6 +200,7 @@ export async function searchArtefacts(
     tag,
     facets,
     group,
+    folder,
     favourites,
     mine,
     continued: after !== undefined,
@@ -221,7 +220,7 @@ export async function searchArtefacts(
         ? ['private']
         : ['private', 'public']
   const statement = db.prepare(
-    orderedCandidates(sort, filter.tags.length, favourites, mine, facts !== undefined),
+    orderedCandidates(sort, filter.tags.length, favourites, mine, facts !== undefined, !!filter.without),
   )
   const { artefacts, next } = await scanCataloguePage(
     search,
@@ -239,6 +238,7 @@ export async function searchArtefacts(
           otherScope ?? null,
           ...(facts === undefined ? [] : [facts]),
           ...filter.tags,
+          ...(filter.without ? [filter.without] : []),
         )
         .all<Row & { titleKey?: string }>()
       return results

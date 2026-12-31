@@ -5,7 +5,7 @@ import type { DocumentSharing } from '../../core/document-sharing'
 import { messages } from '../../i18n'
 import { ArtefactGroupPicker } from './artefact-group-picker'
 import { artefactLabels } from './artefact-labels'
-import { VisibilityField } from './audience-fields'
+import { VisibilityField, visibilityLabel } from './audience-fields'
 import { contextRankLabels } from './context-rank-labels'
 import { CopyField } from './copy'
 import { creationLabels } from './creation-labels'
@@ -119,6 +119,9 @@ function InternalLevel({ config, artefact, place }: DocumentView) {
         <dd>{copy.levels[internalAccess]}</dd>
       </dl>
     )
+  // Where every document must keep an internal level, `none` is not a choice. A document restricted before
+  // that shows its state first, so that the browser asks for a level before it sends the form.
+  const levels = internalAccessValues.filter((value) => value !== 'none' || !config.requireInternalAccess)
   return (
     <Action
       action="access"
@@ -129,8 +132,13 @@ function InternalLevel({ config, artefact, place }: DocumentView) {
     >
       <label>
         {copy.internalAccess}{' '}
-        <select name="internalAccess">
-          {internalAccessValues.map((value) => (
+        <select name="internalAccess" required>
+          {!levels.includes(internalAccess) && (
+            <option value="" selected>
+              {copy.keepRestricted}
+            </option>
+          )}
+          {levels.map((value) => (
             <option value={value} selected={internalAccess === value}>
               {copy.levels[value]}
             </option>
@@ -197,7 +205,7 @@ function PublicAccess({ config, artefact, capable, place, t }: DocumentView) {
     <section>
       <h4>{copy.publicAccess}</h4>
       {grantSnapshot === null ? (
-        <p>{t(visibility)}</p>
+        <p>{t(visibilityLabel(config, visibility))}</p>
       ) : (
         <Action
           action="access"

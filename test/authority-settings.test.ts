@@ -181,6 +181,12 @@ describe('authority mode', () => {
     ])
   })
 
+  it.each(['true', 'false'])('refuses the standalone internal access rule set to %s', (value) => {
+    expect(errorsOf({ REQUIRE_INTERNAL_ACCESS: value })).toEqual([
+      'REQUIRE_INTERNAL_ACCESS: Must be omitted in delegated mode',
+    ])
+  })
+
   it('accepts explicit values that agree with delegated mode', () => {
     expect(errorsOf({ ALLOW_MANUAL_GROUPS: 'false' }, { ...source, accessRequests: false })).toEqual([])
   })
