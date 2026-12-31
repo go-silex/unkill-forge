@@ -3,7 +3,7 @@ import type { Runtime } from '../../config'
 import type { Actor } from '../../core/actor-projection'
 import { type MemberRequirement, requireMember } from '../../core/artefact-access'
 import { ArtefactError } from '../../core/artefact-error'
-import { GroupGrantWriteError } from '../../core/artefact-grants'
+import { GroupGrantWriteError, InternalAccessRequiredError } from '../../core/artefact-grants'
 import { AccessConfirmationError } from '../../core/artefacts'
 import { ContextRefusal, type DocumentName } from '../../core/creation-context'
 import { ExternalSharingError } from '../../core/external-sharing'
@@ -265,6 +265,8 @@ export async function settleAction(
       const notice = artefactLabels(c.env.config).revokeCountChanged(error.activeLinks)
       return flash(c, session, path, notice)
     }
+    if (error instanceof InternalAccessRequiredError)
+      return flash(c, session, path, messages(c.env.config).sharing.internalRequired)
     if (
       !(error instanceof ArtefactError) ||
       error instanceof GroupGrantWriteError ||

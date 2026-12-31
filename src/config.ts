@@ -58,6 +58,7 @@ export type Env = Record<string, unknown> & {
 export type Config = {
   authority: Authority
   externalSharing: ExternalSharing
+  requireInternalAccess: boolean
   name: string
   locale: Locale
   timeZone: string
@@ -76,7 +77,7 @@ export type Config = {
   allowDcr: boolean
   publicIndex: boolean
   allowIndexing: boolean
-  catalogueFacets: { prefix: string; label: Record<Locale, string> }[]
+  catalogueFacets: { prefix: string; label: Record<Locale, string>; folders?: boolean }[]
   groupKinds: z.output<typeof settings>['GROUP_KINDS']
   allowManualGroups: boolean
   maxFilesPerArtefact: number
@@ -153,6 +154,7 @@ export function validateConfiguration(env: Env): { config: Config } | { errors: 
     config: {
       authority: value.AUTHORITY,
       externalSharing: value.EXTERNAL_SHARING,
+      requireInternalAccess: value.REQUIRE_INTERNAL_ACCESS,
       name: value.FORGE_NAME,
       locale: value.LOCALE,
       timeZone: value.TIMEZONE,

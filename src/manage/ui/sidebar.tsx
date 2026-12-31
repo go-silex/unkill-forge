@@ -1,16 +1,15 @@
 import type { Config } from '../../config'
 import type { Member } from '../../core'
+import { type Folder, folderFamily } from '../../core/folders'
 import { messages } from '../../i18n'
 import { AccountMenu } from './account-menu'
 import { catalogueLabels } from './catalogue-labels'
-import { currentPlace, type ManagementPlace } from './management-places'
+import { folderHref, folderName } from './folders'
+import { administrationPath, currentPlace, type ManagementPlace } from './management-places'
 import { NavIcon, type NavIconName } from './nav-icons'
 
-export type CatalogueScope = 'mine' | 'favourites'
-
-function PendingDot({ config }: { config: Config }) {
-  return <span class="forge-nav__pending" role="img" aria-label={messages(config).tray.pendingMembers} />
-}
+// The catalogue place a page shows: a list of one's own, or a folder by its tag (`null`: unfiled).
+export type CatalogueScope = 'mine' | 'favourites' | { folder: string | null }
 
 function Entry({
   href,
@@ -31,7 +30,9 @@ function Entry({
     <a class="forge-nav__link" href={href} aria-current={current}>
       <NavIcon name={icon} class="forge-nav__icon" />
       {label}
-      {pending && <PendingDot config={config} />}
+      {pending && (
+        <span class="forge-nav__pending" role="img" aria-label={messages(config).tray.pendingMembers} />
+      )}
     </a>
   )
 }
@@ -42,7 +43,9 @@ export function Sidebar({
   unconfirmed,
   path,
   scope,
+  folders = [],
   publisher,
+  pendingMembers,
   places,
   place,
 }: {
@@ -51,7 +54,9 @@ export function Sidebar({
   unconfirmed: boolean
   path: string
   scope: CatalogueScope | undefined
+  folders: readonly Folder[] | undefined
   publisher: boolean
+  pendingMembers: boolean
   places: ManagementPlace[]
   place: 'tray' | 'drawer'
 }) {
@@ -59,6 +64,8 @@ export function Sidebar({
   const labels = catalogueLabels(config)
   const internal = member.affiliation === 'internal'
   const admin = member.role === 'admin'
+  const family = folderFamily(config.catalogueFacets)?.label[config.locale]
+  const open = typeof scope === 'object' ? scope.folder : undefined
   return (
     <>
       {member.status === 'active' && (
@@ -98,19 +105,36 @@ export function Sidebar({
               label={labels.favourites}
               current={scope === 'favourites' ? 'page' : undefined}
             />
+            {folders.length > 0 && (
+              // biome-ignore lint/a11y/useSemanticElements: a fieldset groups form controls, not links.
+              <div class="forge-nav__folders" role="group" aria-label={family}>
+                <p class="forge-nav__label" aria-hidden="true">
+                  {family}
+                </p>
+                {folders.map((folder) => (
+                  <Entry
+                    config={config}
+                    href={folderHref(folder)}
+                    icon="folder"
+                    label={folderName(config, folder)}
+                    current={folder.tag === open ? 'page' : undefined}
+                  />
+                ))}
+              </div>
+            )}
           </div>
           {admin && (
             <div class="forge-nav__admin">
               <Entry
                 config={config}
-                href={places[0].href}
+                href={administrationPath}
                 icon="admin"
                 label={t.tray.admin}
                 current={
-                  currentPlace(places[0].href, path) ??
+                  currentPlace(administrationPath, path) ??
                   (places.some(({ href }) => currentPlace(href, path)) ? 'true' : undefined)
                 }
-                pending={places.some(({ pending }) => pending)}
+                pending={pendingMembers}
               />
             </div>
           )}
@@ -125,26 +149,5 @@ export function Sidebar({
         place={place}
       />
     </>
-  )
-}
-
-export function AdminSections({
-  config,
-  path,
-  places,
-}: {
-  config: Config
-  path: string
-  places: ManagementPlace[]
-}) {
-  return (
-    <nav class="forge-sections" aria-label={messages(config).tray.admin}>
-      {places.map(({ href, label, pending }) => (
-        <a class="forge-sections__link" href={href} aria-current={currentPlace(href, path)}>
-          {label}
-          {pending && <PendingDot config={config} />}
-        </a>
-      ))}
-    </nav>
   )
 }

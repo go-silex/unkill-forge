@@ -1,10 +1,16 @@
 import { ErrorCode, McpError, type Tool } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
 import { ArtefactError, CommentRateLimitError } from '../../core/artefact-error'
+import { InternalAccessRequiredError } from '../../core/artefact-grants'
 import { ContextRefusal } from '../../core/creation-context'
 import { ExternalSharingError } from '../../core/external-sharing'
 import { AuthorityUnavailable } from '../../core/operation'
-import { isOpeningRefusal, openingExplanation, sharingExplanation } from '../../i18n-sharing'
+import {
+  internalRequiredExplanation,
+  isOpeningRefusal,
+  openingExplanation,
+  sharingExplanation,
+} from '../../i18n-sharing'
 
 export function result(value: Record<string, unknown>, isError = false) {
   return {
@@ -56,8 +62,11 @@ export function tool<S extends z.ZodObject>(
         }
         if (error instanceof ArtefactError) {
           const { code, message, extra } = error
-          const explained = error instanceof ContextRefusal &&
-            isOpeningRefusal(error.reason) && { explanation: openingExplanation(error.reason) }
+          const explained =
+            error instanceof InternalAccessRequiredError
+              ? { explanation: internalRequiredExplanation }
+              : error instanceof ContextRefusal &&
+                isOpeningRefusal(error.reason) && { explanation: openingExplanation(error.reason) }
           return result({ error: code, message, ...extra, ...explained }, true)
         }
         if (error instanceof AuthorityUnavailable) {

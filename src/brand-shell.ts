@@ -103,6 +103,11 @@ export const shellNavStyle = `
   .forge-nav__new { align-self: flex-start; gap: var(--forge-space) }
   .forge-nav .forge-nav__new[aria-current] { background: var(--forge-nav-current); border-color: currentColor; color: var(--forge-on-nav-current) }
   .forge-nav__documents { flex: 1 1 auto; min-block-size: 0; overflow-y: auto; margin: -4px; padding: 4px }
+  .forge-drawer .forge-nav__documents { max-block-size: 60vh }
+  .forge-nav__folders { margin-block-start: calc(2 * var(--forge-space)) }
+  .forge-nav__label { margin: 0; padding: calc(.5 * var(--forge-space)) calc(1.25 * var(--forge-space)); color: var(--forge-muted); font-size: var(--forge-text-small) }
+  .forge-nav__folders .forge-nav__icon { color: var(--forge-folder) }
+  .forge-nav__folders .forge-nav__icon path { fill: currentColor }
   .forge-nav__admin { padding-block-start: var(--forge-space); border-block-start: 1px solid var(--forge-hairline) }
   .forge-nav:has(.forge-nav__admin) + .forge-account { border: 0; padding: 0 }
   .forge-nav__link { display: flex; align-items: center; gap: calc(1.25 * var(--forge-space)); min-height: var(--forge-control-height); padding-inline: calc(1.25 * var(--forge-space)); border-radius: var(--forge-radius); color: var(--forge-ink); text-decoration: none; font-size: .925em; overflow-wrap: anywhere }
@@ -110,10 +115,10 @@ export const shellNavStyle = `
   .forge-nav__link:where([aria-current]) { background: var(--forge-nav-current); color: var(--forge-on-nav-current); font-weight: 650 }
   .forge-nav__icon { flex: none }
   .forge-nav__pending { flex: none; inline-size: .5rem; block-size: .5rem; margin-inline-start: auto; border-radius: 50%; background: var(--forge-accent) }
-  .forge-sections { display: flex; flex-wrap: wrap; gap: 2px var(--forge-space); margin-block-end: calc(3 * var(--forge-space)); border-block-end: 1px solid var(--forge-hairline) }
-  .forge-sections__link { display: inline-flex; align-items: center; gap: var(--forge-space); min-height: var(--forge-control-height); padding-inline: var(--forge-space); color: var(--forge-muted); font-size: var(--forge-text-small); text-decoration: none }
-  .forge-sections__link:where(:hover) { color: var(--forge-ink) }
-  .forge-sections__link:where([aria-current]) { color: var(--forge-ink); font-weight: 650; box-shadow: inset 0 -2px var(--forge-ink) }
+  .forge-places { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr)); gap: calc(2 * var(--forge-space)); margin: 0; padding: 0; list-style: none }
+  .forge-places > li { padding: calc(1.5 * var(--forge-space)) calc(2 * var(--forge-space)); border: 1px solid var(--forge-hairline); border-radius: var(--forge-radius); background: var(--forge-surface); overflow-wrap: anywhere }
+  .forge-places a { display: inline-flex; align-items: center; min-block-size: var(--forge-control-height); margin-inline-end: var(--forge-space); font-weight: 650 }
+  .forge-places p { margin: 0 }
   .forge-account { margin-block-start: auto; padding-block-start: calc(2 * var(--forge-space)); border-block-start: 1px solid var(--forge-hairline); overflow-wrap: anywhere }
   :where(.forge-account__trigger, .forge-account-menu__item, .forge-account-menu__group button) {
     min-height: var(--forge-control-height); padding: var(--forge-space); border: 0; border-radius: var(--forge-radius);

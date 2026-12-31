@@ -1,6 +1,6 @@
 import type { Config } from '../../config'
 import { artefactTagMaxLength } from '../../core/artefact-tags'
-import { type AudienceFilter, audienceFilters } from '../../core/audience-level'
+import type { AudienceFilter } from '../../core/audience-level'
 import type { CatalogueCounts, CatalogueSort } from '../../core/catalogue'
 import type { CatalogueFacets } from '../../core/catalogue-facets'
 import { catalogueQueryLimit } from '../../core/catalogue-search'
@@ -19,9 +19,11 @@ export function CatalogueControls({
   mine,
   ownable,
   access,
+  choices,
   counts,
   tag,
   facets,
+  folder,
   group,
   options,
   clear,
@@ -40,9 +42,12 @@ export function CatalogueControls({
   // Only internal members own documents.
   ownable: boolean
   access: AudienceFilter | undefined
+  choices: readonly AudienceFilter[]
   counts: CatalogueCounts | null
   tag: string
   facets: string[]
+  // The open folder, kept by every filter: only a link leaves it.
+  folder: string | null | undefined
   group: string
   options: CatalogueFacets
   clear: string | undefined
@@ -56,6 +61,7 @@ export function CatalogueControls({
   const number = new Intl.NumberFormat(config.locale)
   const groupNames = options.groups.length ? Map.groupBy(options.groups, (group) => group.name) : undefined
   const controlLabels = catalogueLabels(config)
+  const families = config.catalogueFacets.length > 0
   const activeFilters = [
     access && t(access),
     tag && `${t('tagFilter')}: ${tag}`,
@@ -70,7 +76,7 @@ export function CatalogueControls({
     <>
       <search>
         <form
-          class={`forge-action forge-catalogue-controls${options.families.length ? ' forge-catalogue-controls--facets' : ''}`}
+          class={`forge-action forge-catalogue-controls${families ? ' forge-catalogue-controls--facets' : ''}`}
           action={path}
           method="get"
         >
@@ -98,6 +104,8 @@ export function CatalogueControls({
             </label>
           </div>
           {explicitView && <input type="hidden" name="view" value={explicitView} />}
+          {folder && <input type="hidden" name="facet" value={folder} />}
+          {folder === null && <input type="hidden" name="unfiled" value="1" />}
           <button class="forge-button forge-button--primary" type="submit">
             {t('catalogueApply')}
           </button>
@@ -110,7 +118,7 @@ export function CatalogueControls({
               <label>
                 {t('catalogueAccess')}
                 <select name="visibility">
-                  {(['all', ...audienceFilters] as const).map((choice) => {
+                  {(['all', ...choices] as const).map((choice) => {
                     const label = t(choice === 'all' ? 'catalogueAllAccess' : choice)
                     return (
                       <option value={choice === 'all' ? '' : choice} selected={choice === (access ?? 'all')}>
@@ -120,7 +128,7 @@ export function CatalogueControls({
                   })}
                 </select>
               </label>
-              {!options.families.length ? (
+              {!families ? (
                 <label>
                   {t('tagFilter')}
                   <input
@@ -202,7 +210,7 @@ export function CatalogueControls({
               )}
             </div>
           </details>
-          {!options.families.length && (
+          {!families && (
             <span id="catalogue-tag-error" role="alert">
               {t('catalogueTagHint')}
             </span>

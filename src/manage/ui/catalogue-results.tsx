@@ -14,6 +14,7 @@ import { AudienceBadges } from './page'
 export function CatalogueResults({
   artefacts,
   previews,
+  before,
   config,
   t,
   view,
@@ -24,7 +25,9 @@ export function CatalogueResults({
   clear,
 }: {
   artefacts: readonly CatalogueEntry[]
-  previews: ReadonlyMap<string, string>
+  // The cover of each document, in the same order.
+  previews: readonly (string | undefined)[]
+  before?: Child
   config: Config
   t: AdminTranslate
   view: GalleryView
@@ -40,10 +43,10 @@ export function CatalogueResults({
     ['share', roomShare],
     ['details', roomDetails],
   ] as const
-  const entries = artefacts.map((entry) => ({
+  const entries = artefacts.map((entry, index) => ({
     ...entry,
     href: roomPath(entry.slug),
-    preview: previews.get(entry.slug),
+    preview: previews[index],
     updated: time(config, entry.updatedAt),
     badge: <AudienceBadges level={entry.level} t={t} />,
     actions: (
@@ -79,6 +82,7 @@ export function CatalogueResults({
   }))
   return (
     <div data-catalogue-panel={view} data-catalogue-feed={view}>
+      {before}
       <form hidden id="forge-favourite-form" method="post" action="/artefacts">
         <input type="hidden" name="query" value={favouriteQuery} />
       </form>

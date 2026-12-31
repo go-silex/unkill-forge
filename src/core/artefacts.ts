@@ -44,11 +44,10 @@ import { redirectPrefix } from './read-path'
 import { commitRevision, revisionCommitConflict } from './revision-commit'
 import { normaliseNotes, type RevisionNotesInput } from './revision-notes'
 
+export { listInactiveOwners, listRestrictedArtefacts, type OwnedArtefact } from './admin-lists'
 export {
   type EligibleOwner,
-  type InactiveOwnerArtefact,
   listEligibleOwners,
-  listInactiveOwners,
   setAudience,
   setVisibility,
   transferArtefact,
@@ -159,7 +158,7 @@ export async function publish(
   checkSlug(input.slug)
   if (isDelegated(actor) && input.audience?.groups)
     throw new ArtefactError('invalid_input', 'Group grants change through the audience operation')
-  const audience = input.audience === undefined ? undefined : prepareAudience(input.audience)
+  const audience = input.audience === undefined ? undefined : prepareAudience(input.audience, runtime.config)
   let artefact = await head(db, input.slug, actor)
   const minimum = audience === undefined ? 'editor' : 'manager'
   checkPublishAccess(actor, artefact, minimum, expectedId)

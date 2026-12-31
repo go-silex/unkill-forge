@@ -230,7 +230,7 @@ it('refuses every browser mutation without the manage origin and refuses insuffi
   }
   for (const [path, values] of adminOnly)
     expect((await publisher.post(path, values)).status, `publisher ${path} ${values.action}`).toBe(403)
-  for (const path of [deleted, redirects, members, bots]) {
+  for (const path of ['/admin', deleted, redirects, members, bots]) {
     expect((await viewer.request(path)).status).toBe(403)
     expect((await publisher.request(path)).status).toBe(403)
   }
@@ -243,7 +243,7 @@ it('refuses every browser mutation without the manage origin and refuses insuffi
   for (const [browser, name, role, expected] of [
     [viewer, 'viewer', /Member.*External/, ['/artefacts', '/artefacts?favourites=1']],
     [publisher, 'publisher', /Member.*Internal/, internalEntries],
-    [owner, admin, /Admin.*Internal/, [...internalEntries, members]],
+    [owner, admin, /Admin.*Internal/, [...internalEntries, '/admin']],
   ] as const) {
     const catalogue = await html(browser, '/artefacts')
     const menus = [...catalogue.matchAll(/<nav class="forge-nav"[^>]*>(.*?)<\/nav>/gs)]
@@ -291,9 +291,9 @@ it('refuses every browser mutation without the manage origin and refuses insuffi
       )
     }
   }
-  const sections =
-    /<nav class="forge-sections"[^>]*>(.*?)<\/nav>/s.exec(await html(owner, '/groups'))?.[1] ?? ''
-  expect([...sections.matchAll(/href="([^"]+)"/g)].map(([, href]) => href)).toEqual([
+  const places = /<ul class="forge-places"[^>]*>(.*?)<\/ul>/s.exec(await html(owner, '/admin'))?.[1] ?? ''
+  expect(places).not.toContain('forge-badge')
+  expect([...places.matchAll(/href="([^"]+)"/g)].map(([, href]) => href)).toEqual([
     members,
     '/groups',
     bots,
@@ -301,18 +301,19 @@ it('refuses every browser mutation without the manage origin and refuses insuffi
     deleted,
     redirects,
   ])
-  expect(await html(publisher, '/groups')).not.toContain('class="forge-sections"')
+  const back = '<nav class="forge-breadcrumb" aria-label="Breadcrumb"><a href="/admin">'
+  expect(await html(owner, '/groups')).toContain(back)
+  expect(await html(publisher, '/groups')).not.toContain(back)
   const pendingId = crypto.randomUUID()
   await db
     .prepare(`INSERT INTO members (id, kind, name, role, status, created_at)
     VALUES (?, 'human', 'Dana', 'viewer', 'pending', ?)`)
     .bind(pendingId, Date.now())
     .run()
-  const pendingDot = new RegExp(
-    `<a class="forge-nav__link" href="${members}" aria-current="true">(?:(?!</a>).)*<span class="forge-nav__pending" role="img" aria-label="Access requests waiting"></span></a>`,
-    'gs',
-  )
+  const pendingDot =
+    /<a class="forge-nav__link" href="\/admin" aria-current="true">(?:(?!<\/a>).)*<span class="forge-nav__pending" role="img" aria-label="Access requests waiting"><\/span><\/a>/gs
   expect((await html(owner, deleted)).match(pendingDot)).toHaveLength(2)
+  expect(await html(owner, '/admin')).toContain('Requests waiting: 1')
   expect(await html(publisher, '/artefacts')).not.toContain('forge-nav__pending')
   expect(
     await post(owner, members, { action: 'admit', id: pendingId, role: 'member', affiliation: 'internal' }),
@@ -374,7 +375,7 @@ it('omits the account menu email when the identity provider has none', async () 
 
 it('serves every Manage shell page in standards mode', async () => {
   const owner = await mockProvider().signedIn(runtime(), admin)
-  for (const path of ['/artefacts', members, bots, tokens, redirects, deleted, '/connect']) {
+  for (const path of ['/artefacts', '/admin', members, bots, tokens, redirects, deleted, '/connect']) {
     expect((await html(owner, path)).startsWith('<!doctype html><html'), path).toBe(true)
   }
   expect((await html(owner, '/missing-page', 404)).startsWith('<!doctype html><html')).toBe(true)
@@ -1271,8 +1272,9 @@ it('filters shared artefacts independently of their audience and counts only rea
   expect(filtered).toContain('data-catalogue-count="">1</span>')
   expect(grid).not.toContain('Archived deck')
   // An address saved before an upgrade keeps its other filters.
-  const retired = await viewer.request('/artefacts?visibility=groups&sort=title&cursor=old')
-  expect([retired.status, retired.headers.get('Location')]).toEqual([303, '/artefacts?sort=title'])
+  const retired = await html(viewer, '/artefacts?visibility=groups&sort=title&cursor=old')
+  expect(retired).toMatch(/<option value="" selected/)
+  expect(retired).toMatch(/<option value="title" selected/)
   const guest = new Browser(send)
   const login = await guest.request('/artefacts')
   expect(location(login).pathname).toBe('/login')
@@ -2174,7 +2176,7 @@ it('confirms deletion and purge with separate forms for each deleted artefact', 
     const panel = openedSheet(row, 'Purger…', deleted)
     expect(panel.action).toBe('purge')
     expect(panel.contents).toContain(`Purger « ${name} » ?`)
-    expect(panel.contents).toContain('La purge est irréversible')
+    expect(panel.contents).toContain(`Adresse du document : ${name}. La purge est irréversible`)
     expect(panel.form).toContain('>Purger définitivement</button>')
     expect(formValue(panel.form, 'slug')).toBe(name)
     const restore = directAction(row, 'restore', deleted)
@@ -2684,6 +2686,31 @@ it('localizes share creation metadata and keeps one visible copy of folded table
     [fold(created, 'Supprimé le'), status],
     [column(created), column(status)],
   )
+
+  // Four documents share one title, and two of their purges were interrupted: every row and every
+  // confirmation still names its own document.
+  for (const address of ['second', 'third', 'fourth'])
+    await db
+      .prepare(`INSERT INTO artefacts (id, slug, title, visibility, current_revision, created_by, created_at,
+          updated_at, owner_id, deleted_at)
+        SELECT ?1, ?1, title, visibility, current_revision, created_by, created_at, updated_at, owner_id,
+          deleted_at FROM artefacts WHERE id = ?2`)
+      .bind(address, artefactIdValue)
+      .run()
+  await db
+    .prepare(
+      "INSERT INTO artefact_purges (slug, artefact_id) VALUES ('third', 'third'), ('fourth', 'fourth')",
+    )
+    .run()
+  const rows = bodyRows(await html(owner, deleted)).filter((entry) => entry.includes(title))
+  expect(rows).toHaveLength(4)
+  for (const entry of rows)
+    expect(entry).toContain(`<code class="forge-admin-meta">${formValue(entry, 'slug')}</code>`)
+  expect(rows.filter((entry) => entry.includes('Reprendre la purge'))).toHaveLength(2)
+  const confirmations = rows.flatMap(sheets)
+  expect(confirmations).toHaveLength(2)
+  for (const { form, contents } of confirmations)
+    expect(contents).toContain(`Adresse du document : ${formValue(form, 'slug')}. La purge est irréversible`)
 })
 
 it.each(['en', 'fr'] as const)(

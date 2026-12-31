@@ -80,25 +80,19 @@ export function registerArtefactPages(app: Hono<{ Bindings: Runtime }>) {
           documentPlace(currentSlug, null),
         )
         const { artefact, config } = view
-        const previews = await pagePreviews(runtime, session, operation, [artefact])
+        const [preview] = await pagePreviews(runtime, session, operation, [artefact])
         const { detail: labels } = messages(config)
-        return page(
-          c,
-          session,
-          artefact.title,
-          <ArtefactDetail {...view} preview={previews.get(artefact.slug)} />,
-          {
-            flashArtefactId: artefact.id,
-            actor,
-            beforeTitle: (
-              <nav class="forge-breadcrumb" aria-label={labels.breadcrumb}>
-                <a href={cataloguePath}>{t('artefacts')}</a>
-                <span aria-hidden="true"> › </span>
-                <span aria-current="page">{currentSlug}</span>
-              </nav>
-            ),
-          },
-        )
+        return page(c, session, artefact.title, <ArtefactDetail {...view} preview={preview} />, {
+          flashArtefactId: artefact.id,
+          actor,
+          beforeTitle: (
+            <nav class="forge-breadcrumb" aria-label={labels.breadcrumb}>
+              <a href={cataloguePath}>{t('artefacts')}</a>
+              <span aria-hidden="true"> › </span>
+              <span aria-current="page">{currentSlug}</span>
+            </nav>
+          ),
+        })
       },
       true,
     ),
