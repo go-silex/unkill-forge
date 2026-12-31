@@ -4,6 +4,8 @@
 
 - **Upgrade:** delete `MANAGE_NAVIGATION`, `PUBLIC_GALLERY_LAYOUT` and `MCP_ALLOWED_ORIGINS` from your configuration; `bun run deploy` stops and names each one still there. Manage always uses the sidebar, the public gallery always leads with its first illustrated result, and MCP refuses requests sent from a web page, as it already did by default.
 - A theme can now set the sidebar background, the current sidebar entry, the page background image, the card corners, and the title's font, weight, case, colour and highlight. The [property list](docs/self-hosting.md#css-custom-properties) is now the whole theme contract: existing themes still load, but class names may change without notice. With a theme, the public gallery title follows the title properties too, so it is bolder unless you set `--forge-title-weight: 400`.
+- Cards show the whole cover in the same frame, never cropped. An automatic cover of a page to read is now a portrait view of its first page; a slide deck keeps a landscape cover. Forge replaces existing automatic covers in the background, one at a time, without republishing.
+- **Upgrade:** apply [D1 migration 0033](docs/self-hosting.md#upgrades-maintenance-and-backups) before activating the new Worker. It marks existing automatic covers for replacement; documents, supplied covers and access are unchanged.
 
 ## v2.30.0 — 2026-12-30
 
