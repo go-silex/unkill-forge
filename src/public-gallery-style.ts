@@ -1,9 +1,9 @@
 const lead = ':where(.forge-panel--gallery .forge-gallery__item:has(.forge-gallery__read))'
 
-// With a theme, inherit its UI font and keep the standard .forge-title size token.
+// With a theme, the title properties apply here as on every other page.
 export const defaultGalleryType = `
   :where(.forge-panel--gallery) :is(.forge-title, .forge-gallery__title) { font-family: Georgia, 'Times New Roman', serif }
-  :where(.forge-public-intro) .forge-title { font-size: clamp(2rem, 5vw, 3.5rem) }
+  :where(.forge-public-intro) .forge-title { font-size: clamp(2rem, 5vw, 3.5rem); font-weight: 400 }
 `
 
 export const publicGalleryStyle = `
@@ -12,7 +12,7 @@ export const publicGalleryStyle = `
   .forge-panel--gallery .forge-panel__header { overflow-wrap: anywhere; padding-block: var(--forge-space); border-block-end: 1px solid var(--forge-hairline) }
   .forge-panel--gallery .forge-language-switch { margin-inline-start: auto }
   .forge-public-intro { padding-block: calc(2 * var(--forge-space)) calc(3 * var(--forge-space)) }
-  :where(.forge-public-intro) .forge-title { margin: 0; font-weight: 400; line-height: 1.05 }
+  :where(.forge-public-intro) .forge-title { margin: 0; line-height: 1.05 }
   .forge-public-search { flex: 1 1 24rem; min-inline-size: 0 }
   :where(.forge-public-search) form { display: flex; flex-wrap: wrap; gap: var(--forge-space) }
   :where(.forge-public-search) input[type="search"] { flex: 1 1 11rem; min-inline-size: 0; max-inline-size: 24rem }

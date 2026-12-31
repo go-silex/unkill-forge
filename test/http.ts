@@ -53,7 +53,6 @@ export function configuredEnv(overrides: Partial<Env> = {}): Env {
     ADMIN_EMAILS: `${admin}@example.test`,
     AUTH_PROVIDERS: JSON.stringify([provider]),
     AUTH_TEAM_CLIENT_SECRET: oidcTestSecret,
-    MCP_ALLOWED_ORIGINS: 'https://allowed-client.example',
     ALLOW_DCR: 'false',
     FORGE_COOKIE_KEY: base64url.encode(new Uint8Array(32).fill(17)),
     FORGE_SEAL_KEY: base64url.encode(new Uint8Array(32).fill(29)),

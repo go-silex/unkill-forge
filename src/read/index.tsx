@@ -15,6 +15,7 @@ import { DocumentHead } from '../head'
 import { isDocumentNavigation, readCookie } from '../http'
 import { messages } from '../i18n'
 import { LanguageSwitch } from '../language-switch'
+import { PageTitle } from '../page-title'
 import { framedSlug, guestPrefix, roomSessionPrefix } from '../reading-room/paths'
 import { TagChips } from '../tag-chips'
 import { serveFile } from './file'
@@ -70,13 +71,7 @@ async function home(runtime: Runtime, url: URL, head: boolean, ctx: ExecutionCon
   const matches = filtered
     ? entries.filter((entry) => (!tag || entry.tags.includes(tag)) && matchesQuery(entry))
     : entries
-  const lead =
-    config.publicGalleryLayout === 'featured' &&
-    view === 'grid' &&
-    matches.length > 1 &&
-    previews.has(matches[0].slug)
-      ? matches[0]
-      : undefined
+  const lead = view === 'grid' && matches.length > 1 && previews.has(matches[0].slug) ? matches[0] : undefined
   const viewParams = new URLSearchParams(q ? { q } : undefined)
   if (tag) viewParams.set('tag', tag)
   const clear = view === 'list' ? '/?view=list' : publicHome
@@ -98,7 +93,7 @@ async function home(runtime: Runtime, url: URL, head: boolean, ctx: ExecutionCon
           </header>
           <main class="forge-panel__body">
             <div class="forge-public-intro">
-              <h1 class="forge-title">{t.read.landingLead}</h1>
+              <PageTitle>{t.read.landingLead}</PageTitle>
               {brand.landingText && <p class="forge-lead">{brand.landingText}</p>}
             </div>
             <div class="forge-toolbar">

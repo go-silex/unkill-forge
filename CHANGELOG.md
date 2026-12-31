@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Upgrade:** delete `MANAGE_NAVIGATION`, `PUBLIC_GALLERY_LAYOUT` and `MCP_ALLOWED_ORIGINS` from your configuration; `bun run deploy` stops and names each one still there. Manage always uses the sidebar, the public gallery always leads with its first illustrated result, and MCP refuses requests sent from a web page, as it already did by default.
+- A theme can now set the sidebar background, the current sidebar entry, the page background image, the card corners, and the title's font, weight, case, colour and highlight. The [property list](docs/self-hosting.md#css-custom-properties) is now the whole theme contract: existing themes still load, but class names may change without notice. With a theme, the public gallery title follows the title properties too, so it is bolder unless you set `--forge-title-weight: 400`.
+
 ## v2.30.0 — 2026-12-30
 
 - `GET /health` on the read origin lets a monitor confirm that a hostname is served by a live Forge engine. It does not check storage or sign-in: the [spec](docs/spec.md#7-read-host) describes the response and its limits.
@@ -63,7 +66,7 @@
 ## v2.23.0 — 2026-12-14
 
 - Browse the [read-only Éditions demo](https://go-silex.github.io/unkill-forge/) without a Forge account. Follow the same shore walk from outline to internal review in the [local demo](examples/demo/README.md).
-- Self-hosters can [move Manage navigation into Menu or use equal-width public cards](docs/self-hosting.md#layout-settings) independently, with or without a theme. Existing installations keep the sidebar and illustrated lead by default.
+- Self-hosters can [move Manage navigation into Menu or use equal-width public cards](https://github.com/go-silex/unkill-forge/blob/v2.23.0/docs/self-hosting.md#layout-settings) independently, with or without a theme. Existing installations keep the sidebar and illustrated lead by default.
 - Star documents in Manage and choose **Favourites** to find them again on any device. Only you see your selection. On small screens, **Filters** folds away without hiding your active criteria.
 - Manage updates the catalogue as you change filters or pause typing. Configure [tag families](docs/self-hosting.md#catalogue-filters) to combine menus such as Client and Type with a granted group. `list_artefacts` accepts multiple exact `tags` and a `group` even without menu configuration.
 - Preview the [public showcase](examples/showcase/README.md) locally with `bun run showcase`. Browse three redistributable publications in Éditions, Atlas, Press or Relay without changing a deployment.

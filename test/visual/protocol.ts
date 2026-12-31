@@ -7,17 +7,7 @@ export const longTitle =
 export const showcaseThemes = ['editions', 'atlas', 'press', 'relay'] as const
 export type Theme = Exclude<(typeof showcaseThemes)[number], 'editions'>
 export type Mode =
-  | 'default'
-  | 'off'
-  | 'themed'
-  | 'facets'
-  | 'bindings'
-  | 'atlas-directory'
-  | 'press-publication'
-  | 'delegated'
-  | 'contextual'
-  | 'sharing'
-  | Theme
+  'default' | 'off' | 'themed' | 'facets' | 'bindings' | 'delegated' | 'contextual' | 'sharing' | Theme
 // The agent that calls a tool: the person's API token, or a connection they consented to.
 export type Agent = 'token' | 'connection'
 export type Command =

@@ -44,7 +44,7 @@ The gallery is **off by default**. Set `PUBLIC_INDEX=true` to list public docume
   <img alt="Manage lists three public documents and the internal Station handover, with access labels and a star for each document" src="docs/screenshots/catalogue.webp">
 </picture>
 
-[Compare four gallery styles](examples/showcase/README.md) · [Try three reference themes](examples/themes/README.md) · [Choose a layout](docs/self-hosting.md#layout-settings) · [Customize the look](docs/self-hosting.md#css-classes)
+[Compare four gallery styles](examples/showcase/README.md) · [Try three reference themes](examples/themes/README.md) · [Customize the look](docs/self-hosting.md#css-custom-properties)
 
 ## Quick start
 
