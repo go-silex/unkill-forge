@@ -94,7 +94,6 @@ function memberTools(
   const { config } = runtime
   const comments = commentTools(runtime, caller)
   const commentNames = new Set(comments.map((entry) => entry.definition.name))
-  const [visibilityTool, tagsTool, renameTool, deleteTool] = settingsTools(runtime, caller)
   const tools = [
     tool(
       'whoami',
@@ -117,7 +116,7 @@ function memberTools(
     ...comments,
     ...revisionTools(runtime, caller, ctx),
     ...notesTools(runtime, caller, ctx),
-    visibilityTool,
+    ...settingsTools(runtime, caller),
     tool(
       'set_audience',
       'Change internal access or replace group grants without publishing a revision. Requires Manager access. Omitted values are unchanged. Share links and visibility are unchanged. Returns the resulting internal access and grants.',
@@ -127,10 +126,7 @@ function memberTools(
         return { internalAccess: audience.internalAccess, groups: audience.groups }
       },
     ),
-    tagsTool,
     ...shareLinkTools(runtime, caller),
-    renameTool,
-    deleteTool,
     redirectsTool(runtime, caller),
     ...(config.shortOrigin ? shortLinkTools(runtime, caller) : []),
   ]

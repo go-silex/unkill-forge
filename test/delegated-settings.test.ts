@@ -68,7 +68,7 @@ const references = async () =>
   (await db.prepare(`SELECT count(*) AS n FROM members WHERE kind = 'delegated'`).first<number>('n')) ?? 0
 
 describe('delegated document settings over MCP', () => {
-  it('changes visibility, tags, slug and deletion with each call’s facts', async () => {
+  it('changes visibility, title, tags, slug, archiving and deletion with each call’s facts', async () => {
     const id = await document('managed')
     await grantReference(id, 'grp-7', 'manager')
     application.answer = confirm({ groups: ['grp-7'] })
@@ -84,6 +84,24 @@ describe('delegated document settings over MCP', () => {
     expect(
       await toolResult(await mcp(bearer, 'set_artefact_tags', { slug: 'managed', tags: ['alpha'] })),
     ).toEqual({ isError: false, value: { tags: ['alpha'] } })
+    const updatedAt = await db
+      .prepare('SELECT updated_at FROM artefacts WHERE id = ?')
+      .bind(id)
+      .first<number>('updated_at')
+    expect(
+      await toolResult(
+        await mcp(bearer, 'set_artefact_title', {
+          slug: 'managed',
+          title: 'Corrected',
+          id,
+          expectedUpdatedAt: updatedAt,
+        }),
+      ),
+    ).toEqual({ isError: false, value: { title: 'Corrected' } })
+    expect(
+      await toolResult(await mcp(bearer, 'set_artefact_archived', { slug: 'managed', archived: true })),
+    ).toEqual({ isError: false, value: { archived: true } })
+    expect(await toolResult(await mcp(bearer, 'list_artefacts'))).toMatchObject({ value: { artefacts: [] } })
     const renamed = await toolResult(
       await mcp(bearer, 'rename_artefact', { slug: 'managed', newSlug: 'moved' }),
     )
@@ -100,6 +118,8 @@ describe('delegated document settings over MCP', () => {
     expect(recorded.map(({ action }) => action)).toEqual([
       'artefact.visibility',
       'artefact.tags',
+      'artefact.title',
+      'artefact.archive',
       'artefact.rename',
       'artefact.delete',
     ])
@@ -109,12 +129,15 @@ describe('delegated document settings over MCP', () => {
       .prepare(`SELECT created_by FROM redirects WHERE from_prefix = '/a/managed/'`)
       .first<string>('created_by')
     expect(redirect).toBe(recorded[0].member_id)
-    expect(lookups()).toHaveLength(5)
-    expect(new Set(lookups().map(({ body }) => body.operation_id)).size).toBe(5)
+    expect(lookups()).toHaveLength(8)
+    expect(new Set(lookups().map(({ body }) => body.operation_id)).size).toBe(8)
     expect(await outcomes()).toEqual([
       ['mcp.set_visibility', 'allowed'],
       ['mcp.set_visibility', 'allowed'],
       ['mcp.set_artefact_tags', 'allowed'],
+      ['mcp.set_artefact_title', 'allowed'],
+      ['mcp.set_artefact_archived', 'allowed'],
+      ['mcp.list_artefacts', 'allowed'],
       ['mcp.rename_artefact', 'allowed'],
       ['mcp.delete_artefact', 'allowed'],
     ])
@@ -132,6 +155,7 @@ describe('delegated document settings over MCP', () => {
     for (const [name, args] of [
       ['set_visibility', { slug: 'editable', visibility: 'public' }],
       ['rename_artefact', { slug: 'editable', newSlug: 'taken-over' }],
+      ['set_artefact_archived', { slug: 'editable', archived: true }],
       ['delete_artefact', { slug: 'editable' }],
     ] as const)
       expect(await toolResult(await mcp(bearer, name, args))).toMatchObject({
@@ -149,6 +173,7 @@ describe('delegated document settings over MCP', () => {
     expect(await outcomes()).toEqual([
       ['mcp.set_visibility', 'denied'],
       ['mcp.rename_artefact', 'denied'],
+      ['mcp.set_artefact_archived', 'denied'],
       ['mcp.delete_artefact', 'denied'],
       ['mcp.set_artefact_tags', 'denied'],
     ])
@@ -207,6 +232,35 @@ describe('writes decided during a lookup', () => {
     expect(await state(replacement)).toMatchObject({ slug: 'swap', deletedAt: null })
     expect(await changes(replacement)).toEqual([])
     expect(await outcomes()).toEqual([['mcp.delete_artefact', 'denied']])
+  })
+
+  it('refuses a title for the document read when its slug named nothing as the call arrived', async () => {
+    const id = await document('back')
+    await grantReference(id, 'grp-7', 'editor')
+    application.answer = confirm({ groups: ['grp-7'] })
+    const bearer = await token('user-back')
+    const stored = () =>
+      db
+        .prepare('SELECT slug, title, updated_at AS updatedAt FROM artefacts WHERE id = ?')
+        .bind(id)
+        .first<{ slug: string; title: string; updatedAt: number }>()
+    const read = await stored()
+    const move = (slug: string) =>
+      db.prepare('UPDATE artefacts SET slug = ? WHERE id = ?').bind(slug, id).run()
+    await move('away')
+    application.during = async () => {
+      application.during = undefined
+      await move('back')
+    }
+    const input = { slug: 'back', id, title: 'Late', expectedUpdatedAt: read?.updatedAt }
+    expect(await toolResult(await mcp(bearer, 'set_artefact_title', input))).toMatchObject({
+      isError: true,
+      value: { error: 'conflict' },
+    })
+    expect(await stored()).toEqual(read)
+    expect(await changes(id)).toEqual([])
+    // Named from the start, the same call is accepted.
+    expect(await toolResult(await mcp(bearer, 'set_artefact_title', input))).toMatchObject({ isError: false })
   })
 
   it('commits nothing for a session revoked during the lookup', async () => {

@@ -4,7 +4,12 @@ import { accessRankSql, type InternalAccess, requireMember } from './artefact-ac
 import { ArtefactError } from './artefact-error'
 import { type AudiencePreset, audiencePreset, hasGroupGrantsSql } from './artefact-grants'
 import { unpackArtefactTags } from './artefact-tags'
-import { catalogueEligibleSql, catalogueState, hasActiveShareLinksSql } from './catalogue-consistency'
+import {
+  catalogueEligibleSql,
+  catalogueState,
+  hasActiveShareLinksSql,
+  listedSql,
+} from './catalogue-consistency'
 import { encodeCatalogueCursor, readCatalogueContinuation } from './catalogue-cursor'
 import { catalogueFilterSql, manageFilters } from './catalogue-filter'
 import { catalogueCountLimit, catalogueSearch, scanCataloguePage } from './catalogue-search'
@@ -93,8 +98,9 @@ export async function catalogueCounts({ env: { DB: db } }: Runtime, actor: Actor
         ',',
         shared,
         `AS shared
-        FROM artefacts a INDEXED BY artefacts_catalogue_recent
-        WHERE deleted_at IS NULL AND`,
+        FROM artefacts a INDEXED BY artefacts_catalogue_recent WHERE`,
+        listedSql,
+        'AND',
         accessRankSql('a', '?1', factsSql),
         `>= 1 LIMIT ?2
       ) GROUP BY visibility, internalAccess, hasGroups, shared`,
@@ -113,11 +119,12 @@ export async function catalogueCounts({ env: { DB: db } }: Runtime, actor: Actor
 
 export async function publicArtefacts({ env: { DB: db }, config }: Runtime, ctx?: ExecutionContext) {
   const { results } = await db
-    .prepare(`SELECT a.id, a.slug, a.title, a.updated_at AS updatedAt, r.number AS revision, r.entry_path AS path,
+    .prepare(
+      `SELECT a.id, a.slug, a.title, a.updated_at AS updatedAt, r.number AS revision, r.entry_path AS path,
       (SELECT group_concat(tag, ',' ORDER BY tag) FROM artefact_tags WHERE artefact_id = a.id) AS tagList
       FROM artefacts a JOIN revisions r ON r.artefact_id = a.id AND r.number = a.current_revision
-      WHERE a.deleted_at IS NULL AND a.visibility = 'public'
-      ORDER BY a.created_at DESC, a.slug LIMIT 200`)
+      WHERE a.visibility = 'public' AND `.concat(listedSql, ' ORDER BY a.created_at DESC, a.slug LIMIT 200'),
+    )
     .all<
       RevisionEntry & {
         id: string

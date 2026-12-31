@@ -46,7 +46,6 @@ export async function getArtefact(
     ui: false,
   })
   const {
-    id: _id,
     entryPath: _entryPath,
     revisionMeta: _revisionMeta,
     canTransfer: _canTransfer,

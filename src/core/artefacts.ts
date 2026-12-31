@@ -62,7 +62,13 @@ export {
   listRevisions,
   readFile,
 } from './artefact-queries'
-export { deleteArtefact, renameArtefact, setArtefactTags } from './artefact-settings'
+export {
+  deleteArtefact,
+  renameArtefact,
+  setArtefactArchived,
+  setArtefactTags,
+  setArtefactTitle,
+} from './artefact-settings'
 export { artefactView, getArtefact } from './artefact-view'
 export {
   AccessConfirmationError,
