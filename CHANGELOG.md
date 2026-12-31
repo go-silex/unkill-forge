@@ -9,6 +9,8 @@
 - Cards show the whole cover in the same frame, never cropped. An automatic cover of a page to read is now a portrait view of its first page; a slide deck keeps a landscape cover. Forge replaces existing automatic covers in the background, one at a time, without republishing.
 - An Editor can correct a document's title through MCP without publishing a new version. The change is refused if the document changed in the meantime.
 - A Manager can archive a document and bring it back through MCP. An archived document leaves the catalogue, search and the public gallery; its address, readers, links, comments and history keep working.
+- **Upgrade:** apply [D1 migration 0035](docs/self-hosting.md#upgrades-maintenance-and-backups) before activating the new Worker. It prepares documents that do not follow the access of their context, in delegated mode; every document keeps its readers.
+- In delegated mode, `get_artefact` and `set_audience` say with `inheritsAccess` whether internal people have, on a document, the rank they hold in its context.
 - **Upgrade:** apply [D1 migration 0034](docs/self-hosting.md#upgrades-maintenance-and-backups) before activating the new Worker. It prepares archiving; no document is archived.
 - **Upgrade:** apply [D1 migration 0033](docs/self-hosting.md#upgrades-maintenance-and-backups) before activating the new Worker. It marks existing automatic covers for replacement; documents, supplied covers and access are unchanged.
 - Manage and the reading room say **document** instead of artefact, and name access and sharing in plain words, in English and French: **Who can access this document?**, **Manage access**, **Team link**, **Create a share link**, **Disable link** and **Your role**. URLs, MCP tools and error codes are unchanged.

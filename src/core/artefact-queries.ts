@@ -64,7 +64,7 @@ export function artefactOwner(
 const tagsColumn = `(SELECT group_concat(tag, ',' ORDER BY tag) FROM artefact_tags WHERE artefact_id = a.id) AS tagList`
 const detailHead = `a.id, a.slug, a.title, a.visibility, a.current_revision AS revision,
         a.created_by AS createdBy, a.created_at AS createdAt, a.updated_at AS updatedAt,
-        a.archived_at AS archivedAt, a.internal_access AS internalAccess, `
+        a.archived_at AS archivedAt, a.internal_access AS internalAccess, a.inherits_access AS inheritsAccess, `
 // Delegated, only a Manager's detail counts the links.
 const shareCount = (
   shown: string,
@@ -125,6 +125,8 @@ export type ArtefactDetails = Pick<
   scope: AudiencePreset
   // Absent in delegated mode: a document has no collective level.
   internalAccess?: InternalAccess
+  // Delegated only: whether the ranks people hold in the document's context apply to it.
+  inheritsAccess?: boolean
   groups: GroupGrant[]
   grantSnapshot: string | null
   activeShareLinks: number
@@ -163,6 +165,7 @@ export async function getArtefactDetails(
         Pick<ArtefactDetails, 'createdBy' | 'createdAt' | 'grantSnapshot'> & {
           archivedAt: number | null
           internalAccess: InternalAccess
+          inheritsAccess: number
           canTransfer: number
           grantsJson: string | null
           activeShareLinks: number
@@ -214,6 +217,7 @@ export async function getArtefactDetails(
     ...(row.archivedAt === null ? {} : { archivedAt: row.archivedAt }),
     owner: artefactOwner(row, delegated),
     access,
+    ...(delegated && { inheritsAccess: !!row.inheritsAccess }),
     tags: unpackArtefactTags(row.tagList),
     files,
     url: entryUrl(config.readOrigin, slug, path),

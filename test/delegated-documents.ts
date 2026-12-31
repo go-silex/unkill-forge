@@ -42,6 +42,8 @@ export type DocumentSeed = {
   visibility?: Visibility
   // A level stored before the delegated mode, which counts for nobody. 'none' unless named.
   internalAccess?: InternalAccess
+  // Whether people get their rank in the context on this document. They do unless named.
+  inheritsAccess?: boolean
   grants?: {
     reference: string
     affiliation: 'internal' | 'external'
@@ -52,6 +54,7 @@ export type DocumentSeed = {
 // A document created in its context through the revision batch every delegated creation uses.
 export async function delegatedDocument(seed: DocumentSeed) {
   const { slug, context, visibility = 'private', internalAccess = 'none', grants = [], at = instance } = seed
+  const { inheritsAccess = true } = seed
   const id = crypto.randomUUID()
   const { memberId, ensure } = await attributionReference(db, at, { kind: 'human', subject: seed.owner })
   const written = prepareDelegatedGrants(grants)
@@ -89,7 +92,10 @@ export async function delegatedDocument(seed: DocumentSeed) {
       notes: { global: 'Synthetic note', slidesJson: '[]' },
     },
   )
-  await db.prepare('UPDATE artefacts SET internal_access = ? WHERE id = ?').bind(internalAccess, id).run()
+  await db
+    .prepare('UPDATE artefacts SET internal_access = ?, inherits_access = ? WHERE id = ?')
+    .bind(internalAccess, Number(inheritsAccess), id)
+    .run()
   return id
 }
 

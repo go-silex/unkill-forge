@@ -155,6 +155,45 @@ describe('the rank inherited in a context', () => {
     expect(await decided(await inherits(facts), sources)).toEqual(expected)
   })
 
+  // Every document stores the highest level, which stays unread, and opts out of inherited access.
+  it.each<[string, string, Partial<Facts>, (string | null)[]]>([
+    ['the highest inherited rank', 'user-1', { contexts: [at(a, 'manager')] }, [null, null, null, 'reader']],
+    [
+      'an internal group',
+      'user-1',
+      { ...team, contexts: [at(a, 'manager')] },
+      [null, 'editor', null, 'reader'],
+    ],
+    [
+      'an external group',
+      'user-1',
+      { affiliation: 'external', groups: ['grp-partners'], contexts: [at(a, 'none')] },
+      [null, null, 'reader', 'reader'],
+    ],
+    [
+      'the owner, without any rank',
+      'someone',
+      { contexts: [at(a, 'none')] },
+      ['manager', 'manager', 'manager', 'manager'],
+    ],
+    ['a global administrator', 'user-1', admin, ['manager', 'manager', 'manager', 'manager']],
+  ])('is nothing on a document that opted out: %s', async (_, who, facts, ranks) => {
+    const document = {
+      context: a,
+      owner: 'someone',
+      internalAccess: 'manager',
+      inheritsAccess: false,
+    } as const
+    await delegatedDocument({ ...document, slug: 'closed' })
+    await delegatedDocument({ ...document, slug: 'closed-team', grants: grants('editor') })
+    const partners = { reference: 'grp-partners', affiliation: 'external', access: 'reader' } as const
+    await delegatedDocument({ ...document, slug: 'closed-partners', grants: [partners] })
+    await delegatedDocument({ ...document, slug: 'closed-public', visibility: 'public' })
+    const slugs = ['closed', 'closed-team', 'closed-partners', 'closed-public']
+    const expected = Object.fromEntries(slugs.map((slug, index) => [slug, ranks[index]]))
+    expect(await decided(await inherits(facts, who), slugs)).toEqual(expected)
+  })
+
   it('changes what a person sees and writes with the facts alone, without a document write', async () => {
     await delegatedDocument({ slug: 'guide', context: a, owner: 'someone', internalAccess: 'manager' })
     const people: Record<string, Person> = { 'user-ada': { label: 'Ada' } }
