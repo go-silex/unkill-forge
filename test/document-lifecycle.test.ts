@@ -2,14 +2,7 @@ import { env } from 'cloudflare:test'
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { Env } from '../src/config'
 import { apiAccess, forgeTools } from './audience-fixtures'
-import {
-  addMember,
-  createGroup,
-  type groupFixture as Fixture,
-  groupChange,
-  groupFixture,
-  page,
-} from './groups-helpers'
+import { addMember, createGroup, type groupFixture as Fixture, groupFixture, page } from './groups-helpers'
 import { type Browser, setupStorage } from './http'
 import { setupOidc } from './oidc'
 
@@ -18,7 +11,7 @@ setupOidc()
 const { DB: db } = env as typeof env & Pick<Env, 'DB'>
 
 const family = (prefix: string, en: string) => ({ prefix, label: { en, fr: en } })
-const facets = JSON.stringify([family('client-', 'Client'), family('type-', 'Type')])
+const facets = JSON.stringify([{ ...family('client-', 'Client'), folders: true }, family('type-', 'Type')])
 const key = 'synthetic-share-key'
 let fixture: Awaited<ReturnType<typeof Fixture>>
 let tools: ReturnType<typeof forgeTools>
@@ -141,8 +134,12 @@ describe('an archived document', () => {
     for (const query of ['&facet=client-globex', '&q=memo', '&favourites=1'])
       expect(await slugs(`?archived=1${query}`)).toEqual([])
     const list = await page(fixture.owner, '/artefacts?archived=1')
-    expect(list).toContain('client-acme')
+    // Its folders are those of the archived documents, and open on them.
+    expect(list).toContain('href="/artefacts?facet=client-acme&amp;archived=1"')
     expect(list).not.toContain('client-globex')
+    const folder = await page(fixture.owner, '/artefacts?facet=client-acme&archived=1')
+    expect(text(folder)).toMatch(/acme .*Archived documents/)
+    expect(await page(fixture.owner, '/artefacts')).not.toContain('client-acme')
     for (const query of ['archived=0', 'archived=1&archived=1'])
       expect((await fixture.owner.request(`/artefacts?${query}`)).status).toBe(400)
 

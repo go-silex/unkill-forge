@@ -45,6 +45,8 @@ export const enSharing = {
     ceiling_route:
       'A service never opens new access. No document, access or link was changed. A person who manages the document must do it.',
   },
+  internalRequired:
+    'Every document here stays open to internal members. Nothing was changed. Choose Reader, Editor or Manager.',
   recipientRefused:
     'A group you chose cannot be added or changed. No document, access or link was changed. Search again to see the groups available for this document.',
 }
@@ -94,6 +96,8 @@ export const frSharing: typeof enSharing = {
     ceiling_route:
       'Un service n’ouvre jamais de nouvel accès. Aucun document, accès ou lien n’a été modifié. Une personne qui gère le document doit le faire.',
   },
+  internalRequired:
+    'Ici, chaque document reste ouvert aux membres internes. Rien n’a été modifié. Choisissez Lecteur, Éditeur ou Gestionnaire.',
   recipientRefused:
     'Un groupe choisi ne peut pas être ajouté ou modifié. Aucun document, accès ou lien n’a été modifié. Relancez la recherche pour voir les groupes disponibles pour ce document.',
 }
@@ -106,6 +110,11 @@ export function sharingExplanation(decision: 'refused' | 'unavailable') {
 }
 
 export const recipientExplanation = { en: enSharing.recipientRefused, fr: frSharing.recipientRefused }
+
+export const internalRequiredExplanation = {
+  en: enSharing.internalRequired,
+  fr: frSharing.internalRequired,
+}
 
 type OpeningRefusal = keyof typeof enSharing.byContext
 export const isOpeningRefusal = (reason: string): reason is OpeningRefusal =>

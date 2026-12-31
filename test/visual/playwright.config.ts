@@ -14,6 +14,7 @@ const visualSpec =
           'document-lifecycle.spec.ts',
           'facets.spec.ts',
           'favourites.spec.ts',
+          'folders.spec.ts',
           'visitors.spec.ts',
           'bindings.spec.ts',
           'delegated-examples.spec.ts',

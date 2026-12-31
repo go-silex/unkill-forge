@@ -6,7 +6,6 @@ import {
   application,
   audits,
   confirm,
-  instance,
   mcp,
   putUpload,
   racing,
@@ -110,7 +109,7 @@ describe('delegated access reset', () => {
     answers({ 'user-chief': admin, 'user-target': { status: 'inactive' } })
 
     const html = await (await visit(chief, show('user-target'))).text()
-    for (const shown of ['user-target', instance, 'Test team', 'This is not a ban', target.memberId])
+    for (const shown of ['user-target', 'Test team', 'This is not a ban', target.memberId])
       expect(html).toContain(shown)
     const before = Date.now()
     const done = await post(chief, reset(target.memberId, 'user-target'))

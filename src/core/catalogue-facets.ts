@@ -10,6 +10,7 @@ type FacetRow =
   | { family: number; value: string; name: null; kind: null; total: number }
   | { family: null; value: string; name: string; kind: string | null; total: number }
 
+// The menus. In the catalogue, the family marked `folders` has none: `folders.ts` lists it as places to open.
 export type CatalogueFacets = {
   families: { prefix: string; label: string; values: Choice[] }[]
   // Standalone, every visible group granted on a readable artefact, with its count. Delegated, only
@@ -69,12 +70,13 @@ export function hidesGroup(actor: Actor, ref: string | undefined): boolean {
 export async function catalogueFacets(
   { config, env: { DB: db } }: Runtime,
   actor: Actor,
-  // The menus of the active or archived list. `familiesAlone` is for the fields of a document: every value in
-  // use, archived documents included, and no group.
+  // The menus of the active or archived list. `familiesAlone` is for the fields of a document: every family and
+  // value in use, archived documents included, and no group.
   { archived = false, familiesAlone = false }: { archived?: boolean; familiesAlone?: boolean } = {},
 ): Promise<CatalogueFacets> {
   requireMember(actor)
-  const { catalogueFacets: definitions, locale } = config
+  const { locale } = config
+  const definitions = config.catalogueFacets.filter(({ folders }) => familiesAlone || !folders)
   const listed = familiesAlone ? 'a.deleted_at IS NULL' : catalogueListSql(archived)
   const facts = actorFacts(actor)
   if (!definitions.length && facts === undefined && !familiesAlone) {

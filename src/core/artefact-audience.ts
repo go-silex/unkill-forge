@@ -19,16 +19,9 @@ import {
   checkArtefactId,
   checkSlug,
   diagnostic,
-  liveAdminSql,
   liveHead,
   type Visibility,
 } from './artefact-head'
-import {
-  type ArtefactOwner,
-  artefactOwner,
-  artefactOwnerColumns,
-  type OwnerColumns,
-} from './artefact-queries'
 import { auditGuarded, refusedChange } from './audit'
 import { refuseInternalLevel } from './context-powers'
 import {
@@ -39,7 +32,6 @@ import {
 } from './external-sharing'
 import { auditChange, type Member } from './index'
 import { localAdministration } from './local-authority'
-import { trimLookahead } from './pagination'
 
 type AudienceChange = Audience & { visibility?: Visibility; grantSnapshot?: string }
 
@@ -70,7 +62,7 @@ export async function setAudience(
   input: AudienceChange,
   expectedId?: string,
 ) {
-  const audience = prepareAudience(input)
+  const audience = prepareAudience(input, config)
   const { internalAccess, visibility, groupsJson } = audience
   const { id } = await liveHead(db, member, slug, 'manager', expectedId)
   const now = Date.now()
@@ -167,13 +159,6 @@ export async function setVisibility(
 }
 
 export type EligibleOwner = { id: string; name: string }
-export type InactiveOwnerArtefact = {
-  id: string
-  slug: string
-  title: string
-  updatedAt: number
-  owner: ArtefactOwner
-}
 
 const transferTargetSql = (facts?: string) =>
   `SELECT a.id, a.title, a.owner_id AS ownerId, `.concat(
@@ -206,7 +191,7 @@ const transferSql = `UPDATE artefacts AS a SET owner_id = ?1, updated_at = MAX(?
   canTransferSql('a', '?6'),
 )
 
-// Standalone only, as the two lists below: delegated, only the application says who may own a document
+// Standalone only, as the lists of `admin-lists.ts`: delegated, only the application says who may own a document
 // (`delegated-transfer.ts`).
 export async function transferArtefact(
   runtime: Runtime,
@@ -260,32 +245,4 @@ export async function listEligibleOwners(
     .bind(query.trim().slice(0, 100), id, slug, member.id)
     .all<EligibleOwner>()
   return { owners }
-}
-
-const inactiveOwnersSql = `SELECT a.id, a.slug, a.title, a.updated_at AS updatedAt, `.concat(
-  artefactOwnerColumns,
-  ` FROM artefacts a JOIN members owner ON owner.id = a.owner_id
-    WHERE a.deleted_at IS NULL AND (owner.status <> 'active' OR owner.affiliation <> 'internal')
-      AND a.slug > ?1 AND `,
-  liveAdminSql('?2'),
-  ' ORDER BY a.slug LIMIT 51',
-)
-
-export async function listInactiveOwners(runtime: Runtime, member: Member, cursor = '') {
-  const db = localAdministration(runtime)
-  requireMember(member, 'admin')
-  const { results } = await db
-    .prepare(inactiveOwnersSql)
-    .bind(cursor, member.id)
-    .all<Omit<InactiveOwnerArtefact, 'owner'> & OwnerColumns>()
-  const last = trimLookahead(results, 50)
-  return {
-    artefacts: results.map(
-      ({ ownerId, ownerName, ownerActive, ...row }): InactiveOwnerArtefact => ({
-        ...row,
-        owner: artefactOwner({ ownerId, ownerName, ownerActive }),
-      }),
-    ),
-    nextCursor: last?.slug,
-  }
 }

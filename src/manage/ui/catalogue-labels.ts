@@ -11,6 +11,13 @@ const en = {
   state: 'Status',
   active: 'Active documents',
   archived: 'Archived documents',
+  allFolders: 'All folders',
+  unfiled: 'Unfiled',
+  unavailableFolder: 'Unavailable folder',
+  emptyFolder: 'This folder is empty',
+  empty: 'Empty',
+  recentDocuments: 'Recent documents',
+  documentCount: (count: number, shown: string) => `${shown} document${count === 1 ? '' : 's'}`,
 }
 
 const fr: typeof en = {
@@ -24,6 +31,13 @@ const fr: typeof en = {
   state: 'État',
   active: 'Documents actifs',
   archived: 'Documents archivés',
+  allFolders: 'Tous les dossiers',
+  unfiled: 'Non classés',
+  unavailableFolder: 'Dossier indisponible',
+  emptyFolder: 'Ce dossier est vide',
+  empty: 'Vide',
+  recentDocuments: 'Documents récents',
+  documentCount: (count, shown) => `${shown} document${count < 2 ? '' : 's'}`,
 }
 
 export function catalogueLabels({ locale }: { locale: Locale }) {

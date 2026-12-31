@@ -59,6 +59,9 @@ export function checkAuthority<T extends Inputs>(
   if (value.ADMIN_EMAILS.length) issue(['ADMIN_EMAILS'], 'Must be empty in delegated mode')
   // One switch cannot stand for the two opening powers by context, not even switched off.
   if (raw.EXTERNAL_SHARING !== undefined) issue(['EXTERNAL_SHARING'], 'Must be omitted in delegated mode')
+  // The application gives each person their rank in a context; no local setting adds one.
+  if (raw.REQUIRE_INTERNAL_ACCESS !== undefined)
+    issue(['REQUIRE_INTERNAL_ACCESS'], 'Must be omitted in delegated mode')
   if (value.ALLOW_MANUAL_GROUPS && raw.ALLOW_MANUAL_GROUPS !== undefined)
     issue(['ALLOW_MANUAL_GROUPS'], 'Must be omitted or false in delegated mode')
   const explicit = explicitKeys(raw.AUTH_PROVIDERS)

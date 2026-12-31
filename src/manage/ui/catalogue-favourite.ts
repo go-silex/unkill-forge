@@ -18,6 +18,7 @@ const catalogueFields: Record<string, true> = {
   tag: true,
   facet: true,
   group: true,
+  unfiled: true,
   favourites: true,
   mine: true,
   archived: true,
