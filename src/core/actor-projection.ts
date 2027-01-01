@@ -96,6 +96,17 @@ export function actorFacts(actor: Actor): string | undefined {
   return isDelegated(actor) ? actor.delegated.facts : undefined
 }
 
+// The facts of an external person whose only group is this one, attached to no context.
+export const clientFacts = ({ delegated: { instance } }: DelegatedProjection, group: string) =>
+  JSON.stringify({
+    instance,
+    affiliation: 'external',
+    admin: false,
+    groups: [group],
+    owns: [],
+    inherits: { reader: [], editor: [], manager: [] },
+  })
+
 // The standalone capability to open external access (ADR-0003): active internal membership of the
 // designated active internal group, read in the caller's statement; a missing (NULL) or archived group
 // enables nobody. It implies no document right; the setting and the routes it guards belong to their

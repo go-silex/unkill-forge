@@ -14,6 +14,7 @@ import { catalogueEligibleSql, catalogueListSql, catalogueState, listedSql } fro
 import { encodeCatalogueCursor, readCatalogueContinuation } from './catalogue-cursor'
 import { catalogueFilterSql, checked, manageFilters } from './catalogue-filter'
 import { catalogueCountLimit, catalogueSearch, scanCataloguePage } from './catalogue-search'
+import { hashSecret } from './index'
 import { cacheRevisionEntries, computeRevisionEntry, entryUrl, type RevisionEntry } from './revision-entry'
 
 const favourite =
@@ -37,6 +38,7 @@ const orderedCandidates = (
   archived: boolean,
   delegated: boolean,
   without: boolean,
+  client: boolean,
 ) => {
   const title = sort === 'title'
   const facts = delegated ? '?9' : undefined
@@ -53,7 +55,7 @@ const orderedCandidates = (
     mine ? 'a.owner_id = ?1 AND' : '',
     catalogueEligibleSql(archived, facts),
     'AND',
-    catalogueFilterSql('?1', '?5', delegated ? 10 : 9, tagCount, delegated, without),
+    catalogueFilterSql('?1', '?5', delegated ? 10 : 9, tagCount, delegated, without, client),
     title ? 'AND (a.display_title_key, a.id) > (?3, ?4)' : 'AND (updated_at, id) < (?3, ?4)',
   ].join(' ')
   const order = title ? 'ORDER BY titleKey, id LIMIT ?6' : 'ORDER BY updatedAt DESC, id DESC LIMIT ?6'
@@ -165,6 +167,8 @@ export async function searchArtefacts(
   cursor?: string,
   // Delegated: the operation's group query found the selected group hidden or inactive.
   hiddenGroup = false,
+  // Only what the people of this client group read too: the group of `clientRankSql`.
+  client?: string,
 ) {
   requireMember(member)
   const search = catalogueSearch(params.get('q') ?? '')
@@ -209,7 +213,13 @@ export async function searchArtefacts(
   const restart = () => ({ ...result, artefacts: [], changed: true, nextCursor: undefined })
   // A delegated page has one set of facts: its digest is computed from them, never re-read.
   const facts = actorFacts(member)
-  const reader = await catalogueState(db, member)
+  // A preview is also served for one client: another one starts its own list. Hashed, because the length of a
+  // cursor would tell that of the group's reference.
+  const state = async () => {
+    const current = await catalogueState(db, member)
+    return client === undefined ? current : hashSecret(`${current}:${client}`)
+  }
+  const reader = await state()
   if (after && after.reader !== reader) return restart()
 
   const [scope, otherScope] =
@@ -227,6 +237,7 @@ export async function searchArtefacts(
       archived,
       facts !== undefined,
       !!filter.without,
+      client !== undefined,
     ),
   )
   const { artefacts, next } = await scanCataloguePage(
@@ -239,7 +250,7 @@ export async function searchArtefacts(
           scope,
           position?.order ?? (sort === 'title' ? '' : Number.MAX_SAFE_INTEGER),
           position?.id ?? '',
-          filter.group,
+          client ?? filter.group,
           limit,
           selected,
           otherScope ?? null,
@@ -263,7 +274,7 @@ export async function searchArtefacts(
     }),
   )
   // Every seek checks access. Discard the page if the reader's authority changed between seeks.
-  if (facts === undefined && reader !== (await catalogueState(db, member))) return restart()
+  if (facts === undefined && reader !== (await state())) return restart()
   const nextCursor = next ? await encodeCatalogueCursor(config, settings, next) : undefined
   return { ...result, artefacts, changed: false, nextCursor }
 }

@@ -1,4 +1,5 @@
 import type { Config } from '../config'
+import { clientRankSql } from './artefact-access'
 import { ArtefactError } from './artefact-error'
 import { checkSlug, checkTag } from './artefact-head'
 import { folderFamily } from './folders'
@@ -8,6 +9,7 @@ import { visibleGroupSql } from './group-access'
 // rather than walking a JSON table for every candidate. Only parameter numbers enter the SQL.
 // Delegated, no document carries a local group: a group selects nothing.
 // `without`: after the tags, bind a prefix that no tag of the document may have.
+// `client`: the group is the client of a preview, and selects what its people read, public documents included.
 export function catalogueFilterSql(
   member: string,
   group: string,
@@ -15,10 +17,13 @@ export function catalogueFilterSql(
   tagCount: number,
   delegated: boolean,
   without = false,
+  client = false,
 ) {
-  let sql = delegated
-    ? `${group} IS NULL`
-    : `(${group} IS NULL OR EXISTS (
+  let sql = client
+    ? `${clientRankSql('a', group, delegated)} >= 1`
+    : delegated
+      ? `${group} IS NULL`
+      : `(${group} IS NULL OR EXISTS (
     SELECT 1 FROM artefact_grants ag WHERE ag.artefact_id = a.id
     AND ag.group_id = (SELECT g.id FROM groups g WHERE g.slug = ${group} AND g.status = 'active' AND ${visibleGroupSql('g', member)})
   ))`

@@ -10,6 +10,8 @@ export function folderHref({ tag, archived }: { tag?: Folder['tag']; archived: b
 }
 
 export const sharePath = '/folders/share'
+export const previewPath = '/folders/preview'
+export const folderPreviewHref = (tag: string) => `${previewPath}?facet=${tag}`
 export const folderShareHref = (tag: string) => `${sharePath}?facet=${tag}`
 
 export const folderName = (config: Config, { name }: Folder) => name ?? catalogueLabels(config).unfiled
