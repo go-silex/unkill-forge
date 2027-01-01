@@ -6,6 +6,7 @@ import { audienceFilters } from '../../core/audience-level'
 import { catalogueCounts, searchArtefacts } from '../../core/catalogue'
 import { catalogueFacets, hidesGroup } from '../../core/catalogue-facets'
 import { hasReadableFavourites } from '../../core/favourites'
+import { managesFolder } from '../../core/folder-preview'
 import { folderFamily, readableFolders } from '../../core/folders'
 import type { BrowserSession } from '../../core/index'
 import type { OperationContext } from '../../core/operation'
@@ -16,8 +17,9 @@ import { catalogueLabels } from './catalogue-labels'
 import { CatalogueResults } from './catalogue-results'
 import { catalogueScrollScript } from './catalogue-scroll'
 import { catalogueView, isCatalogueView } from './catalogue-view'
+import { folderPreviewLabels } from './folder-preview'
 import { folderShareLabels } from './folder-share-labels'
-import { FolderCards, folderHref, folderName, folderShareHref } from './folders'
+import { FolderCards, folderHref, folderName, folderPreviewHref, folderShareHref } from './folders'
 import { Notice, page, pageLink, type UiContext } from './page'
 
 export const cataloguePath = '/artefacts'
@@ -133,6 +135,9 @@ export async function cataloguePage(
   }
   // A tag without a readable document gives the same title whether or not it exists.
   const open = inFolder ? folders.find(({ tag }) => tag === folder) : undefined
+  // Sharing from a folder is for members; an external person never learns that it has a client group.
+  const shared = internal && !archived && open?.count ? open.tag : null
+  const previewed = shared && (await managesFolder(runtime, actor, shared))
   const list = mine ? 'mine' : favourites ? 'favourites' : undefined
   const title = open
     ? folderName(config, open)
@@ -217,11 +222,17 @@ export async function cataloguePage(
       actor,
       folders,
       scope: inFolder ? { folder } : list,
-      // Sharing from a folder is for members; an external person never learns that it has a client group.
-      actions: internal && !archived && open?.tag && open.count > 0 && (
-        <a class="forge-button" href={folderShareHref(open.tag)}>
-          {folderShareLabels(config).title}
-        </a>
+      actions: shared && (
+        <>
+          {previewed && (
+            <a class="forge-button" href={folderPreviewHref(shared)}>
+              {folderPreviewLabels(config).title}
+            </a>
+          )}
+          <a class="forge-button" href={folderShareHref(shared)}>
+            {folderShareLabels(config).title}
+          </a>
+        </>
       ),
       beforeTitle: inFolder && pageLink(folderHref({ archived }), labels.allFolders),
     },

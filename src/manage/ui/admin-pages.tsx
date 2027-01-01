@@ -15,6 +15,7 @@ import { registerCreationPage } from './creation-page'
 import { registerDelegatedAccessPage } from './delegated-access-page'
 import { registerDelegatedAccountPages } from './delegated-account'
 import { registerDelegatedOwnerPage } from './delegated-owner'
+import { registerFolderPreviewPage } from './folder-preview'
 import { registerFolderSharePage } from './folder-share'
 import { registerOwnershipRecoveryPage } from './ownership-recovery'
 
@@ -28,6 +29,7 @@ registerArtefactPages(adminPages)
 registerAdministrationPages(adminPages)
 registerCreationPage(adminPages)
 registerFolderSharePage(adminPages)
+registerFolderPreviewPage(adminPages)
 registerDelegatedOwnerPage(adminPages)
 registerDelegatedAccessPage(adminPages)
 registerOwnershipRecoveryPage(adminPages)

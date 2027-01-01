@@ -73,7 +73,8 @@ function rankSql(access: string) {
 // uncorrelated subquery, built once per statement and probed for each grant, never scanned per
 // candidate. Delegated facts limit ownership and internal access to the artefact's context.
 export function accessRankSql(artefact: string, memberId: string, facts?: string): string {
-  const source =
+  return policySql(
+    artefact,
     facts === undefined
       ? {
           admin: "access_member.role = 'admin'",
@@ -90,7 +91,27 @@ export function accessRankSql(artefact: string, memberId: string, facts?: string
         AND ag.delegated_group IN (SELECT value FROM json_each(${facts}, '$.groups'))`,
           actor: `FROM (SELECT ${memberId} AS id, json_extract(${facts}, '$.instance') AS instance,
         json_extract(${facts}, '$.affiliation') AS affiliation, json_extract(${facts}, '$.admin') AS admin) access_member`,
-        }
+        },
+    facts,
+  )
+}
+
+// The rank of an external person whose only group is this one, by the same policy: no such member exists or
+// is read. `group` is the ID of a local group or, delegated, the facts of that person (`clientFacts`).
+export function clientRankSql(artefact: string, group: string, delegated: boolean): string {
+  if (delegated) return accessRankSql(artefact, 'NULL', group)
+  return policySql(artefact, {
+    admin: '0',
+    grants: `FROM artefact_grants ag
+        JOIN groups g ON g.id = ag.group_id AND g.affiliation = access_member.affiliation AND g.status = 'active'
+        WHERE ag.artefact_id = ${artefact}.id AND ag.group_id = ${group}`,
+    actor: "FROM (SELECT NULL AS id, 'external' AS affiliation) access_member",
+  })
+}
+
+// `grants` and `actor` are the FROM clauses of the person's grants and of the person.
+type RankSource = { admin: string; grants: string; actor: string }
+function policySql(artefact: string, source: RankSource, facts?: string): string {
   const received = receivedLevelSql(artefact, facts)
   return `COALESCE((SELECT CASE
     WHEN access_member.affiliation = 'internal'

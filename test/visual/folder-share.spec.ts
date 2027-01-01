@@ -61,6 +61,17 @@ test('documents go from a folder to its client after a review', async ({ page, f
   await confirm(page).click()
   await expect(page.locator('tbody td')).toHaveText([/^(Shared|Partagé)$/, /^(Shared|Partagé)$/])
   await shot('share-result')
+
+  await page.getByRole('link', { name: /^(Back to the folder|Retour au dossier)$/ }).click()
+  await page.getByRole('link', { name: /^(Preview as the client|Aperçu côté client)$/ }).focus()
+  await page.keyboard.press('Enter')
+  await expect(page.locator('tbody tr')).toHaveCount(2)
+  await expect(page.locator('main')).toContainText(/This is a preview|Ceci est un aperçu/)
+  await shot('client-preview')
+  await page.getByRole('link', { name: /^(Leave the preview|Quitter l’aperçu)$/ }).focus()
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(`${manage}/artefacts?facet=client-acme`)
+  await shot('folder-actions')
 })
 
 test.describe('without JavaScript', () => {

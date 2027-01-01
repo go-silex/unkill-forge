@@ -1,11 +1,8 @@
 import type { Hono } from 'hono'
-import type { Child } from 'hono/jsx'
 import type { Runtime } from '../../config'
-import { isDelegated } from '../../core/actor-projection'
-import { ArtefactError } from '../../core/artefact-error'
 import { searchArtefacts } from '../../core/catalogue'
 import { folderGroup } from '../../core/folder-settings'
-import { folderFamily, readableFolders } from '../../core/folders'
+import { folderFamily } from '../../core/folders'
 import {
   type FolderClient,
   reviewGroupShare,
@@ -17,68 +14,20 @@ import {
   maxSharedDocuments,
   type ReviewedDocument,
 } from '../../core/group-share-recipient'
-import type { BrowserSession } from '../../core/index'
-import type { OperationContext } from '../../core/operation'
-import type { AdminTranslate } from '../../i18n'
 import { roomPath } from '../../reading-room/paths'
 import { readAction, sessionOperation } from './admin-browser'
+import { type FolderRequest, folderPage, noRecipient } from './folder-page'
 import { chosenField, clientMark, formLimit, reviewedField, step } from './folder-share-form'
 import { folderShareLabels } from './folder-share-labels'
-import { documentKinds, folderHref, folderName, folderShareHref, sharePath } from './folders'
-import { Action, AudienceBadges, Notice, page, pageLink, Table, type UiContext } from './page'
+import { documentKinds, folderHref, folderShareHref, sharePath } from './folders'
+import { Action, AudienceBadges, Notice, pageLink, Table } from './page'
 
 // Sharing documents from a folder, in up to three requests: choose, review, confirm. Only the last one
 // writes (`shareWithGroup`), and each is an operation of its own that decides again. The folder gives the
 // group to name and the documents to offer, never an access.
 
-type Step = {
-  c: UiContext
-  session: BrowserSession
-  t: AdminTranslate
-  runtime: Runtime
-  operation: OperationContext
-  tag: string
-}
-
-async function folderPage(
-  { c, session, runtime, operation: { actor }, tag }: Step,
-  { title, lead }: { title: string; lead?: string },
-  content: Child,
-) {
-  const { config } = c.env
-  const folders = await readableFolders(runtime, actor)
-  const folder = folders.find((folder) => folder.tag === tag)
-  if (!folder) throw new ArtefactError('not_found', 'Folder not found')
-  return page(c, session, title, content, {
-    actor,
-    folders,
-    scope: { folder: tag },
-    lead,
-    beforeTitle: pageLink(folderHref(folder), folderName(config, folder)),
-  })
-}
-
-// A folder nobody can share from yet, and why.
-function noRecipient(request: Step, reason: string) {
-  const { config } = request.c.env
-  const { actor } = request.operation
-  const labels = folderShareLabels(config)
-  return folderPage(
-    request,
-    { title: labels.title },
-    <Notice config={config} tone="info">
-      <p>{reason}</p>
-      {(isDelegated(actor) ? actor.delegated.admin : actor.role === 'admin') && (
-        <a class="forge-button" href="/admin/folders">
-          {labels.setGroup}
-        </a>
-      )}
-    </Notice>,
-  )
-}
-
 async function choose(
-  request: Step,
+  request: FolderRequest,
   { cursor, notice, documents = [] }: { cursor?: string; notice?: string; documents?: { id: string }[] } = {},
 ) {
   const { c, t, runtime, operation, tag } = request
@@ -86,7 +35,7 @@ async function choose(
   const { config } = c.env
   const labels = folderShareLabels(config)
   const group = await folderGroup(runtime, actor, tag)
-  if (group === null) return noRecipient(request, labels.noGroup)
+  if (group === null) return noRecipient(request, labels.title, labels.noGroup)
   const { artefacts, changed, nextCursor } = await searchArtefacts(
     runtime,
     actor,
@@ -100,7 +49,7 @@ async function choose(
     group,
     artefacts.map(({ id }) => id),
   )
-  if (!offered) return noRecipient(request, labels.closedGroup)
+  if (!offered) return noRecipient(request, labels.title, labels.closedGroup)
   const { name, shareable } = offered
   const checked = new Set(documents.map(({ id }) => id))
   const href = folderShareHref(tag)
@@ -163,7 +112,7 @@ async function choose(
   )
 }
 
-async function review(request: Step, recipient: FolderClient, documents: ChosenDocument[]) {
+async function review(request: FolderRequest, recipient: FolderClient, documents: ChosenDocument[]) {
   const { c, t, runtime, operation, tag } = request
   const { config } = c.env
   const labels = folderShareLabels(config)
@@ -215,7 +164,7 @@ async function review(request: Step, recipient: FolderClient, documents: ChosenD
 }
 
 async function share(
-  request: Step,
+  request: FolderRequest,
   recipient: FolderClient,
   documents: (ReviewedDocument | ChosenDocument)[],
 ) {
