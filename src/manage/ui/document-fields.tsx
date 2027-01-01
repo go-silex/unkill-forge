@@ -13,7 +13,7 @@ export const otherTags = ({ config, artefact }: DocumentView) =>
 // What classifies the document: values for a reader, fields for an Editor. The folder and the type are
 // ordinary tags of the configured families. Each form saves only what it shows.
 export function DocumentFields(view: DocumentView) {
-  const { config, artefact, families, place } = view
+  const { config, artefact, families, folderNames, place } = view
   const labels = lifecycleLabels(config)
   const values = config.catalogueFacets.map(({ prefix, label }) => ({
     prefix,
@@ -22,6 +22,9 @@ export function DocumentFields(view: DocumentView) {
       tagFamily(config.catalogueFacets, tag)?.prefix === prefix ? [tag.slice(prefix.length)] : [],
     ),
   }))
+  const named = (prefix: string, value: string) => folderNames.get(prefix + value) ?? value
+  const list = (prefix: string, values: string[]) => values.map((value) => named(prefix, value)).join(', ')
+  const { compare } = new Intl.Collator(config.locale, { numeric: true })
   const other = otherTags(view)
   if (artefact.access === 'reader')
     return (
@@ -29,10 +32,10 @@ export function DocumentFields(view: DocumentView) {
         <dl class="forge-detail__audience">
           <dt>{labels.titleField}</dt>
           <dd>{artefact.title}</dd>
-          {values.map(({ label, current }) => (
+          {values.map(({ prefix, label, current }) => (
             <>
               <dt>{label}</dt>
-              <dd>{current.join(', ') || labels.noValue}</dd>
+              <dd>{list(prefix, current) || labels.noValue}</dd>
             </>
           ))}
         </dl>
@@ -55,7 +58,9 @@ export function DocumentFields(view: DocumentView) {
       </Action>
       {values.map(({ prefix, label, current }) => {
         const known = families.find((family) => family.prefix === prefix)?.values ?? []
-        const choices = [...new Set([...known.map(({ tag }) => tag.slice(prefix.length)), ...current])].sort()
+        const choices = [...new Set([...known.map(({ tag }) => tag.slice(prefix.length)), ...current])].sort(
+          (a, b) => compare(named(prefix, a), named(prefix, b)),
+        )
         const hint = `forge-family-${prefix}-hint`
         return (
           <Action
@@ -64,14 +69,14 @@ export function DocumentFields(view: DocumentView) {
             fields={{ ...fields, family: prefix }}
             path={place.action}
           >
-            {current.length > 1 && <p>{labels.severalValues(current.join(', '))}</p>}
+            {current.length > 1 && <p>{labels.severalValues(list(prefix, current))}</p>}
             <label>
               {label}{' '}
               <select name="value">
                 <option value="">{labels.noValue}</option>
                 {choices.map((value) => (
                   <option value={value} selected={value === current[0]}>
-                    {value}
+                    {named(prefix, value)}
                   </option>
                 ))}
               </select>

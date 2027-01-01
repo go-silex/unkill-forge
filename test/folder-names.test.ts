@@ -43,7 +43,8 @@ it('shows one name everywhere, and an empty or hidden folder to members only', a
   expect(heading(opened)).toBe('Delta Works')
   expect(opened).toMatch(/<title>Delta Works\b/)
   expect(opened).toContain('This folder is empty')
-  expect(opened.match(/Beta Holding/g)?.length).toBe(team.match(/Beta Holding/g)!.length - 1)
+  // Only the sidebar, rendered twice, still names another folder.
+  expect(opened.match(/Beta Holding/g)).toHaveLength(2)
 
   const external = await page(guest, '/artefacts')
   expect(cards(external)).toEqual([
@@ -57,6 +58,42 @@ it('shows one name everywhere, and an empty or hidden folder to members only', a
   expect(heading(hidden)).toBe('Unavailable folder')
   expect([empty, hidden]).toEqual([missing, missing])
   for (const html of [external, hidden, empty]) expect(html).not.toMatch(/Beta Holding|Delta Works/)
+})
+
+it('names the folder on a document, and keeps its value in the form', async () => {
+  const { publish, owner, guest, colleague } = await library()
+  await publish('acme-shared', ['client-acme', 'type-brief'], true)
+  await publish('beta-internal', ['client-beta'])
+  await save(owner, 'client-acme', 'Zeta Works')
+  await save(owner, 'client-beta', 'Beta Holding')
+  for (const browser of [colleague, guest]) {
+    expect(await page(browser, '/artefacts?q=acme-shared')).toContain('Zeta Works · brief')
+    const details = await page(browser, '/view/acme-shared?_forge_room=1&panel=details')
+    expect(details).toContain('<dd>Zeta Works</dd>')
+    expect(details).not.toContain('Beta Holding')
+  }
+  const fields = await page(owner, '/view/acme-shared?_forge_room=1&panel=details')
+  expect(fields).toMatch(
+    /<option value="beta">Beta Holding<\/option><option value="acme" selected[^>]*>Zeta Works</,
+  )
+})
+
+it('lists in the archive only the folders it holds, and names the one that is open', async () => {
+  const { publish, owner, guest, colleague } = await library()
+  await publish('acme-old', ['client-acme'])
+  await db.prepare('UPDATE artefacts SET archived_at = 1').run()
+  await save(owner, 'client-acme', 'Acme')
+  await save(owner, 'client-delta', 'Delta Works')
+  const archive = await page(colleague, '/artefacts?archived=1')
+  expect(cards(archive)).toMatchObject([{ text: 'Acme 1 document' }])
+  expect(archive).not.toContain('Delta Works')
+  const delta = '/artefacts?archived=1&facet=client-delta'
+  expect(heading(await page(colleague, delta))).toBe('Delta Works')
+  expect(heading(await page(guest, delta))).toBe('Unavailable folder')
+  expect(cards(await page(colleague, '/artefacts'))).toMatchObject([
+    { text: 'Acme Empty' },
+    { text: 'Delta Works Empty' },
+  ])
 })
 
 it('renames a folder without touching its tag or documents, and never overwrites a newer change', async () => {

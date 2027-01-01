@@ -65,13 +65,15 @@ export async function cataloguePage(
     },
     counts,
     options,
-    folders,
+    allFolders,
   ] = await Promise.all([
     searchArtefacts(runtime, actor, searchParams, selected, cursor, hiddenGroup),
     catalogueCounts(runtime, actor, archived),
     catalogueFacets(runtime, actor, { archived }),
     readableFolders(runtime, actor, archived),
   ])
+  // The archive lists the folders it holds documents of; the one open keeps its name even when empty there.
+  const folders = archived ? allFolders.filter(({ count, tag }) => count || tag === folder) : allFolders
   const searched = !!(q || selected || tag || facets.some((facet) => facet !== folder) || group)
   const narrowed = searched || archived
   const filtered = favourites || mine || narrowed
@@ -184,6 +186,7 @@ export async function cataloguePage(
         <CatalogueResults
           artefacts={artefacts}
           previews={previews}
+          folders={folders}
           before={
             cards.length > 0 && (
               <>
