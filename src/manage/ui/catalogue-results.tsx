@@ -1,6 +1,7 @@
 import type { Child } from 'hono/jsx'
 import type { Config } from '../../config'
 import type { CatalogueEntry } from '../../core/catalogue'
+import type { Folder } from '../../core/folders'
 import { time } from '../../dates'
 import { Gallery, type GalleryView } from '../../gallery'
 import { type AdminTranslate, messages } from '../../i18n'
@@ -13,6 +14,7 @@ import { AudienceBadges } from './page'
 export function CatalogueResults({
   artefacts,
   previews,
+  folders,
   before,
   config,
   t,
@@ -26,6 +28,8 @@ export function CatalogueResults({
   artefacts: readonly CatalogueEntry[]
   // The cover of each document, in the same order.
   previews: readonly (string | undefined)[]
+  // The folders of the list, which name those of its documents.
+  folders: readonly Folder[]
   before?: Child
   config: Config
   t: AdminTranslate
@@ -55,10 +59,12 @@ export function CatalogueResults({
     preview: previews[index],
     updated: time(config, entry.updatedAt),
     badge: <AudienceBadges level={entry.level} t={t} />,
-    // A configured family gives its value alone: the folder and the type, not their tags.
+    // A configured family gives its value alone, and a folder its name: never their tags.
     about: [
       ...(repeated.has(shown(entry.title)) ? [entry.slug] : []),
       ...entry.tags.map((tag) => {
+        const folder = folders.find((folder) => folder.tag === tag)
+        if (folder?.name) return folder.name
         const family = config.catalogueFacets.find(({ prefix }) => tag.startsWith(prefix))
         return family ? tag.slice(family.prefix.length) : tag
       }),

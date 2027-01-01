@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Administrators can name each folder under **Administration → Folders**, which replaces the tag value wherever Manage shows the folder. Members see every named folder, even empty; an external person only sees a folder when they can read one of its documents. **Upgrade:** apply migration `0037` before activating the new Worker.
+
 ## v3.0.0 — 2027-01-01
 
 Forge has a new, neutral look. It opens on recent documents, under your folders if you set them up, shows a document over the whole window, and says in plain words who can read it.

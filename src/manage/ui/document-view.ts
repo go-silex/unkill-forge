@@ -6,6 +6,7 @@ import { catalogueFacets } from '../../core/catalogue-facets'
 import { documentPeople } from '../../core/document-people'
 import { documentReaders } from '../../core/document-readers'
 import { externalSharingCapability } from '../../core/external-sharing'
+import { folderNames } from '../../core/folders'
 import type { OperationContext } from '../../core/operation'
 import { outsideHistory } from '../../core/outside-history'
 import type { AdminTranslate } from '../../i18n'
@@ -33,7 +34,7 @@ export async function documentView(
   const { artefact, sharing } = await artefactView(runtime, operation, slug, { cursor: cursors.files })
   const query = ownerQuery(c.req.query('ownerQuery'))
   const manager = artefact.access === 'manager'
-  const [history, readers, facets, shared, eligible, groupOptions, capable] = await Promise.all([
+  const [history, readers, facets, shared, eligible, groupOptions, capable, names] = await Promise.all([
     listRevisions(runtime, actor, slug, cursors.revisions, artefact.id),
     documentReaders(env.DB, actor, artefact.id),
     artefact.access === 'reader' ? undefined : catalogueFacets(runtime, actor, { familiesAlone: true }),
@@ -43,6 +44,7 @@ export async function documentView(
       : undefined,
     !delegated && artefact.grantSnapshot !== null ? artefactGroupOptions(runtime, actor) : [],
     manager && !delegated ? externalSharingCapability(env.DB, config, actor) : null,
+    folderNames(runtime, actor),
   ])
   const people = await documentPeople(runtime, operation, artefact.id, [
     artefact.revision,
@@ -65,6 +67,7 @@ export async function documentView(
     readers,
     // For an Editor, the values that the documents they can read already use.
     families: facets?.families ?? [],
+    folderNames: names,
     // For a Manager.
     outsideHistory: shared,
     eligibleOwners: eligible?.owners,

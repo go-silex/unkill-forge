@@ -1,6 +1,7 @@
 import { artefactTitleMaxLength } from '../../core/artefact-head'
 import { artefactTagMaxLength } from '../../core/artefact-tags'
 import { tagFamily } from '../../core/catalogue-filter'
+import { folderFamily } from '../../core/folders'
 import { TagChips } from '../../tag-chips'
 import { lifecycleLabels } from './document-lifecycle-labels'
 import type { DocumentView } from './document-view'
@@ -13,7 +14,7 @@ export const otherTags = ({ config, artefact }: DocumentView) =>
 // What classifies the document: values for a reader, fields for an Editor. The folder and the type are
 // ordinary tags of the configured families. Each form saves only what it shows.
 export function DocumentFields(view: DocumentView) {
-  const { config, artefact, families, place } = view
+  const { config, artefact, families, folderNames, place } = view
   const labels = lifecycleLabels(config)
   const values = config.catalogueFacets.map(({ prefix, label }) => ({
     prefix,
@@ -22,6 +23,14 @@ export function DocumentFields(view: DocumentView) {
       tagFamily(config.catalogueFacets, tag)?.prefix === prefix ? [tag.slice(prefix.length)] : [],
     ),
   }))
+  const { compare } = new Intl.Collator(config.locale, { numeric: true })
+  const folders = folderFamily(config.catalogueFacets)?.prefix
+  const nameOf = (prefix: string, value: string) => folderNames.get(prefix + value) ?? value
+  // Two folders can have one name: a choice that files the document also shows the value of the tag.
+  const choiceOf = (prefix: string, value: string) => {
+    const name = folderNames.get(prefix + value)
+    return name ? `${name} · ${value}` : value
+  }
   const other = otherTags(view)
   if (artefact.access === 'reader')
     return (
@@ -29,10 +38,10 @@ export function DocumentFields(view: DocumentView) {
         <dl class="forge-detail__audience">
           <dt>{labels.titleField}</dt>
           <dd>{artefact.title}</dd>
-          {values.map(({ label, current }) => (
+          {values.map(({ prefix, label, current }) => (
             <>
               <dt>{label}</dt>
-              <dd>{current.join(', ') || labels.noValue}</dd>
+              <dd>{current.map((value) => nameOf(prefix, value)).join(', ') || labels.noValue}</dd>
             </>
           ))}
         </dl>
@@ -56,6 +65,7 @@ export function DocumentFields(view: DocumentView) {
       {values.map(({ prefix, label, current }) => {
         const known = families.find((family) => family.prefix === prefix)?.values ?? []
         const choices = [...new Set([...known.map(({ tag }) => tag.slice(prefix.length)), ...current])].sort()
+        if (prefix === folders) choices.sort((a, b) => compare(choiceOf(prefix, a), choiceOf(prefix, b)))
         const hint = `forge-family-${prefix}-hint`
         return (
           <Action
@@ -64,14 +74,16 @@ export function DocumentFields(view: DocumentView) {
             fields={{ ...fields, family: prefix }}
             path={place.action}
           >
-            {current.length > 1 && <p>{labels.severalValues(current.join(', '))}</p>}
+            {current.length > 1 && (
+              <p>{labels.severalValues(current.map((value) => choiceOf(prefix, value)).join(', '))}</p>
+            )}
             <label>
               {label}{' '}
               <select name="value">
                 <option value="">{labels.noValue}</option>
                 {choices.map((value) => (
                   <option value={value} selected={value === current[0]}>
-                    {value}
+                    {choiceOf(prefix, value)}
                   </option>
                 ))}
               </select>
