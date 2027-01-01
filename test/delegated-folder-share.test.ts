@@ -42,9 +42,14 @@ it('reviews and shares in delegated mode, with one lookup and one description ea
     return response.text()
   }
   const shown = await (await visit(session, path, {}, target)).text()
+  // The choice asks no description: it cannot tell whether this member may discover the group.
+  expect(shown).not.toContain('grp-client')
   const review = await post('review', select(shown, 'plan', 'notes'))
   expect(review).toContain('Share with Acme people?')
   const result = await post('share', hidden(review))
-  expect(rows(result).map(([, outcome]) => outcome)).toEqual([labels.outcomes.shared, labels.outcomes.shared])
+  expect((await rows(result)).map(([, outcome]) => outcome)).toEqual([
+    labels.outcomes.shared,
+    labels.outcomes.shared,
+  ])
   expect([await readers('plan'), await readers('notes')]).toEqual([1, 1])
 })

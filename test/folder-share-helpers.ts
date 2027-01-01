@@ -18,11 +18,28 @@ export const choices = (html: string) =>
 export const hidden = (html: string) =>
   Array.from(html.matchAll(/<input type="hidden" name="([^"]+)" value="([^"]*)"/g))
     .map(([, name, value]) => [name, value])
-    .filter(([name]) => ['facet', 'group', 'documents', 'cursor'].includes(name))
-export const rows = (html: string) =>
-  Array.from(html.matchAll(/<tr><th scope="row">(.*?)<\/th>(.*?)<\/tr>/gs)).map(([, title, cells]) =>
-    [title, ...cells.split('</td>')].map((cell) => cell.replace(/<[^>]+>/g, '').trim()).filter(Boolean),
-  )
+    .filter(([name]) => ['facet', 'client', 'documents', 'cursor'].includes(name))
+// The text of each cell of the table, row by row.
+export async function rows(html: string) {
+  const found: string[][] = []
+  const reader = new HTMLRewriter()
+    .on('tbody tr', {
+      element() {
+        found.push([])
+      },
+    })
+    .on('tbody th, tbody td', {
+      element() {
+        found[found.length - 1].push('')
+      },
+      text({ text }) {
+        const row = found[found.length - 1]
+        row[row.length - 1] += text
+      },
+    })
+  await reader.transform(new Response(html)).text()
+  return found
+}
 export const form = (action: string, fields: string[][]) => ({
   method: 'POST',
   headers: { 'content-type': 'application/x-www-form-urlencoded', origin: manage },

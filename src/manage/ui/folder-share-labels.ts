@@ -73,6 +73,7 @@ const en: Labels = {
   outcomes: { shared: 'Shared', already: 'Already shared', refused: 'Not shared' },
   reasons: {
     changed: 'It has changed since you reviewed it. Review it again.',
+    moved: 'It is no longer in this folder.',
     not_allowed: 'You are not allowed to share it.',
     group: 'This group cannot receive this document.',
     apart: 'It cannot be shared together with the others. Share it on its own.',
@@ -121,6 +122,7 @@ const fr: Labels = {
   outcomes: { shared: 'Partagé', already: 'Déjà partagé', refused: 'Non partagé' },
   reasons: {
     changed: 'Il a changé depuis votre vérification. Vérifiez-le de nouveau.',
+    moved: 'Il n’est plus dans ce dossier.',
     not_allowed: 'Vous n’avez pas le droit de le partager.',
     group: 'Ce groupe ne peut pas recevoir ce document.',
     apart: 'Il ne peut pas être partagé en même temps que les autres. Partagez-le seul.',

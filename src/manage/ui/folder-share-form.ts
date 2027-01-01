@@ -1,11 +1,12 @@
 import { z } from 'zod'
 import { artefactTagMaxLength } from '../../core/artefact-tags'
-import { maxGroupReference } from '../../core/folder-settings'
+import type { FolderClient } from '../../core/group-share'
 import {
   type ChosenDocument,
   maxSharedDocuments,
   type ReviewedDocument,
 } from '../../core/group-share-recipient'
+import { hashSecret } from '../../core/index'
 import { id, slug } from './artefact-actions'
 
 // A document as one field: its ID and slug, then for a confirmation the version and the grants reviewed. No
@@ -31,8 +32,12 @@ export const reviewedField = ({ id, slug, updatedAt, grants }: ReviewedDocument)
 
 export const chosenField = ({ id, slug }: ChosenDocument) => [id, slug].join(separator)
 
+// The group a page was shown for, without its reference: in delegated mode, the member may not be allowed to
+// discover the group.
+export const clientMark = ({ tag, group }: FolderClient) => hashSecret(JSON.stringify([tag, group]))
+
 const facet = z.string().max(artefactTagMaxLength)
-const seen = { facet, group: z.string().min(1).max(maxGroupReference) }
+const seen = { facet, client: z.string().max(64) }
 export const step = z.discriminatedUnion('action', [
   z.strictObject({
     action: z.literal('review'),
@@ -43,7 +48,11 @@ export const step = z.discriminatedUnion('action', [
   z.strictObject({
     action: z.literal('share'),
     ...seen,
-    documents: z.array(reviewed).min(1).max(maxSharedDocuments),
+    // Those the review could not offer come without a version, only to have their answer in the result.
+    documents: z
+      .array(z.union([reviewed, chosen]))
+      .min(1)
+      .max(maxSharedDocuments),
   }),
 ])
 export const formLimit = maxSharedDocuments * (maxGrants + 400) + 4096

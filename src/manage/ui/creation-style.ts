@@ -7,6 +7,7 @@ export const creationStyle = `
   :where(.forge-choice fieldset) > label { display: flex; align-items: center; gap: var(--forge-space); min-block-size: var(--forge-control-height); cursor: pointer }
   :where(.forge-choice label) > span { min-inline-size: 0; overflow-wrap: anywhere }
   .forge-choice input[type="radio"] { flex: none; min-height: 0; margin: 0; padding: 0; accent-color: var(--forge-accent) }
-  .forge-choice__actions { display: flex; flex-wrap: wrap; gap: var(--forge-space) }
+  .forge-choice__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--forge-space) }
+  .forge-choice__review th[scope="row"] { color: var(--forge-ink) }
   .forge-choice__review { display: grid; gap: calc(2 * var(--forge-space)); max-inline-size: 44rem; overflow-wrap: anywhere }
 `

@@ -1,20 +1,29 @@
 import type { Hono } from 'hono'
 import type { Child } from 'hono/jsx'
-import type { Config, Runtime } from '../../config'
-import { type Actor, isDelegated } from '../../core/actor-projection'
+import type { Runtime } from '../../config'
+import { isDelegated } from '../../core/actor-projection'
 import { ArtefactError } from '../../core/artefact-error'
 import { searchArtefacts } from '../../core/catalogue'
 import { folderGroup } from '../../core/folder-settings'
 import { folderFamily, readableFolders } from '../../core/folders'
-import { reviewGroupShare, shareableDocuments, shareWithGroup } from '../../core/group-share'
-import { maxSharedDocuments, type ReviewedDocument } from '../../core/group-share-recipient'
+import {
+  type FolderClient,
+  reviewGroupShare,
+  shareableDocuments,
+  shareWithGroup,
+} from '../../core/group-share'
+import {
+  type ChosenDocument,
+  maxSharedDocuments,
+  type ReviewedDocument,
+} from '../../core/group-share-recipient'
 import type { BrowserSession } from '../../core/index'
 import type { OperationContext } from '../../core/operation'
 import type { AdminTranslate } from '../../i18n'
 import { roomPath } from '../../reading-room/paths'
 import { readAction, sessionOperation } from './admin-browser'
-import { chosenField, formLimit, reviewedField, step } from './folder-share-form'
-import { folderShareLabels, type folderShareLabels as Labels } from './folder-share-labels'
+import { chosenField, clientMark, formLimit, reviewedField, step } from './folder-share-form'
+import { folderShareLabels } from './folder-share-labels'
 import { documentKinds, folderHref, folderName, folderShareHref, sharePath } from './folders'
 import { Action, AudienceBadges, Notice, page, pageLink, Table, type UiContext } from './page'
 
@@ -49,18 +58,14 @@ async function folderPage(
   })
 }
 
-function NoRecipient({
-  config,
-  labels,
-  reason,
-  actor,
-}: {
-  config: Config
-  labels: ReturnType<typeof Labels>
-  reason: string
-  actor: Actor
-}) {
-  return (
+// A folder nobody can share from yet, and why.
+function noRecipient(request: Step, reason: string) {
+  const { config } = request.c.env
+  const { actor } = request.operation
+  const labels = folderShareLabels(config)
+  return folderPage(
+    request,
+    { title: labels.title },
     <Notice config={config} tone="info">
       <p>{reason}</p>
       {(isDelegated(actor) ? actor.delegated.admin : actor.role === 'admin') && (
@@ -68,7 +73,7 @@ function NoRecipient({
           {labels.setGroup}
         </a>
       )}
-    </Notice>
+    </Notice>,
   )
 }
 
@@ -81,12 +86,7 @@ async function choose(
   const { config } = c.env
   const labels = folderShareLabels(config)
   const group = await folderGroup(runtime, actor, tag)
-  if (group === null)
-    return folderPage(
-      request,
-      { title: labels.title },
-      <NoRecipient {...{ config, labels, actor }} reason={labels.noGroup} />,
-    )
+  if (group === null) return noRecipient(request, labels.noGroup)
   const { artefacts, changed, nextCursor } = await searchArtefacts(
     runtime,
     actor,
@@ -100,12 +100,7 @@ async function choose(
     group,
     artefacts.map(({ id }) => id),
   )
-  if (!offered)
-    return folderPage(
-      request,
-      { title: labels.title },
-      <NoRecipient {...{ config, labels, actor }} reason={labels.closedGroup} />,
-    )
+  if (!offered) return noRecipient(request, labels.closedGroup)
   const { name, shareable } = offered
   const checked = new Set(documents.map(({ id }) => id))
   const href = folderShareHref(tag)
@@ -128,7 +123,7 @@ async function choose(
       ) : (
         <form class="forge-choice" method="post" action={sharePath}>
           <input type="hidden" name="facet" value={tag} />
-          <input type="hidden" name="group" value={group} />
+          <input type="hidden" name="client" value={await clientMark({ tag, group })} />
           {cursor && <input type="hidden" name="cursor" value={cursor} />}
           <fieldset aria-describedby="share-limit">
             <legend>{labels.choose}</legend>
@@ -168,13 +163,13 @@ async function choose(
   )
 }
 
-async function review(request: Step, group: string, documents: { id: string; slug: string }[]) {
+async function review(request: Step, recipient: FolderClient, documents: ChosenDocument[]) {
   const { c, t, runtime, operation, tag } = request
   const { config } = c.env
   const labels = folderShareLabels(config)
-  const { name, reviews } = await reviewGroupShare(runtime, operation, group, documents)
+  const { name, reviews } = await reviewGroupShare(runtime, operation, recipient, documents)
   const client = name ?? labels.client
-  const ready = reviews.flatMap((entry) => (entry.status === 'ready' ? [entry.reviewed] : []))
+  const ready = reviews.filter(({ status }) => status === 'ready').length
   return folderPage(
     request,
     { title: labels.reviewTitle(client), lead: labels.reviewLead },
@@ -192,18 +187,22 @@ async function review(request: Step, group: string, documents: { id: string; slu
           </tr>
         ))}
       </Table>
-      {!ready.length && <p role="status">{labels.nothingReady}</p>}
+      {!ready && <p role="status">{labels.nothingReady}</p>}
       <div class="forge-choice__actions">
-        {ready.length > 0 && (
+        {ready > 0 && (
           <Action
             action="share"
-            label={labels.confirm(ready.length, client)}
+            label={labels.confirm(ready, client)}
             variant="primary"
             path={sharePath}
-            fields={{ facet: tag, group }}
+            fields={{ facet: tag, client: await clientMark(recipient) }}
           >
-            {ready.map((document) => (
-              <input type="hidden" name="documents" value={reviewedField(document)} />
+            {reviews.map((entry) => (
+              <input
+                type="hidden"
+                name="documents"
+                value={entry.status === 'ready' ? reviewedField(entry.reviewed) : chosenField(entry)}
+              />
             ))}
           </Action>
         )}
@@ -215,11 +214,15 @@ async function review(request: Step, group: string, documents: { id: string; slu
   )
 }
 
-async function share(request: Step, group: string, documents: ReviewedDocument[]) {
+async function share(
+  request: Step,
+  recipient: FolderClient,
+  documents: (ReviewedDocument | ChosenDocument)[],
+) {
   const { c, runtime, operation, tag } = request
   const { config } = c.env
   const labels = folderShareLabels(config)
-  const { name, results } = await shareWithGroup(runtime, operation, group, documents)
+  const { name, results } = await shareWithGroup(runtime, operation, recipient, documents)
   const count = results.filter(({ status }) => status === 'shared').length
   return folderPage(
     request,
@@ -264,7 +267,7 @@ export function registerFolderSharePage(app: Hono<{ Bindings: Runtime }>) {
   const change = sessionOperation(async (c, session, t, run) => {
     const input = await readAction(c, t, step, 'documents', formLimit)
     if (input instanceof Response) return input
-    const { facet: tag, group, documents } = input
+    const { facet: tag, client, documents } = input
     const labels = folderShareLabels(c.env.config)
     // The documents of one confirmation share a context, the one of the first: the application describes
     // groups in no other.
@@ -277,13 +280,14 @@ export function registerFolderSharePage(app: Hono<{ Bindings: Runtime }>) {
           const notice = documents.length ? labels.tooMany : labels.chooseOne
           return choose(request, { cursor: input.cursor, notice, documents })
         }
-        if ((await folderGroup(runtime, operation.actor, tag)) !== group) {
+        const group = await folderGroup(runtime, operation.actor, tag)
+        if (!group || (await clientMark({ tag, group })) !== client) {
           c.status(409)
           return choose(request, { notice: labels.groupChanged })
         }
         return input.action === 'share'
-          ? share(request, group, input.documents)
-          : review(request, group, documents)
+          ? share(request, { tag, group }, documents)
+          : review(request, { tag, group }, documents)
       },
       'internal',
       first && { id: first.id },

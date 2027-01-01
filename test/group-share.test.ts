@@ -53,6 +53,8 @@ function racing(change: () => Promise<unknown>): Runtime {
   return core({}, DB)
 }
 
+const tag = 'client-acme'
+const client = (group: string) => ({ tag, group })
 const ready = (reviews: ShareReview[]): ReviewedDocument[] =>
   reviews.flatMap((review) => (review.status === 'ready' ? [review.reviewed] : []))
 const outcomes = (entries: { slug: string; status: string; reason?: string }[]) =>
@@ -77,6 +79,7 @@ describe('standalone', () => {
       slug,
       mode: 'replace',
       files: page(slug),
+      tags: [tag],
       audience: { internalAccess: 'reader', groups },
     })
     const id = await db.prepare('SELECT id FROM artefacts WHERE slug = ?').bind(slug).first<string>('id')
@@ -104,7 +107,7 @@ describe('standalone', () => {
     const gone = { id: 'gone', slug: 'gone' }
     const chosen = [first, held, foreign, gone, last]
 
-    const { name, reviews } = await reviewGroupShare(runtime, operation, 'client-a', chosen)
+    const { name, reviews } = await reviewGroupShare(runtime, operation, client('client-a'), chosen)
     expect(name).toBe('client-a')
     expect(outcomes(reviews)).toEqual([
       ['first', 'ready'],
@@ -120,7 +123,7 @@ describe('standalone', () => {
       (document) =>
         ready(reviews).find(({ id }) => id === document.id) ?? { ...document, updatedAt: 1, grants: '' },
     )
-    const { results } = await shareWithGroup(runtime, operation, 'client-a', sent)
+    const { results } = await shareWithGroup(runtime, operation, client('client-a'), sent)
     expect(outcomes(results)).toEqual([
       ['first', 'shared'],
       ['held', 'already'],
@@ -132,10 +135,9 @@ describe('standalone', () => {
     expect(await readers(last.id)).toEqual(['client-a:reader'])
     expect(await readers(foreign.id)).toEqual([])
     // Sent twice, the confirmation reports what it finds.
-    expect(outcomes((await shareWithGroup(runtime, operation, 'client-a', sent)).results)[0]).toEqual([
-      'first',
-      'already',
-    ])
+    expect(outcomes((await shareWithGroup(runtime, operation, client('client-a'), sent)).results)[0]).toEqual(
+      ['first', 'already'],
+    )
   })
 
   it.each([
@@ -159,10 +161,10 @@ describe('standalone', () => {
   ])('does not share a document that got %s since the review', async (_change, change) => {
     const changed = await document('changed')
     const steady = await document('steady')
-    const { reviews } = await reviewGroupShare(runtime, operation, 'client-a', [changed, steady])
+    const { reviews } = await reviewGroupShare(runtime, operation, client('client-a'), [changed, steady])
     // Before the confirmation, then in the last moment before its write.
     await change('changed')
-    const { results } = await shareWithGroup(runtime, operation, 'client-a', ready(reviews))
+    const { results } = await shareWithGroup(runtime, operation, client('client-a'), ready(reviews))
     expect(outcomes(results)).toEqual([
       ['changed', 'changed'],
       ['steady', 'shared'],
@@ -170,11 +172,11 @@ describe('standalone', () => {
     expect(await readers(changed.id)).not.toContain('client-a:reader')
 
     const late = await document('late')
-    const again = await reviewGroupShare(runtime, operation, 'client-a', [late])
+    const again = await reviewGroupShare(runtime, operation, client('client-a'), [late])
     const raced = await shareWithGroup(
       racing(() => change('late')),
       operation,
-      'client-a',
+      client('client-a'),
       ready(again.reviews),
     )
     expect(outcomes(raced.results)).toEqual([['late', 'changed']])
@@ -184,25 +186,25 @@ describe('standalone', () => {
   it('keeps the restriction of external sharing', async () => {
     const restricted = core({ EXTERNAL_SHARING: JSON.stringify({ restricted: true, group: 'team' }) })
     const chosen = [await document('doc')]
-    const { reviews } = await reviewGroupShare(runtime, operation, 'client-a', chosen)
-    const refused = await reviewGroupShare(restricted, operation, 'client-a', chosen)
+    const { reviews } = await reviewGroupShare(runtime, operation, client('client-a'), chosen)
+    const refused = await reviewGroupShare(restricted, operation, client('client-a'), chosen)
     expect(outcomes(refused.reviews)).toEqual([['doc', 'not_allowed']])
-    const { results } = await shareWithGroup(restricted, operation, 'client-a', ready(reviews))
+    const { results } = await shareWithGroup(restricted, operation, client('client-a'), ready(reviews))
     expect(outcomes(results)).toEqual([['doc', 'not_allowed']])
     expect(await readers(chosen[0].id)).toEqual([])
   })
 
   it('opens nothing to an internal or archived group, nor for an external person', async () => {
     const chosen = [await document('doc')]
-    const { reviews } = await reviewGroupShare(runtime, operation, 'client-a', chosen)
-    expect(outcomes((await reviewGroupShare(runtime, operation, 'team', chosen)).reviews)).toEqual([
+    const { reviews } = await reviewGroupShare(runtime, operation, client('client-a'), chosen)
+    expect(outcomes((await reviewGroupShare(runtime, operation, client('team'), chosen)).reviews)).toEqual([
       ['doc', 'group'],
     ])
     await db.prepare("UPDATE groups SET status = 'archived' WHERE id = 'client-a'").run()
-    const { name, results } = await shareWithGroup(runtime, operation, 'client-a', ready(reviews))
+    const { name, results } = await shareWithGroup(runtime, operation, client('client-a'), ready(reviews))
     expect([name, ...outcomes(results)]).toEqual([null, ['doc', 'group']])
     const outsider = { actor: await localMember('outsider', { affiliation: 'external' }), groups: null }
-    await expect(reviewGroupShare(runtime, outsider, 'client-b', chosen)).rejects.toMatchObject({
+    await expect(reviewGroupShare(runtime, outsider, client('client-b'), chosen)).rejects.toMatchObject({
       code: 'forbidden',
     })
   })
@@ -211,11 +213,11 @@ describe('standalone', () => {
     const list = (length: number): ChosenDocument[] =>
       Array.from({ length }, (_, at) => ({ id: `id-${at}`, slug: `doc-${at}` }))
     for (const chosen of [[], list(maxSharedDocuments + 1), [...list(1), ...list(1)]])
-      await expect(reviewGroupShare(runtime, operation, 'client-a', chosen)).rejects.toMatchObject({
+      await expect(reviewGroupShare(runtime, operation, client('client-a'), chosen)).rejects.toMatchObject({
         code: 'invalid_input',
       })
     expect(
-      (await reviewGroupShare(runtime, operation, 'client-a', list(maxSharedDocuments))).reviews,
+      (await reviewGroupShare(runtime, operation, client('client-a'), list(maxSharedDocuments))).reviews,
     ).toHaveLength(maxSharedDocuments)
   })
 })
@@ -239,8 +241,8 @@ describe('delegated', () => {
               : {
                   ref,
                   discoverable: true,
-                  active: true,
-                  eligible: true,
+                  active: ref !== 'grp-closed',
+                  eligible: ref !== 'grp-closed',
                   label: `Label ${ref}`,
                   kind: 'team',
                   affiliation: internal.has(ref) ? 'internal' : 'external',
@@ -256,10 +258,11 @@ describe('delegated', () => {
     delegated('user-manager', {
       contexts: [inheriting(unit, powers), inheriting('ctx-other', allPowers)],
     })
-  const document = async (slug: string, context: string | null = unit, owner = 'user-manager') => ({
-    slug,
-    id: await delegatedDocument({ slug, context, owner, at: 'forge-example' }),
-  })
+  const document = async (slug: string, context: string | null = unit, owner = 'user-manager') => {
+    const id = await delegatedDocument({ slug, context, owner, at: 'forge-example' })
+    await db.prepare('INSERT INTO artefact_tags (artefact_id, tag) VALUES (?, ?)').bind(id, tag).run()
+    return { slug, id }
+  }
   beforeEach(async () => {
     calls.length = 0
     await seedFounder()
@@ -283,14 +286,14 @@ describe('delegated', () => {
       ['unbound', 'not_allowed'],
     ]
 
-    const { name, reviews } = await reviewGroupShare(runtime, operation(actor), 'grp-client', chosen)
+    const { name, reviews } = await reviewGroupShare(runtime, operation(actor), client('grp-client'), chosen)
     expect(name).toBe('Label grp-client')
     expect(outcomes(reviews)).toEqual([['first', 'ready'], ...expected])
     const sent = chosen.map(
       (document) =>
         ready(reviews).find(({ id }) => id === document.id) ?? { ...document, updatedAt: 1, grants: '' },
     )
-    const { results } = await shareWithGroup(runtime, operation(actor), 'grp-client', sent)
+    const { results } = await shareWithGroup(runtime, operation(actor), client('grp-client'), sent)
     expect(outcomes(results)).toEqual([['first', 'shared'], ...expected])
     expect(await readers(first.id)).toEqual(['grp-client:reader', 'grp-hidden:reader', 'grp-team:editor'])
     expect(await readers(elsewhere.id)).toEqual([])
@@ -302,13 +305,21 @@ describe('delegated', () => {
     const actor = await manager()
     const revised = await document('revised')
     const regrouped = await document('regrouped')
-    const { reviews } = await reviewGroupShare(runtime, operation(actor), 'grp-client', [revised, regrouped])
+    const { reviews } = await reviewGroupShare(runtime, operation(actor), client('grp-client'), [
+      revised,
+      regrouped,
+    ])
     const changes = async () => {
       // As a new revision does (`revision-commit.ts`).
       await db.prepare('UPDATE artefacts SET updated_at = updated_at + 1 WHERE id = ?').bind(revised.id).run()
       await grantReference(regrouped.id, 'grp-team', 'reader')
     }
-    const raced = await shareWithGroup(racing(changes), operation(actor), 'grp-client', ready(reviews))
+    const raced = await shareWithGroup(
+      racing(changes),
+      operation(actor),
+      client('grp-client'),
+      ready(reviews),
+    )
     expect(outcomes(raced.results)).toEqual([
       ['revised', 'changed'],
       ['regrouped', 'changed'],
@@ -320,12 +331,16 @@ describe('delegated', () => {
   it('needs the power to open and an external group the person may see', async () => {
     const chosen = [await document('doc')]
     const without = await manager({ create: true, target_internal: true })
-    const first = await reviewGroupShare(runtime, operation(without), 'grp-client', chosen)
+    const first = await reviewGroupShare(runtime, operation(without), client('grp-client'), chosen)
     expect(outcomes(first.reviews)).toEqual([['doc', 'not_allowed']])
     const actor = await manager()
     for (const group of ['grp-hidden', 'grp-partners']) {
-      const { name, reviews } = await reviewGroupShare(runtime, operation(actor), group, chosen)
+      const { name, reviews } = await reviewGroupShare(runtime, operation(actor), client(group), chosen)
       expect([name, ...outcomes(reviews)]).toEqual([null, ['doc', 'group']])
     }
+    // A grant that stayed on a closed group gives nobody access.
+    await grantReference(chosen[0].id, 'grp-closed', 'reader', 'external')
+    const closed = await reviewGroupShare(runtime, operation(actor), client('grp-closed'), chosen)
+    expect(outcomes(closed.reviews)).toEqual([['doc', 'group']])
   })
 })

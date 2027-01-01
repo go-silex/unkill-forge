@@ -29,9 +29,21 @@ export type ShareResult = ChosenDocument & { title: string | null } & (
     | Refused
   )
 
-async function managed(runtime: Runtime, { actor }: OperationContext, { id, slug }: ChosenDocument) {
+// The folder the documents are chosen in, by its tag, and the group it is meant for: a local ID or the
+// application's reference.
+export type FolderClient = { tag: string; group: string }
+
+// A document the folder still lists. The caller reads the version with it, and the write holds it: a document
+// that leaves the folder in between is refused as changed.
+async function listed(
+  runtime: Runtime,
+  { actor }: OperationContext,
+  { tag }: FolderClient,
+  { id, slug }: ChosenDocument,
+) {
   const document = await getArtefactDetails(runtime, actor, slug)
   if (document.id !== id) throw new RefusedShare('changed')
+  if (!document.tags.includes(tag) || document.archivedAt !== undefined) throw new RefusedShare('moved')
   return document
 }
 
@@ -76,15 +88,15 @@ export async function shareableDocuments(
 export async function reviewGroupShare(
   runtime: Runtime,
   operation: OperationContext,
-  group: string,
+  client: FolderClient,
   documents: ChosenDocument[],
 ) {
-  const { name, standing } = await openRecipient(runtime, operation, group, documents)
+  const { name, standing } = await openRecipient(runtime, operation, client.group, documents)
   const reviews: ShareReview[] = []
   for (const { id, slug } of documents) {
     let document: ArtefactDetails | null = null
     try {
-      document = await managed(runtime, operation, { id, slug })
+      document = await listed(runtime, operation, client, { id, slug })
       if (document.access !== 'manager') throw new RefusedShare('not_allowed')
       const ready = await standing(document)
       // The version read before the grants: a change in between refuses the confirmation.
@@ -101,24 +113,26 @@ export async function reviewGroupShare(
   return { name, reviews }
 }
 
-// The confirmed documents, each shared as it was reviewed or refused alone.
+// Each document of the review: shared as it was reviewed, or refused alone. One the review showed as already
+// shared or refused comes without a version, and is never written.
 export async function shareWithGroup(
   runtime: Runtime,
   operation: OperationContext,
-  group: string,
-  documents: ReviewedDocument[],
+  client: FolderClient,
+  documents: (ReviewedDocument | ChosenDocument)[],
 ) {
-  const { name, standing } = await openRecipient(runtime, operation, group, documents)
+  const { name, standing } = await openRecipient(runtime, operation, client.group, documents)
   const results: ShareResult[] = []
-  for (const reviewed of documents) {
-    const { id, slug } = reviewed
+  for (const chosen of documents) {
+    const { id, slug } = chosen
     let title: string | null = null
     try {
-      const document = await managed(runtime, operation, reviewed)
+      const document = await listed(runtime, operation, client, chosen)
       title = document.title
       if (document.access !== 'manager') throw new RefusedShare('not_allowed')
       const ready = await standing(document)
-      const changed = ready && (await ready.share(reviewed)).changed
+      if (ready && !('grants' in chosen)) throw new RefusedShare('changed')
+      const changed = ready && 'grants' in chosen && (await ready.share(chosen)).changed
       results.push({ id, slug, title, status: changed ? 'shared' : 'already' })
     } catch (error) {
       results.push({ id, slug, title, ...refused(error) })

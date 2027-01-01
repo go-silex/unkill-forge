@@ -42,7 +42,7 @@ it('goes from a choice to a review, then shares the reviewed documents and no la
   ])
   const review = await (await send(owner, 'review', select(shown, 'plan', 'held'))).text()
   expect(review).toContain('Share with Partner team?')
-  expect(rows(review)).toEqual([
+  expect(await rows(review)).toEqual([
     ['held', '—', expect.stringMatching(/Client/), labels.effects.already],
     ['plan', 'report', expect.any(String), labels.effects.ready],
   ])
@@ -50,7 +50,10 @@ it('goes from a choice to a review, then shares the reviewed documents and no la
 
   const response = await send(owner, 'share', hidden(review))
   expect(response.status).toBe(200)
-  expect(rows(await response.text())).toEqual([['plan', labels.outcomes.shared]])
+  expect(await rows(await response.text())).toEqual([
+    ['held', labels.outcomes.already],
+    ['plan', labels.outcomes.shared],
+  ])
   expect(await readers('plan')).toBe(1)
   await publish('later', ['client-acme'])
   const seen = await page(guest, '/artefacts')
@@ -69,7 +72,29 @@ it('shares no version that appeared after the review', async () => {
     files: [{ path: 'index.html', content: 'Nobody reviewed this' }],
   })
   const result = await (await send(owner, 'share', hidden(review))).text()
-  expect(rows(result)).toEqual([['plan', `${labels.outcomes.refused}. ${labels.reasons.changed}`]])
+  expect(await rows(result)).toEqual([['plan', `${labels.outcomes.refused}. ${labels.reasons.changed}`]])
+  expect(await readers('plan')).toBe(0)
+})
+
+it('shares no document that left the folder, before or after the review', async () => {
+  const { owner, link } = await folder()
+  await link()
+  const shown = await page(owner, path)
+  const reviewed = await (await send(owner, 'review', select(shown, 'plan', 'held'))).text()
+  await db.batch([
+    db.prepare(`UPDATE artefact_tags SET tag = 'client-beta' WHERE tag = 'client-acme'
+      AND artefact_id = (SELECT id FROM artefacts WHERE slug = 'plan')`),
+    db.prepare("UPDATE artefacts SET archived_at = 1 WHERE slug = 'held'"),
+  ])
+  const moved = `${labels.outcomes.refused}. ${labels.reasons.moved}`
+  const review = await (await send(owner, 'review', select(shown, 'plan', 'held'))).text()
+  expect((await rows(review)).map((row) => row.at(-1))).toEqual([
+    `${labels.effects.refused}. ${labels.reasons.moved}`,
+    `${labels.effects.refused}. ${labels.reasons.moved}`,
+  ])
+  expect(review).not.toContain('value="share"')
+  const result = await (await send(owner, 'share', hidden(reviewed))).text()
+  expect((await rows(result)).map((row) => row.at(-1))).toEqual([moved, moved])
   expect(await readers('plan')).toBe(0)
 })
 
@@ -109,7 +134,7 @@ it('offers only what the person may share, and nothing to an external person', a
   expect(choices(await page(colleague, path)).map(({ enabled }) => enabled)).toEqual([false, false])
   const fields = select(await page(owner, path), 'plan')
   const review = await (await send(colleague, 'review', fields)).text()
-  expect(rows(review)).toMatchObject([['plan', 'report', expect.any(String), expect.any(String)]])
+  expect(await rows(review)).toMatchObject([['plan', 'report', expect.any(String), expect.any(String)]])
   expect(review).not.toContain('value="share"')
 
   expect(await page(guest, '/artefacts?facet=client-acme')).not.toContain('/folders/share')

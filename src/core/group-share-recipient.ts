@@ -25,7 +25,8 @@ export type ChosenDocument = { id: string; slug: string }
 // What a review showed of a document: its version and its grants. The confirmation is held to both.
 export type ReviewedDocument = ChosenDocument & { updatedAt: number; grants: string }
 // `apart`: the document needs a decision of its own, in another context or with too many groups to describe.
-export type ShareRefusal = 'changed' | 'not_allowed' | 'group' | 'apart' | 'failed'
+// `moved`: the folder no longer lists it.
+export type ShareRefusal = 'changed' | 'moved' | 'not_allowed' | 'group' | 'apart' | 'failed'
 export type Refused = { status: 'refused'; reason: ShareRefusal }
 // How one document stands towards the group: null when the group already reads it.
 type Standing = {
@@ -121,8 +122,9 @@ async function describeTogether(
     },
   }
   const recipient = described.get(reference)
-  // Only an external group this actor may see: the application, not the folder, says what the group is.
-  const external = recipient?.discoverable && recipient.affiliation === 'external' ? recipient : null
+  // Only an active external group this actor may see: the application, not the folder, says what the group is.
+  const external =
+    recipient?.discoverable && recipient.active && recipient.affiliation === 'external' ? recipient : null
   return { apart, describer, external }
 }
 
