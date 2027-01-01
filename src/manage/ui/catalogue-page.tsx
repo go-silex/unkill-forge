@@ -16,7 +16,8 @@ import { catalogueLabels } from './catalogue-labels'
 import { CatalogueResults } from './catalogue-results'
 import { catalogueScrollScript } from './catalogue-scroll'
 import { catalogueView, isCatalogueView } from './catalogue-view'
-import { FolderCards, folderHref, folderName } from './folders'
+import { folderShareLabels } from './folder-share-labels'
+import { FolderCards, folderHref, folderName, folderShareHref } from './folders'
 import { Notice, page, pageLink, type UiContext } from './page'
 
 export const cataloguePath = '/artefacts'
@@ -216,6 +217,12 @@ export async function cataloguePage(
       actor,
       folders,
       scope: inFolder ? { folder } : list,
+      // Sharing from a folder is for members; an external person never learns that it has a client group.
+      actions: internal && !archived && open?.tag && open.count > 0 && (
+        <a class="forge-button" href={folderShareHref(open.tag)}>
+          {folderShareLabels(config).title}
+        </a>
+      ),
       beforeTitle: inFolder && pageLink(folderHref({ archived }), labels.allFolders),
     },
   )

@@ -9,6 +9,9 @@ export function folderHref({ tag, archived }: { tag?: Folder['tag']; archived: b
   return query ? `/artefacts?${query}` : '/artefacts'
 }
 
+export const sharePath = '/folders/share'
+export const folderShareHref = (tag: string) => `${sharePath}?facet=${tag}`
+
 export const folderName = (config: Config, { name }: Folder) => name ?? catalogueLabels(config).unfiled
 
 // `previews`: the cover of each folder's latest document, in the same order.
@@ -52,4 +55,13 @@ export function FolderCards({
       </ul>
     </section>
   )
+}
+
+// The value of a document in the other families, such as its type.
+export function documentKinds({ catalogueFacets }: Config, tags: readonly string[]) {
+  const values = tags.flatMap((tag) => {
+    const family = catalogueFacets.find(({ prefix }) => tag.startsWith(prefix) && tag !== prefix)
+    return family && !family.folders ? [tag.slice(family.prefix.length)] : []
+  })
+  return values.join(' · ') || '—'
 }

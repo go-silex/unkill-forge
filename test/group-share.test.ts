@@ -3,14 +3,12 @@ import { configuration, type Runtime } from '../src/config'
 import type { DelegatedProjection } from '../src/core/actor-projection'
 import { publish, setArtefactTitle, setAudience } from '../src/core/artefacts'
 import type { GroupDescriber } from '../src/core/delegated-audience'
+import { reviewGroupShare, type ShareReview, shareWithGroup } from '../src/core/group-share'
 import {
   type ChosenDocument,
   maxSharedDocuments,
   type ReviewedDocument,
-  reviewGroupShare,
-  type ShareReview,
-  shareWithGroup,
-} from '../src/core/group-share'
+} from '../src/core/group-share-recipient'
 import type { Member } from '../src/core/index'
 import type { OperationContext } from '../src/core/operation'
 import {

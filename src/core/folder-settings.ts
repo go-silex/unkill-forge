@@ -115,3 +115,14 @@ export async function setFolder(
     throw new ArtefactError('conflict', 'The folder or its group has changed')
   }
 }
+
+// The group a folder is meant for, a local ID or the application's reference, for a member who shares from
+// it. Null without one.
+export async function folderGroup(runtime: Runtime, actor: Actor, tag: string) {
+  requireMember(actor, 'internal')
+  return runtime.env.DB.prepare(
+    'SELECT '.concat(groupSql, ' AS "group" FROM catalogue_folders f WHERE f.tag = ?2'),
+  )
+    .bind(applicationInstance(runtime), tag)
+    .first<string | null>('group')
+}

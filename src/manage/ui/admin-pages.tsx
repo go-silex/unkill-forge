@@ -15,6 +15,7 @@ import { registerCreationPage } from './creation-page'
 import { registerDelegatedAccessPage } from './delegated-access-page'
 import { registerDelegatedAccountPages } from './delegated-account'
 import { registerDelegatedOwnerPage } from './delegated-owner'
+import { registerFolderSharePage } from './folder-share'
 import { registerOwnershipRecoveryPage } from './ownership-recovery'
 
 export const adminPages = new Hono<{ Bindings: Runtime }>({
@@ -26,6 +27,7 @@ adminPages.post(cataloguePath, sessionOperation(catalogueFavourite, true))
 registerArtefactPages(adminPages)
 registerAdministrationPages(adminPages)
 registerCreationPage(adminPages)
+registerFolderSharePage(adminPages)
 registerDelegatedOwnerPage(adminPages)
 registerDelegatedAccessPage(adminPages)
 registerOwnershipRecoveryPage(adminPages)

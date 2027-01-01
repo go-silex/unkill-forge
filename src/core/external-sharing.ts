@@ -140,6 +140,23 @@ export async function requireExternalOpening(
   if (reason !== null)
     throw reason === 'external_sharing' ? new ExternalSharingError() : new ContextRefusal(reason)
 }
+// Those of these live artefacts on which the actor may open this route now, for an interface to offer. It
+// authorizes nothing: each write decides again.
+export async function openableArtefacts(
+  db: D1Database,
+  config: Pick<Config, 'externalSharing'>,
+  actor: Actor,
+  ids: string[],
+  opening: Opening,
+): Promise<string[]> {
+  const refusals = ids.flatMap((id) => refusal(config, actor, id, opening) ?? [])
+  if (!refusals.length) return ids
+  const answers = await db.batch<{ id: string }>(
+    refusals.map(({ rows, values }) => db.prepare('SELECT x.id '.concat(rows)).bind(...values)),
+  )
+  const refused = new Set(answers.flatMap(({ results }) => results.map(({ id }) => id)))
+  return ids.filter((id) => !refused.has(id))
+}
 type OpeningReason = 'external_sharing' | 'ceiling_route' | 'unbound_context' | 'power_missing'
 
 // The error of an operation whose batch the guard refused. Delegated, the decision is read
