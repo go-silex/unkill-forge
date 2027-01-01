@@ -126,9 +126,30 @@ it('treats a missing, wrong or repeated hint as none, and removes it', async () 
   })
   expect(response.status).toBe(404)
 
-  // A hint typed in Manage's address is replaced, not trusted.
-  const typed = await bootstrap(owner, '/view/one?_forge_session=x&panel=share&_forge_session=y')
-  expect(typed.searchParams.getAll('_forge_session')).toEqual([hint])
+  // A hint typed in Manage's address makes two, under any spelling of its name.
+  for (const name of ['_forge_session', '%5Fforge_session']) {
+    const typed = await bootstrap(owner, `/view/one?${name}=${hint}&panel=share`)
+    await startsHandoff(reader, typed)
+    expect(await open(owner, reader, `/view/one?${name}=${hint}&panel=share`)).toMatchObject({
+      url: `${manage}/view/one?panel=share&_forge_room=1`,
+      handoffs: 1,
+    })
+  }
+})
+
+it('keeps a query that just fits the return path, as it was written', async () => {
+  const { owner, reader } = await fixture()
+  const room = '/_forge/room-session/one/'
+  const start = '?mode=presenter&x=~'
+  const query = start + 'a'.repeat(8192 - room.length - start.length)
+  const handoff = location(
+    await reader.request(await bootstrap(owner, `/view/one${query}`), { headers: navigation }),
+  )
+  const encoded = (handoff.searchParams.get('return') ?? '').replace(/-/g, '+').replace(/_/g, '/')
+  expect(atob(encoded)).toBe(room + query)
+  const opened = await open(owner, reader, `/view/one${query}`)
+  expect(new URL(opened.url).searchParams.get('mode')).toBe('presenter')
+  expect(opened).toMatchObject({ status: 200, handoffs: 1 })
 })
 
 it('signs in again when the read session is revoked, expired or due for a check', async () => {

@@ -36,7 +36,14 @@ export async function startHandoff(request: Request, url: URL, runtime: Runtime)
 export async function startRoomSession(request: Request, url: URL, runtime: Runtime) {
   const { config } = runtime
   const hints = url.searchParams.getAll(sessionHintParam)
-  if (hints.length > 0) url.searchParams.delete(sessionHintParam)
+  // `searchParams.delete` would encode the other parameters again, and could lengthen them past the limit
+  // of a return path.
+  if (hints.length > 0)
+    url.search = url.search
+      .slice(1)
+      .split('&')
+      .filter((part) => !new URLSearchParams(part).has(sessionHintParam))
+      .join('&')
   const room = roomContinuation(url.pathname + url.search, config.manageOrigin)
   if (room && hints.length === 1) {
     const current = await readBoundSession(runtime, readCookie(request, readSessionCookie), Date.now())

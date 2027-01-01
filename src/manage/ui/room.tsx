@@ -34,8 +34,9 @@ roomPages.get(
         await run('manage.room', ({ actor }, { env }) => liveHead(env.DB, actor, slug, 'reader'))
       if (!isDocumentNavigation(c.req.raw))
         return manageError(config, 404, t('not_found'), { home: '/artefacts' })
-      url.searchParams.set(sessionHintParam, await signRead(config, 'session-hint', session.idHash))
-      return c.redirect(`${config.readOrigin}${roomSessionPath(slug)}${url.search}`, 302)
+      const hint = `${sessionHintParam}=${await signRead(config, 'session-hint', session.idHash)}`
+      const query = url.search ? `${url.search}&${hint}` : `?${hint}`
+      return c.redirect(`${config.readOrigin}${roomSessionPath(slug)}${query}`, 302)
     }
 
     const mode = url.searchParams.get('mode')
