@@ -68,8 +68,15 @@ export type DelegatedAudienceChange = RequestedChange & {
   // Also creates one share link, in the same batch.
   shareLink?: true
   // What a review showed, `grants` being the version of the group grants and `links` the mark of the share
-  // links (`reviewed-links.ts`): the change is refused once any of it is no longer current.
-  from?: { visibility?: Visibility; inheritsAccess?: boolean; grants?: number; links?: string }
+  // links (`reviewed-links.ts`): the change is refused once any of it is no longer current. `updatedAt` is the
+  // version of the document, which every new revision or title advances.
+  from?: {
+    visibility?: Visibility
+    inheritsAccess?: boolean
+    grants?: number
+    links?: string
+    updatedAt?: number
+  }
 }
 
 // Writes only when the artefact, the Manager rank under these facts, the audience and every grant
@@ -79,7 +86,8 @@ const guardSql = `UPDATE artefacts AS a
   SET internal_access = CASE WHEN a.slug = ?4 AND a.deleted_at IS NULL AND `.concat(
   accessRankSql('a', '?5', '?6'),
   ` = 3 AND a.visibility = ?7 AND a.inherits_access = ?11
-    AND (?10 IS NULL OR ${hasActiveShareLinksSql('a')} = ?12) AND `,
+    AND (?10 IS NULL OR ${hasActiveShareLinksSql('a')} = ?12)
+    AND (?13 IS NULL OR a.updated_at = ?13) AND `,
   snapshotSql('?6'),
   ` = ?8 THEN a.internal_access END,
     visibility = COALESCE(?1, a.visibility), inherits_access = COALESCE(?10, a.inherits_access),
@@ -255,6 +263,7 @@ async function write(
       current.inheritsAccess,
       // The link of this same change is already inserted.
       link ? 1 : current.shared,
+      change.from?.updatedAt ?? null,
     ),
     // Each entry follows the guard or the previous entry; one that follows no change (the artefact is
     // gone) has no detail and aborts the batch, `ensure` included.
