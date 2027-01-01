@@ -1,6 +1,6 @@
 import { cataloguePlace } from '../../reading-room/catalogue-place'
 
-export const catalogueScrollScriptSource = "'sha256-iobfwlCXljd7RiQKhgWxsMiHqkj2AusEPJiRHpnwSSo='"
+export const catalogueScrollScriptSource = "'sha256-NPihVT2u6kTeIUA4ens3MzY5M30ouPvXYs4bfg5ZTG0='"
 
 // The Manage CSP test hashes the exact script emitted in a catalogue response.
 export const catalogueScrollScript = `(() => {
@@ -11,12 +11,15 @@ export const catalogueScrollScript = `(() => {
   if (!form || !panel || !summary) return;
   const view = panel.dataset.cataloguePanel;
   const disclosure = form.querySelector('.forge-catalogue-filters');
-  const desktop = matchMedia('(width > 45rem)');
-  if (disclosure) {
-    disclosure.open = desktop.matches;
-    disclosure.addEventListener('invalid', () => { disclosure.open = true; }, true);
-    desktop.addEventListener('change', () => { disclosure.open = desktop.matches; });
-  }
+  disclosure.addEventListener('invalid', () => { disclosure.open = true; }, true);
+  for (const type of ['pointerdown', 'focusin']) document.addEventListener(type, (event) => {
+    if (!disclosure.contains(event.target)) disclosure.open = false;
+  });
+  disclosure.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || !disclosure.open) return;
+    disclosure.open = false;
+    disclosure.querySelector('summary').focus();
+  });
   // Appended rows share one form but come from different continuation URLs.
   const sourcePages = new WeakMap();
   let pendingFilters;

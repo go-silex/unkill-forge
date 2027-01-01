@@ -83,15 +83,13 @@ for (const theme of themes) {
     await focused(titleLink, page)
     await wrapped(titleLink.locator('span'))
     await contrast(titleLink.locator('span'))
-    if (mobile) await expect(page.locator('.forge-catalogue-filters')).not.toHaveAttribute('open', '')
+    await expect(page.locator('.forge-catalogue-filters')).not.toHaveAttribute('open', '')
     await capture(page, theme, testInfo.project.name, 'catalogue')
 
     await page.goto(catalogue)
     const filters = page.locator('.forge-catalogue-filters')
-    if (mobile) {
-      await expect(filters).not.toHaveAttribute('open', '')
-      await filters.locator('summary').click()
-    }
+    await expect(filters).not.toHaveAttribute('open', '')
+    await filters.locator('summary').click()
     await expect(filters).toHaveAttribute('open', '')
     const tagFilter = filters.locator('.forge-tag-filter[name="tag"]')
     await expect(tagFilter).toBeVisible()

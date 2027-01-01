@@ -9,7 +9,6 @@ import { CopyField } from './copy'
 import { DelegatedAccess } from './delegated-access'
 import { delegatedAccessLabels } from './delegated-access-labels'
 import type { DocumentView } from './document-view'
-import { groupKindLabel } from './group-labels'
 import { Action, Badge } from './page'
 import { ShareLinks } from './share-links'
 import { SharingNote } from './sharing-notes'
@@ -43,16 +42,18 @@ function readersSentence({ config, artefact, sharing, delegated, internal, reade
   return copy.sentence(new Intl.ListFormat(config.locale, { type: 'conjunction' }).format(who))
 }
 
-function Groups({ config, artefact, affiliation }: DocumentView & { affiliation: Affiliation }) {
+// For the team only: even a slug tells someone outside which other groups have access.
+function Groups({ config, artefact, internal, affiliation }: DocumentView & { affiliation: Affiliation }) {
   const copy = artefactLabels(config)
   const groups = artefact.groups.filter((group) => group.affiliation === affiliation)
-  if (!groups.length) return null
+  if (!internal || !groups.length) return null
   const list = (
     <ul class="forge-group-grants">
-      {groups.map(({ group, access, kind, status }) => (
+      {groups.map(({ group, name, access, status }) => (
         <li>
-          <code>{group}</code> · {groupKindLabel(config, kind)} · {copy.levels[access]}{' '}
+          <span title={group}>{name}</span>
           {status === 'archived' && <Badge variant="warn">{copy.archivedGrant}</Badge>}
+          <span>{copy.levels[access]}</span>
         </li>
       ))}
     </ul>
@@ -89,7 +90,6 @@ function InternalLevel({ config, artefact, place }: DocumentView) {
     <Action
       action="access"
       label={copy.saveLevel}
-      variant="primary"
       fields={{ artefactId: artefact.id, grantSnapshot }}
       path={place.action}
     >
@@ -123,7 +123,6 @@ function GroupGrants({ config, artefact, groupOptions, capable, place }: Documen
       <Action
         action="access"
         label={copy.saveGroups}
-        variant="primary"
         fields={{ artefactId: artefact.id, grantSnapshot }}
         path={place.action}
       >
@@ -173,7 +172,6 @@ function PublicAccess({ config, artefact, capable, place, t }: DocumentView) {
         <Action
           action="access"
           label={copy.savePublic}
-          variant="primary"
           fields={{ artefactId: artefact.id, grantSnapshot }}
           path={place.action}
         >
@@ -191,7 +189,7 @@ function PublicAccess({ config, artefact, capable, place, t }: DocumentView) {
 
 // Who has access and, for a Manager, every control that changes it.
 export function DocumentAccess(view: DocumentView) {
-  const { config, artefact, sharing, delegated, capable, place, readers, t } = view
+  const { config, artefact, sharing, delegated, internal, capable, place, readers, t } = view
   const copy = artefactLabels(config)
   const labels = messages(config)
   const { detail } = labels
@@ -217,7 +215,7 @@ export function DocumentAccess(view: DocumentView) {
       <section class="forge-panel-card">
         <h3>{copy.outside}</h3>
         <SharingNote config={config} capable={capable} />
-        {delegated ? (
+        {delegated || !internal ? (
           <p>
             {readers.outside === 'anyone'
               ? copy.readers.public

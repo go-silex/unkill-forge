@@ -3,7 +3,7 @@ import { commentsStyle } from './comments-style'
 import { catalogueControlsStyle } from './manage/ui/catalogue-controls-style'
 import { catalogueStyle } from './manage/ui/catalogue-style'
 import { creationStyle } from './manage/ui/creation-style'
-import { defaultTitles, publicGalleryStyle } from './public-gallery-style'
+import { publicGalleryStyle } from './public-gallery-style'
 import { darkTokens, lightTokens } from './theme-tokens'
 
 const forcedDark = ':root[data-forge-scheme="dark"]'
@@ -17,6 +17,8 @@ const style = `
     color-scheme: light dark;
     ${lightTokens}
   }
+  /* A finger needs a larger target than a pointer. */
+  @media (pointer: coarse) { :where(:root) { --forge-control-height: 44px } }
   @media (prefers-color-scheme: dark) {
     :where(${systemDark}) { ${darkTokens} }
   }
@@ -28,20 +30,20 @@ const style = `
   :where(a) { color: var(--forge-link); text-underline-offset: .15em }
   :where(:focus-visible) { outline: 2px solid var(--forge-focus); outline-offset: 2px }
   :where(p, ul, dl) { margin-block: var(--forge-space) calc(2 * var(--forge-space)) }
-  :where(h2) { margin-block: calc(4 * var(--forge-space)) var(--forge-space); font-size: var(--forge-text-heading); line-height: 1.25; letter-spacing: -.025em }
+  :where(h2) { margin-block: calc(4 * var(--forge-space)) var(--forge-space); font-size: var(--forge-text-heading); font-weight: 600; line-height: 1.4; letter-spacing: -.01em }
   :where(code, pre) { font-family: var(--forge-font-mono); overflow-wrap: anywhere }
   :where(pre) { white-space: pre-wrap; background: var(--forge-surface); border: 1px solid var(--forge-hairline); border-radius: var(--forge-radius); padding: calc(2 * var(--forge-space)) }
   :where(dt) { font-size: var(--forge-text-small); color: var(--forge-muted) }
   :where(dd) { margin: 0 0 var(--forge-space) }
-  .forge-brand { display: flex; align-items: center; gap: var(--forge-space); min-height: var(--forge-control-height); color: var(--forge-ink); font-size: var(--forge-text-heading); font-weight: 700; letter-spacing: -.035em; text-decoration: none; overflow-wrap: anywhere }
-  .forge-brand__logo { display: block; height: calc(4 * var(--forge-space)); width: auto; max-width: 50%; object-fit: contain }
+  .forge-brand { display: flex; align-items: center; gap: var(--forge-space); min-height: var(--forge-control-height); color: var(--forge-ink); font-size: var(--forge-text-heading); font-weight: 600; letter-spacing: -.01em; text-decoration: none; overflow-wrap: anywhere }
+  .forge-brand__logo { display: block; height: calc(3 * var(--forge-space)); width: auto; max-width: 50%; object-fit: contain }
   ${shellNavStyle}
   ${shellStyle}
   ${roomStyle}${presenterStyle}
   ${commentsStyle}
   :where(.forge-content) { min-width: 0; width: 100%; max-width: 88rem; margin-inline: auto; padding: calc(4 * var(--forge-space)) clamp(1rem, 3.5vw, 3.5rem); overflow-wrap: anywhere }
   :where(.forge-content:has([data-catalogue-panel])) { max-width: none }
-  .forge-title { margin: 0 0 calc(3 * var(--forge-space)); color: var(--forge-title-ink); font-family: var(--forge-font-title); font-size: var(--forge-text-title); font-weight: var(--forge-title-weight); letter-spacing: -.04em; line-height: 1.15; text-transform: var(--forge-title-case) }
+  .forge-title { margin: 0 0 calc(2.5 * var(--forge-space)); color: var(--forge-title-ink); font-family: var(--forge-font-title); font-size: var(--forge-text-title); font-weight: var(--forge-title-weight); letter-spacing: -.025em; line-height: 1.25; text-transform: var(--forge-title-case) }
   /* The shadow widens the highlight without moving the text. */
   :where(.forge-title) > span { background: var(--forge-title-mark); box-shadow: .2em 0 var(--forge-title-mark), -.2em 0 var(--forge-title-mark); -webkit-box-decoration-break: clone; box-decoration-break: clone }
   :where(.forge-title) > span > span { position: relative }
@@ -71,26 +73,22 @@ const style = `
   }
   .forge-toolbar { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: var(--forge-space) calc(2 * var(--forge-space)); margin-block-end: calc(2 * var(--forge-space)) }
   .forge-toolbar > .forge-views:only-child { margin-inline-start: auto }
-  .forge-views { display: inline-flex; flex-wrap: wrap; max-width: 100%; border: 1px solid var(--forge-hairline); border-radius: var(--forge-radius); background: var(--forge-surface) }
-  .forge-views a { display: flex; flex: 0 1 auto; align-items: center; min-width: 0; min-height: var(--forge-control-height); padding-inline: min(calc(2 * var(--forge-space)), 4vw); border-radius: var(--forge-radius); color: var(--forge-muted); text-decoration: none; overflow-wrap: anywhere }
-  .forge-views a[aria-current] { background: var(--forge-accent); color: var(--forge-on-accent) }
-  .forge-badge { display: inline-flex; align-items: center; gap: calc(.65 * var(--forge-space)); padding: .08em var(--forge-space); background: color-mix(in srgb, currentColor 7%, var(--forge-surface)); border: 1px solid color-mix(in srgb, currentColor 15%, transparent); border-radius: 1em; font-size: var(--forge-text-small); font-weight: 550; white-space: nowrap }
+  .forge-views { display: inline-flex; flex-wrap: wrap; gap: 2px; max-width: 100%; padding: 2px; border-radius: var(--forge-radius); background: color-mix(in srgb, var(--forge-ink) 6%, var(--forge-page)) }
+  .forge-views a { display: flex; flex: 0 1 auto; align-items: center; min-width: 0; min-height: var(--forge-control-height); padding-inline: min(calc(1.5 * var(--forge-space)), 4vw); border: 1px solid transparent; border-radius: calc(.75 * var(--forge-radius)); color: var(--forge-muted); font-weight: 500; text-decoration: none; overflow-wrap: anywhere }
+  .forge-views a[aria-current] { border-color: var(--forge-hairline); background: var(--forge-surface); color: var(--forge-ink) }
+  .forge-badge { display: inline-flex; align-items: center; gap: calc(.65 * var(--forge-space)); padding: .1em var(--forge-space); background: var(--forge-surface); border: 1px solid var(--forge-hairline); border-radius: 1em; color: var(--forge-ink); font-size: .75rem; font-weight: 500; white-space: nowrap }
   :where(.forge-facts) .forge-badge { max-inline-size: 100%; white-space: normal }
-  .forge-badge:where(:not(:empty))::before { content: ''; inline-size: .42em; block-size: .42em; border-radius: 50%; background: currentColor }
-  .forge-badge--private { color: var(--forge-muted) }
-  .forge-badge--team, .forge-badge--client, .forge-badge--shared { color: var(--forge-link) }
-  .forge-badge--internal { color: light-dark(#375789, #adc9ff) }
-  .forge-badge--public { color: light-dark(#146350, #8bd4b0) }
-  .forge-badge--ok { color: light-dark(#226446, #9ae6ba) }
-  .forge-badge--warn { color: light-dark(#845415, #ffd092) }
-  .forge-badge--muted { color: var(--forge-muted) }
-  .forge-avatar { display: inline-grid; place-items: center; flex: none; min-inline-size: 2rem; min-block-size: 2rem; padding-inline: .25em; border-radius: 50%; background: var(--forge-page); border: 1px solid var(--forge-hairline); color: var(--forge-link); font-weight: 600 }
-  .forge-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr)); align-items: start; gap: calc(2 * var(--forge-space)); list-style: none; padding: 0 }
+  .forge-badge:where(:not(:empty))::before { content: ''; inline-size: .5em; block-size: .5em; border-radius: 50%; background: var(--forge-muted) }
+  .forge-badge:is(.forge-badge--team, .forge-badge--internal)::before { background: light-dark(#3b6fd4, #82aaff) }
+  .forge-badge:is(.forge-badge--client, .forge-badge--shared, .forge-badge--warn)::before { background: light-dark(#c2700c, #ffb454) }
+  .forge-badge:is(.forge-badge--public, .forge-badge--ok)::before { background: light-dark(#16875a, #5fd39f) }
+  .forge-avatar { display: inline-grid; place-items: center; flex: none; min-inline-size: 2rem; min-block-size: 2rem; padding-inline: .25em; border-radius: 50%; background: color-mix(in srgb, var(--forge-ink) 8%, var(--forge-surface)); color: var(--forge-ink); font-size: .75rem; font-weight: 600 }
+  .forge-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); align-items: start; gap: calc(2 * var(--forge-space)); list-style: none; padding: 0 }
   .forge-gallery__item { min-width: 0; border: 1px solid var(--forge-hairline); border-radius: var(--forge-card-radius); background: var(--forge-surface); overflow-wrap: anywhere }
-  .forge-gallery__item:has(> a:hover) { border-color: var(--forge-link) }
+  .forge-gallery__item:has(> a:hover) { border-color: color-mix(in srgb, var(--forge-ink) 30%, var(--forge-hairline)) }
   .forge-gallery__card { display: block; border-radius: var(--forge-card-radius); text-decoration: none }
   .forge-gallery__card:focus-visible { outline: 2px solid var(--forge-focus); outline-offset: 2px }
-  .forge-gallery__preview { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: contain; background: var(--forge-page); border-radius: var(--forge-card-radius) var(--forge-card-radius) 0 0 }
+  .forge-gallery__preview { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: contain; background: color-mix(in srgb, var(--forge-ink) 4%, var(--forge-page)); border-radius: var(--forge-card-radius) var(--forge-card-radius) 0 0 }
   /* Only a cover that did not load, such as an expired page continuation, renders this: it keeps its empty frame instead of a broken-image icon. */
   .forge-gallery__preview { position: relative }
   .forge-gallery__preview::after { content: ""; position: absolute; inset: 0; background: inherit; border-radius: inherit }
@@ -106,9 +104,6 @@ const style = `
     :where(.forge-gallery--list) .forge-gallery__meta { flex: none; text-align: end }
   }
   .forge-gallery__detail { padding: 0 calc(2 * var(--forge-space)) calc(2 * var(--forge-space)); color: var(--forge-muted); font-size: var(--forge-text-small) }
-  .forge-catalogue-meta { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--forge-space) }
-  :where(.forge-catalogue-meta > span:first-child) { flex: 1 1 7rem; min-inline-size: 0 }
-  .forge-catalogue-slug { display: block; margin-block-end: calc(.5 * var(--forge-space)) }
   .forge-gallery--list { grid-template-columns: minmax(0, 1fr); gap: 0 }
   .forge-gallery--list .forge-gallery__item { border-width: 0 0 1px; border-radius: 0; background: none }
   .forge-gallery--list .forge-gallery__item:has(> a:hover) { border-color: var(--forge-hairline); background: var(--forge-page) }
@@ -158,13 +153,14 @@ const style = `
   :where(.forge-admin-panel) > .forge-action { display: grid; justify-items: stretch }
   :where(.forge-admin-panel > .forge-action) > .forge-button { justify-self: start }
   :where(.forge-action label) { display: flex; flex-direction: column; gap: calc(.5 * var(--forge-space)); min-width: 0; font-size: var(--forge-text-small) }
-  :where(input:not([type="hidden"]), select, textarea, .forge-button) { min-height: var(--forge-control-height); max-width: 100%; padding: var(--forge-space) calc(1.5 * var(--forge-space)); border: 1px solid var(--forge-hairline); border-radius: var(--forge-radius); font: inherit; color: var(--forge-ink); background: var(--forge-surface) }
+  :where(input:not([type="hidden"]), select, textarea, .forge-button) { min-height: var(--forge-control-height); max-width: 100%; padding: calc(.5 * var(--forge-space)) calc(1.5 * var(--forge-space)); border: 1px solid var(--forge-hairline); border-radius: var(--forge-radius); font: inherit; color: var(--forge-ink); background: var(--forge-surface) }
   :where(input, textarea)::placeholder { color: var(--forge-muted); opacity: 1 }
   :where(.forge-action label:has(input[type="checkbox"])) { flex-direction: row; align-items: center; min-height: var(--forge-control-height) }
   :where(input[type="checkbox"]) { min-height: auto; accent-color: var(--forge-accent) }
-  .forge-button { display: inline-flex; align-items: center; font-weight: 550; text-decoration: none; cursor: pointer }
-  .forge-button:where(:hover) { border-color: var(--forge-accent) }
+  .forge-button { display: inline-flex; align-items: center; font-weight: 500; text-decoration: none; cursor: pointer }
+  .forge-button:where(:hover) { background: color-mix(in srgb, var(--forge-ink) 5%, var(--forge-surface)) }
   .forge-button--primary { color: var(--forge-on-accent); background: var(--forge-accent); border-color: var(--forge-accent) }
+  .forge-button--primary:where(:hover) { background: color-mix(in srgb, var(--forge-accent) 88%, var(--forge-surface)) }
   .forge-button--danger { color: var(--forge-danger) }
   @media (pointer: fine) { :where(.forge-table .forge-button) { min-height: 2rem; padding-block: calc(.5 * var(--forge-space)) } }
   .forge-button--danger-solid { background: var(--forge-danger); color: var(--forge-surface); border-color: var(--forge-danger) }
@@ -212,7 +208,7 @@ const style = `
   :where(.forge-breadcrumb) > a { display: inline-flex; align-items: center; min-block-size: var(--forge-control-height) }
   .forge-detail { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: calc(2 * var(--forge-space)); overflow-wrap: anywhere }
   .forge-detail__audience { display: grid; grid-template-columns: 1fr auto; gap: calc(.5 * var(--forge-space)) var(--forge-space); margin-block: var(--forge-space) }
-  .forge-detail__audience dd { margin: 0; font-weight: 600 }
+  .forge-detail__audience dd { margin: 0; font-weight: 500; text-align: end }
   .forge-detail__disclosure { margin-block-start: var(--forge-space); border-block-start: 1px solid var(--forge-hairline) }
   :where(.forge-detail) summary { cursor: pointer; min-block-size: var(--forge-control-height); padding-block: var(--forge-space) }
   .forge-detail__aside { display: grid; align-content: start; gap: calc(2 * var(--forge-space)) }
@@ -228,16 +224,19 @@ const style = `
   :where(.forge-version p, .forge-share-links p) { margin-block: calc(.5 * var(--forge-space)) }
   :where(.forge-version summary, .forge-panel-card summary) { cursor: pointer; min-block-size: var(--forge-control-height); padding-block: var(--forge-space) }
   .forge-panel-card { min-width: 0; padding: calc(2 * var(--forge-space)); border: 1px solid var(--forge-hairline); border-radius: var(--forge-card-radius); background: var(--forge-surface) }
-  .forge-detail__current { border-inline-start: .2rem solid var(--forge-accent) }
-  :where(.forge-panel-card) > :where(h2, h3) { margin-block: 0 var(--forge-space) }
+    :where(.forge-panel-card) > :where(h2, h3) { margin-block: 0 var(--forge-space) }
   :where(.forge-detail) :where(h4, dl, p) { margin-block: var(--forge-space) 0 }
   :where(.forge-detail) > :where(p, dl) { margin-block: 0 }
-  .forge-detail__readers { font-weight: 600 }
+  .forge-detail__readers { font-weight: 500 }
   :where(.forge-panel-card) > p { margin-block: var(--forge-space); color: var(--forge-muted) }
-  :where(.forge-panel-card .forge-action) > label { flex: 1 0 100% }
+  :where(.forge-panel-card) .forge-action { display: flex }
+  :where(.forge-panel-card .forge-action) > label { flex: 1 1 10rem }
+  :where(.forge-panel-card .forge-action > label) > :is(select, input:not([type="checkbox"]), textarea) { width: 100% }
   :where(.forge-panel-card) textarea { resize: vertical; font-family: monospace }
   .forge-audience-help { flex-basis: 100%; margin: 0; color: var(--forge-muted); font-size: var(--forge-text-small) }
-  .forge-group-grants { padding-inline-start: 1.25em; overflow-wrap: anywhere }
+  .forge-group-grants { display: grid; gap: calc(.5 * var(--forge-space)); padding: 0; list-style: none; overflow-wrap: anywhere }
+  :where(.forge-group-grants) > li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--forge-space) }
+  :where(.forge-group-grants) > li > :last-child { margin-inline-start: auto; color: var(--forge-muted) }
   :where(.forge-share-links) > li { padding-block: var(--forge-space); border-block-start: 1px solid var(--forge-hairline) }
   @media (prefers-color-scheme: dark) {
     :where(${systemDark} ${darkSheets})::backdrop { ${darkBackdrop} }
@@ -265,6 +264,7 @@ const style = `
   }
 `
 
-export function brandStylesheet(accent: string, themed: boolean) {
-  return `:root{--forge-accent:${accent}}${style}${themed ? '' : defaultTitles}`
+// `BRAND.accent` is one colour for both schemes.
+export function brandStylesheet(accent: string | undefined) {
+  return accent ? `:root{--forge-accent:${accent}}${style}` : style
 }

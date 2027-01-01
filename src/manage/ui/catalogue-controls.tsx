@@ -65,6 +65,8 @@ export function CatalogueControls({
   const controlLabels = catalogueLabels(config)
   const families = config.catalogueFacets.length > 0
   const activeFilters = [
+    mine && controlLabels.mine,
+    favourites && controlLabels.favourites,
     archived && controlLabels.archived,
     access && t(access),
     tag && `${t('tagFilter')}: ${tag}`,
@@ -78,11 +80,7 @@ export function CatalogueControls({
   return (
     <>
       <search>
-        <form
-          class={`forge-action forge-catalogue-controls${families ? ' forge-catalogue-controls--facets' : ''}`}
-          action={path}
-          method="get"
-        >
+        <form class="forge-action forge-catalogue-controls" action={path} method="get">
           <label class="forge-catalogue-controls__search">
             <span class="forge-sr-only">{labels.tray.search}</span>
             <input
@@ -94,30 +92,27 @@ export function CatalogueControls({
               data-forge-search=""
             />
           </label>
-          <div class="forge-catalogue-scopes">
-            {ownable && (
-              <label>
-                <input type="checkbox" name="mine" value="1" checked={mine} />
-                {controlLabels.mine}
-              </label>
-            )}
-            <label>
-              <input type="checkbox" name="favourites" value="1" checked={favourites} />
-              {controlLabels.favourites}
-            </label>
-          </div>
           {explicitView && <input type="hidden" name="view" value={explicitView} />}
           {folder && <input type="hidden" name="facet" value={folder} />}
           {folder === null && <input type="hidden" name="unfiled" value="1" />}
-          <button class="forge-button forge-button--primary" type="submit">
-            {t('catalogueApply')}
-          </button>
           <details class="forge-catalogue-filters">
             <summary>
               {controlLabels.filters}
               {activeFilters.length ? `: ${activeFilters.join(' · ')}` : ''}
             </summary>
             <div class="forge-catalogue-filters__fields">
+              <div class="forge-catalogue-scopes">
+                {ownable && (
+                  <label>
+                    <input type="checkbox" name="mine" value="1" checked={mine} />
+                    {controlLabels.mine}
+                  </label>
+                )}
+                <label>
+                  <input type="checkbox" name="favourites" value="1" checked={favourites} />
+                  {controlLabels.favourites}
+                </label>
+              </div>
               <label>
                 {controlLabels.state}
                 <select name="archived">
@@ -227,6 +222,9 @@ export function CatalogueControls({
               {t('catalogueTagHint')}
             </span>
           )}
+          <button class="forge-button forge-button--primary" type="submit">
+            {t('catalogueApply')}
+          </button>
           <div class="forge-catalogue-summary">
             {clear && <a href={clear}>{t('catalogueClear')}</a>}
             {shown !== undefined && (

@@ -37,7 +37,11 @@ export async function focused(locator: Locator, page: Page) {
 }
 
 // Resolve the rendered colours against their composited backdrop, not declared tokens.
-export async function contrast(locator: Locator, target: 'text' | 'outline' = 'text') {
+export async function contrast(
+  locator: Locator,
+  target: 'text' | 'outline' = 'text',
+  least = target === 'outline' ? 3 : 4.5,
+) {
   await expect(locator).toBeVisible()
   const ratio = await locator.evaluate((element, target) => {
     const ink = getComputedStyle(element)
@@ -91,7 +95,7 @@ export async function contrast(locator: Locator, target: 'text' | 'outline' = 't
       ...pairs.map(([text, back]) => (Math.max(text, back) + 0.05) / (Math.min(text, back) + 0.05)),
     )
   }, target)
-  expect(ratio).toBeGreaterThanOrEqual(target === 'outline' ? 3 : 4.5)
+  expect(ratio).toBeGreaterThanOrEqual(least)
 }
 
 export async function readyForCapture(page: Page) {
