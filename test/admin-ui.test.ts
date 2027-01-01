@@ -1625,14 +1625,16 @@ it('identifies same-title and blank-title artefacts without covers in both catal
   const samples = [
     ['first-report', 'Report', 'Report'],
     ['second-report', 'Report', 'Report'],
+    ['spaced-report', 'Field  report', 'Field  report'],
+    ['single-report', 'Field report', 'Field report'],
     ['blank-report', '  ', 'blank-report'],
   ] as const
   for (const [slug, title] of samples) await publish(send, token, slug, title)
   const grid = await html(owner, '/artefacts?view=grid')
   const list = await html(owner, '/artefacts')
   for (const [slug, , label] of samples) {
-    // Only a title that repeats needs its slug.
-    const about = label === 'Report' ? `<p class="forge-catalogue-about">${slug}</p>` : ''
+    // Only a title that repeats, as a browser shows it, needs its slug.
+    const about = label !== slug ? `<p class="forge-catalogue-about">${slug}</p>` : ''
     expect(grid).toContain(
       `href="/view/${slug}"><span class="forge-gallery__caption"><span class="forge-gallery__title">${label}</span></span></a><div class="forge-gallery__detail">${about}`,
     )

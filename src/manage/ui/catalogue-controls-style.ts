@@ -17,7 +17,8 @@ export const catalogueControlsStyle = `
   .forge-catalogue-filters > summary::after { content: ""; flex: none; width: .4em; height: .4em; margin-block-start: -.2em; border: solid var(--forge-muted); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg) }
   .forge-catalogue-filters > summary:where(:hover), .forge-catalogue-filters[open] > summary { background: color-mix(in srgb, var(--forge-ink) 5%, var(--forge-surface)) }
   .forge-catalogue-filters__fields {
-    position: absolute; z-index: 2; margin-block-start: calc(.5 * var(--forge-space)); display: grid; gap: calc(1.5 * var(--forge-space)); width: min(20rem, 100%);
+    /* Below the whole toolbar, however many lines it takes: the open filters never cover Apply. */
+    position: absolute; inset-block-start: 100%; z-index: 2; margin-block-start: calc(.5 * var(--forge-space)); display: grid; gap: calc(1.5 * var(--forge-space)); width: min(20rem, 100%);
     padding: calc(2 * var(--forge-space)); border: 1px solid var(--forge-hairline); border-radius: var(--forge-card-radius); background: var(--forge-surface);
     box-shadow: 0 .5rem 1.5rem color-mix(in srgb, black 12%, transparent);
   }

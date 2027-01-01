@@ -43,9 +43,12 @@ export function CatalogueResults({
     ['details', roomDetails],
   ] as const
   // A title that appears twice on the page does not say which document is which: their slugs do.
+  // A browser shows a run of spaces as one.
+  const shown = (title: string) => title.replace(/\s+/g, ' ')
   const titles = new Set<string>()
   const repeated = new Set<string>()
-  for (const { title } of artefacts) (titles.has(title) ? repeated : titles).add(title)
+  for (const title of artefacts.map((entry) => shown(entry.title)))
+    (titles.has(title) ? repeated : titles).add(title)
   const entries = artefacts.map((entry, index) => ({
     ...entry,
     href: roomPath(entry.slug),
@@ -54,7 +57,7 @@ export function CatalogueResults({
     badge: <AudienceBadges level={entry.level} t={t} />,
     // A configured family gives its value alone: the folder and the type, not their tags.
     about: [
-      ...(repeated.has(entry.title) ? [entry.slug] : []),
+      ...(repeated.has(shown(entry.title)) ? [entry.slug] : []),
       ...entry.tags.map((tag) => {
         const family = config.catalogueFacets.find(({ prefix }) => tag.startsWith(prefix))
         return family ? tag.slice(family.prefix.length) : tag

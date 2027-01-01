@@ -1,6 +1,6 @@
 import { cataloguePlace } from '../../reading-room/catalogue-place'
 
-export const catalogueScrollScriptSource = "'sha256-3Yt7F20LslePSVYhpr0xzuYS7U7E1AHLQUgx0LWkrgE='"
+export const catalogueScrollScriptSource = "'sha256-NPihVT2u6kTeIUA4ens3MzY5M30ouPvXYs4bfg5ZTG0='"
 
 // The Manage CSP test hashes the exact script emitted in a catalogue response.
 export const catalogueScrollScript = `(() => {
@@ -12,7 +12,7 @@ export const catalogueScrollScript = `(() => {
   const view = panel.dataset.cataloguePanel;
   const disclosure = form.querySelector('.forge-catalogue-filters');
   disclosure.addEventListener('invalid', () => { disclosure.open = true; }, true);
-  document.addEventListener('pointerdown', (event) => {
+  for (const type of ['pointerdown', 'focusin']) document.addEventListener(type, (event) => {
     if (!disclosure.contains(event.target)) disclosure.open = false;
   });
   disclosure.addEventListener('keydown', (event) => {

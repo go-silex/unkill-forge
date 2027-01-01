@@ -264,7 +264,7 @@ const style = `
   }
 `
 
-// `BRAND.accent` is one colour for both schemes, with white text on it.
+// `BRAND.accent` is one colour for both schemes.
 export function brandStylesheet(accent: string | undefined) {
-  return accent ? `:root{--forge-accent:${accent};--forge-on-accent:#fff}${style}` : style
+  return accent ? `:root{--forge-accent:${accent}}${style}` : style
 }
