@@ -6,7 +6,7 @@ import { folderGroup } from '../../core/folder-settings'
 import { folderFamily } from '../../core/folders'
 import { localGroup } from '../../core/group-share-recipient'
 import { sessionOperation } from './admin-browser'
-import { type FolderRequest, folderPage, noRecipient } from './folder-page'
+import { type FolderRequest, folderPage } from './folder-page'
 import { folderShareLabels } from './folder-share-labels'
 import { documentKinds, folderHref, folderPreviewHref, previewPath } from './folders'
 import { Notice, pageLink, Table } from './page'
@@ -41,9 +41,23 @@ async function preview(request: FolderRequest, cursor?: string) {
   const group = await folderGroup(runtime, actor, tag)
   // Checks who may preview, whatever the folder is linked to.
   const { artefacts, changed, nextCursor } = await previewFolder(runtime, actor, tag, group ?? '', cursor)
-  if (group === null) return noRecipient(request, labels.title, folderShareLabels(config).noGroup)
-  if (!isDelegated(actor) && !(await localGroup(runtime.env.DB, group)))
-    return noRecipient(request, labels.title, folderShareLabels(config).closedGroup)
+  const { noGroup, closedGroup, document, type } = folderShareLabels(config)
+  const closed = group !== null && !isDelegated(actor) && !(await localGroup(runtime.env.DB, group))
+  const missing = group === null ? noGroup : closed && closedGroup
+  const leave = (
+    <a class="forge-button" href={folderHref({ tag, archived: false })}>
+      {labels.leave}
+    </a>
+  )
+  if (missing)
+    return folderPage(
+      request,
+      { title: labels.title },
+      <Notice config={config} tone="info">
+        <p>{missing}</p>
+        {leave}
+      </Notice>,
+    )
   const href = folderPreviewHref(tag)
   return folderPage(
     request,
@@ -51,9 +65,7 @@ async function preview(request: FolderRequest, cursor?: string) {
     <div class="forge-choice__review">
       <Notice config={config} tone="info">
         <p>{labels.notice}</p>
-        <a class="forge-button" href={folderHref({ tag, archived: false })}>
-          {labels.leave}
-        </a>
+        {leave}
       </Notice>
       {changed ? (
         <Notice config={config} tone="info">
@@ -63,7 +75,7 @@ async function preview(request: FolderRequest, cursor?: string) {
           </a>
         </Notice>
       ) : artefacts.length ? (
-        <Table columns={[folderShareLabels(config).document, folderShareLabels(config).type]}>
+        <Table columns={[document, type]}>
           {artefacts.map(({ title, tags }) => (
             <tr>
               <th scope="row">{title}</th>

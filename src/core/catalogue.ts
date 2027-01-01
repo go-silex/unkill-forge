@@ -212,7 +212,9 @@ export async function searchArtefacts(
   const restart = () => ({ ...result, artefacts: [], changed: true, nextCursor: undefined })
   // A delegated page has one set of facts: its digest is computed from them, never re-read.
   const facts = actorFacts(member)
-  const reader = await catalogueState(db, member)
+  // A preview is also served for one client: another one starts its own list.
+  const state = async () => `${await catalogueState(db, member)}${client === undefined ? '' : `:${client}`}`
+  const reader = await state()
   if (after && after.reader !== reader) return restart()
 
   const [scope, otherScope] =
@@ -267,7 +269,7 @@ export async function searchArtefacts(
     }),
   )
   // Every seek checks access. Discard the page if the reader's authority changed between seeks.
-  if (facts === undefined && reader !== (await catalogueState(db, member))) return restart()
+  if (facts === undefined && reader !== (await state())) return restart()
   const nextCursor = next ? await encodeCatalogueCursor(config, settings, next) : undefined
   return { ...result, artefacts, changed: false, nextCursor }
 }

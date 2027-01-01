@@ -1,5 +1,6 @@
 import type { Hono } from 'hono'
 import type { Runtime } from '../../config'
+import { isDelegated } from '../../core/actor-projection'
 import { searchArtefacts } from '../../core/catalogue'
 import { folderGroup } from '../../core/folder-settings'
 import { folderFamily } from '../../core/folders'
@@ -16,7 +17,7 @@ import {
 } from '../../core/group-share-recipient'
 import { roomPath } from '../../reading-room/paths'
 import { readAction, sessionOperation } from './admin-browser'
-import { type FolderRequest, folderPage, noRecipient } from './folder-page'
+import { type FolderRequest, folderPage } from './folder-page'
 import { chosenField, clientMark, formLimit, reviewedField, step } from './folder-share-form'
 import { folderShareLabels } from './folder-share-labels'
 import { documentKinds, folderHref, folderShareHref, sharePath } from './folders'
@@ -25,6 +26,25 @@ import { Action, AudienceBadges, Notice, pageLink, Table } from './page'
 // Sharing documents from a folder, in up to three requests: choose, review, confirm. Only the last one
 // writes (`shareWithGroup`), and each is an operation of its own that decides again. The folder gives the
 // group to name and the documents to offer, never an access.
+
+// A folder without a client to share with, and why.
+function noRecipient(request: FolderRequest, reason: string) {
+  const { config } = request.c.env
+  const { actor } = request.operation
+  const labels = folderShareLabels(config)
+  return folderPage(
+    request,
+    { title: labels.title },
+    <Notice config={config} tone="info">
+      <p>{reason}</p>
+      {(isDelegated(actor) ? actor.delegated.admin : actor.role === 'admin') && (
+        <a class="forge-button" href="/admin/folders">
+          {labels.setGroup}
+        </a>
+      )}
+    </Notice>,
+  )
+}
 
 async function choose(
   request: FolderRequest,
@@ -35,7 +55,7 @@ async function choose(
   const { config } = c.env
   const labels = folderShareLabels(config)
   const group = await folderGroup(runtime, actor, tag)
-  if (group === null) return noRecipient(request, labels.title, labels.noGroup)
+  if (group === null) return noRecipient(request, labels.noGroup)
   const { artefacts, changed, nextCursor } = await searchArtefacts(
     runtime,
     actor,
@@ -49,7 +69,7 @@ async function choose(
     group,
     artefacts.map(({ id }) => id),
   )
-  if (!offered) return noRecipient(request, labels.title, labels.closedGroup)
+  if (!offered) return noRecipient(request, labels.closedGroup)
   const { name, shareable } = offered
   const checked = new Set(documents.map(({ id }) => id))
   const href = folderShareHref(tag)

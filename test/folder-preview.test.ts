@@ -46,7 +46,7 @@ async function folder() {
       .bind(group)
       .run()
   await link(partners.groupId)
-  return { ...fixture, link }
+  return { ...fixture, link, others }
 }
 
 it('lists exactly what a person with only this group reads in the folder', async () => {
@@ -79,10 +79,28 @@ it('opens to a person who manages a document of the folder, without the titles t
   expect(html).not.toContain('private-one')
 })
 
+it('starts again when the folder changes client between two pages', async () => {
+  const { owner, publish, link, others } = await folder()
+  for (let at = 0; at < 60; at++) await publish(`more-${at}`, ['client-acme'], true)
+  const next = /href="(\/folders\/preview\?facet=client-acme&amp;cursor=[^"]+)"/.exec(
+    await page(owner, path),
+  )?.[1]
+  if (!next) throw new Error('Expected a second page')
+  const second = next.replaceAll('&amp;', '&')
+  expect((await rows(await page(owner, second))).length).toBeGreaterThan(0)
+  await link(others.groupId)
+  const restarted = await page(owner, second)
+  expect(await rows(restarted)).toEqual([])
+  expect(restarted).toContain('href="/folders/preview?facet=client-acme"')
+  expect(await listed(owner)).toEqual(['other-client', 'open'])
+})
+
 it('explains a folder without a client group, or with an archived one', async () => {
   const { owner, partners, link } = await folder()
   await link(null)
-  expect(await page(owner, path)).toContain(labels.noGroup)
+  const unlinked = await page(owner, path)
+  for (const said of [labels.noGroup, text.leave]) expect(unlinked).toContain(said)
+  expect(unlinked).not.toContain(labels.setGroup)
   await link(partners.groupId)
   await db.prepare("UPDATE groups SET status = 'archived' WHERE id = ?").bind(partners.groupId).run()
   expect(await page(owner, path)).toContain(labels.closedGroup)

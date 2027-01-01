@@ -1,14 +1,12 @@
 import type { Child } from 'hono/jsx'
 import type { Runtime } from '../../config'
-import { isDelegated } from '../../core/actor-projection'
 import { ArtefactError } from '../../core/artefact-error'
 import { readableFolders } from '../../core/folders'
 import type { BrowserSession } from '../../core/index'
 import type { OperationContext } from '../../core/operation'
 import type { AdminTranslate } from '../../i18n'
-import { folderShareLabels } from './folder-share-labels'
 import { folderHref, folderName } from './folders'
-import { Notice, page, pageLink, type UiContext } from './page'
+import { page, pageLink, type UiContext } from './page'
 
 // The frame of the pages about a folder and its client: sharing and preview.
 export type FolderRequest = {
@@ -36,23 +34,4 @@ export async function folderPage(
     lead,
     beforeTitle: pageLink(folderHref(folder), folderName(config, folder)),
   })
-}
-
-// A folder without a client to share with, and why.
-export function noRecipient(request: FolderRequest, title: string, reason: string) {
-  const { config } = request.c.env
-  const { actor } = request.operation
-  const labels = folderShareLabels(config)
-  return folderPage(
-    request,
-    { title },
-    <Notice config={config} tone="info">
-      <p>{reason}</p>
-      {(isDelegated(actor) ? actor.delegated.admin : actor.role === 'admin') && (
-        <a class="forge-button" href="/admin/folders">
-          {labels.setGroup}
-        </a>
-      )}
-    </Notice>,
-  )
 }
