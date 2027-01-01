@@ -1,29 +1,17 @@
 import { type Actor, isDelegated } from './actor-projection'
 import { accessRankSql } from './artefact-access'
-import { hasGroupGrantsSql } from './artefact-grants'
+import { audienceFilterSql } from './audience-level'
 
 // The one rule for every list, count, filter and gallery of documents `a`. Direct access ignores
 // archiving, and so do the administrator's trash and ownership lists.
 export const listedSql = 'a.deleted_at IS NULL AND a.archived_at IS NULL'
+// The catalogue also lists the archived documents alone, by the same rule reversed.
+export const catalogueListSql = (archived: boolean) =>
+  archived ? 'a.deleted_at IS NULL AND a.archived_at IS NOT NULL' : listedSql
 
-export function hasActiveShareLinksSql(alias: string): string {
-  return `EXISTS (SELECT 1 FROM share_links INDEXED BY share_links_active_artefact
-    WHERE artefact_id = ${alias}.id AND revoked_at IS NULL)`
-}
-const shared = hasActiveShareLinksSql('a')
 // `facts` is the delegated actor's facts parameter; standalone SQL has none.
-export function catalogueEligibleSql(facts?: string) {
-  const hasGroups = hasGroupGrantsSql('a', facts)
-  return [
-    listedSql,
-    'AND',
-    `${accessRankSql('a', '?1', facts)} >= 1`,
-    `AND CASE ?7 WHEN 'private' THEN a.internal_access = 'none' AND NOT ${hasGroups}
-    WHEN 'internal' THEN a.internal_access <> 'none' AND NOT ${hasGroups}
-    WHEN 'groups' THEN ${hasGroups} WHEN 'shared' THEN`,
-    shared,
-    'ELSE 1 END',
-  ].join(' ')
+export function catalogueEligibleSql(archived: boolean, facts?: string) {
+  return `${catalogueListSql(archived)} AND ${accessRankSql('a', '?1', facts)} >= 1 AND ${audienceFilterSql('?7', facts)}`
 }
 
 async function digest(value: unknown) {

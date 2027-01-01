@@ -120,7 +120,9 @@ export function ShareLinks(view: DocumentView) {
   return (
     <section>
       <h4>{t('shareLinks')}</h4>
-      {(!delegated || shareLinks) && <strong>{labels.activeLinks(artefact.activeShareLinks)}</strong>}
+      {(!delegated || shareLinks) && (
+        <p class="forge-detail__meta">{labels.activeLinks(artefact.activeShareLinks)}</p>
+      )}
       <p>{t('shareWarning')}</p>
       {shareLinks && closed && (
         <p>{sharing ? delegatedAccessLabels(config).linkClosed : messages(config).sharing.missingLink}</p>

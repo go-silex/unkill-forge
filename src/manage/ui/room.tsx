@@ -8,7 +8,6 @@ import { roomPanel, roomSessionMarker } from '../../reading-room/room-marker'
 import { manageError } from '../access'
 import { manageCsp } from '../origin'
 import { sessionOperation } from './admin-browser'
-import { documentPlace } from './document-place'
 import { documentView } from './document-view'
 import { audienceWindow, presenterConsole } from './presenter'
 import { presenterNotes } from './presenter-notes'
@@ -55,7 +54,7 @@ roomPages.get(
     }
 
     return run('manage.room', async (operation, runtime) => {
-      const view = await documentView(c, operation, t, runtime, slug, documentPlace(slug, null))
+      const view = await documentView(c, operation, t, runtime, slug)
       return roomPage(c, session, operation.actor, view, { open: roomPanel(url.searchParams.get('panel')) })
     })
   }, true),

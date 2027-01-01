@@ -15,6 +15,7 @@ import {
   Browser,
   botTokenContext,
   createdBotId,
+  documentPage,
   expectEntryBody,
   flashNavigation,
   formValue,
@@ -37,6 +38,7 @@ setupOidc()
 const { DB: db, BLOBS: blobs } = env as typeof env & Pick<Env, 'DB' | 'BLOBS'>
 const slug = 'quarterly'
 const detail = `/artefacts/${slug}`
+const room = documentPage(slug)
 const deleted = '/admin/deleted'
 const redirects = '/admin/redirects'
 const tokens = '/tokens'
@@ -61,7 +63,7 @@ async function html(browser: Browser, path: string | URL, status = 200) {
   return response.text()
 }
 
-async function artefactId(browser: Browser, path = detail) {
+async function artefactId(browser: Browser, path = room) {
   return formValue(await html(browser, path), 'artefactId')
 }
 
@@ -336,10 +338,10 @@ it('refuses every browser mutation without the manage origin and refuses insuffi
     for (const path of [bots, redirects, deleted]) expect((await browser.request(path)).status).toBe(403)
     expect((await browser.post(bots, { action: 'create', name: 'Denied' })).status).toBe(403)
   }
-  expect((await viewer.request(detail)).status).toBe(404)
-  const publisherDetail = await html(publisher, detail)
+  expect((await viewer.request(room)).status).toBe(404)
+  const publisherDetail = await html(publisher, room)
   expect(publisherDetail).not.toContain('name="key"')
-  expect(await html(owner, detail)).toContain('name="key"')
+  expect(await html(owner, room)).toContain('name="key"')
   expect(
     (
       await publisher.post(detail, {
@@ -349,7 +351,7 @@ it('refuses every browser mutation without the manage origin and refuses insuffi
       })
     ).status,
   ).toBe(404)
-  expect(await html(owner, detail)).toContain('Quarterly report')
+  expect(await html(owner, room)).toContain('Quarterly report')
   expect(
     (
       await publisher.post(detail, {
@@ -823,7 +825,7 @@ it('decodes malformed UTF-8 in search queries the same way on both hosts', async
       action: 'access',
       visibility: 'public',
       internalAccess: 'editor',
-      artefactId: await artefactId(owner, path),
+      artefactId: await artefactId(owner, documentPage(slug)),
     })
   }
   const managePage = await html(owner, '/artefacts?q=%FF&view=list')
@@ -851,7 +853,7 @@ it.each(['Manage catalogue', 'public gallery'])(
         action: 'access',
         visibility: 'public',
         internalAccess: 'editor',
-        artefactId: await artefactId(owner, path),
+        artefactId: await artefactId(owner, documentPage(slug)),
       })
     }
     const inManage = surface === 'Manage catalogue'
@@ -890,7 +892,7 @@ it.each([
       action: 'access',
       visibility: 'public',
       internalAccess: 'editor',
-      artefactId: await artefactId(owner, path),
+      artefactId: await artefactId(owner, documentPage(slug)),
     })
   }
   await db.prepare("UPDATE artefacts SET updated_at = updated_at + 1000 WHERE slug = 'map'").run()
@@ -954,7 +956,7 @@ it.each(['recent', 'title'])(
       action: 'access',
       visibility: 'private',
       internalAccess: 'none',
-      artefactId: await artefactId(owner, '/artefacts/hidden-score'),
+      artefactId: await artefactId(owner, documentPage('hidden-score')),
     })
     const first = await html(reader, `/artefacts?q=score&sort=${sort}&view=list`)
     expect(first.match(/href="\/view\/item-\d+-score"/g)).toHaveLength(50)
@@ -1013,7 +1015,7 @@ async function groupSearchContinuation(
   await publish(send, token, 'seed', 'Seed')
   const grant = async (slug: string, group: { path: string; groupId: string }) => {
     const path = `/artefacts/${slug}`
-    const document = await html(owner, path)
+    const document = await html(owner, documentPage(slug))
     await post(owner, path, {
       action: 'access',
       artefactId: formValue(document, 'artefactId'),
@@ -1053,11 +1055,11 @@ async function groupSearchContinuation(
     )
     .bind(candidate)
     .run()
-  const settings = { q: 'score', sort, visibility: 'groups', tag: 'finance', view: 'list' }
+  const settings = { q: 'score', sort, visibility: 'team', tag: 'finance', view: 'list' }
   const first = await html(reader.browser, `/artefacts?${new URLSearchParams(settings)}`)
   expect(first.match(/href="\/view\/item-\d+-score"/g)).toHaveLength(50)
   expect(first).not.toContain(`href="/view/${candidate}"`)
-  expect((await reader.browser.request(`/artefacts/${candidate}`)).status).toBe(404)
+  expect((await reader.browser.request(documentPage(candidate))).status).toBe(404)
   const next = /href="([^"]+)"[^>]*>Next page<\/a>/.exec(first)?.[1]?.replaceAll('&amp;', '&')
   if (!next) throw new Error('Expected catalogue continuation')
 
@@ -1078,8 +1080,8 @@ async function groupSearchContinuation(
     expect(continued).not.toContain('Return to the first page')
     expect(continued).toContain('href="/view/item-051-score"')
     expect(continued).not.toContain(`href="/view/${candidate}"`)
-    expect((await reader.browser.request(`/artefacts/${candidate}`)).status).toBe(404)
-    expect((await changedMember.browser.request(`/artefacts/${candidate}`)).status).toBe(200)
+    expect((await reader.browser.request(documentPage(candidate))).status).toBe(404)
+    expect((await changedMember.browser.request(documentPage(candidate))).status).toBe(200)
     return
   }
   expect(continued).toContain('Your role or group memberships changed while you were browsing.')
@@ -1099,7 +1101,7 @@ async function groupSearchContinuation(
   } else {
     expect(restarted).not.toContain(`href="/view/${candidate}"`)
   }
-  expect((await currentReader.request(`/artefacts/${candidate}`)).status).toBe(
+  expect((await currentReader.request(documentPage(candidate))).status).toBe(
     scenario === 'no grant' ? 404 : 200,
   )
 }
@@ -1197,13 +1199,13 @@ it('searches only within the selected access state', async () => {
   await post(owner, '/artefacts/shared-score', {
     action: 'create-share',
     label: 'Readers',
-    artefactId: await artefactId(owner, '/artefacts/shared-score'),
+    artefactId: await artefactId(owner, documentPage('shared-score')),
   })
   await post(owner, '/artefacts/open-score', {
     action: 'access',
     visibility: 'public',
     internalAccess: 'editor',
-    artefactId: await artefactId(owner, '/artefacts/open-score'),
+    artefactId: await artefactId(owner, documentPage('open-score')),
   })
   const viewer = await mockProvider().signedIn(send, 'catalogue-search-reader')
   for (const [visibility, slugs] of [
@@ -1225,17 +1227,17 @@ it('filters shared artefacts independently of their audience and counts only rea
     action: 'access',
     visibility: 'private',
     internalAccess: 'none',
-    artefactId: await artefactId(owner, '/artefacts/notes'),
+    artefactId: await artefactId(owner, documentPage('notes')),
   })
   await publish(send, token, 'deck', 'Shared deck')
   await publish(send, token, 'open', 'Open deck')
   await publish(send, token, 'archived', 'Archived deck')
   await post(owner, '/artefacts/archived', {
     action: 'delete',
-    artefactId: await artefactId(owner, '/artefacts/archived'),
+    artefactId: await artefactId(owner, documentPage('archived')),
   })
-  const deck = { artefactId: await artefactId(owner, '/artefacts/deck') }
-  const open = { artefactId: await artefactId(owner, '/artefacts/open') }
+  const deck = { artefactId: await artefactId(owner, documentPage('deck')) }
+  const open = { artefactId: await artefactId(owner, documentPage('open')) }
   await post(owner, '/artefacts/deck', { action: 'create-share', label: 'Readers', ...deck })
   await post(owner, '/artefacts/open', { action: 'create-share', label: 'Readers', ...open })
   await post(owner, '/artefacts/open', {
@@ -1248,7 +1250,7 @@ it('filters shared artefacts independently of their audience and counts only rea
   const viewer = await idp.signedIn(send, 'catalogue-reader')
   const list = await html(viewer, '/artefacts?view=list')
   const grid = await html(viewer, '/artefacts?view=grid')
-  for (const state of ['Internal', 'Shared', 'Public']) {
+  for (const state of ['Internal', 'Share link', 'Public']) {
     expect(grid).toContain(`>${state}</span>`)
     expect(list).toContain(`>${state}</span>`)
   }
@@ -1261,16 +1263,20 @@ it('filters shared artefacts independently of their audience and counts only rea
   expect(filters).toEqual([
     ['', false, 'All access', 2],
     ['private', false, 'Private', 0],
+    ['team', false, 'Team', 0],
     ['internal', false, 'Internal', 1],
-    ['groups', false, 'Groups', 0],
-    ['shared', true, 'Shared', 2],
+    ['client', false, 'Client', 0],
+    ['shared', true, 'Share link', 2],
     ['public', false, 'Public', 1],
   ])
   expect(formValue(filtered, 'q')).toBe('open')
   expect(formValue(filtered, 'view')).toBe('list')
   expect(filtered).toContain('data-catalogue-count="">1</span>')
   expect(grid).not.toContain('Archived deck')
-  expect((await viewer.request('/artefacts?visibility=unknown')).status).toBe(400)
+  // An address saved before an upgrade keeps its other filters.
+  const retired = await html(viewer, '/artefacts?visibility=groups&sort=title&cursor=old')
+  expect(retired).toMatch(/<option value="" selected/)
+  expect(retired).toMatch(/<option value="title" selected/)
   const guest = new Browser(send)
   const login = await guest.request('/artefacts')
   expect(location(login).pathname).toBe('/login')
@@ -1307,7 +1313,7 @@ it('filters shared artefacts independently of their audience and counts only rea
   await post(owner, '/artefacts/deck', { action: 'revoke-share', id: shareId, ...deck })
   expect(await titles('visibility=shared')).toEqual([])
   expect(await titles('visibility=internal')).toEqual(['Shared deck'])
-  expect(await html(viewer, '/artefacts')).toContain('>Shared (0)</option>')
+  expect(await html(viewer, '/artefacts')).toContain('>Share link (0)</option>')
 
   // An older shared artefact still appears on the first page when newer artefacts are not shared.
   await post(owner, '/artefacts/deck', { action: 'create-share', label: 'Readers again', ...deck })
@@ -1402,7 +1408,7 @@ it('composes exact tags, text search, access, presentation and catalogue paginat
   const first = await html(owner, path)
   expect(visibleSlugs(first)).toHaveLength(50)
   expect(formValue(first, 'tag')).toBe('finance')
-  expect(first).toContain('class="forge-tag">quarterly-brief<')
+  expect(first).toMatch(/class="forge-catalogue-about">[^<]*quarterly-brief/)
   expect(first).toContain('<option value="title" selected="">Title</option>')
   expect(first).toContain(
     'name="return" value="/artefacts?sort=title&amp;q=brief&amp;visibility=internal&amp;tag=finance"',
@@ -1428,7 +1434,7 @@ it('composes exact tags, text search, access, presentation and catalogue paginat
   await html(owner, url, 400)
   const grid = await html(owner, '/artefacts?tag=finance-team&view=grid')
   expect(visibleSlugs(grid)).toEqual(['weekly-052'])
-  expect(grid).toContain('class="forge-tag">finance-team<')
+  expect(grid).toMatch(/class="forge-catalogue-about">[^<]*finance-team/)
 })
 
 it('clears only search and filters, without using the true empty-catalogue state', async () => {
@@ -1506,7 +1512,7 @@ it('lets artefact editors replace and clear tags without a new revision and reje
     internalAccess: 'editor',
     artefactId: await artefactId(owner),
   })
-  const initial = directAction(await html(publisher, detail), 'tags', detail)
+  const initial = directAction(await html(publisher, room), 'tags', `${detail}?panel=details`)
   const identity = { artefactId: formValue(initial.form, 'artefactId') }
   expect(formValue(initial.form, 'tags')).toBe('')
 
@@ -1515,20 +1521,22 @@ it('lets artefact editors replace and clear tags without a new revision and reje
     tags: 'review, finance',
     ...identity,
   })
-  expect(formValue(directAction(saved, 'tags', detail).form, 'tags')).toBe('finance, review')
+  expect(formValue(directAction(saved, 'tags', `${detail}?panel=details`).form, 'tags')).toBe(
+    'finance, review',
+  )
   const frenchHeaders = { 'Accept-Language': 'fr' }
   const catalogue = await publisher.request('/artefacts?tag=finance', { headers: frenchHeaders })
   const catalogueHtml = await catalogue.text()
   expect(catalogue.headers.get('Content-Language')).toBe('fr')
   expect(catalogueHtml).toContain('Filtrer par tag')
-  expect(catalogueHtml).toContain('class="forge-tag">finance<')
-  const editor = await publisher.request(detail, { headers: frenchHeaders })
+  expect(catalogueHtml).toMatch(/class="forge-catalogue-about">[^<]*finance/)
+  const editor = await publisher.request(room, { headers: frenchHeaders })
   expect(editor.headers.get('Content-Language')).toBe('fr')
   const editorHtml = await editor.text()
   expect(editorHtml).toContain('Séparez les tags par des virgules.')
   expect(editorHtml).toContain('Enregistrer les tags')
   expect(editorHtml).toContain('class="forge-tag">review<')
-  const readonly = await html(viewer, detail)
+  const readonly = await html(viewer, room)
   expect(readonly).toContain('class="forge-tag">finance<')
   expect(readonly).toContain('class="forge-tag">review<')
   expect(readonly).not.toContain('name="tags"')
@@ -1539,11 +1547,13 @@ it('lets artefact editors replace and clear tags without a new revision and reje
     artefactId: crypto.randomUUID(),
   })
   expect(stale).toContain('The change conflicts with the current state.')
-  expect(formValue(directAction(stale, 'tags', detail).form, 'tags')).toBe('finance, review')
+  expect(formValue(directAction(stale, 'tags', `${detail}?panel=details`).form, 'tags')).toBe(
+    'finance, review',
+  )
   const changed = await post(owner, detail, { action: 'tags', tags: 'approved', ...identity })
-  expect(formValue(directAction(changed, 'tags', detail).form, 'tags')).toBe('approved')
+  expect(formValue(directAction(changed, 'tags', `${detail}?panel=details`).form, 'tags')).toBe('approved')
   const cleared = await post(publisher, detail, { action: 'tags', tags: '', ...identity })
-  expect(formValue(directAction(cleared, 'tags', detail).form, 'tags')).toBe('')
+  expect(formValue(directAction(cleared, 'tags', `${detail}?panel=details`).form, 'tags')).toBe('')
   expect(cleared).not.toContain('class="forge-tag"')
   expect(cleared).toContain('<strong>Version 1</strong>')
   const audit = await db
@@ -1577,7 +1587,7 @@ it('finds sparse matches beyond the first candidate window without a continuatio
   expect(page).not.toContain('cursor=')
 })
 
-it('offers a Groups continuation after a full scan budget without matches', async () => {
+it('offers a Client continuation after a full scan budget without matches', async () => {
   const send = runtime()
   const owner = await mockProvider().signedIn(send, admin)
   await publish(send, await issueToken(owner, 'Sparse catalogue fixture'), 'weekly-report', 'Weekly report')
@@ -1595,12 +1605,12 @@ it('offers a Groups continuation after a full scan budget without matches', asyn
     SELECT id, ?, 'reader', created_by, created_at FROM artefacts`)
     .bind(groupId)
     .run()
-  const first = await html(owner, '/artefacts?q=report&view=list&visibility=groups')
+  const first = await html(owner, '/artefacts?q=report&view=list&visibility=client')
   expect(first).not.toContain('href="/view/weekly-report"')
   const next = /href="([^"]*cursor=[^"]+)"/.exec(first)?.[1]?.replaceAll('&amp;', '&')
   if (!next) throw new Error('Expected catalogue continuation')
   const nextUrl = new URL(next, manage)
-  expect(nextUrl.searchParams.get('visibility')).toBe('groups')
+  expect(nextUrl.searchParams.get('visibility')).toBe('client')
   nextUrl.searchParams.set('visibility', 'shared')
   await html(owner, nextUrl, 400)
   const second = await html(owner, next)
@@ -1615,14 +1625,18 @@ it('identifies same-title and blank-title artefacts without covers in both catal
   const samples = [
     ['first-report', 'Report', 'Report'],
     ['second-report', 'Report', 'Report'],
+    ['spaced-report', 'Field  report', 'Field  report'],
+    ['single-report', 'Field report', 'Field report'],
     ['blank-report', '  ', 'blank-report'],
   ] as const
   for (const [slug, title] of samples) await publish(send, token, slug, title)
   const grid = await html(owner, '/artefacts?view=grid')
   const list = await html(owner, '/artefacts')
   for (const [slug, , label] of samples) {
+    // Only a title that repeats, as a browser shows it, needs its slug.
+    const about = label !== slug ? `<p class="forge-catalogue-about">${slug}</p>` : ''
     expect(grid).toContain(
-      `href="/view/${slug}"><span class="forge-gallery__caption"><span class="forge-gallery__title">${label}</span></span></a><div class="forge-gallery__detail"><code class="forge-catalogue-slug">${slug}</code>`,
+      `href="/view/${slug}"><span class="forge-gallery__caption"><span class="forge-gallery__title">${label}</span></span></a><div class="forge-gallery__detail">${about}`,
     )
     expect(list).toContain(`href="/view/${slug}"><span>${label}</span></a>`)
     for (const view of [grid, list]) {
@@ -1630,7 +1644,7 @@ it('identifies same-title and blank-title artefacts without covers in both catal
         `<a href="/view/${slug}?panel=details" aria-label="Details — ${label}">Details</a>`,
       )
     }
-    expect(list).toContain(`<div class="forge-catalogue-secondary"><span>${slug}</span>`)
+    expect(list).toContain(`<span>${label}</span></a>${about}`)
   }
 })
 
@@ -1743,11 +1757,11 @@ it('uses bounded index seeks for missing and sparse matches in a large catalogue
   expect(calls).toBeLessThan(25)
   expect(
     [
-      ...oversized.matchAll(
-        /<option value="(?:|private|internal|groups|shared|public)"[^>]*>([^<]+)<\/option>/g,
-      ),
+      ...oversized
+        .slice(oversized.indexOf('<select name="visibility">'))
+        .matchAll(/<option value="(?:|private|team|internal|client|shared|public)"[^>]*>([^<]+)<\/option>/g),
     ].map(([, label]) => label),
-  ).toEqual(['All access', 'Private', 'Internal', 'Groups', 'Shared', 'Public'])
+  ).toEqual(['All access', 'Private', 'Team', 'Internal', 'Client', 'Share link', 'Public'])
   const emptyReads = totalReads
   const emptySearchReads = searchReads
   expect(emptySearchReads).toBeGreaterThan(0)
@@ -1812,7 +1826,7 @@ it('restores a revision, copies and revokes share links, then renames and restor
   await publish(send, token, slug, 'Quarterly report', 1, '<p>Original version</p>')
   await publish(send, token, slug, 'Quarterly report', 1, '<p>Revised version</p>')
   const identity = { artefactId: await artefactId(owner) }
-  const history = await html(owner, detail)
+  const history = await html(owner, room)
   const author = await db
     .prepare('SELECT name FROM members WHERE id = (SELECT created_by FROM artefacts WHERE id = ?)')
     .bind(identity.artefactId)
@@ -1825,7 +1839,7 @@ it('restores a revision, copies and revokes share links, then renames and restor
   )?.[1]
   if (!url) throw new Error('Expected a share URL in the flash')
   expect(first).toContain(`<p class="forge-secret"><code>${url}</code><button`)
-  expect(await html(owner, detail)).not.toContain(url)
+  expect(await html(owner, room)).not.toContain(url)
   const shareId = await db.prepare('SELECT id FROM share_links').first<string>('id')
   if (!shareId) throw new Error('Expected a share link ID')
   const copied = await owner.post(`${detail}/share-links/${shareId}/copy`, identity)
@@ -1876,7 +1890,7 @@ it('copies only an active share bound to the current artefact and rejects unsafe
   await publish(send, token, slug, 'Quarterly report')
   await publish(send, token, 'other-report', 'Other report')
   const identity = { artefactId: await artefactId(owner) }
-  const otherIdentity = { artefactId: await artefactId(owner, '/artefacts/other-report') }
+  const otherIdentity = { artefactId: await artefactId(owner, documentPage('other-report')) }
   const key = 'synthetic-copy-test-key'
   const url = `${read}/s/${slug}/${key}/`
   await post(owner, detail, { action: 'create-share', label: 'Copy test', key, ...identity })
@@ -1925,7 +1939,7 @@ it('copies only an active share bound to the current artefact and rejects unsafe
   const revoked = await owner.post(`${renamed}/share-links/${shareId}/copy`, identity)
   expect(revoked.status).toBe(404)
   expect(await revoked.text()).not.toContain(key)
-  expect(await html(owner, renamed)).not.toContain(url)
+  expect(await html(owner, documentPage('renamed-copy-test'))).not.toContain(url)
 })
 
 it('keeps bearer links independent from access and rejects a stale revoke-all count', async () => {
@@ -1941,9 +1955,9 @@ it('keeps bearer links independent from access and rejects a stale revoke-all co
   const firstUrl = `${read}/s/${slug}/${key}/`
   expect(await setAccess('public', 'editor')).not.toContain('data-secret-flash=""')
   expect(await setAccess('private', 'none')).not.toContain('data-secret-flash=""')
-  expect(await html(owner, detail)).not.toContain('value="revoke-all"')
+  expect(await html(owner, room)).not.toContain('value="revoke-all"')
   await post(owner, detail, { action: 'create-share', label: 'Review', key, ...identity })
-  const staleForm = openedSheet(await html(owner, detail), 'Disable all links', detail)
+  const staleForm = openedSheet(await html(owner, room), 'Disable all links', `${detail}?panel=share`)
   const stale = formValue(staleForm.form, 'confirmedCount')
   expect(stale).toBe('1')
   const second = await post(owner, detail, { action: 'create-share', label: 'Archive', ...identity })
@@ -1961,7 +1975,7 @@ it('keeps bearer links independent from access and rejects a stale revoke-all co
   for (const url of [firstUrl, secondUrl]) expectEntryBody(await (await send(url)).text(), '<h1>Report</h1>')
 
   await setAccess('public', 'reader')
-  const currentForm = openedSheet(await html(owner, detail), 'Disable all links', detail)
+  const currentForm = openedSheet(await html(owner, room), 'Disable all links', `${detail}?panel=share`)
   const current = formValue(currentForm.form, 'confirmedCount')
   expect(current).toBe('2')
   await post(owner, detail, { action: 'revoke-all', confirmedCount: current, ...identity })
@@ -1989,8 +2003,7 @@ it('marks the entry and head, restores older versions only, and keeps long messa
     .prepare('UPDATE revisions SET message = ? WHERE artefact_id = ? AND number = 2')
     .bind(message, identity.artefactId)
     .run()
-  const document = await html(owner, detail)
-  expect(document).not.toContain('forge-detail__preview')
+  const document = await html(owner, room)
   expect(document.match(/forge-badge--entry/g)).toHaveLength(1)
   expect(document).toMatch(
     /<code>index\.html<\/code><\/a> <span class="forge-badge forge-badge--entry">Entry page/,
@@ -2011,7 +2024,7 @@ it('marks the entry and head, restores older versions only, and keeps long messa
   expect(timeline[0]).toContain('Version 1')
   expect(timeline[0]).not.toContain('forge-badge--current')
   expect(timeline[0]).toContain('value="restore-revision"')
-  expect(await html(viewer, detail)).not.toContain('value="restore-revision"')
+  expect(await html(viewer, room)).not.toContain('value="restore-revision"')
 })
 
 it.each(['en', 'fr'] as const)(
@@ -2036,7 +2049,7 @@ it.each(['en', 'fr'] as const)(
       groups: '',
       groupChoice: `review-team ${group.groupId}`,
       groupAccess: 'reader',
-      grantSnapshot: formValue(await html(owner, detail), 'grantSnapshot'),
+      grantSnapshot: formValue(await html(owner, room), 'grantSnapshot'),
       ...identity,
     })
     const label = 'Synthetic confidential label'
@@ -2044,10 +2057,8 @@ it.each(['en', 'fr'] as const)(
     const secret = `${read}/s/${slug}/${key}/`
     expect(await post(owner, detail, { action: 'create-share', label, key, ...identity })).toContain(secret)
 
-    const manager = await html(owner, detail)
-    const nonManager = await html(reader, detail)
-    const readLabel = french ? 'Lire et commenter' : 'Read and comment'
-    const canonicalLabel = french ? 'Ouvrir sans commentaires' : 'Open without comments'
+    const manager = await html(owner, room)
+    const nonManager = await html(reader, room)
     const count = french ? '1 lien de partage actif' : '1 active share link'
     const restricted = french
       ? 'Seules les personnes connectées qui ont accès à ce document peuvent ouvrir ce lien. Il montre la version actuelle.'
@@ -2056,10 +2067,7 @@ it.each(['en', 'fr'] as const)(
       ? 'Ce document est public : tout le monde peut ouvrir ce lien et lire la version actuelle.'
       : 'This document is public: anyone can open this link and read the current revision.'
     for (const document of [manager, nonManager]) {
-      expect(document).toMatch(new RegExp(`href="/view/${slug}"[^>]*>${readLabel}</a>`))
-      expect(document).toContain(`href="${canonical}">${canonicalLabel}</a>`)
       expect(document).toContain(`<code>${canonical}</code><button`)
-      expect(document).toContain(french ? 'Qui a accès à ce document ?' : 'Who can access this document?')
       expect(document).toContain(french ? 'Lien pour l’équipe' : 'Team link')
       expect(document).toContain(count)
       expect(document).toContain(french ? 'Votre accès' : 'Your access')
@@ -2102,7 +2110,7 @@ it.each(['en', 'fr'] as const)(
       ...identity,
     })
     for (const browser of [owner, reader]) {
-      const document = await html(browser, detail)
+      const document = await html(browser, room)
       expect(document).toContain(publicExplanation)
       expect(document).not.toContain(restricted)
     }
@@ -2127,7 +2135,7 @@ it('keeps revision authorship separate from later changes and counts all revisio
   ])
   await post(bob, detail, { action: 'tags', tags: 'review', artefactId: id })
   const cursor = base64url.encode(JSON.stringify([id, 1, 'index.html']))
-  const document = await html(bob, `${detail}?files=${cursor}`)
+  const document = await html(bob, `${room}&files=${cursor}`)
   const current = /<h3>Current revision<\/h3>(.*?)<\/section>/s.exec(document)?.[1]
   expect(current).toMatch(
     /<strong>Version 1<\/strong><p class="forge-detail__meta"><time datetime="2025-01-01T00:00:00\.000Z"[^>]*>[^<]+<\/time> · Alice Example · 1 file<\/p>/,
@@ -2149,15 +2157,15 @@ it('confirms deletion and purge with separate forms for each deleted artefact', 
   ]) {
     const path = `/artefacts/${name}`
     await publish(send, token, name, title)
-    const panels = sheets(await html(owner, path))
-    expect(panels.map(({ action }) => action)).toEqual(['rename', 'delete'])
-    const sheet = panels[1]
+    const panels = sheets(await html(owner, documentPage(name)))
+    expect(panels.map(({ action }) => action)).toEqual(['rename', 'archive', 'delete'])
+    const sheet = panels[2]
     expect(sheet.contents).toContain(`Supprimer « ${name} » ?`)
     expect(sheet.contents).toContain('ses liens de partage cessent de fonctionner')
     expect(sheet.contents).toContain('pendant 30 jours')
     expect(sheet.form).toContain('>Annuler</button>')
     await post(owner, path, { action: sheet.action, artefactId: formValue(sheet.form, 'artefactId') })
-    expect((await owner.request(path)).status).toBe(404)
+    expect((await owner.request(documentPage(name))).status).toBe(404)
   }
   const document = await html(owner, deleted)
   expect(document).toContain(
@@ -2642,7 +2650,7 @@ it('localizes share creation metadata and keeps one visible copy of folded table
   }
   const column = (value: string) => `<td class="forge-col--folded">${value}</td>`
 
-  const sharePage = await html(owner, detail)
+  const sharePage = await html(owner, room)
   expect(sharePage).toContain(`<strong>${label}</strong>`)
   expect(sharePage).toContain(`Créé le ${created} par `)
   expect(sharePage).toContain(
@@ -2739,7 +2747,7 @@ it.each(['en', 'fr'] as const)(
       [anonymous, '/login', 'Sign in', 'Se connecter'],
       [pending, '/', 'Pending access', 'Accès en attente'],
       [owner, '/artefacts', 'Search title, slug or tag', 'Rechercher par titre, identifiant ou tag'],
-      [owner, detail, 'Read and comment', 'Lire et commenter'],
+      [owner, room, 'Advanced settings', 'Réglages avancés'],
       [owner, deleted, 'Deleted documents', 'Documents supprimés'],
       [owner, tokens, 'Create a token', 'Créer un jeton'],
       [owner, redirects, 'Source prefix', 'Préfixe source'],
@@ -2756,7 +2764,8 @@ it.each(['en', 'fr'] as const)(
       expect(document, path).toContain(french ? fr : en)
       expect(document, path).toContain(`lang="${locale}"`)
       expect(document, path).toContain('Ember Studio')
-      expect(document, path).toContain('Ember &amp; Co</a>')
+      // The document room is a reading room: it has no shell footer.
+      if (path !== room) expect(document, path).toContain('Ember &amp; Co</a>')
     }
     const home = await owner.request('/')
     expect(home.status).toBe(303)
@@ -2777,7 +2786,7 @@ it.each(['en', 'fr'] as const)(
     expect(catalogue).toContain('Quarterly report')
     expect(catalogue).not.toContain(`/_forge/preview/${slug}`)
     expect(catalogue).not.toContain('<dl>')
-    expect(catalogue).toMatch(/v1<\/td><td[^>]*><time datetime="[^"]+Z" title="[^"]+ UTC">[^<]+<\/time>/)
+    expect(catalogue).toMatch(/<td[^>]*><time datetime="[^"]+Z" title="[^"]+ UTC">[^<]+<\/time>/)
     expect(catalogue).toContain(`>${french ? 'Interne' : 'Internal'}</span>`)
     expect(catalogue).toContain(french ? 'Tous les documents</a>' : 'All documents</a>')
     expect(catalogue).toContain(french ? 'Dernière mise à jour' : 'Recently updated')
@@ -2785,7 +2794,6 @@ it.each(['en', 'fr'] as const)(
     expect(catalogue).toContain(
       `<a class="forge-catalogue-title" href="/view/${slug}"><span>Quarterly report</span></a>`,
     )
-    expect(catalogue).toContain(`<div class="forge-catalogue-secondary"><span>${slug}</span>`)
     const details = french ? 'Détails' : 'Details'
     expect(catalogue).toContain(
       `<a href="/view/${slug}?panel=details" aria-label="${details} — Quarterly report">${details}</a>`,
@@ -2892,8 +2900,8 @@ it.each(['en', 'fr'] as const)(
       `<div class="forge-notice forge-notice--info" role="status"><span class="forge-sr-only">Information: </span><strong>${french ? 'Vérifier la connexion' : 'Verify the connection'}</strong>`,
     )
     expect(connect).toContain(french ? 'lancez l’outil whoami' : 'run the whoami tool')
-    const sample = await html(owner, detail)
-    expect(sample).toContain('src="/logo.svg"')
+    expect(connect).toContain('src="/logo.svg"')
+    const sample = await html(owner, room)
     expect(sample).toContain('href="/favicon.svg"')
     if (french)
       for (const english of [

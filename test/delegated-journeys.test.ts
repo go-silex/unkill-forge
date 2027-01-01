@@ -8,7 +8,7 @@ import { type Directory, delegatedDirectory, type Person } from './delegated-dir
 import { instance } from './delegated-examples-harness'
 import { documents } from './delegated-examples-replay'
 import { audits, mcp, toolResult } from './delegated-operation-harness'
-import { type Browser, navigation, setupStorage, runtime as worker } from './http'
+import { type Browser, documentPage, navigation, setupStorage, runtime as worker } from './http'
 import { mockProvider, setupOidc } from './oidc'
 
 // Whole journeys of a delegated authority on one synthetic authority: each person holds a browser session, a
@@ -46,7 +46,7 @@ type Clients = Awaited<ReturnType<Awaited<ReturnType<typeof installation>>['clie
 
 // The access each client is given to a document: a page says it with its controls, a tool with a rank.
 async function access({ browser, token, connection }: Clients, slug: string) {
-  const page = await browser.request(`/artefacts/${slug}`, { headers: navigation })
+  const page = await browser.request(documentPage(slug), { headers: navigation })
   const ranks = await Promise.all(
     [token, connection].map(async (tool) => (await tool('get_artefact', { slug })).value),
   )

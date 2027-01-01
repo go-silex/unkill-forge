@@ -57,7 +57,6 @@ export { checkPath, checkSlug } from './artefact-head'
 export { listArtefacts } from './artefact-list'
 export {
   type ArtefactDetails,
-  canReadArtefact,
   listRevisions,
   readFile,
 } from './artefact-queries'
@@ -65,6 +64,7 @@ export {
   deleteArtefact,
   renameArtefact,
   setArtefactArchived,
+  setArtefactTagGroup,
   setArtefactTags,
   setArtefactTitle,
 } from './artefact-settings'

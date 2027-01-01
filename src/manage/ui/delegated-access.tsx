@@ -1,4 +1,5 @@
 import type { Config } from '../../config'
+import type { Visibility } from '../../core/artefact-head'
 import type { ArtefactDetails } from '../../core/artefacts'
 import type { AudiencePreview } from '../../core/delegated-audience-preview'
 import type { OfferedAudience } from '../../core/delegated-audience-view'
@@ -18,19 +19,43 @@ import { Action, Table } from './page'
 
 type Common = { config: Config; t: AdminTranslate; place: DocumentPlace }
 // The ID keeps the search on this document if its slug names another one by then.
-const findPath = (slug: string, id: string, { panel }: DocumentPlace) =>
-  `/groups?${new URLSearchParams({ artefact: slug, artefactId: id, ...(panel && { panel }) })}`
+const findPath = (slug: string, id: string) =>
+  `/groups?${new URLSearchParams({ artefact: slug, artefactId: id })}`
 
-// Visibility and a new link; with an `audience`, the groups it shows too.
+// Whether everyone inside keeps their usual rights, for a document that has a context.
+function InsideField({ config, current, closed }: { config: Config; current: boolean; closed: boolean }) {
+  const labels = delegatedAccessLabels(config)
+  return (
+    <>
+      <label>
+        {labels.inside}{' '}
+        <select name="inheritsAccess" aria-describedby="forge-inside-help">
+          <option value={current ? '' : 'on'} selected={current} disabled={closed && !current}>
+            {labels.everyoneInside}
+          </option>
+          <option value={current ? 'off' : ''} selected={!current}>
+            {labels.chosenInside}
+          </option>
+        </select>
+      </label>
+      <p id="forge-inside-help" class="forge-audience-help">
+        {labels.insideHelp}
+        {closed && !current && ` ${labels.insideClosed}`}
+      </p>
+    </>
+  )
+}
+
+// Access inside, visibility and a new link; with an `audience`, the groups it shows too.
 function AccessForm({
   config,
   t,
   place,
   artefact,
-  sharing: { openings },
+  sharing: { attachment, openings },
   audience,
 }: Common & {
-  artefact: Pick<ArtefactDetails, 'id' | 'visibility'>
+  artefact: Pick<ArtefactDetails, 'id' | 'visibility' | 'inheritsAccess'>
   sharing: DocumentSharing
   audience?: OfferedAudience
 }) {
@@ -43,6 +68,9 @@ function AccessForm({
       path={place.access}
       fields={{ artefactId: artefact.id, ...(audience && { presentation: audience.presentation }) }}
     >
+      {attachment !== 'none' && (
+        <InsideField config={config} current={!!artefact.inheritsAccess} closed={!openings.internal} />
+      )}
       <VisibilityField
         config={config}
         current={artefact.visibility}
@@ -62,7 +90,8 @@ function AccessForm({
   )
 }
 
-// On the document's page, whose read names no group: seeing them is a step of its own.
+// The card between access inside and outside, which one form changes together. The read behind the page
+// names no group: seeing them is a step of its own.
 export function DelegatedAccess({
   config,
   t,
@@ -72,31 +101,30 @@ export function DelegatedAccess({
 }: Common & { artefact: ArtefactDetails; sharing: DocumentSharing }) {
   const labels = delegatedAccessLabels(config)
   return (
-    <>
+    <section class="forge-panel-card forge-detail__access" id="access">
+      <h3>{messages(config).detail.manageAudience}</h3>
       <p>{artefact.audience?.hasGroups ? labels.hasGroups : labels.noGroups}</p>
-      <details class="forge-detail__disclosure forge-detail__access" id="access">
-        <summary>{messages(config).detail.manageAudience}</summary>
-        {sharing.attachment !== 'none' && (
-          <>
-            <p>{labels.groupsSeparate}</p>
-            <div class="forge-detail__actions">
-              {artefact.audience?.hasGroups && (
-                <Action
-                  action="review-groups"
-                  label={labels.changeGroups}
-                  path={place.access}
-                  fields={{ artefactId: artefact.id }}
-                />
-              )}
-              <a class="forge-button" href={findPath(artefact.slug, artefact.id, place)}>
-                {labels.findGroup}
-              </a>
-            </div>
-          </>
-        )}
-        <AccessForm {...{ config, t, place, artefact, sharing }} />
-      </details>
-    </>
+      {sharing.attachment !== 'attached' && <p>{labels[sharing.attachment]}</p>}
+      {sharing.attachment !== 'none' && (
+        <>
+          <p>{labels.groupsSeparate}</p>
+          <div class="forge-detail__actions">
+            {artefact.audience?.hasGroups && (
+              <Action
+                action="review-groups"
+                label={labels.changeGroups}
+                path={place.access}
+                fields={{ artefactId: artefact.id }}
+              />
+            )}
+            <a class="forge-button" href={findPath(artefact.slug, artefact.id)}>
+              {labels.findGroup}
+            </a>
+          </div>
+        </>
+      )}
+      <AccessForm {...{ config, t, place, artefact, sharing }} />
+    </section>
   )
 }
 
@@ -109,7 +137,7 @@ export function AccessEditor({
 }: Common & { slug: string; artefactId: string; audience: OfferedAudience; sharing: DocumentSharing }) {
   const { config } = form
   const labels = delegatedAccessLabels(config)
-  const { visibility, groups, offered, hidden, choiceLost, powerMissing } = audience
+  const { visibility, inheritsAccess, groups, offered, hidden, choiceLost, powerMissing } = audience
   const hiddenCount = hidden.active + hidden.inactive
   return (
     <div class="forge-choice__review">
@@ -119,10 +147,10 @@ export function AccessEditor({
         <p>{contextRankLabels(config).rule}</p>
         {!groups.length && !hiddenCount && !offered && <p>{labels.noGroups}</p>}
         {hiddenCount > 0 && <p>{labels.hiddenGrants(hiddenCount, hidden.active, hidden.inactive)}</p>}
-        <AccessForm {...form} artefact={{ id: artefactId, visibility }} audience={audience} />
+        <AccessForm {...form} artefact={{ id: artefactId, visibility, inheritsAccess }} audience={audience} />
       </section>
       <div class="forge-choice__actions">
-        <a class="forge-button" href={findPath(slug, artefactId, form.place)}>
+        <a class="forge-button" href={findPath(slug, artefactId)}>
           {offered || choiceLost ? labels.otherGroup : labels.findGroup}
         </a>
       </div>
@@ -143,21 +171,30 @@ export function AccessReview({
   const { audience, namesGroups, written, removed, activeLinks } = preview
   const effect = (before: string, after: string) =>
     before === after ? labels.unchanged(before) : labels.change(before, after)
+  const shown = (visibility: Visibility) => t(visibility === 'public' ? 'public' : 'notPublic')
+  const inside = (open: boolean) => (open ? labels.everyoneInside : labels.chosenInside)
   const changes = new Map(written.map((group) => [group.reference, group.access]))
   const gone = new Set(removed)
   const current = new Set(audience.groups.map(({ reference }) => reference))
   const hiddenCount = audience.hidden.active + audience.hidden.inactive
+  const insideChanged = preview.inheritsAccess !== null && preview.inheritsAccess !== audience.inheritsAccess
   const visibilityChanged = preview.visibility !== audience.visibility
   const groupsChanged = written.length > 0 || removed.length > 0
-  const nothing = !visibilityChanged && !groupsChanged && !change.shareLink
+  const nothing = !insideChanged && !visibilityChanged && !groupsChanged && !change.shareLink
   const hidden = (name: string, value: string | undefined) =>
     value !== undefined && <input type="hidden" name={name} value={value} />
   return (
     <div class="forge-choice__review">
       <Table columns={[labels.item, labels.effect]}>
+        {preview.inheritsAccess !== null && (
+          <tr>
+            <th scope="row">{labels.inside}</th>
+            <td>{effect(inside(audience.inheritsAccess), inside(preview.inheritsAccess))}</td>
+          </tr>
+        )}
         <tr>
           <th scope="row">{labels.visibility}</th>
-          <td>{effect(t(audience.visibility), t(preview.visibility))}</td>
+          <td>{effect(shown(audience.visibility), shown(preview.visibility))}</td>
         </tr>
         {audience.groups.map((group) => (
           <tr>
@@ -210,9 +247,12 @@ export function AccessReview({
           </td>
         </tr>
       </Table>
-      <p>{contextRankLabels(config).rule}</p>
+      <p>
+        {contextRankLabels(config).rule}
+        {preview.inheritsAccess !== null && ` ${labels.insideHelp}`}
+      </p>
       {nothing && <p role="status">{labels.nothing}</p>}
-      {(visibilityChanged || groupsChanged) && <p>{labels.ownAccess}</p>}
+      {(insideChanged || visibilityChanged || groupsChanged) && <p>{labels.ownAccess}</p>}
       <div class="forge-choice__actions">
         {!nothing && (
           <Action
@@ -223,7 +263,10 @@ export function AccessReview({
             fields={{
               artefactId,
               visibility: change.visibility ?? '',
+              inheritsAccess: change.inheritsAccess === undefined ? '' : change.inheritsAccess ? 'on' : 'off',
               fromVisibility: audience.visibility,
+              fromInheritsAccess: audience.inheritsAccess ? 'on' : 'off',
+              fromGrants: String(preview.grantsVersion),
               fromLinks: preview.linksMark,
             }}
           >

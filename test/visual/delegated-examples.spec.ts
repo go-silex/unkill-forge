@@ -1,6 +1,6 @@
 import { expect } from '@playwright/test'
 import { manage, test } from './fixture'
-import { focused, noOverflow, pick } from './theme-checks'
+import { noOverflow, pick } from './theme-checks'
 
 // One signed-in person in Chromium, their consented connection and their API token, on one installation of
 // the delegated contract: what one changes the others read, and one withdrawal reaches them all. English on
@@ -32,22 +32,20 @@ test('a browser, a connection and a token share one authority, one document and 
     expect(learned(byConnection)).toEqual(learned(byToken))
     return byConnection
   }
-  const document = `${manage}/artefacts/${slug}`
+  const document = `${manage}/view/${slug}?_forge_room=1&panel=share`
   const unit = 'ctx-unit-a'
 
   // The person opens the document to the public with the keyboard; their agents read the result.
   await forge.demo('delegated-sharing')
   forge.mode('delegated')
   expect((await read()).value).toMatchObject({ access: 'manager', visibility: 'private' })
-  await page.goto(document)
+  await page.goto(`${manage}/view/${slug}?panel=share`)
   const access = page.locator('.forge-detail__access')
-  await focused(access.locator('summary'), page)
-  await page.keyboard.press('Enter')
   await pick(page, access.locator('select[name="visibility"]'), /^Public/)
   await shot('before')
   await access.locator('button[value="review-access"]').focus()
   await page.keyboard.press('Enter')
-  const effect = page.locator('.forge-table')
+  const effect = page.locator('#forge-room-panel-share .forge-table')
   await expect(effect).toContainText('→ Public')
   await expect(effect).not.toContainText(french ? 'Accès interne' : 'Internal access')
   await shot('review')
@@ -63,7 +61,7 @@ test('a browser, a connection and a token share one authority, one document and 
   const closed = await tool('set_visibility', { visibility: 'private' }, 'connection')
   expect(closed.decisions.at(-1)).toEqual(['mcp.set_visibility', 'allowed', unit, 'agent'])
   await page.reload()
-  await expect(page.locator('.forge-detail__meta').first()).not.toContainText('Public')
+  await expect(page.locator('.forge-room__access')).not.toContainText('Public')
   await shot('private')
 
   // Without its power, neither opens it again.
@@ -72,7 +70,6 @@ test('a browser, a connection and a token share one authority, one document and 
   expect(refused.value).toMatchObject({ error: 'forbidden', reason: 'power_missing' })
   expect(refused.decisions.at(-1)).toEqual(['mcp.set_visibility', 'denied', unit, 'agent'])
   await page.goto(document)
-  await page.locator('.forge-detail__access summary').click()
   await expect(page.locator('.forge-detail__access option[value="public"]')).toBeDisabled()
   await shot('reduced')
 

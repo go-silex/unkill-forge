@@ -14,8 +14,8 @@ import { ShareLinkLimitError } from '../../core/new-share-link'
 import type { OperationContext } from '../../core/operation'
 import { accessChanged } from '../../core/reviewed-links'
 import { type AdminTranslate, messages } from '../../i18n'
-import { roomPanel } from '../../reading-room/room-marker'
 import { manageError } from '../access'
+import { accessNow } from './access-notice'
 import {
   type ActionResult,
   type OperationRunner,
@@ -29,8 +29,8 @@ import { AccessEditor, AccessReview } from './delegated-access'
 import { accessFormLimit, type DelegatedChange, delegatedStep, grantField } from './delegated-access-form'
 import { delegatedAccessLabels } from './delegated-access-labels'
 import { type DocumentPlace, documentPlace, roomPanelPath } from './document-place'
-import { type DocumentView, documentView } from './document-view'
-import { Notice, page, pageLink, type UiContext } from './page'
+import { type DocumentFacts, documentView } from './document-view'
+import { Notice, type UiContext } from './page'
 import { roomPage } from './room-page'
 
 // Changing access in delegated mode, in up to three requests: see the groups, review, confirm. Only
@@ -42,7 +42,7 @@ type Current = {
   audience: OfferedAudience
   sharing: DocumentSharing
   actor: DelegatedProjection
-  room: DocumentView | null
+  room: DocumentFacts
 }
 type Request = {
   c: UiContext
@@ -58,33 +58,32 @@ type Settled<T> = { done: T } | { current: Current }
 // The room around a step taken in the Share panel, on the facts of the step's own operation and only for the
 // document the step decided on, whatever its slug names by now.
 async function roomOf(request: Request, operation: OperationContext, runtime: Runtime, id: string) {
-  const { c, t, slug, place } = request
-  if (!place.panel) return null
-  const view = await documentView(c, operation, t, runtime, slug, place)
-  if (view.artefact.id !== id) throw new ArtefactError('not_found', 'Artefact not found')
+  const { c, t, slug } = request
+  // The step may have spent the operation's one query on groups.
+  const view = await documentView(c, { ...operation, subjects: undefined }, t, runtime, slug)
+  // Read last, after everything the step shows: only who still manages the document sees it.
+  if (view.artefact.id !== id || (await currentAccess(runtime, operation.actor, slug, id)) !== 'manager')
+    throw new ArtefactError('not_found', 'Artefact not found')
   return view
 }
 
-// A step in the Share panel, or on a page of its own when the form came from the separate page.
+// A step in the Share panel.
 function step(
-  { c, session, slug, place }: Request,
+  { c, session }: Request,
   { room, actor }: Pick<Current, 'room' | 'actor'>,
   { title, lead }: { title: string; lead: string },
   content: Child,
 ) {
-  if (room)
-    return roomPage(c, session, actor, room, {
-      open: 'share',
-      share: (
-        <div class="forge-detail">
-          <h3>{title}</h3>
-          <p>{lead}</p>
-          {content}
-        </div>
-      ),
-    })
-  const beforeTitle = pageLink(place.view, delegatedAccessLabels(c.env.config).back(slug))
-  return page(c, session, title, content, { actor, lead, beforeTitle })
+  return roomPage(c, session, actor, room, {
+    open: 'share',
+    share: (
+      <div class="forge-detail">
+        <h3>{title}</h3>
+        <p>{lead}</p>
+        {content}
+      </div>
+    ),
+  })
 }
 
 // The operation concerns the document the form names, whatever its slug names by now: groups are only ever
@@ -150,7 +149,7 @@ function editor(request: Request, artefactId: string, current: Current, changed:
   )
 }
 
-// A refusal the person can act on is explained on the document's page, which shows its current access and links.
+// A refusal the person can act on is explained in the Share panel, which shows its current access and links.
 function refused({ c, session, place }: Request, error: unknown) {
   const labels = delegatedAccessLabels(c.env.config)
   const notice =
@@ -184,7 +183,7 @@ export function registerDelegatedAccessPage(app: Hono<{ Bindings: Runtime }>) {
         return manageError(config, 404, t('not_found'), { home: cataloguePath })
       const input = await readAction(c, t, delegatedStep, grantField, accessFormLimit)
       if (input instanceof Response) return input
-      const place = documentPlace(target.data, roomPanel(c.req.query('panel')) && 'share')
+      const place = documentPlace(target.data, 'share')
       const request = { c, session, t, run, slug: target.data, place }
       const { artefactId } = input
       if (input.action === 'review-groups') {
@@ -242,17 +241,28 @@ export async function saveDelegatedAccess(request: Request, { artefactId, change
     actor: DelegatedProjection,
     query: GroupDescriber | null,
   ): Promise<ActionResult> => {
-    const { shareLink } = await setDelegatedAudience(runtime, actor, query, slug, change, artefactId)
+    const { changed, shareLink, remaining } = await setDelegatedAudience(
+      runtime,
+      actor,
+      query,
+      slug,
+      change,
+      artefactId,
+    )
+    // Someone who can no longer read it only learns what turning off inherited access leaves open.
+    const now =
+      (await accessNow(runtime, actor, artefactId)) || (remaining?.length ? labels.remaining(remaining) : '')
     let lost = labels.savedWithoutAccess
     let target = cataloguePath
     try {
       const access = await currentAccess(runtime, actor, slug, artefactId)
       if (access === 'manager') {
-        // The document's page alone can show the new link, to whoever still manages it.
+        // The Share panel alone can show the new link, to whoever still manages it.
         const link = shareLink && { id: shareLink.id, identity: actor.delegated.identity }
-        const { accessSaved, shareCreated } = messages(c.env.config).admin
+        const { accessSaved, accessUnchanged, shareCreated } = messages(c.env.config).admin
         return {
-          notice: link ? `${accessSaved} ${shareCreated}` : accessSaved,
+          notice: `${changed ? accessSaved : accessUnchanged}${link ? ` ${shareCreated}` : ''}`,
+          access: now,
           path: place.view,
           link,
           actor,
@@ -270,7 +280,12 @@ export async function saveDelegatedAccess(request: Request, { artefactId, change
       )
       lost = labels.savedUnconfirmed
     }
-    return { notice: shareLink ? `${lost} ${labels.savedLink}` : lost, path: target, actor }
+    return {
+      notice: `${lost}${shareLink ? ` ${labels.savedLink}` : ''}`,
+      access: now,
+      path: target,
+      actor,
+    }
   }
   let saved: Settled<ActionResult>
   try {

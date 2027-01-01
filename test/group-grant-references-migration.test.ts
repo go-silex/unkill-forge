@@ -108,7 +108,7 @@ async function cataloguePlans() {
       await catalogueFacets(core, member)
       for (const query of ['', 'group=team', 'tag=client-a', 'q=doc', 'group=team&tag=type-b'])
         await searchArtefacts(core, member, new URLSearchParams(query))
-      for (const access of ['groups', 'internal', 'private'] as const)
+      for (const access of ['team', 'client', 'internal', 'private'] as const)
         await searchArtefacts(core, member, new URLSearchParams(), access)
     }
   }

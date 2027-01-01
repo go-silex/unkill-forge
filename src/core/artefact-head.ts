@@ -36,6 +36,7 @@ export function decodeCursor<S extends z.ZodType>(cursor: string, schema: S): z.
   }
 }
 
+export const artefactTitleMaxLength = 200
 export const artefactSlug = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/
 
 export function checkSlug(slug: string) {

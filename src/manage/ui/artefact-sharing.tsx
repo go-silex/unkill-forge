@@ -1,18 +1,14 @@
-import type { Config } from '../../config'
 import { internalAccessValues } from '../../core/artefact-access'
 import { maxGroupGrants } from '../../core/artefact-grants'
-import type { DocumentSharing } from '../../core/document-sharing'
 import { messages } from '../../i18n'
 import { ArtefactGroupPicker } from './artefact-group-picker'
 import { artefactLabels } from './artefact-labels'
-import { VisibilityField, visibilityLabel } from './audience-fields'
+import { VisibilityField } from './audience-fields'
 import { contextRankLabels } from './context-rank-labels'
 import { CopyField } from './copy'
-import { creationLabels } from './creation-labels'
 import { DelegatedAccess } from './delegated-access'
 import { delegatedAccessLabels } from './delegated-access-labels'
 import type { DocumentView } from './document-view'
-import { groupKindLabel } from './group-labels'
 import { Action, Badge } from './page'
 import { ShareLinks } from './share-links'
 import { SharingNote } from './sharing-notes'
@@ -23,37 +19,41 @@ const maxNamedGroups = 3
 // Who can read the document now, in one sentence, from the facts the rest of the panel shows.
 function readersSentence({ config, artefact, sharing, delegated, internal, readers }: DocumentView) {
   const copy = artefactLabels(config).readers
-  if (readers.scope === 'public') return copy.public
+  if (readers.level.scope === 'public') return copy.public
   const active = artefact.groups.filter(({ status }) => status === 'active')
-  const groups = delegated ? readers.scope === 'groups' : active.length > 0
   const named = internal && !delegated && active.length <= maxNamedGroups
   const who = [
     ...(delegated
       ? [
           copy.admins,
-          ...(sharing?.attachment === 'none'
-            ? []
-            : [...(artefact.inheritsAccess ? [copy.context] : []), copy.attachedOwner]),
+          // Without `sharing`, the reader is not told whether the document has a context: neither are they here.
+          ...(!sharing
+            ? [...(artefact.inheritsAccess ? [copy.possibleContext] : []), copy.possibleOwner]
+            : sharing.attachment === 'none'
+              ? []
+              : [...(artefact.inheritsAccess ? [copy.context] : []), copy.attachedOwner]),
         ]
       : artefact.internalAccess === 'none'
         ? [...(artefact.owner.active ? [copy.owner] : []), copy.admins]
         : [copy.team]),
-    ...(named ? active.map(({ name }) => name) : groups ? [copy.groups] : []),
-    ...(readers.shared ? [copy.links] : []),
+    ...(named ? active.map(({ name }) => name) : readers.grouped ? [copy.groups] : []),
+    ...(readers.level.shared ? [copy.links] : []),
   ]
   return copy.sentence(new Intl.ListFormat(config.locale, { type: 'conjunction' }).format(who))
 }
 
-function Groups({ config, artefact, affiliation }: DocumentView & { affiliation: Affiliation }) {
+// For the team only: even a slug tells someone outside which other groups have access.
+function Groups({ config, artefact, internal, affiliation }: DocumentView & { affiliation: Affiliation }) {
   const copy = artefactLabels(config)
   const groups = artefact.groups.filter((group) => group.affiliation === affiliation)
-  if (!groups.length) return null
+  if (!internal || !groups.length) return null
   const list = (
     <ul class="forge-group-grants">
-      {groups.map(({ group, access, kind, status }) => (
+      {groups.map(({ group, name, access, status }) => (
         <li>
-          <code>{group}</code> · {groupKindLabel(config, kind)} · {copy.levels[access]}{' '}
+          <span title={group}>{name}</span>
           {status === 'archived' && <Badge variant="warn">{copy.archivedGrant}</Badge>}
+          <span>{copy.levels[access]}</span>
         </li>
       ))}
     </ul>
@@ -68,42 +68,6 @@ function Groups({ config, artefact, affiliation }: DocumentView & { affiliation:
       <summary>{messages(config).detail.groupCount(groups.length)}</summary>
       {list}
     </details>
-  )
-}
-
-// Delegated: the document's context, and each fact about the actor in it.
-function DocumentContext({ config, sharing }: { config: Config; sharing: DocumentSharing }) {
-  const labels = delegatedAccessLabels(config)
-  const { attachment, context, inheritedRank, openings } = sharing
-  const answer = (held: boolean) => (held ? labels.yes : labels.no)
-  const facts: [string, string][] = [
-    [contextRankLabels(config).rank, artefactLabels(config).levels[inheritedRank]],
-    [labels.internal, answer(openings.internal)],
-    [labels.identified, answer(openings.identified)],
-    [labels.anonymous, answer(openings.anonymous)],
-  ]
-  return (
-    <>
-      <h4>{labels.context}</h4>
-      {context ? (
-        <>
-          <p>
-            <strong>{creationLabels(config).kinds[context.kind]}</strong> <code dir="ltr">{context.ref}</code>
-          </p>
-          <dl class="forge-detail__audience">
-            {facts.map(([label, value]) => (
-              <>
-                <dt>{label}</dt>
-                <dd>{value}</dd>
-              </>
-            ))}
-          </dl>
-          <p>{labels.independent}</p>
-        </>
-      ) : (
-        <p>{attachment === 'none' ? labels.none : labels.detached}</p>
-      )}
-    </>
   )
 }
 
@@ -126,7 +90,6 @@ function InternalLevel({ config, artefact, place }: DocumentView) {
     <Action
       action="access"
       label={copy.saveLevel}
-      variant="primary"
       fields={{ artefactId: artefact.id, grantSnapshot }}
       path={place.action}
     >
@@ -160,7 +123,6 @@ function GroupGrants({ config, artefact, groupOptions, capable, place }: Documen
       <Action
         action="access"
         label={copy.saveGroups}
-        variant="primary"
         fields={{ artefactId: artefact.id, grantSnapshot }}
         path={place.action}
       >
@@ -205,12 +167,11 @@ function PublicAccess({ config, artefact, capable, place, t }: DocumentView) {
     <section>
       <h4>{copy.publicAccess}</h4>
       {grantSnapshot === null ? (
-        <p>{t(visibilityLabel(config, visibility))}</p>
+        <p>{t(visibility === 'public' ? 'public' : 'notPublic')}</p>
       ) : (
         <Action
           action="access"
           label={copy.savePublic}
-          variant="primary"
           fields={{ artefactId: artefact.id, grantSnapshot }}
           path={place.action}
         >
@@ -228,13 +189,14 @@ function PublicAccess({ config, artefact, capable, place, t }: DocumentView) {
 
 // Who has access and, for a Manager, every control that changes it.
 export function DocumentAccess(view: DocumentView) {
-  const { config, artefact, sharing, delegated, capable, place, t } = view
+  const { config, artefact, sharing, delegated, internal, capable, place, readers, t } = view
   const copy = artefactLabels(config)
   const labels = messages(config)
   const { detail } = labels
   const manager = artefact.access === 'manager'
   return (
-    <div class="forge-detail">
+    // A delegated Manager's access card has this anchor itself.
+    <div class="forge-detail" id={sharing && manager ? undefined : 'access'}>
       <p class="forge-detail__readers">{readersSentence(view)}</p>
       <dl class="forge-detail__audience">
         <dt>{copy.accessLevel}</dt>
@@ -245,16 +207,23 @@ export function DocumentAccess(view: DocumentView) {
         <h3>{copy.inside}</h3>
         <InternalLevel {...view} />
         <Groups {...view} affiliation="internal" />
-        {sharing && <DocumentContext config={config} sharing={sharing} />}
         <h4>{detail.canonicalAddress}</h4>
         <p>{artefact.visibility === 'public' ? detail.canonicalPublic : detail.canonicalRestricted}</p>
         <CopyField value={artefact.url} labels={{ ...labels, copy: detail.copyAddress }} />
       </section>
+      {sharing && manager && <DelegatedAccess {...{ config, t, place, artefact, sharing }} />}
       <section class="forge-panel-card">
         <h3>{copy.outside}</h3>
         <SharingNote config={config} capable={capable} />
-        {delegated ? (
-          sharing && manager && <DelegatedAccess {...{ config, t, place, artefact, sharing }} />
+        {delegated || !internal ? (
+          <p>
+            {readers.outside === 'anyone'
+              ? copy.readers.public
+              : readers.outside
+                ? copy.outsideGroups
+                : copy.noOutsideGroup}{' '}
+            {manager && <a href="#access">{detail.manageAudience}</a>}
+          </p>
         ) : (
           <section>
             <h4>{copy.groups}</h4>

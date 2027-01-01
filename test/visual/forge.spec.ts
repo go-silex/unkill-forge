@@ -48,7 +48,7 @@ test('first publication from an empty catalogue', async ({ page, forge }, testIn
   await expect(firstPublish).toContainText('index.html')
   await expect(firstPublish).toContainText('<!doctype html><h1>Hello Forge</h1>')
   await expect(firstPublish).toContainText(/expectedRevision["']?\s*:\s*0/)
-  await expect(firstPublish).toContainText(/private|privé/i)
+  await expect(firstPublish).toContainText(/not public|pas publiques/i)
   await expect(firstPublish).toContainText(/internal|interne/i)
   await expect(firstPublish).toContainText(/editor|édit/i)
   await noOverflow(page)
@@ -87,7 +87,6 @@ test('visitor journeys across Manage and Read', async ({ page, forge }, testInfo
   const mobile = testInfo.project.name === 'mobile'
   const catalogue = `${manage}/artefacts`
   const title = 'Horizons 2027'
-  const detail = `${manage}/artefacts/horizons-2027`
   const room = `${manage}/view/horizons-2027`
 
   await page.goto(catalogue)
@@ -176,21 +175,13 @@ test('visitor journeys across Manage and Read', async ({ page, forge }, testInfo
   await details.click()
   await expect(page).toHaveURL(`${room}?panel=details`)
   await expect(page.locator('#forge-room-panel-details .forge-detail__current')).toContainText('2')
-  await page.goto(detail)
-  await expect(page.locator('.forge-detail__current')).toContainText('2')
-  await expect(page.locator('.forge-detail__access')).toBeVisible()
-  await screenshot(page, 'detail.png')
-  const readAction = page.locator('.forge-detail__actions a').first()
-  if (mobile) {
-    await readAction.scrollIntoViewIfNeeded()
-    await onScreen(readAction)
-    const access = page.locator('.forge-detail__access summary')
-    await access.scrollIntoViewIfNeeded()
-    await onScreen(access)
-  }
-  await readAction.click()
-  await expect(page).toHaveURL(/\/view\/horizons-2027/)
   await expect(page.locator('#forge-room-status')).toHaveAttribute('data-state', 'ready')
+  await screenshot(page, 'detail.png')
+  await page.locator('#forge-room-share').click()
+  const access = page.locator('#forge-room-panel-share .forge-detail__access summary')
+  await access.scrollIntoViewIfNeeded()
+  if (mobile) await onScreen(access)
+  await page.locator('#forge-room-panel-share-close').click()
   await expect(
     page
       .frameLocator('.forge-room__frame')
@@ -278,7 +269,7 @@ test('a reader opens a grid card in the room until access is withdrawn', async (
   await details.click()
   await expect(page).toHaveURL(`${room}?panel=details`)
   const facts = page.locator('#forge-room-panel-details')
-  await expect(facts.locator(`a[href="${read}/a/rapport-t3/"]`)).toBeVisible()
+  await expect(facts.locator(`a[href="${read}/a/rapport-t3/"]`)).toHaveCount(0)
   await expect(facts.locator('form')).toHaveCount(0)
   await page.goBack()
 

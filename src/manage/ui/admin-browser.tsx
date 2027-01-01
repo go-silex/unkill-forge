@@ -54,6 +54,8 @@ export type OperationRunner = <T>(
 // `actor`: the operation's actor, so a page rendered for the result shows its facts.
 export type ActionResult = ({ message: AdminMessage } | { notice: string }) & {
   path?: string
+  // Who can read the document now (`accessNow`), said after the result.
+  access?: string
   secret?: string
   link?: DelegatedLinkNotice
   artefactId?: string
@@ -278,7 +280,8 @@ export async function settleAction(
     result = { message: error.code, recorded: false }
   }
   const { secret, link, artefactId, recorded = true, actor } = result
-  const notice = 'notice' in result ? result.notice : t(result.message)
+  const done = 'notice' in result ? result.notice : t(result.message)
+  const notice = result.access ? `${done} ${result.access}` : done
   return flash(c, session, result.path ?? path, notice, { secret, link, artefactId, recorded, actor })
 }
 

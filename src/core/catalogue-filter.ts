@@ -44,11 +44,16 @@ export function catalogueFilter(tags: string[], group?: string, opaque = false, 
   return { key: key || undefined, tags, group: group ?? null, without }
 }
 
-export function checked(params: URLSearchParams, name: 'favourites' | 'mine' | 'unfiled') {
+export function checked(params: URLSearchParams, name: 'favourites' | 'mine' | 'archived' | 'unfiled') {
   const values = params.getAll(name)
   if (values.length > 1 || (values.length === 1 && values[0] !== '1'))
     throw new ArtefactError('invalid_input', `Invalid ${name} filter`)
   return values.length === 1
+}
+
+// The family a tag belongs to. A prefix alone is an ordinary tag.
+export function tagFamily(families: Config['catalogueFacets'], tag: string) {
+  return families.find(({ prefix }) => tag.startsWith(prefix) && tag !== prefix)
 }
 
 export function manageFilters(params: URLSearchParams, families: Config['catalogueFacets'], opaque = false) {
@@ -56,19 +61,17 @@ export function manageFilters(params: URLSearchParams, families: Config['catalog
   const group = groups[0] || ''
   if (groups.length > 1) throw new ArtefactError('invalid_input', 'Invalid group filter')
   const selected = new Map<string, string>()
-  const familyOf = (value: string) =>
-    families.find(({ prefix }) => value.startsWith(prefix) && value !== prefix)
   for (const value of params.getAll('facet')) {
     if (!value) continue
     checkTag(value)
-    const family = familyOf(value)
+    const family = tagFamily(families, value)
     if (!family || selected.has(family.prefix)) throw new ArtefactError('invalid_input', 'Invalid tag family')
     selected.set(family.prefix, value)
   }
   // Old links can name a tag inside or outside the configured families.
   let tag = params.get('tag') || ''
   if (tag) checkTag(tag)
-  const legacy = tag && familyOf(tag)
+  const legacy = tag && tagFamily(families, tag)
   if (legacy) {
     if (selected.has(legacy.prefix) && selected.get(legacy.prefix) !== tag)
       throw new ArtefactError('invalid_input', 'Conflicting tag filters')

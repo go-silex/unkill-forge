@@ -68,7 +68,7 @@ export function brandAsset(method: string, path: string, config: Config) {
     method === 'HEAD'
       ? null
       : css
-        ? brandStylesheet(config.brand.accent, !!config.theme)
+        ? brandStylesheet(config.brand.accent)
         : path === '/logo.svg'
           ? logo
           : favicon,

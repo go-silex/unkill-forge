@@ -9,9 +9,10 @@ import { messages } from '../i18n'
 import { roomSessionPrefix } from '../reading-room/paths'
 import { authenticateBrowser } from './login'
 
-const submitForm = 'document.getElementById("handoff").submit()'
+// A submission drops the anchor of the address a person asked for; the redirect after it keeps this one.
+const submitForm = 'const form=document.getElementById("handoff");form.action+=location.hash;form.submit()'
 // SHA-256 of submitForm. Keep the exact script bytes in sync with this policy.
-const scriptSource = "'sha256-URepbhA+DqUVhzv7aMzRNbbiOS8Gagc0jMUfE593kVY='"
+const scriptSource = "'sha256-GjXACzT/Kr/wJJoWqM+rwLWPQHjZbv6mdApPfnoOmAQ='"
 
 export async function manageHandoff(request: Request, url: URL, runtime: Runtime): Promise<Response> {
   const { config } = runtime

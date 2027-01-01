@@ -10,6 +10,12 @@ async function showFilters(page: Page) {
   }
 }
 
+// The open filters float over the list.
+async function hideFilters(page: Page) {
+  const disclosure = page.locator('.forge-catalogue-filters')
+  if ((await disclosure.getAttribute('open')) !== null) await disclosure.locator('summary').click()
+}
+
 async function touchTarget(locator: Locator) {
   const box = await locator.boundingBox()
   expect(box).not.toBeNull()
@@ -30,6 +36,7 @@ test('favourites combine with filters and survive list and grid changes', async 
   const titles = results.locator('.forge-catalogue-title')
   const row = results.locator('[data-artefact-id]').filter({ hasText: 'Acme brief' })
 
+  await showFilters(page)
   await checkbox.check()
   await expect.poll(() => new URL(page.url()).searchParams.get('favourites')).toBe('1')
   await expect(results.locator('.forge-empty')).toContainText(/No favourites yet|Aucun favori/i)
@@ -45,9 +52,9 @@ test('favourites combine with filters and survive list and grid changes', async 
   await expect(row.locator('.forge-favourite')).toHaveAttribute('name', 'remove')
   await expect(row.locator('.forge-favourite')).toHaveAttribute('aria-pressed', 'true')
 
+  await showFilters(page)
   await checkbox.check()
   await expect(titles).toHaveText(['Acme brief'])
-  await showFilters(page)
   const facets = controls.locator('select[name="facet"]')
   await facets.nth(0).selectOption('client-acme')
   await facets.nth(1).selectOption('type-brief')
@@ -61,13 +68,15 @@ test('favourites combine with filters and survive list and grid changes', async 
     .toEqual(['client-acme', 'type-brief'])
   await expect.poll(() => new URL(page.url()).searchParams.get('group')).toBe('review-team')
 
-  if (testInfo.project.name === 'mobile') {
-    const disclosure = page.locator('.forge-catalogue-filters')
-    await disclosure.locator('summary').click()
-    await expect(disclosure).not.toHaveAttribute('open', '')
-    await expect(disclosure.locator('summary')).toContainText(/Acme/i)
-    await expect(disclosure.locator('summary')).toContainText(/brief/i)
-    await expect(disclosure.locator('summary')).toContainText(/Review team/i)
+  const mobile = testInfo.project.name === 'mobile'
+  if (mobile) await touchTarget(controls.locator('.forge-catalogue-scopes label:has([name="favourites"])'))
+  const disclosure = page.locator('.forge-catalogue-filters')
+  await hideFilters(page)
+  await expect(disclosure).not.toHaveAttribute('open', '')
+  await expect(disclosure.locator('summary')).toContainText(/Acme/i)
+  await expect(disclosure.locator('summary')).toContainText(/brief/i)
+  await expect(disclosure.locator('summary')).toContainText(/Review team/i)
+  if (mobile) {
     await page.evaluate(() => window.scrollTo(0, 0))
     await expect(row).toBeInViewport({ ratio: 1 })
     await expect(row.locator('.forge-catalogue-access')).toBeInViewport({ ratio: 1 })
@@ -76,7 +85,6 @@ test('favourites combine with filters and survive list and grid changes', async 
       await touchTarget(link)
     }
     await touchTarget(row.locator('.forge-favourite'))
-    await touchTarget(controls.locator('.forge-catalogue-scopes label:has([name="favourites"])'))
     await touchTarget(disclosure.locator('summary'))
   }
   await noOverflow(page)
@@ -98,8 +106,10 @@ test('favourites combine with filters and survive list and grid changes', async 
   expect(summaryReset.has('group')).toBe(false)
   expect(summaryReset.getAll('facet')).toEqual([])
 
+  await showFilters(page)
   await checkbox.check()
   await expect(titles).toHaveText(['Acme brief'])
+  await hideFilters(page)
   await controls.locator('input[name="q"]').fill('nothing-matches')
   await expect(results.locator('.forge-empty')).toContainText(/No results|Aucun résultat/i)
   await expect(results.locator('.forge-empty')).not.toContainText(/No favourites yet|Aucun favori/i)
@@ -113,8 +123,10 @@ test('favourites combine with filters and survive list and grid changes', async 
   expect(reset.get('view')).toBe('list')
   expect(reset.get('sort')).toBe('title')
 
+  await showFilters(page)
   await checkbox.check()
   await expect(titles).toHaveText(['Acme brief'])
+  await hideFilters(page)
   await page.locator('.forge-catalogue-views button[value="grid"]').click()
   const card = results.locator('[data-artefact-id]').filter({ hasText: 'Acme brief' })
   await expect(page.locator('[data-catalogue-feed="grid"]')).toBeVisible()
@@ -140,12 +152,12 @@ test('star documents in the default catalogue and filter by exact tag', async ({
   await expect(star).toHaveAttribute('aria-pressed', 'true')
   await readyForCapture(page)
   await page.screenshot({ path: testInfo.outputPath('catalogue-starred.png') })
+  await page.locator('.forge-catalogue-filters > summary').press('Enter')
   const checkbox = page.locator('[name="favourites"]')
   await checkbox.focus()
   await checkbox.press('Space')
   await expect(page.locator('.forge-catalogue-title')).toHaveText(['Horizons 2027'])
   const tag = page.locator('input[name="tag"]')
-  if (!(await tag.isVisible())) await page.locator('.forge-catalogue-filters > summary').press('Enter')
   await tag.fill('finance')
   await expect(page.locator('.forge-empty')).toContainText(/No results|Aucun résultat/)
   await tag.fill('strategy')
@@ -178,27 +190,24 @@ for (const javaScriptEnabled of [true, false]) {
       await expect(target).toBeInViewport({ ratio: 1 })
     })
 
-    test('a folded invalid tag explains why filtering is blocked', async ({ page, forge }, testInfo) => {
+    test('a folded invalid tag explains why filtering is blocked', async ({ page, forge }) => {
       await forge.seed()
       await page.goto(catalogue)
       const disclosure = page.locator('.forge-catalogue-filters > summary')
       const tag = page.locator('input[name="tag"]')
-      if (!(await tag.isVisible())) await disclosure.click()
+      await disclosure.click()
       await tag.fill('Finance')
-      if (testInfo.project.name === 'mobile') await disclosure.click()
-      const checkbox = page.locator('input[name="favourites"]')
-      await checkbox.press('Space')
+      await disclosure.click()
+      await expect(tag).toBeHidden()
+      await page.locator('select[name="sort"]').selectOption('title')
       if (!javaScriptEnabled) await page.locator('.forge-catalogue-controls .forge-button--primary').click()
       await expect(page.locator('#catalogue-tag-error')).toBeVisible()
-      if (javaScriptEnabled) {
-        await expect(tag).toBeFocused()
-        await expect(checkbox).not.toBeChecked()
-      }
-      expect(new URL(page.url()).searchParams.has('favourites')).toBe(false)
+      if (javaScriptEnabled) await expect(tag).toBeFocused()
+      expect(new URL(page.url()).searchParams.has('sort')).toBe(false)
       if (!(await tag.isVisible())) await disclosure.click()
       await tag.fill('finance')
-      if (javaScriptEnabled) await checkbox.check()
-      else await page.locator('.forge-catalogue-controls .forge-button--primary').click()
+      await page.locator('input[name="favourites"]').check()
+      if (!javaScriptEnabled) await page.locator('.forge-catalogue-controls .forge-button--primary').click()
       await expect(page.locator('.forge-empty')).toContainText(/No favourites yet|Aucun favori/i)
       expect(new URL(page.url()).searchParams.get('tag')).toBe('finance')
     })
@@ -218,8 +227,8 @@ test.describe('favourites without JavaScript', () => {
     await expect(row.locator('.forge-favourite')).toHaveAttribute('aria-pressed', 'true')
     expect(new URL(page.url()).searchParams.getAll('facet')).toEqual(['client-acme'])
     const controls = page.locator('.forge-catalogue-controls')
-    await controls.locator('input[name="favourites"]').check()
     await showFilters(page)
+    await controls.locator('input[name="favourites"]').check()
     await controls.locator('.forge-button--primary').click()
     await expect(page.locator('.forge-catalogue-title')).toHaveText(['Acme brief'])
     expect(new URL(page.url()).searchParams.get('favourites')).toBe('1')

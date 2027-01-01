@@ -4,14 +4,14 @@ import atlas from '../../examples/themes/atlas/theme.css?raw'
 import press from '../../examples/themes/press/theme.css?raw'
 import relay from '../../examples/themes/relay/theme.css?raw'
 import { apiAccess, forgeTools } from '../audience-fixtures'
-import { createGroup } from '../groups-helpers'
+import { createGroup, groupChange } from '../groups-helpers'
 import { admin, Browser, type Handle, listedId, manage, provider, read, runtime } from '../http'
 import { mockProvider } from '../oidc'
 import { delegatedJourney } from './delegated-journey'
 import { internal, publications } from './demo-content'
 import horizonsHtml from './horizons.html?raw'
 import horizonsImage from './horizons.jpg?inline'
-import type { DelegatedSample } from './protocol'
+import type { DelegatedSample, Identity } from './protocol'
 import { type Agent, type Command, longTitle, type Mode } from './protocol'
 import terrainImage from './terrain.jpg?inline'
 
@@ -32,6 +32,12 @@ export async function scenario() {
   const common = { FORGE_NAME: 'Forge', MAX_INLINE_BYTES: '500000' }
   const directoryToken = 'a'.repeat(32)
   const delegated = delegatedJourney()
+  const folders = {
+    CATALOGUE_FACETS: JSON.stringify([
+      { prefix: 'client-', label: { en: 'Clients', fr: 'Clients' }, folders: true },
+      { prefix: 'type-', label: { en: 'Type', fr: 'Type' } },
+    ]),
+  }
   const transports: Record<Mode, Handle> = {
     delegated: delegated.send,
     // Restricted external sharing without a designated group, until the `sharing` sample names one.
@@ -50,13 +56,7 @@ export async function scenario() {
         { prefix: 'type-', label: { en: 'Type', fr: 'Type' } },
       ]),
     }),
-    folders: runtime({
-      ...common,
-      CATALOGUE_FACETS: JSON.stringify([
-        { prefix: 'client-', label: { en: 'Clients', fr: 'Clients' }, folders: true },
-        { prefix: 'type-', label: { en: 'Type', fr: 'Type' } },
-      ]),
-    }),
+    folders: runtime({ ...common, ...folders }),
     off: runtime({ ...common, PUBLIC_INDEX: 'false' }),
     themed: runtime({
       ...common,
@@ -68,6 +68,9 @@ export async function scenario() {
     atlas: runtime({ ...common, PUBLIC_INDEX: 'true', THEME: referenceTheme(atlas) }),
     press: runtime({ ...common, PUBLIC_INDEX: 'true', THEME: referenceTheme(press) }),
     relay: runtime({ ...common, PUBLIC_INDEX: 'true', THEME: referenceTheme(relay) }),
+    'atlas-folders': runtime({ ...common, ...folders, THEME: referenceTheme(atlas) }),
+    'press-folders': runtime({ ...common, ...folders, THEME: referenceTheme(press) }),
+    'relay-folders': runtime({ ...common, ...folders, THEME: referenceTheme(relay) }),
   }
   let mode: Mode = 'default'
   const send: Handle = (path, init) => transports[mode](path, init)
@@ -75,9 +78,10 @@ export async function scenario() {
   vi.setSystemTime(start)
   const idp = mockProvider()
   const owner = await idp.signedIn(send, admin, { userinfo: { name: 'Léa Martin' } })
-  const visitor = new Browser(send)
-  let publisher: Browser | undefined
-  let reader: Browser | undefined
+  let visitor = new Browser(send)
+  const people = new Map<Identity, { member: Browser; visitor: Browser }>([
+    ['admin', { member: owner, visitor }],
+  ])
   let member = owner
 
   async function seed(sample: Extract<Command, { op: 'seed' }>['sample']) {
@@ -144,6 +148,39 @@ export async function scenario() {
       return publish('plan', 'Plan', 'strategy', [
         { path: 'index.html', content: '<!doctype html><h1>Plan</h1>' },
       ])
+    }
+    if (sample === 'roles') {
+      const partners = await createGroup(owner, 'partners', 'Partner team')
+      await firstUse('reader')
+      await groupChange(owner, partners, 'add-member', {
+        memberId: await listedId(owner, '/admin/members', 'reader@example.test'),
+      })
+      await firstUse('publisher')
+      const publishing = forgeTools(send, await apiAccess(member))
+      for (const [slug, title, client] of [
+        ['beta-brief', 'Beta brief', 'client-beta'],
+        ['acme-plan', 'Acme plan', 'client-acme'],
+      ] as const) {
+        vi.setSystemTime(start + ++tick * 1000)
+        expect(
+          await publishing('publish', {
+            slug,
+            title,
+            tags: [client, 'type-brief'],
+            mode: 'replace',
+            expectedRevision: 0,
+            audience: { internalAccess: 'reader', groups: [{ group: 'partners', access: 'reader' }] },
+            files: [
+              {
+                path: 'index.html',
+                content: `<!doctype html><html lang="en"><title>${title}</title><h1>${title}</h1></html>`,
+              },
+              image(client === 'client-acme' ? horizonsImage : terrainImage),
+            ],
+          }),
+        ).toMatchObject({ revision: 1 })
+      }
+      return
     }
     if (sample === 'facets' || sample === 'paginated') {
       await createGroup(owner, 'review-team', 'Review team', 'internal')
@@ -252,22 +289,25 @@ export async function scenario() {
     await review('horizons-2027', 'The new opening works well.')
   }
 
-  async function firstUse(identity: 'publisher' | 'reader') {
-    if (!publisher || !reader) {
-      publisher = await idp.signedIn(send, 'publisher')
-      reader = await idp.signedIn(send, 'reader')
-      const id = await listedId(owner, '/admin/members', 'reader@example.test')
-      const response = await owner.post('/admin/members', {
-        action: 'affiliation',
-        id,
-        affiliation: 'external',
-      })
-      expect(response.status).toBe(303)
+  // Each person keeps their own browser on both origins.
+  async function firstUse(identity: Identity) {
+    if (!people.has(identity)) {
+      people.set(identity, { member: await idp.signedIn(send, identity), visitor: new Browser(send) })
+      if (identity === 'reader') {
+        const id = await listedId(owner, '/admin/members', 'reader@example.test')
+        const response = await owner.post('/admin/members', {
+          action: 'affiliation',
+          id,
+          affiliation: 'external',
+        })
+        expect(response.status).toBe(303)
+      }
     }
-    member = identity === 'publisher' ? publisher : reader
+    ;({ member, visitor } = people.get(identity) as { member: Browser; visitor: Browser })
   }
 
   async function confirmFirstPublish() {
+    const publisher = people.get('publisher')?.member
     if (!publisher || member !== publisher) throw new Error('First publication requires the publisher')
     const call = forgeTools(send, await apiAccess(publisher))
     expect(

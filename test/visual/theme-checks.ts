@@ -37,7 +37,11 @@ export async function focused(locator: Locator, page: Page) {
 }
 
 // Resolve the rendered colours against their composited backdrop, not declared tokens.
-export async function contrast(locator: Locator, target: 'text' | 'outline' = 'text') {
+export async function contrast(
+  locator: Locator,
+  target: 'text' | 'outline' = 'text',
+  least = target === 'outline' ? 3 : 4.5,
+) {
   await expect(locator).toBeVisible()
   const ratio = await locator.evaluate((element, target) => {
     const ink = getComputedStyle(element)
@@ -91,23 +95,32 @@ export async function contrast(locator: Locator, target: 'text' | 'outline' = 't
       ...pairs.map(([text, back]) => (Math.max(text, back) + 0.05) / (Math.min(text, back) + 0.05)),
     )
   }, target)
-  expect(ratio).toBeGreaterThanOrEqual(target === 'outline' ? 3 : 4.5)
+  expect(ratio).toBeGreaterThanOrEqual(least)
 }
 
 export async function readyForCapture(page: Page) {
   await noOverflow(page)
+  // Chromium can refuse to decode an image of a list that was just replaced, then show it. An image that
+  // stays broken still fails, by its address.
   for (const frame of page.frames()) {
-    await frame.evaluate(async () => {
-      await document.fonts.ready
-      await Promise.all(
-        Array.from(document.images)
-          .filter((image) => {
-            const box = image.getBoundingClientRect()
-            return box.width > 0 && box.top < innerHeight && box.bottom > 0
-          })
-          .map((image) => image.decode()),
-      )
-    })
+    const undecoded = () =>
+      frame.evaluate(async () => {
+        await document.fonts.ready
+        const visible = Array.from(document.images).filter((image) => {
+          const box = image.getBoundingClientRect()
+          return box.width > 0 && box.top < innerHeight && box.bottom > 0
+        })
+        const failed = await Promise.all(
+          visible.map((image) =>
+            image.decode().then(
+              () => [],
+              () => [image.src],
+            ),
+          ),
+        )
+        return failed.flat()
+      })
+    await expect.poll(undecoded, { message: 'every visible image decodes' }).toEqual([])
   }
   await page.mouse.move(0, 0)
 }

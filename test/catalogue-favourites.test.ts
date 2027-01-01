@@ -5,7 +5,16 @@ import type { Member } from '../src/core'
 import { catalogueCounts, searchArtefacts } from '../src/core/catalogue'
 import { apiAccess, forgeTools } from './audience-fixtures'
 import { addMember, createGroup, groupChange, groupFixture, page } from './groups-helpers'
-import { type Browser, configuredEnv, location, manage, navigation, read, setupStorage } from './http'
+import {
+  type Browser,
+  configuredEnv,
+  documentPage,
+  location,
+  manage,
+  navigation,
+  read,
+  setupStorage,
+} from './http'
 import { setupOidc } from './oidc'
 
 setupStorage()
@@ -226,7 +235,7 @@ it('isolates favourites, combines filters and hides inaccessible saved artefacts
   const denied = await openRoom()
   expect(denied.status).toBe(404)
   expect(await denied.text()).not.toContain('group-secret')
-  expect((await bob.browser.request('/artefacts/group-secret')).status).toBe(404)
+  expect((await bob.browser.request(documentPage('group-secret'))).status).toBe(404)
   expect(await page(bob.browser, '/artefacts?favourites=1&q=report')).toContain('No favourites yet')
   expect((await bob.browser.post('/artefacts', { save: secret })).status).toBe(404)
   await groupChange(fixture.owner, group, 'add-member', { memberId: bob.id })

@@ -18,6 +18,7 @@ import {
 } from './delegated-operation-harness'
 import {
   Browser,
+  documentPage,
   formValue,
   location,
   manage,
@@ -285,13 +286,13 @@ describe('Manage and the reading room', () => {
       expect(html).not.toContain(closed)
       expect(sent).toHaveLength(calls + 1)
       for (const path of [
-        `/artefacts/${open}`,
+        documentPage(open),
         `/view/${open}?${roomSessionMarker}=1`,
         `/view/${open}/comments`,
       ])
         expect([path, (await visit(session, path, {}, target)).status]).toEqual([path, 200])
       for (const path of [
-        `/artefacts/${closed}`,
+        documentPage(closed),
         `/view/${closed}?${roomSessionMarker}=1`,
         `/view/${closed}/comments`,
       ])
@@ -300,7 +301,8 @@ describe('Manage and the reading room', () => {
       expect((await visit(session, `/view/${closed}/comments`, comment(closed), target)).status).toBe(404)
       expect(await lastAudit()).toMatchObject([expect.any(String), 'denied', held === a ? b : a, null])
     }
-    expect(sent.every(({ path }) => path.endsWith('/actor'))).toBe(true)
+    // A room also asks what to call its people; nothing asks about groups.
+    expect(sent.every(({ path }) => /\/(actor|subjects)$/.test(path))).toBe(true)
     state.down = true
     expect((await visit(session, '/artefacts', {}, target)).status).toBe(503)
   })
@@ -310,7 +312,7 @@ describe('Manage and the reading room', () => {
     const { target, state } = installed()
     const session = await signedIn('ada', 'user-ada')
     state.facts = { contexts: [inheriting(a)], groups: ['grp-team'] }
-    const { status, html } = await shown(await visit(session, '/artefacts/doc', {}, target))
+    const { status, html } = await shown(await visit(session, documentPage('doc'), {}, target))
     expect(status).toBe(200)
     expect(html).toContain('value="rename"')
     expect(html).toContain(`href="/groups?artefact=doc&amp;artefactId=${id}"`)

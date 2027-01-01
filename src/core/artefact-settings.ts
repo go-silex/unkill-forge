@@ -5,6 +5,7 @@ import { ArtefactError } from './artefact-error'
 import { checkSlug, diagnostic, guardedActor, liveHead, normaliseTags } from './artefact-head'
 import { replaceArtefactTags } from './artefact-tags'
 import { auditGuarded, refusedChange } from './audit'
+import { tagFamily } from './catalogue-filter'
 import { computeRevisionEntry, entryUrl, type RevisionEntry } from './revision-entry'
 
 // Each settings write below re-checks in its own statement the artefact ID, slug, liveness and the
@@ -67,6 +68,41 @@ export async function setArtefactTags(
     after: replaceArtefactTags(db, id, slug, normalised, actor),
   })
   return { tags: normalised }
+}
+
+// Replaces the tags that one form of the Details panel shows and keeps every other: those of the family
+// with this prefix or, for `null`, those outside every configured family. An unchanged set writes nothing.
+export async function setArtefactTagGroup(
+  { env: { DB: db }, config: { catalogueFacets: families } }: Runtime,
+  actor: Actor,
+  slug: string,
+  prefix: string | null,
+  tags: string[],
+  expectedId?: string,
+) {
+  const inGroup = (tag: string) => (tagFamily(families, tag)?.prefix ?? null) === prefix
+  const shown = normaliseTags(tags)
+  if (!shown.every(inGroup)) throw new ArtefactError('invalid_input', 'A tag belongs to another family')
+  if (prefix !== null && !families.some((family) => family.prefix === prefix))
+    throw new ArtefactError('invalid_input', 'Unknown tag family')
+  const { id, updatedAt } = await liveHead(db, actor, slug, 'editor', expectedId)
+  // Read after the version that the write compares, so a tag changed meanwhile is never lost.
+  const { results } = await db
+    .prepare('SELECT tag FROM artefact_tags WHERE artefact_id = ? ORDER BY tag')
+    .bind(id)
+    .all<{ tag: string }>()
+  const current = results.map(({ tag }) => tag)
+  const next = normaliseTags([...current.filter((tag) => !inGroup(tag)), ...shown])
+  if (next.join() !== current.join())
+    await changeSettings(db, actor, slug, id, {
+      minimum: 'editor',
+      where: 'updated_at = ?4',
+      values: [updatedAt],
+      action: 'artefact.tags',
+      detail: { tags: next },
+      after: replaceArtefactTags(db, id, slug, next, actor),
+    })
+  return { tags: next }
 }
 
 // `read` is what the caller read before correcting the title: another document may hold the slug since. Every write that can change a title advances `updated_at`, here and in

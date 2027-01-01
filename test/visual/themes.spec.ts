@@ -6,7 +6,7 @@ import { capture, contrast, focused, noOverflow, wrapped } from './theme-checks'
 
 const themes: Theme[] = ['atlas', 'press', 'relay']
 const catalogue = `${manage}/artefacts`
-const detail = `${catalogue}/horizons-2027`
+const detail = `${manage}/view/horizons-2027?panel=details`
 const room = `${manage}/view/horizons-2027`
 const gallery = `${read}/?public=1`
 const artefact = `${read}/a/horizons-2027/`
@@ -83,15 +83,13 @@ for (const theme of themes) {
     await focused(titleLink, page)
     await wrapped(titleLink.locator('span'))
     await contrast(titleLink.locator('span'))
-    if (mobile) await expect(page.locator('.forge-catalogue-filters')).not.toHaveAttribute('open', '')
+    await expect(page.locator('.forge-catalogue-filters')).not.toHaveAttribute('open', '')
     await capture(page, theme, testInfo.project.name, 'catalogue')
 
     await page.goto(catalogue)
     const filters = page.locator('.forge-catalogue-filters')
-    if (mobile) {
-      await expect(filters).not.toHaveAttribute('open', '')
-      await filters.locator('summary').click()
-    }
+    await expect(filters).not.toHaveAttribute('open', '')
+    await filters.locator('summary').click()
     await expect(filters).toHaveAttribute('open', '')
     const tagFilter = filters.locator('.forge-tag-filter[name="tag"]')
     await expect(tagFilter).toBeVisible()
@@ -100,10 +98,8 @@ for (const theme of themes) {
     await capture(page, theme, testInfo.project.name, 'catalogue-filter')
 
     await page.goto(detail)
-    const detailTitle = page.getByRole('heading', { name: longTitle, exact: true })
-    await wrapped(detailTitle)
-    await contrast(detailTitle.locator('span').last())
-    await focused(page.locator('.forge-detail__actions a').first(), page)
+    await expect(page.locator('#forge-room-status')).toHaveAttribute('data-state', 'ready')
+    await focused(page.locator('#forge-room-panel-details summary').first(), page)
     await capture(page, theme, testInfo.project.name, 'detail')
 
     await page.goto(room)

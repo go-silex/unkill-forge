@@ -23,7 +23,7 @@ async function library(forge: Forge) {
       tags,
       mode: 'replace',
       expectedRevision: 0,
-      audience: { internalAccess: 'reader' },
+      audience: { internalAccess: 'reader', groups: [{ group: 'review-team', access: 'reader' }] },
       files: [
         { path: 'index.html', content: `<!doctype html><h1>${title}</h1>` },
         ...(slug === 'acme-plan' ? [{ path: 'og.jpg', content: cover, encoding: 'base64' }] : []),
@@ -68,7 +68,7 @@ test('the home page opens on folders, and a folder keeps its place while filters
   await expect(page.locator('.forge-title')).toHaveText('acme')
   const titles = page.locator('.forge-gallery__title, .forge-catalogue-title')
   await expect(titles).toHaveText(['Acme plan', 'Acme report', 'Acme brief'])
-  if (mobile) await page.locator('.forge-catalogue-filters > summary').click()
+  await page.locator('.forge-catalogue-filters > summary').click()
   const type = page.locator('select[name="facet"]')
   await expect(type).toHaveCount(1)
   await type.selectOption('type-report')
@@ -86,9 +86,29 @@ test('the home page opens on folders, and a folder keeps its place while filters
   if (mobile) await page.screenshot({ path: testInfo.outputPath('folder-menu.png') })
   await nav.getByRole('link', { name: /^(Unfiled|Non classés)$/ }).click()
   await expect(titles).toHaveText(['Loose notes'])
-  await page.getByRole('link', { name: /^(All folders|Tous les dossiers)$/ }).click()
+  const back = page.getByRole('link', { name: /^(All folders|Tous les dossiers)$/ })
+  await back.click()
   await expect(page).toHaveURL(catalogue)
   await expect(cards).toHaveCount(3)
+
+  // Both lists have the same menus, so the status changes in place, and the way back follows it.
+  await page.goto(`${manage}/view/loose-notes?panel=details`)
+  const archive = page.getByRole('button', { name: /^Archive[r]?$/ })
+  const settings = page.locator('#forge-room-panel-details details', { has: page.locator('[name="tags"]') })
+  await settings.locator('summary').first().click()
+  await settings.locator(archive).click()
+  await page.locator('.forge-sheet:visible').locator(archive).click()
+  await expect(page.locator('.forge-notice button[value="unarchive"]')).toBeVisible()
+  await page.goto(`${catalogue}?unfiled=1`)
+  await expect(titles).toHaveCount(0)
+  await search.evaluate((input) => input.setAttribute('data-same-page', ''))
+  await page.locator('.forge-catalogue-filters > summary').click()
+  await page.locator('select[name="archived"]').selectOption('1')
+  await expect(titles).toHaveText(['Loose notes'])
+  await expect(search).toHaveAttribute('data-same-page')
+  await back.click()
+  await expect(page).toHaveURL(`${catalogue}?archived=1`)
+  await expect(cards.locator('.forge-folder__name')).toHaveText([/^(Unfiled|Non classés)$/])
 })
 
 test('an administrator names a folder that has no document yet, then renames another', async ({
@@ -139,5 +159,30 @@ test.describe('without JavaScript', () => {
     await controls.getByRole('button', { name: /^(Apply|Appliquer)$/ }).click()
     await expect(page.locator('.forge-catalogue-title')).toHaveText(['Acme brief'])
     expect(new URL(page.url()).searchParams.get('facet')).toBe('client-acme')
+  })
+
+  test('an administrator names a folder, renames it and removes the name from the keyboard', async ({
+    page,
+    forge,
+  }) => {
+    await library(forge)
+    await page.goto(`${manage}/admin/folders`)
+    const row = page.locator('tr', { hasText: 'client-acme' })
+    const open = async (name: RegExp) => {
+      await row.getByRole('button', { name }).first().focus()
+      await page.keyboard.press('Enter')
+    }
+    for (const name of ['Acme Holding', 'Acme Europe']) {
+      await open(/^(Edit|Modifier)$/)
+      await row.locator('[popover]:popover-open [name="name"]').fill(name)
+      await page.keyboard.press('Enter')
+      await expect(row.locator('strong').first()).toHaveText(name)
+    }
+    await open(/^(Remove the name|Retirer le nom)$/)
+    const confirmation = page.getByRole('alertdialog')
+    await expect(confirmation).toContainText('Acme Europe')
+    await confirmation.locator('button[type="submit"]').focus()
+    await page.keyboard.press('Enter')
+    await expect(row.locator('strong').first()).toHaveText(/^(No name yet|Pas encore de nom)$/)
   })
 })

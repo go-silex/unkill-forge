@@ -37,6 +37,7 @@ test('the sidebar leads to documents, own documents, favourites and administrati
 
   // The filter form changes the list in place: the title and the marked entry follow.
   if (mobile) await bar.locator('summary').click()
+  await page.locator('.forge-catalogue-filters > summary').click()
   await page.locator('input[name="mine"]').uncheck()
   await expect(page).toHaveURL((url) => !url.searchParams.has('mine'))
   bar = await sidebar(page, mobile)
@@ -154,6 +155,7 @@ test.describe('without JavaScript', () => {
     const mobile = testInfo.project.name === 'mobile'
     await forge.seed()
     await page.goto(catalogue)
+    await page.locator('.forge-catalogue-filters > summary').click()
     await page.locator('input[name="mine"]').check()
     await page.locator('select[name="sort"]').selectOption('title')
     await page.locator('.forge-catalogue-controls > .forge-button').click()

@@ -11,6 +11,7 @@ type Settings = {
   filter?: string
   favourites?: boolean
   mine?: boolean
+  archived?: boolean
 }
 
 const payload = z.object({
@@ -37,11 +38,12 @@ function key(config: Config) {
 
 function parameters(
   iv: Uint8Array<ArrayBuffer>,
-  { member, query, access, sort, filter, favourites, mine }: Settings,
+  { member, query, access, sort, filter, favourites, mine, archived }: Settings,
 ) {
   const values: unknown[] = [member, query, access, sort, filter]
-  if (favourites || mine) values.push(!!favourites)
-  if (mine) values.push(true)
+  if (favourites || mine || archived) values.push(!!favourites)
+  if (mine || archived) values.push(!!mine)
+  if (archived) values.push(true)
   return {
     name: 'AES-GCM',
     iv,

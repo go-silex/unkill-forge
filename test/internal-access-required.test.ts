@@ -6,6 +6,7 @@ import { identity } from './groups-helpers'
 import {
   admin,
   type Browser,
+  documentPage,
   flashNavigation,
   formValue,
   type Handle,
@@ -109,24 +110,34 @@ it('offers no private choice, and keeps a restricted document restricted when an
     ['manager', 'Manager'],
   ]
   expect(await choices('/artefacts', 'visibility')).toContainEqual(['private', 'Private'])
-  expect(await choices('/artefacts/open', 'internalAccess')).toEqual([['none', 'None'], ...levels])
+  expect(await choices(documentPage('open', 'share'), 'internalAccess')).toEqual([
+    ['none', 'None'],
+    ...levels,
+  ])
   require(true)
   expect((await choices('/artefacts', 'visibility')).map(([value]) => value)).not.toContain('private')
   // Addresses saved before the setting, of the first page or a later one, still open the catalogue.
   for (const saved of ['', '&cursor=saved'])
     expect(await html(owner, `/artefacts?visibility=private${saved}`)).toContain('href="/view/open"')
-  for (const open of ['/artefacts/open', '/view/open?_forge_room=1&panel=share']) {
+  for (const open of ['/view/open?_forge_room=1&panel=share']) {
     expect(await choices(open, 'visibility')).toEqual([
       ['private', 'Not public'],
       ['public', 'Public'],
     ])
     expect(await choices(open, 'internalAccess')).toEqual(levels)
+    // Beside the title too, a document open inside is Internal, never Private.
+    const shown = await html(owner, open)
+    expect(shown).toContain('forge-badge--internal">Internal')
+    expect(shown).not.toContain('forge-badge--private')
   }
   expect(await choices('/view/plan?_forge_room=1&panel=share', 'internalAccess')).toEqual([
     ['', 'Restricted · choose a level to open it'],
     ...levels,
   ])
-  const form = { action: 'access', artefactId: formValue(await html(owner, '/artefacts/plan'), 'artefactId') }
+  const form = {
+    action: 'access',
+    artefactId: formValue(await html(owner, documentPage('plan', 'share')), 'artefactId'),
+  }
   const stored = () =>
     db.prepare("SELECT visibility, internal_access FROM artefacts WHERE slug = 'plan'").first()
   await owner.post('/artefacts/plan', { ...form, visibility: 'public' })
@@ -159,7 +170,7 @@ it('explains the refusal in Manage and lists the restricted documents to adminis
     ['fr', 'Ici, chaque document reste ouvert aux membres internes.'],
   ]) {
     require(true, locale)
-    const artefactId = formValue(await html(owner, '/artefacts/open'), 'artefactId')
+    const artefactId = formValue(await html(owner, documentPage('open', 'share')), 'artefactId')
     // A page opened before the setting was turned on still offers the old choice.
     const response = await owner.post('/artefacts/open', {
       action: 'access',

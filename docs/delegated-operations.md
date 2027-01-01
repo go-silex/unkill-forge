@@ -80,7 +80,9 @@ never decide an operation. Sign-in and revalidation record the verified identity
 admission; only a removed local row, like any revocation, ends its sessions.
 
 A catalogue page and `list_artefacts` ask the application nothing about groups, so a delegated group
-filter selects nothing: it never tells which documents carry a hidden group's grant. Groups are searched
+filter selects nothing: it never tells which documents carry a hidden group's grant. The
+[access level](spec.md#access-levels) and its filter tell every internal reader that an internal or an
+external group has access, never which one, its role or how many there are. Groups are searched
 in the context of one document, from its access section or with `list_groups`.
 
 ## Revisions, reads and comments
@@ -101,7 +103,10 @@ in the context of one document, from its access section or with `list_groups`.
 - Delegated, the Share and Details panels show only controls backed by operations on its facts:
   tags, rename, deletion and, for a Manager, the access form and the share links below. They show no
   local grants or revision restore. The owner or a global administrator also gets a link to the
-  [ownership transfer](#ownership-transfer) page.
+  [ownership transfer](#ownership-transfer) page. Opening the document describes its owner and the authors
+  of the versions shown in one `subjects.describe` query, only to name them
+  ([`document-people.ts`](../src/core/document-people.ts)): without an answer, the page opens with their
+  references. A step of an access change names nobody, since its query is about groups.
 
 ## Contexts
 
@@ -270,9 +275,9 @@ document, whatever became of it. An outage stays `unavailable`, except for the s
 Each of these is one operation, from the MCP tool call or from the submitted Manage form
 (go-silex/unkill-forge#353):
 
-- **Visibility alone** (MCP `set_visibility`), **title** (`set_artefact_title`), **tags**
+- **Visibility alone** (MCP `set_visibility`), **title** (`set_artefact_title`, detail form), **tags**
   (`set_artefact_tags`, detail form), **rename** (`rename_artefact`, detail form), **archiving**
-  (`set_artefact_archived`) and **deletion** (`delete_artefact`, detail form).
+  (`set_artefact_archived`, detail form) and **deletion** (`delete_artefact`, detail form).
   The decision reads the head with the operation's facts. The guarded write checks again, in its
   own statement and with the same facts, the artefact ID, slug, liveness and the required rank
   (Editor for title and tags, Manager otherwise). A refusal aborts the whole batch, so neither the change,
@@ -677,7 +682,7 @@ delegated mode; MCP offers only operation tools.
 | Upload `PUT /upload/…`                                                                                                                                  | Stream prepared bytes                                                                 | Capability from the preparation            | No lookup; uses the prepared capability                                | `upload-storage.ts`                                               | **#336, served**: only in the issuing mode and instance; publication decides again    |
 | Publication: MCP `publish`, `edit_file`, `restore_revision`                                                                                             | Commit one revision batch                                                             | Grant, token, service                      | One per call, checked again at commit                                  | `artefacts.ts`, `revision-commit.ts`                              | **#336, served**                                                                      |
 | Revision notes: MCP `get_notes`, `edit_notes`, presenter notes `GET /view/:slug/notes`                                                                  | Read and write speaker notes                                                          | Grant, token, service, session             | One per call or request                                                | `revision-notes.ts`                                               | **#336, served**                                                                      |
-| Ordinary reads: MCP `get_artefact`, `read_file`, `list_revisions`; Manage `GET /artefacts/:slug`                                                        | Head, files, revisions, detail                                                        | Grant, token, service, session             | One per call or page                                                   | `artefact-queries.ts`, `artefact-head.ts`, `artefacts.ts`         | **#336, served**                                                                      |
+| Ordinary reads: MCP `get_artefact`, `read_file`, `list_revisions`; Manage `GET /view/:slug`                                                             | Head, files, revisions, detail                                                        | Grant, token, service, session             | One per call or page                                                   | `artefact-queries.ts`, `artefact-head.ts`, `artefacts.ts`         | **#336, served**                                                                      |
 | Comments: MCP comment tools, reading-room comment endpoint                                                                                              | List, add, reply, edit, set status, delete                                            | Grant, token, service, session             | One per call or request; long-lived rooms check again on every request | `comments.ts`, `comment-writes.ts`, `comment-rows.ts`             | **#336, served**                                                                      |
 | Audience: MCP `set_audience`; Manage `POST /artefacts/:slug` combined access form                                                                       | Visibility and grants, as one write                                                   | Grant, token, service, session             | One per call or saved form                                             | `artefact-audience.ts`, `delegated-audience.ts`                   | **#354, served** (guard on new routes: #302)                                          |
 | Share links: MCP share-link tools; Manage `POST /artefacts/:slug` create, revoke, revoke all; share-link copy and visits                                | Create, list, reveal, revoke one or all, statistics                                   | Grant, token, service, session             | One per call, form, copy or page                                       | `share-management.ts`, `share-link-stats.ts`                      | **#355, served** (guard on new routes: #302)                                          |

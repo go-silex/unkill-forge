@@ -10,13 +10,7 @@ import {
   requireMember,
 } from './artefact-access'
 import { ArtefactError } from './artefact-error'
-import {
-  type AudiencePreset,
-  audiencePreset,
-  type GroupGrant,
-  groupGrantsSql,
-  parseGroupGrants,
-} from './artefact-grants'
+import { type GroupGrant, groupGrantsSql, parseGroupGrants } from './artefact-grants'
 import {
   type ArtefactFile,
   canTransferSql,
@@ -30,6 +24,12 @@ import {
   type Visibility,
 } from './artefact-head'
 import { unpackArtefactTags } from './artefact-tags'
+import {
+  type AudienceLevel,
+  type AudienceLevelRow,
+  audienceLevel,
+  audienceLevelColumns,
+} from './audience-level'
 import { blobText, textSlice } from './blobs'
 import { trimLookahead } from './pagination'
 import { entryUrl, revisionEntry } from './revision-entry'
@@ -87,6 +87,8 @@ function detailQuery(facts?: string) {
     grants,
     ' FROM (SELECT ',
     detailHead,
+    audienceLevelColumns(facts),
+    ', ',
     artefactOwnerColumns,
     ', ',
     tagsColumn,
@@ -122,7 +124,7 @@ export type ArtefactDetails = Pick<
   nextCursor?: string
   entryPath: string
   revisionMeta: { author: string; createdAt: number; fileCount: number; message: string | null } | null
-  scope: AudiencePreset
+  level: AudienceLevel
   // Absent in delegated mode: a document has no collective level.
   internalAccess?: InternalAccess
   // Delegated only: whether the ranks people hold in the document's context apply to it.
@@ -143,8 +145,7 @@ export async function currentAccess(
   const row = await head(db, slug, actor)
   return row?.id === expectedId ? accessLevel(row.rank) : null
 }
-export const canReadArtefact = async (...document: Parameters<typeof currentAccess>) =>
-  (await currentAccess(...document)) !== null
+
 export async function getArtefactDetails(
   { env: { DB: db }, config }: Runtime,
   actor: Actor,
@@ -162,6 +163,7 @@ export async function getArtefactDetails(
     .bind(slug, actor.id, Number(ui), ...(facts === undefined ? [] : [facts]))
     .first<
       ListedArtefact &
+        AudienceLevelRow &
         Pick<ArtefactDetails, 'createdBy' | 'createdAt' | 'grantSnapshot'> & {
           archivedAt: number | null
           internalAccess: InternalAccess
@@ -231,7 +233,7 @@ export async function getArtefactDetails(
     nextCursor: last ? base64url.encode(JSON.stringify([id, revision, last.path])) : undefined,
     entryPath: path,
     revisionMeta,
-    scope: audiencePreset({ visibility: row.visibility, internalAccess, hasGroups: groups.length > 0 }),
+    level: audienceLevel(row),
     internalAccess,
     groups,
     grantSnapshot: delegated ? null : row.grantSnapshot,

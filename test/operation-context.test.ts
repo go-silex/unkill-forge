@@ -79,7 +79,7 @@ describe('a Manage catalogue page is one operation', () => {
 
     // External facts read nothing private even though the local row is unchanged.
     application.answer = confirm({ affiliation: 'external' })
-    expect(await (await visit(session, '/artefacts')).text()).not.toContain('team')
+    expect(await (await visit(session, '/artefacts')).text()).not.toContain('>team<')
     // Inactive facts confirm the identity and deny the operation.
     expect((await audits()).map(({ detail }) => [detail.confirmation, detail.outcome])).toEqual([
       ['confirmed', 'denied'],

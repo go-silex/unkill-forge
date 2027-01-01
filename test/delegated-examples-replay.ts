@@ -14,7 +14,15 @@ import {
   type Sent,
 } from './delegated-examples-harness'
 import { audits, mcp, putUpload, sha256, toolResult } from './delegated-operation-harness'
-import { type Browser, formValue, jsonHeaders, manage, navigation, runtime as worker } from './http'
+import {
+  type Browser,
+  documentPage,
+  formValue,
+  jsonHeaders,
+  manage,
+  navigation,
+  runtime as worker,
+} from './http'
 import { agentReference } from './oauth-flow'
 import { mockProvider } from './oidc'
 
@@ -251,7 +259,7 @@ export async function replaying({ wire, engine }: Example) {
 
   // The operation as each client asks for it. One that a client does not offer is absent.
   const forms: Record<string, () => Promise<[path: string, fields?: [string, string][]]>> = {
-    'artefact.read': async () => [`/artefacts/${document}`],
+    'artefact.read': async () => [documentPage(document)],
     'catalogue.page': async () => ['/artefacts'],
     'admin.recovery_page': async () => ['/admin/owners'],
     'transfer.search_subjects': async () => [`/artefacts/${document}/owner?query=${input.text}`],

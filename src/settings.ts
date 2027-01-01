@@ -1,5 +1,4 @@
 import { z } from 'zod'
-import { accent } from '../brand/defaults'
 import { providersSchema } from './provider-settings'
 import { distinctDnsHosts, sameSiteOrigins } from './same-site'
 
@@ -18,7 +17,7 @@ const brand = z.strictObject({
   accent: z
     .string()
     .regex(/^#[0-9a-fA-F]{6}$/)
-    .default(accent),
+    .optional(),
   landingText: z.string().trim().min(1).max(500).optional(),
   label: z.string().trim().min(1).max(40).optional(),
   logo: mark,
@@ -189,7 +188,7 @@ export const settings = z.object({
   FORGE_NAME: z.string().trim().min(1),
   LOCALE: z.enum(['en', 'fr']).default('en'),
   TIMEZONE: timeZone.default('UTC'),
-  BRAND: parseJson.pipe(brand).default({ accent }),
+  BRAND: parseJson.pipe(brand).default({}),
   READ_ORIGIN: origin,
   MANAGE_ORIGIN: origin,
   SHORT_ORIGIN: z.preprocess((value) => (value === '' ? undefined : value), origin.optional()),

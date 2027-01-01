@@ -5,6 +5,7 @@ import { membersPath } from './groups-helpers'
 import {
   admin,
   Browser,
+  documentPage,
   location,
   mcpCall,
   navigation,
@@ -100,7 +101,7 @@ it('preserves directory memberships and access despite changed OIDC group claims
   ).toMatchObject({ revision: 1, url: canonical })
   expect(await reader('read_file', { slug, path })).toMatchObject({ text: content })
   expect(await (await signInToRead(browser, slug)).text()).toBe(content)
-  expect((await browser.request(`/artefacts/${slug}`)).status).toBe(200)
+  expect((await browser.request(documentPage(slug))).status).toBe(200)
   const add = DB.prepare(`INSERT INTO group_members (group_id, member_id, added_by, added_at)
     VALUES (?, ?, ?, ?)`)
   await DB.batch([add.bind('manual', memberId, adminId, start), add.bind('unlisted', memberId, null, start)])
@@ -123,7 +124,7 @@ it('preserves directory memberships and access despite changed OIDC group claims
   expect(await memberships(memberId)).toEqual(['initial', 'manual', 'unlisted'])
   expect(await reader('read_file', { slug, path })).toMatchObject({ text: content })
   expect((await browser.request(canonical, { headers: navigation })).status).toBe(200)
-  expect((await browser.request(`/artefacts/${slug}`)).status).toBe(200)
+  expect((await browser.request(documentPage(slug))).status).toBe(200)
 
   vi.setSystemTime(start + 2 * freshness)
   const absent = await idp.revalidate(browser, subject, { token: { teams: ['replacement'] } })

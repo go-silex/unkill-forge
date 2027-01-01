@@ -2,8 +2,12 @@ import type { Config } from '../../config'
 import type { Folder } from '../../core/folders'
 import { catalogueLabels } from './catalogue-labels'
 
-export const folderHref = ({ tag }: Folder) =>
-  tag === null ? '/artefacts?unfiled=1' : `/artefacts?facet=${tag}`
+// Without a tag, the page that holds every folder of the same list.
+export function folderHref({ tag, archived }: { tag?: Folder['tag']; archived: boolean }) {
+  const folder = tag === null ? 'unfiled=1' : tag && `facet=${tag}`
+  const query = [folder, archived && 'archived=1'].filter(Boolean).join('&')
+  return query ? `/artefacts?${query}` : '/artefacts'
+}
 
 export const folderName = (config: Config, { name }: Folder) => name ?? catalogueLabels(config).unfiled
 

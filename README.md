@@ -17,11 +17,11 @@ A teammate opens _After dusk: a shore walk_ and leaves a note beside the slides:
 
 **One address for every revision.** Ask your [MCP agent](docs/mcp.md) to publish `index.html` and its images under the slug `after-dusk`. Check the files and audience before approving. New documents start private. When you approve an update, the agent publishes to the same `/a/after-dusk/` address. Readers see the new version without needing another link.
 
-In the [local demo](examples/demo/README.md), choose the title in Manage and expand **Revisions**. Find the first revision below the current one, then choose **Read and comment** to see the finished slides and the review.
+In the [local demo](examples/demo/README.md), choose the title in Manage to see the finished slides. **Comment** opens the review. **Details** lists the first revision below the current one, under **Revisions**.
 
 <picture>
   <source media="(max-width: 640px)" srcset="docs/screenshots/detail-mobile.webp">
-  <img alt="After dusk document details with the current audience and the two revisions" src="docs/screenshots/detail.webp">
+  <img alt="After dusk with the Details panel open on its two revisions" src="docs/screenshots/detail.webp">
 </picture>
 
 ## Optional public gallery

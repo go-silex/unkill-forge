@@ -1,6 +1,6 @@
 import { cataloguePlace } from '../../reading-room/catalogue-place'
 
-export const catalogueScrollScriptSource = "'sha256-9T6HDStyh+D1XWdOt4XxdnFoWil1v0EfuXwU4mn3HAg='"
+export const catalogueScrollScriptSource = "'sha256-NPihVT2u6kTeIUA4ens3MzY5M30ouPvXYs4bfg5ZTG0='"
 
 // The Manage CSP test hashes the exact script emitted in a catalogue response.
 export const catalogueScrollScript = `(() => {
@@ -11,12 +11,15 @@ export const catalogueScrollScript = `(() => {
   if (!form || !panel || !summary) return;
   const view = panel.dataset.cataloguePanel;
   const disclosure = form.querySelector('.forge-catalogue-filters');
-  const desktop = matchMedia('(width > 45rem)');
-  if (disclosure) {
-    disclosure.open = desktop.matches;
-    disclosure.addEventListener('invalid', () => { disclosure.open = true; }, true);
-    desktop.addEventListener('change', () => { disclosure.open = desktop.matches; });
-  }
+  disclosure.addEventListener('invalid', () => { disclosure.open = true; }, true);
+  for (const type of ['pointerdown', 'focusin']) document.addEventListener(type, (event) => {
+    if (!disclosure.contains(event.target)) disclosure.open = false;
+  });
+  disclosure.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || !disclosure.open) return;
+    disclosure.open = false;
+    disclosure.querySelector('summary').focus();
+  });
   // Appended rows share one form but come from different continuation URLs.
   const sourcePages = new WeakMap();
   let pendingFilters;
@@ -143,7 +146,11 @@ export const catalogueScrollScript = `(() => {
         const incomingViewForm = page.getElementById('forge-catalogue-view');
         const incomingForm = page.querySelector('form.forge-catalogue-controls');
         const fields = (element) => Array.from(element.querySelectorAll('input:not([type="hidden"]), select'), (field) => field.tagName + ':' + field.name).join('|');
-        if (!incoming || !incomingSummary || !incomingForm || fields(form) !== fields(incomingForm)) throw new Error();
+        // The way back to all folders, the title and the sidebar follow the filters.
+        const placed = 'main > p > .forge-page-link, .forge-title, .forge-nav';
+        const headings = document.querySelectorAll(placed);
+        const incomingHeadings = page.querySelectorAll(placed);
+        if (!incoming || !incomingSummary || !incomingForm || fields(form) !== fields(incomingForm) || headings.length !== incomingHeadings.length) throw new Error();
         if (url.pathname + url.search !== location.pathname + location.search) history.pushState(null, '', url.pathname + url.search);
         const selects = form.querySelectorAll('select');
         const incomingSelects = incomingForm.querySelectorAll('select');
@@ -166,12 +173,10 @@ export const catalogueScrollScript = `(() => {
         } else if (clear) clear.remove();
         else if (incomingClear) summary.prepend(incomingClear);
         viewForm.elements.return.value = incomingViewForm.elements.return.value;
-        // My documents and Favourites are also pages: their title and sidebar entry follow the filter.
         // Unchanged parts stay, so typing a search never takes the focus from the sidebar.
         document.title = page.title;
-        const headings = page.querySelectorAll('.forge-title, .forge-nav');
-        document.querySelectorAll('.forge-title, .forge-nav').forEach((heading, index) => {
-          if (!heading.isEqualNode(headings[index])) heading.replaceWith(headings[index]);
+        headings.forEach((heading, index) => {
+          if (!heading.isEqualNode(incomingHeadings[index])) heading.replaceWith(incomingHeadings[index]);
         });
         panel.replaceWith(incoming);
         panel = incoming;

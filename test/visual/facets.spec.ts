@@ -1,6 +1,7 @@
 import { expect, type Page } from '@playwright/test'
+import { brandStylesheet } from '../../src/brand-style'
 import { manage, test } from './fixture'
-import { noOverflow, readyForCapture } from './theme-checks'
+import { contrast, noOverflow, readyForCapture } from './theme-checks'
 
 const catalogue = `${manage}/artefacts`
 
@@ -49,10 +50,8 @@ test('configured catalogue filters update without Apply', async ({ page, forge }
   await expect(client).toHaveValue('client-acme')
   await expect(type).toHaveValue('type-brief')
 
-  if (testInfo.project.name === 'mobile') {
-    await page.locator('.forge-catalogue-filters > summary').click()
-    await page.evaluate(() => window.scrollTo(0, 0))
-  }
+  await page.locator('.forge-catalogue-filters > summary').click()
+  await page.evaluate(() => window.scrollTo(0, 0))
   const first = results.locator('.forge-catalogue-table tbody tr').first()
   await expect(first.locator('.forge-catalogue-access')).toBeVisible()
   await expect(first.locator('.forge-catalogue-access')).toBeInViewport({ ratio: 1 })
@@ -88,6 +87,15 @@ test('configured catalogue filters update without Apply', async ({ page, forge }
   await type.selectOption('type-brief')
   await expect(titles).toHaveText(['Beta brief'])
   await expect.poll(() => params(page).getAll('facet')).toEqual(['client-beta', 'type-brief'])
+  // The open filters float over the list: Escape puts them away and gives the focus back.
+  await type.press('Escape')
+  await expect(type).toBeHidden()
+  await expect(page.locator('.forge-catalogue-filters > summary')).toBeFocused()
+  // Leaving them with the keyboard puts them away too.
+  await page.locator('.forge-catalogue-filters > summary').press('Enter')
+  await expect(type).toBeVisible()
+  await page.locator('.forge-catalogue-views button').first().focus()
+  await expect(type).toBeHidden()
   await page.locator('.forge-catalogue-views button[value="grid"]').click()
   await expect(page.locator('[data-catalogue-feed="grid"]')).toBeVisible()
   await expect(results).toContainText('Beta brief')
@@ -230,9 +238,9 @@ test('unconfigured catalogue filters update automatically', async ({ page, forge
 test('Apply stays and submits the filters when the catalogue script fails', async ({ page, forge }) => {
   await forge.seed()
   await page.addInitScript(() => {
-    window.matchMedia = () => {
+    Intl.NumberFormat = (() => {
       throw new Error('Unavailable')
-    }
+    }) as unknown as typeof Intl.NumberFormat
   })
   await page.goto(`${catalogue}?view=list`)
   const controls = page.locator('.forge-catalogue-controls')
@@ -264,5 +272,46 @@ test.describe('native form without JavaScript', () => {
     expect(params(page).getAll('facet')).toEqual(['client-acme', 'type-brief'])
     expect(params(page).get('group')).toBe('review-team')
     await expect(page.locator('.forge-catalogue-title')).toHaveText(['Acme brief'])
+    // The open filters stay below the toolbar, even when it takes several lines.
+    await showFilters(page, 'select[name="group"]')
+    const toolbar = await controls.boundingBox()
+    const fields = await page.locator('.forge-catalogue-filters__fields').boundingBox()
+    if (!toolbar || !fields) throw new Error('Expected the toolbar and its open filters')
+    expect(fields.y).toBeGreaterThanOrEqual(toolbar.y + toolbar.height)
+  })
+
+  test('keeps the text on any accent readable in both modes', async ({ page, forge }) => {
+    await forge.seed()
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme })
+      await page.goto(`${catalogue}?view=list`)
+      const apply = page.locator('.forge-catalogue-controls .forge-button--primary')
+      await contrast(apply)
+      // What a theme does when it sets the accent alone.
+      for (const accent of ['#171717', '#a7481c', '#0000ff', '#ffd400', '#9bcaff']) {
+        await page.evaluate((value) => {
+          document.documentElement.style.setProperty('--forge-accent', value)
+        }, accent)
+        await contrast(apply)
+      }
+      // Around the switch between the two texts: readable, and never the colour of the accent.
+      for (const accent of ['#f00082', 'oklch(61.938% 0 0)', 'oklch(61.99% 0 0)', 'oklch(62.01% 0 0)']) {
+        await page.evaluate((value) => {
+          document.documentElement.style.setProperty('--forge-accent', value)
+        }, accent)
+        await contrast(apply, 'text', 3)
+      }
+    }
+    // `BRAND.accent`, through the stylesheet the Worker makes of it.
+    await page.route('**/style.css', (route) =>
+      route.fulfill({ contentType: 'text/css', body: brandStylesheet('#123a6f') }),
+    )
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme })
+      await page.goto(`${catalogue}?view=list`)
+      const apply = page.locator('.forge-catalogue-controls .forge-button--primary')
+      await expect(apply).toHaveCSS('background-color', 'rgb(18, 58, 111)')
+      await contrast(apply)
+    }
   })
 })

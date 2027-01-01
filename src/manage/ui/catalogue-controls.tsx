@@ -1,11 +1,11 @@
 import type { Config } from '../../config'
 import { artefactTagMaxLength } from '../../core/artefact-tags'
-import type { CatalogueAccess, CatalogueCounts, CatalogueSort } from '../../core/catalogue'
+import type { AudienceFilter } from '../../core/audience-level'
+import type { CatalogueCounts, CatalogueSort } from '../../core/catalogue'
 import type { CatalogueFacets } from '../../core/catalogue-facets'
 import { catalogueQueryLimit } from '../../core/catalogue-search'
 import type { GalleryView } from '../../gallery'
 import { type AdminTranslate, messages } from '../../i18n'
-import { audienceLabel } from './artefact-labels'
 import { catalogueLabels } from './catalogue-labels'
 import { catalogueViewPath } from './catalogue-view'
 import { groupKindLabel } from './group-labels'
@@ -17,6 +17,7 @@ export function CatalogueControls({
   q,
   favourites,
   mine,
+  archived,
   ownable,
   access,
   choices,
@@ -39,10 +40,11 @@ export function CatalogueControls({
   q: string
   favourites: boolean
   mine: boolean
+  archived: boolean
   // Only internal members own documents.
   ownable: boolean
-  access: CatalogueAccess | undefined
-  choices: readonly CatalogueAccess[]
+  access: AudienceFilter | undefined
+  choices: readonly AudienceFilter[]
   counts: CatalogueCounts | null
   tag: string
   facets: string[]
@@ -63,7 +65,10 @@ export function CatalogueControls({
   const controlLabels = catalogueLabels(config)
   const families = config.catalogueFacets.length > 0
   const activeFilters = [
-    access && audienceLabel(config, t, access),
+    mine && controlLabels.mine,
+    favourites && controlLabels.favourites,
+    archived && controlLabels.archived,
+    access && t(access),
     tag && `${t('tagFilter')}: ${tag}`,
     ...options.families.flatMap((family) => {
       const selected = facets.find((facet) => facet.startsWith(family.prefix))
@@ -75,11 +80,7 @@ export function CatalogueControls({
   return (
     <>
       <search>
-        <form
-          class={`forge-action forge-catalogue-controls${families ? ' forge-catalogue-controls--facets' : ''}`}
-          action={path}
-          method="get"
-        >
+        <form class="forge-action forge-catalogue-controls" action={path} method="get">
           <label class="forge-catalogue-controls__search">
             <span class="forge-sr-only">{labels.tray.search}</span>
             <input
@@ -91,36 +92,41 @@ export function CatalogueControls({
               data-forge-search=""
             />
           </label>
-          <div class="forge-catalogue-scopes">
-            {ownable && (
-              <label>
-                <input type="checkbox" name="mine" value="1" checked={mine} />
-                {controlLabels.mine}
-              </label>
-            )}
-            <label>
-              <input type="checkbox" name="favourites" value="1" checked={favourites} />
-              {controlLabels.favourites}
-            </label>
-          </div>
           {explicitView && <input type="hidden" name="view" value={explicitView} />}
           {folder && <input type="hidden" name="facet" value={folder} />}
           {folder === null && <input type="hidden" name="unfiled" value="1" />}
-          <button class="forge-button forge-button--primary" type="submit">
-            {t('catalogueApply')}
-          </button>
           <details class="forge-catalogue-filters">
             <summary>
               {controlLabels.filters}
               {activeFilters.length ? `: ${activeFilters.join(' · ')}` : ''}
             </summary>
             <div class="forge-catalogue-filters__fields">
+              <div class="forge-catalogue-scopes">
+                {ownable && (
+                  <label>
+                    <input type="checkbox" name="mine" value="1" checked={mine} />
+                    {controlLabels.mine}
+                  </label>
+                )}
+                <label>
+                  <input type="checkbox" name="favourites" value="1" checked={favourites} />
+                  {controlLabels.favourites}
+                </label>
+              </div>
+              <label>
+                {controlLabels.state}
+                <select name="archived">
+                  <option value="">{controlLabels.active}</option>
+                  <option value="1" selected={archived}>
+                    {controlLabels.archived}
+                  </option>
+                </select>
+              </label>
               <label>
                 {t('catalogueAccess')}
                 <select name="visibility">
                   {(['all', ...choices] as const).map((choice) => {
-                    const label =
-                      choice === 'all' ? t('catalogueAllAccess') : audienceLabel(config, t, choice)
+                    const label = t(choice === 'all' ? 'catalogueAllAccess' : choice)
                     return (
                       <option value={choice === 'all' ? '' : choice} selected={choice === (access ?? 'all')}>
                         {counts ? `${label} (${number.format(counts[choice])})` : label}
@@ -216,6 +222,9 @@ export function CatalogueControls({
               {t('catalogueTagHint')}
             </span>
           )}
+          <button class="forge-button forge-button--primary" type="submit">
+            {t('catalogueApply')}
+          </button>
           <div class="forge-catalogue-summary">
             {clear && <a href={clear}>{t('catalogueClear')}</a>}
             {shown !== undefined && (

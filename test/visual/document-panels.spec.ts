@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises'
-import { expect, type Page } from '@playwright/test'
+import { expect } from '@playwright/test'
 import { manage, read, test } from './fixture'
 import { focused, noOverflow } from './theme-checks'
 
@@ -69,7 +69,6 @@ test('a delegated change is reviewed and saved inside the Share panel', async ({
   const panel = page.locator('#forge-room-panel-share')
   await noOverflow(page)
   await page.screenshot({ path: info.outputPath('delegated.png') })
-  await panel.locator('.forge-detail__access summary').click()
   await panel.locator('.forge-detail__access button[value="review-groups"]').click()
   await expect(panel.locator('select[name="grant"]').first()).toBeVisible()
   await panel.locator('input[name="shareLink"]').check()
@@ -83,6 +82,30 @@ test('a delegated change is reviewed and saved inside the Share panel', async ({
   await panel.locator('button[value="access"]').click()
   await expect(page).toHaveURL(/\/view\/river-atlas\?panel=share/)
   await expect(panel.locator('.forge-notice[role="status"]').first()).toBeVisible()
+})
+
+test('the former address keeps its anchor, and a document that cannot show still has its details', async ({
+  page,
+  forge,
+}, info) => {
+  await forge.publish('page', '<!doctype html><title>Page</title><h1>Plain page</h1>', 0)
+  await page.goto(`${manage}/artefacts/page#access`)
+  await expect(page).toHaveURL(`${manage}/view/page?panel=share`)
+  await expect(page.locator('#forge-room-panel-share')).toBeVisible()
+  await expect(page.locator('.forge-room__panel:visible')).toHaveCount(1)
+  // The browser downloads this entry rather than showing it.
+  await forge.tool('publish', {
+    slug: 'archive',
+    mode: 'replace',
+    expectedRevision: 0,
+    audience: { internalAccess: 'reader' },
+    files: [{ path: 'survey.zip', content: 'UEsFBgAAAAAAAAAAAAAAAAAAAAAAAA==', encoding: 'base64' }],
+  })
+  await page.goto(`${manage}/view/archive`)
+  await page.locator('#forge-room-details').click()
+  await expect(page.locator('#forge-room-panel-details .forge-detail__current')).toBeVisible()
+  await expect(page.locator('#forge-room-panel-details')).toContainText('survey.zip')
+  await page.screenshot({ path: info.outputPath('unavailable.png') })
 })
 
 test.describe('without JavaScript', () => {

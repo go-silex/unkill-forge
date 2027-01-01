@@ -24,13 +24,15 @@ export function grantValue(ref: string, access: (typeof artefactAccessValues)[nu
   return JSON.stringify([ref, access])
 }
 
-// Visibility is empty until the Manager picks another value, so an old form never restores what someone else
-// changed. Every grant shown is submitted with its choice, so removing one is always explicit.
+// Visibility and inherited access are empty until the Manager picks another value, so an old form never
+// restores what someone else changed. Every grant shown is submitted with its choice, so removing one is
+// always explicit.
 const fields = {
   artefactId: id,
   // No page that a read shows presents the groups, so a form that names none carries no presentation.
   presentation: z.string().min(1).max(64).optional(),
   visibility: z.enum(['', 'private', 'public']),
+  inheritsAccess: z.enum(['', 'on', 'off']).default(''),
   // No page asks for an internal access level. One that arrives anyway, whatever it holds, goes to the core,
   // which refuses the whole request.
   internalAccess: z.string().optional(),
@@ -43,19 +45,28 @@ const fields = {
   shareLink: z.literal('create').optional(),
   // What the review showed, sent back by its confirmation.
   fromVisibility: z.enum(['private', 'public']).optional(),
+  fromInheritsAccess: z.enum(['on', 'off']).optional(),
+  fromGrants: z.coerce.number().int().nonnegative().optional(),
   fromLinks: z.string().max(64).optional(),
 }
+const asked = (choice?: string) => (choice ? choice === 'on' : undefined)
 const submitted = ({ artefactId, [grantField]: grants, ...form }: z.output<z.ZodObject<typeof fields>>) => ({
   artefactId,
   change: {
     visibility: form.visibility || undefined,
+    inheritsAccess: asked(form.inheritsAccess),
     internalAccess: form.internalAccess,
     presentation: form.presentation,
     groups: grants.flatMap(([ref, access]) => (access === removal ? [] : [{ reference: ref, access }])),
     removed: grants.flatMap(([ref, access]) => (access === removal ? [ref] : [])),
     removeHidden: form.removeHidden && (true as const),
     shareLink: form.shareLink && (true as const),
-    from: { visibility: form.fromVisibility, links: form.fromLinks },
+    from: {
+      visibility: form.fromVisibility,
+      inheritsAccess: asked(form.fromInheritsAccess),
+      grants: form.fromGrants,
+      links: form.fromLinks,
+    },
   },
 })
 export const delegatedAccess = z

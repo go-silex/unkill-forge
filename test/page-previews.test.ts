@@ -182,19 +182,6 @@ describe('delegated page previews', () => {
     expect(await stored()).toEqual([])
   })
 
-  it('shows the cover on the document detail and replaces it on reload', async () => {
-    const alice = await signedIn('alice', 'user-alice')
-    await document('detail', 'publisher')
-    const [first] = await addresses(alice, '/artefacts/detail')
-    expect(first).toMatch(/^\/_forge\/preview\/detail\?use=/)
-    expect(await bytes(await image(alice, first))).toEqual(png)
-    const [reload] = await addresses(alice, '/artefacts/detail')
-    expect(reload).not.toBe(first)
-    expect(lookups()).toHaveLength(2)
-    expect((await image(alice, first)).status).toBe(404)
-    expect(await bytes(await image(alice, reload))).toEqual(png)
-  })
-
   it('answers until just before 60 seconds after the decision, never at or after it', async () => {
     const alice = await signedIn('alice', 'user-alice')
     await document('crossing', 'publisher', { at: 4 })

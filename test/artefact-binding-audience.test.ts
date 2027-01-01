@@ -3,7 +3,7 @@ import { expect, it } from 'vitest'
 import type { Env } from '../src/config'
 import { apiAccess, forgeTools } from './audience-fixtures'
 import { addMember, createGroup, groupChange, groupFixture, page } from './groups-helpers'
-import { formValue, read, runtime, setupStorage } from './http'
+import { documentPage, formValue, read, runtime, setupStorage } from './http'
 import { setupOidc } from './oidc'
 
 setupStorage()
@@ -67,7 +67,7 @@ it('resolves mixed identifiers and exposes canonical grants only to managers', a
   ).toEqual({ revision: 1, url: `${read}/a/${slug}/`, audience })
   expect(await own('get_artefact', { slug })).toMatchObject({ audience })
   expect(await own('set_audience', { slug, groups: [external, manual] })).toEqual(audience)
-  const snapshot = formValue(await page(owner, `/artefacts/${slug}`), 'grantSnapshot')
+  const snapshot = formValue(await page(owner, documentPage(slug)), 'grantSnapshot')
   const bytes = snapshot.match(/../g)?.map((pair) => Number.parseInt(pair, 16)) ?? []
   expect(JSON.parse(new TextDecoder().decode(new Uint8Array(bytes)))).toEqual([
     [id, 'client-review', 'reader'],

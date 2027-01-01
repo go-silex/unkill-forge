@@ -4,10 +4,12 @@ import type { Child } from 'hono/jsx'
 import type { Config, Runtime } from '../../config'
 import type { BrowserSession, Member } from '../../core'
 import { type Actor, isDelegated } from '../../core/actor-projection'
-import type { CatalogueAccess, CatalogueEntry } from '../../core/catalogue'
+
+import type { AudienceFilter, AudienceLevel } from '../../core/audience-level'
+
 import { canPublish } from '../../core/creation-context'
+
 import { type AdminTranslate, messages } from '../../i18n'
-import { audienceLabel } from './artefact-labels'
 import { avatarInitials } from './avatar'
 import { copyScript } from './copy'
 import { FlashNotice } from './flash-notice'
@@ -119,34 +121,30 @@ export function Badge({
   variant,
   children,
 }: {
-  variant: CatalogueAccess | 'entry' | 'ok' | 'warn' | 'muted'
+  variant: AudienceFilter | 'entry' | 'ok' | 'warn' | 'muted'
   children: Child
 }) {
   return <span class={`forge-badge forge-badge--${variant}`}>{children}</span>
 }
 
 export function AudienceBadges({
-  config,
-  scope,
-  shared,
+  level: { scope, client, shared },
   t,
-  groupsKnown,
 }: {
-  config: Config
-  scope: CatalogueEntry['visibility']
-  shared: boolean
+  level: AudienceLevel
   t: AdminTranslate
-  groupsKnown?: boolean
 }) {
+  const facts: (AudienceFilter | null)[] = [scope, client ? 'client' : null, shared ? 'shared' : null]
   return (
     <>
-      <Badge variant={scope}>{audienceLabel(config, t, scope, groupsKnown)}</Badge>
-      {shared && (
-        <>
-          {' '}
-          <Badge variant="shared">{t('shared')}</Badge>
-        </>
-      )}
+      {facts
+        .filter((fact) => fact !== null)
+        .map((fact, index) => (
+          <>
+            {index > 0 && ' '}
+            <Badge variant={fact}>{t(fact)}</Badge>
+          </>
+        ))}
     </>
   )
 }
@@ -223,13 +221,11 @@ export async function page(
   children: Child,
   {
     beforeTitle,
-    flashArtefactId,
     flashGroupId,
     actor,
     ...head
   }: PageHead & {
     beforeTitle?: Child
-    flashArtefactId?: string
     flashGroupId?: string
     // The operation's actor, when the page is one.
     actor?: Actor
@@ -253,9 +249,9 @@ export async function page(
       : session.member
   const [notice, pendingMembers, hasManagedGroups] =
     delegated || unconfirmed
-      ? [await navigationFlash(c, session, flashArtefactId, undefined, actor), false, false]
+      ? [await navigationFlash(c, session), false, false]
       : await Promise.all([
-          navigationFlash(c, session, flashArtefactId, flashGroupId),
+          navigationFlash(c, session, undefined, flashGroupId),
           pendingBadge(env.DB, member),
           managedGroupsLink(env.DB, member),
         ])

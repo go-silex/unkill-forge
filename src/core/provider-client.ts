@@ -44,8 +44,8 @@ export type GroupQuery = {
   describe(refs: readonly string[]): Promise<Description>
   search(text: string, cursor?: string): Promise<SearchPage>
 }
-// The query about people, for a transfer or a recovery: who may own a document in a context. It never grants
-// access or the right to transfer.
+// The query about people: who may own a document in a context, for a transfer or a recovery, and what to call
+// them. It never grants access or the right to transfer.
 export type SubjectQuery = {
   // The person acting in their own session; nobody for an agent or a service.
   self: string | null

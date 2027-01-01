@@ -1,5 +1,3 @@
-export const accent = '#a7481c'
-
 export const logo =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><path fill="#a7481c" d="M4 5h32l-4 10H22l-2 5h9l-4 9h-9l-3 6H4z"/></svg>'
 export const favicon =
