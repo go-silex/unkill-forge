@@ -55,6 +55,11 @@ const style = `
   .forge-panel { width: min(100%, 42rem); margin: clamp(1rem, 8vh, 5rem) auto; padding: 0 calc(2 * var(--forge-space)) }
   .forge-panel__header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--forge-space); margin-bottom: calc(2 * var(--forge-space)) }
   .forge-panel__body { padding: clamp(1rem, 4vw, 2rem); border: 1px solid var(--forge-hairline); border-radius: var(--forge-card-radius); background: var(--forge-surface); overflow-wrap: anywhere }
+  /* The handoff page submits itself. Its panel shows only when the page is still there, or has no script to
+     leave with. The delay is not a motion effect, so it stays under prefers-reduced-motion. */
+  @keyframes forge-handoff { from { visibility: hidden } }
+  .forge-panel--handoff > * { animation: forge-handoff 1ms 2s backwards }
+  @media (scripting: none) { .forge-panel--handoff > * { animation: none } }
   .forge-panel__note { text-align: center; color: var(--forge-muted); font-size: var(--forge-text-small); overflow-wrap: anywhere }
   .forge-card-status { margin-block: 0 var(--forge-space); color: var(--forge-muted); font-size: var(--forge-text-small) }
   .forge-card-actions { display: grid; gap: var(--forge-space); margin-block-start: calc(3 * var(--forge-space)) }

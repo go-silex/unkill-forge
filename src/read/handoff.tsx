@@ -1,11 +1,12 @@
 import { base64url } from 'jose'
 import type { Runtime } from '../config'
-import { handoffChallenge, redeemHandoff, validHandoffState } from '../core/handoffs'
+import { handoffChallenge, readBoundSession, redeemHandoff, validHandoffState } from '../core/handoffs'
 import { randomSecret } from '../core/index'
 import { maxReadReturnLength, readReturnPath } from '../core/read-path'
+import { verifyRead } from '../core/read-signature'
 import { readBoundedBody, readCookie, writeCookie } from '../http'
 import { messages } from '../i18n'
-import { roomContinuation } from '../reading-room/paths'
+import { roomContinuation, sessionHintParam } from '../reading-room/paths'
 import { readHeaders, readRedirect } from './headers'
 import { handoffStatus } from './pages'
 
@@ -28,6 +29,21 @@ export async function startHandoff(request: Request, url: URL, runtime: Runtime)
     nonce,
   }).toString()
   return readRedirect(target.href, 302, writeCookie(stateCookie, browser, 600, 'None'))
+}
+
+// The reading room's round trip. The handoff is spared only when this browser's read cookie already
+// holds the session Manage is using: after a change of account, the old one may still be valid here.
+export async function startRoomSession(request: Request, url: URL, runtime: Runtime) {
+  const { config } = runtime
+  const hints = url.searchParams.getAll(sessionHintParam)
+  if (hints.length > 0) url.searchParams.delete(sessionHintParam)
+  const room = roomContinuation(url.pathname + url.search, config.manageOrigin)
+  if (room && hints.length === 1) {
+    const current = await readBoundSession(runtime, readCookie(request, readSessionCookie), Date.now())
+    if (current?.fresh && (await verifyRead(config, 'session-hint', current.session.idHash, hints[0])))
+      return readRedirect(room)
+  }
+  return startHandoff(request, url, runtime)
 }
 
 export async function completeHandoff(request: Request, runtime: Runtime) {

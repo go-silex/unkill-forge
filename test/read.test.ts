@@ -1047,7 +1047,9 @@ it('opens public and private rooms only after the top-level read handoff', async
     const guest = `${read}/_forge/guest/${slug}/`
     const reader = new Browser(send)
     const bootstrap = await owner.request(url, { headers: navigation })
-    expect(location(bootstrap).href).toBe(`${read}/_forge/room-session/${slug}/?mode=review`)
+    expect(location(bootstrap).href).toMatch(
+      new RegExp(`^${read}/_forge/room-session/${slug}/\\?mode=review&_forge_session=[\\w-]{43}$`),
+    )
     expect((await reader.request(guest, { headers: navigation })).status).toBe(404)
     const iframe = { ...navigation, 'Sec-Fetch-Dest': 'iframe' }
     expect((await reader.request(location(bootstrap), { headers: iframe })).status).toBe(404)
