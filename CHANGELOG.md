@@ -4,20 +4,20 @@
 
 ## v3.0.0 — 2027-01-01
 
-Forge has a new, neutral look. It opens on folders and recent documents, shows a document over the whole window, and says in plain words who can read it.
+Forge has a new, neutral look. It opens on recent documents, under your folders if you set them up, shows a document over the whole window, and says in plain words who can read it.
 
 ### Before you upgrade
 
-- **Breaking, delegated mode only:** Forge speaks one [authority contract](docs/authority-contract/README.md), version 3. Versions 1 and 2 are removed. The Worker and `bun run deploy` refuse `AUTHORITY` with `"mode":"delegated"` or `"mode":"contextual"` and name the configuration to use: `"contextual-inherited"` with `"contractVersion":"3"`. Forge never switches by itself, and an installation in use does not change version: keep it on its current release until the application answers version 3, then start a new, empty one ([upgrade note](docs/authority-contract/README.md#upgrading-from-contract-version-1-or-2)). Standalone installations are unchanged.
+- **Breaking, delegated mode only:** Forge speaks one [authority contract](docs/authority-contract/README.md), version 3. Versions 1 and 2 are removed. The Worker and `bun run deploy` refuse `AUTHORITY` with `"mode":"delegated"` or `"mode":"contextual"` and name the configuration to use: `"contextual-inherited"` with `"contractVersion":"3"`. Forge never switches by itself, and an installation in use on version 1 or 2 does not change version: keep it on its current release until the application answers version 3, then start a new, empty one ([upgrade note](docs/authority-contract/README.md#upgrading-from-contract-version-1-or-2)). Standalone installations are unchanged.
 - **Upgrade:** apply [D1 migrations 0033 to 0036](docs/self-hosting.md#upgrades-maintenance-and-backups) in order before activating the new Worker. Documents, readers, links and supplied covers do not change. 0033 marks automatic covers for replacement, 0034 prepares archiving, 0035 prepares documents that do not follow the access of their context, and 0036 adds two indexes for **My documents**.
 - **Before going back to an earlier release:** in delegated mode, its Worker ignores the choice to close a document to its context, so the people of that context can read it again. In every mode, it lists archived documents again. See the [upgrade notes](docs/self-hosting.md#upgrades-maintenance-and-backups).
-- **Upgrade:** delete `MANAGE_NAVIGATION`, `PUBLIC_GALLERY_LAYOUT` and `MCP_ALLOWED_ORIGINS` from your configuration; `bun run deploy` stops and names each one still there. Manage always uses the sidebar, the public gallery always leads with its first illustrated result, and MCP refuses requests sent from a web page, as it already did by default.
+- **Upgrade:** delete `MANAGE_NAVIGATION`, `PUBLIC_GALLERY_LAYOUT` and `MCP_ALLOWED_ORIGINS` from your configuration; `bun run deploy` stops and names each one still there. Manage uses the sidebar, or a menu on a narrow screen. In **Grid**, the public gallery features its first result when it has a cover and is not the only one. MCP refuses requests sent from a web page, as it already did by default.
 - A theme can now set the sidebar background, the current sidebar entry, the page background image, the card corners, and the title's font, weight, case, colour and highlight. The [property list](docs/self-hosting.md#css-custom-properties) is now the whole theme contract: existing themes still load, but class names may change without notice. With a theme, the public gallery title follows the title properties too, so it is bolder unless you set `--forge-title-weight: 400`.
 - **Upgrade:** your own accent and theme still apply. A theme that relied on other defaults should be checked against the [property list](docs/self-hosting.md#css-custom-properties), for example the former cream page, brick accent or 44-pixel controls.
 
 ### New look
 
-- New default look: neutral black, white and greys, smaller controls with a mouse and 44-pixel ones on a touch screen, one line for search, filters, order and view, and folders that show their latest cover. Filters stay closed until you open them, so a phone shows documents first.
+- New default look: neutral black, white and greys, smaller controls with a mouse and 44-pixel ones on a touch screen, one toolbar for search, filters, order and view, and folders that show their latest cover. Filters stay closed until you open them, so a phone shows documents first.
 - The Share and Details panels are plain sections instead of nested boxes. Lists no longer repeat the slug, version number and tag prefixes, which stay in **Details**. **Share** names the groups to your team and only tells someone outside whether an external group has access.
 
 ### Finding a document
