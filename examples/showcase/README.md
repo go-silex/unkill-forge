@@ -33,7 +33,7 @@ Stay in the Chromium window that opens. Its `.example` addresses point to loopba
 
 ## Static demo
 
-[Open the live gallery](https://go-silex.github.io/unkill-forge/) without an account. The static version is in English. Use the local preview to switch languages and compare themes.
+[Open the live gallery](https://unkillablecompanies.github.io/unkill-forge/) without an account. The static version is in English. Use the local preview to switch languages and compare themes.
 
 Run `bun run test:visual --examples` with the [browser prerequisites](../../CONTRIBUTING.md#browser-references). Open `test-results/pages/` through a local static server. The export supports search, tags, grid and list views. It has no sign-in, comments or workspace. For those features, use the [local demo](../demo/README.md).
 

@@ -55,7 +55,7 @@ An artefact form submits the displayed stable ID with the slug. Most mutations r
 
 Every instance has the same layout. Manage shows its sections in a sidebar, and behind one Menu on narrow screens. The public grid gives its first result a full row when it has a cover and others follow. Forge decides which controls to render and in what order; a theme sets the [listed properties](self-hosting.md#css-custom-properties) and nothing else.
 
-This replaces the decision in [#229](https://github.com/go-silex/unkill-forge/issues/229), which made both choices instance settings. No known installation used the alternatives, and every interface change had to work in each combination. [#440](https://github.com/go-silex/unkill-forge/issues/440) and [#470](https://github.com/go-silex/unkill-forge/issues/470) removed them.
+This replaces the decision in [#229](https://github.com/unkillablecompanies/unkill-forge/issues/229), which made both choices instance settings. No known installation used the alternatives, and every interface change had to work in each combination. [#440](https://github.com/unkillablecompanies/unkill-forge/issues/440) and [#470](https://github.com/unkillablecompanies/unkill-forge/issues/470) removed them.
 
 ## Maintenance
 

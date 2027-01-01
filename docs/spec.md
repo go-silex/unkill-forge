@@ -1,6 +1,6 @@
 # unkill-forge — Specification (Forge v2)
 
-Repository: `go-silex/unkill-forge` (public, MIT).
+Repository: `unkillablecompanies/unkill-forge` (public, MIT).
 
 This document is public-safe: it describes the product only. Instance data, hostnames and migrations from other systems live in private operator material, never in this repository.
 
