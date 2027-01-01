@@ -1,4 +1,5 @@
 import { beforeEach, expect, it } from 'vitest'
+import type { DelegatedProjection } from '../src/core/actor-projection'
 import { searchArtefacts } from '../src/core/catalogue'
 import { previewFolder } from '../src/core/folder-preview'
 import {
@@ -50,12 +51,14 @@ it('lists what the rank rule opens to an external person with only this group', 
   const everywhere = await delegated('chief', {
     contexts: [inheriting(unit, held), inheriting('ctx-other', held)],
   })
-  expect(slugs(await previewFolder(runtime, everywhere, tag, 'grp-client'))).toEqual(seen)
-  // Without a rank in the other context, its title stays out.
+  const preview = async (actor: DelegatedProjection) => {
+    const shown = await previewFolder(runtime, actor, tag, 'grp-client')
+    return shown && { slugs: slugs(shown), unseen: shown.unseen }
+  }
+  expect(await preview(everywhere)).toEqual({ slugs: seen, unseen: 0 })
+  // Without a rank in the other context, its title stays out and it only counts.
   const here = await delegated('lead', { contexts: [inheriting(unit, held)] })
-  expect(slugs(await previewFolder(runtime, here, tag, 'grp-client'))).toEqual(
-    seen.filter((slug) => slug !== 'elsewhere'),
-  )
+  expect(await preview(here)).toEqual({ slugs: seen.filter((slug) => slug !== 'elsewhere'), unseen: 1 })
   for (const facts of [{ contexts: [inheriting(unit, { inherited_rank: 'reader' })] }, {}])
     await expect(
       previewFolder(runtime, await delegated('reader', facts), tag, 'grp-client'),

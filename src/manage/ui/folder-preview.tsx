@@ -15,8 +15,11 @@ const en = {
   title: 'Preview as the client',
   lead: 'The documents of this folder that the people of the client group can read.',
   notice: 'This is a preview. You are still signed in as yourself.',
-  // Always shown: it must not tell whether such documents exist.
-  unseen: 'Documents that you cannot open yourself are not listed here.',
+  // A number and nothing else: these documents have no title, label, owner or date here.
+  unseen: (count: number) =>
+    count === 1
+      ? 'The client also reads 1 document that you cannot open.'
+      : `The client also reads ${count} documents that you cannot open.`,
   missing: 'To show the client another document, leave the preview and choose “Share with the client”.',
   leave: 'Leave the preview',
   empty: 'No document to show here.',
@@ -25,7 +28,10 @@ const fr: typeof en = {
   title: 'Aperçu côté client',
   lead: 'Les documents de ce dossier que les personnes du groupe client peuvent lire.',
   notice: 'Ceci est un aperçu. C’est toujours votre compte qui est connecté.',
-  unseen: 'Les documents que vous ne pouvez pas ouvrir vous-même ne sont pas indiqués ici.',
+  unseen: (count) =>
+    count === 1
+      ? 'Le client lit aussi 1 document que vous ne pouvez pas ouvrir.'
+      : `Le client lit aussi ${count} documents que vous ne pouvez pas ouvrir.`,
   missing:
     'Pour montrer un autre document au client, quittez l’aperçu et choisissez « Partager avec le client ».',
   leave: 'Quitter l’aperçu',
@@ -40,16 +46,16 @@ async function preview(request: FolderRequest, cursor?: string) {
   const labels = folderPreviewLabels(config)
   const group = await folderGroup(runtime, actor, tag)
   // Checks who may preview, whatever the folder is linked to.
-  const { artefacts, changed, nextCursor } = await previewFolder(runtime, actor, tag, group ?? '', cursor)
+  const shown = await previewFolder(runtime, actor, tag, group, cursor)
   const { noGroup, closedGroup, document, type } = folderShareLabels(config)
   const closed = group !== null && !isDelegated(actor) && !(await localGroup(runtime.env.DB, group))
-  const missing = group === null ? noGroup : closed && closedGroup
+  const missing = closed ? closedGroup : noGroup
   const leave = (
     <a class="forge-button" href={folderHref({ tag, archived: false })}>
       {labels.leave}
     </a>
   )
-  if (missing)
+  if (closed || !shown)
     return folderPage(
       request,
       { title: labels.title },
@@ -58,6 +64,7 @@ async function preview(request: FolderRequest, cursor?: string) {
         {leave}
       </Notice>,
     )
+  const { artefacts, changed, nextCursor, unseen } = shown
   const href = folderPreviewHref(tag)
   return folderPage(
     request,
@@ -87,9 +94,8 @@ async function preview(request: FolderRequest, cursor?: string) {
         <p>{labels.empty}</p>
       )}
       {nextCursor && pageLink(`${href}&cursor=${encodeURIComponent(nextCursor)}`, t('next'))}
-      <p>
-        {labels.unseen} {labels.missing}
-      </p>
+      {unseen > 0 && <p>{labels.unseen(unseen)}</p>}
+      <p>{labels.missing}</p>
     </div>,
   )
 }
