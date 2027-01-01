@@ -35,6 +35,7 @@ const visualSpec =
           'delegated-account.spec.ts',
           'page-anchors.spec.ts',
           'quote-identity.spec.ts',
+          'read-session.spec.ts',
           'sharing.spec.ts',
           'sidebar.spec.ts',
         ]

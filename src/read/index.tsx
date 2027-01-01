@@ -20,7 +20,13 @@ import { framedSlug, guestPrefix, roomSessionPrefix } from '../reading-room/path
 import { TagChips } from '../tag-chips'
 import { serveFile } from './file'
 import { guest } from './guest'
-import { completeHandoff, handoffCallback, readSessionCookie, startHandoff } from './handoff'
+import {
+  completeHandoff,
+  handoffCallback,
+  readSessionCookie,
+  startHandoff,
+  startRoomSession,
+} from './handoff'
 import { readHeaders, readRedirect as redirect } from './headers'
 import { announceRevision, openProtected, pinnedRead } from './opening'
 import { documentResponse, handoffStatus, notFound, statusPage } from './pages'
@@ -220,7 +226,7 @@ export async function read(
     if (decision === undefined && url.pathname.startsWith(roomSessionPrefix)) {
       if (!framedSlug(url.pathname, roomSessionPrefix) || !isDocumentNavigation(request))
         return notFound(config, head)
-      return await startHandoff(request, url, runtime)
+      return await startRoomSession(request, url, runtime)
     }
     switch (decision?.kind) {
       case 'protected':

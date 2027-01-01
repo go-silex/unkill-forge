@@ -85,7 +85,7 @@ test('exported public gallery is interactive at the Pages base path', async ({ p
     await expect(page.getByText('Read-only demo').first()).toBeVisible()
     await expect(page.getByRole('link', { name: 'View Forge on GitHub' })).toHaveAttribute(
       'href',
-      'https://github.com/go-silex/unkill-forge',
+      'https://github.com/unkillablecompanies/unkill-forge',
     )
     await expect(
       page.locator('.forge-language-switch, a[href*="manage.forge"], a[href*="/login"]'),

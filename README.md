@@ -4,7 +4,7 @@
 
 Turn AI-generated HTML into reports, slide decks and sites your team can review and share. Forge is open source, self-hosted on Cloudflare Workers and built for MCP.
 
-**[Explore the demo](https://go-silex.github.io/unkill-forge/)** · [Deploy your own](#quick-start) · [Connect your agent](docs/mcp.md)
+**[Explore the demo](https://unkillablecompanies.github.io/unkill-forge/)** · [Deploy your own](#quick-start) · [Connect your agent](docs/mcp.md)
 
 ## Inside Forge
 
@@ -26,7 +26,7 @@ In the [local demo](examples/demo/README.md), choose the title in Manage to see 
 
 ## Optional public gallery
 
-**Éditions** shows only public work. In the [read-only demo](https://go-silex.github.io/unkill-forge/), try the `report` tag to find _Tide log: seven mornings_, or open the slides and the rock pool guide. The station’s internal checklist and the review thread stay out of the gallery.
+**Éditions** shows only public work. In the [read-only demo](https://unkillablecompanies.github.io/unkill-forge/), try the `report` tag to find _Tide log: seven mornings_, or open the slides and the rock pool guide. The station’s internal checklist and the review thread stay out of the gallery.
 
 <picture>
   <source media="(max-width: 640px)" srcset="docs/screenshots/gallery-mobile.webp">
@@ -50,7 +50,7 @@ The gallery is **off by default**. Set `PUBLIC_INDEX=true` to list public docume
 
 **To self-host on Cloudflare Workers**, you need an account with an active DNS zone, Git, Bun 1.4+, Node.js 24+ and OpenSSL. Choose two unused hostnames on the same site, such as `forge.example.com` for reading and `manage.forge.example.com` for sign-in, review and MCP.
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/go-silex/unkill-forge)
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/unkillablecompanies/unkill-forge)
 
 1. Use the button to provision D1, R2 and KV, or provision them manually. Follow the [self-hosting guide](docs/self-hosting.md) for either path. Clone the corresponding repository and run `bun install --frozen-lockfile`.
 2. Copy `wrangler.jsonc` to a private file outside the repository. Configure the bindings, origins and a verified bootstrap address in `ADMIN_EMAILS`. Install the R2 lifecycle rule for `upload-verification/`.

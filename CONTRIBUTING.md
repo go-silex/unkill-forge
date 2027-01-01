@@ -7,7 +7,7 @@ The browser checks also need Linux x86-64 and Docker. You can run the focused Wo
 Use the public checkout as it is: no Cloudflare account, `.dev.vars`, private theme or live deployment.
 
 ```sh
-git clone https://github.com/go-silex/unkill-forge.git
+git clone https://github.com/unkillablecompanies/unkill-forge.git
 cd unkill-forge
 bun --no-env-file --config=/dev/null scripts/check-install-config.ts
 bun run check:lockfile-cooldown
