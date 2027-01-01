@@ -152,7 +152,11 @@ export function registerFolderPages(app: Hono<{ Bindings: Runtime }>) {
                           action="save"
                           label={labels.edit}
                           fields={fields}
-                          sheet={{ title: current?.name ?? tag, label: labels.save, cancel }}
+                          sheet={{
+                            title: current ? `${current.name} · ${tag}` : tag,
+                            label: labels.save,
+                            cancel,
+                          }}
                         >
                           <FolderFields config={config} current={current} groups={groups} />
                         </Action>
@@ -163,7 +167,7 @@ export function registerFolderPages(app: Hono<{ Bindings: Runtime }>) {
                             label={labels.remove}
                             fields={fields}
                             confirm={{
-                              title: labels.removeTitle(current.name),
+                              title: labels.removeTitle(current.name, tag),
                               body: labels.removeBody,
                               label: labels.remove,
                               cancel,

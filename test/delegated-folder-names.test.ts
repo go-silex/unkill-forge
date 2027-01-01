@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
-import { artefact, db } from './actor-projection-helpers'
+import { folderNames } from '../src/core/folders'
+import { artefact, db, delegated } from './actor-projection-helpers'
 import {
   admit,
   application,
@@ -85,6 +86,12 @@ it('shows names and empty folders by the confirmed affiliation, not the local on
     contexts: [],
   })
   expect((await shown()).map(({ text }) => text)).toEqual(['Acme Holding 1 document'])
+
+  // The names a document's panel reads follow the same facts, and the documents readable at that moment.
+  const outsider = await delegated('user-outsider', { affiliation: 'external' })
+  expect([...(await folderNames(target, outsider))]).toEqual([['client-acme', 'Acme Holding']])
+  await db.prepare("DELETE FROM artefact_tags WHERE tag = 'client-acme'").run()
+  expect([...(await folderNames(target, outsider))]).toEqual([])
 })
 
 it('writes nothing once the session has ended', async () => {

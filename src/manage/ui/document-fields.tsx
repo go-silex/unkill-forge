@@ -1,6 +1,7 @@
 import { artefactTitleMaxLength } from '../../core/artefact-head'
 import { artefactTagMaxLength } from '../../core/artefact-tags'
 import { tagFamily } from '../../core/catalogue-filter'
+import { folderFamily } from '../../core/folders'
 import { TagChips } from '../../tag-chips'
 import { lifecycleLabels } from './document-lifecycle-labels'
 import type { DocumentView } from './document-view'
@@ -22,9 +23,14 @@ export function DocumentFields(view: DocumentView) {
       tagFamily(config.catalogueFacets, tag)?.prefix === prefix ? [tag.slice(prefix.length)] : [],
     ),
   }))
-  const named = (prefix: string, value: string) => folderNames.get(prefix + value) ?? value
-  const list = (prefix: string, values: string[]) => values.map((value) => named(prefix, value)).join(', ')
   const { compare } = new Intl.Collator(config.locale, { numeric: true })
+  const folders = folderFamily(config.catalogueFacets)?.prefix
+  const nameOf = (prefix: string, value: string) => folderNames.get(prefix + value) ?? value
+  // Two folders can have one name: a choice that files the document also shows the value of the tag.
+  const choiceOf = (prefix: string, value: string) => {
+    const name = folderNames.get(prefix + value)
+    return name ? `${name} · ${value}` : value
+  }
   const other = otherTags(view)
   if (artefact.access === 'reader')
     return (
@@ -35,7 +41,7 @@ export function DocumentFields(view: DocumentView) {
           {values.map(({ prefix, label, current }) => (
             <>
               <dt>{label}</dt>
-              <dd>{list(prefix, current) || labels.noValue}</dd>
+              <dd>{current.map((value) => nameOf(prefix, value)).join(', ') || labels.noValue}</dd>
             </>
           ))}
         </dl>
@@ -58,9 +64,8 @@ export function DocumentFields(view: DocumentView) {
       </Action>
       {values.map(({ prefix, label, current }) => {
         const known = families.find((family) => family.prefix === prefix)?.values ?? []
-        const choices = [...new Set([...known.map(({ tag }) => tag.slice(prefix.length)), ...current])].sort(
-          (a, b) => compare(named(prefix, a), named(prefix, b)),
-        )
+        const choices = [...new Set([...known.map(({ tag }) => tag.slice(prefix.length)), ...current])].sort()
+        if (prefix === folders) choices.sort((a, b) => compare(choiceOf(prefix, a), choiceOf(prefix, b)))
         const hint = `forge-family-${prefix}-hint`
         return (
           <Action
@@ -69,14 +74,16 @@ export function DocumentFields(view: DocumentView) {
             fields={{ ...fields, family: prefix }}
             path={place.action}
           >
-            {current.length > 1 && <p>{labels.severalValues(list(prefix, current))}</p>}
+            {current.length > 1 && (
+              <p>{labels.severalValues(current.map((value) => choiceOf(prefix, value)).join(', '))}</p>
+            )}
             <label>
               {label}{' '}
               <select name="value">
                 <option value="">{labels.noValue}</option>
                 {choices.map((value) => (
                   <option value={value} selected={value === current[0]}>
-                    {named(prefix, value)}
+                    {choiceOf(prefix, value)}
                   </option>
                 ))}
               </select>
