@@ -73,15 +73,24 @@ export async function readableFolders(
     )
 }
 
-// The names of these folder tags, for a page that shows a document's own. Like the tags, they come from
-// documents the person can read: the caller passes no other.
-export async function folderNames({ config, env: { DB: db } }: Runtime, tags: readonly string[]) {
+// The names, by tag, of the folders that hold a document the person can read, archived or not. The query
+// checks it itself: a name says that a client exists, and a tag read earlier proves nothing any more.
+const namesSql = (facts?: string) =>
+  [
+    `SELECT f.tag, f.name FROM catalogue_folders f WHERE f.tag GLOB (?2 || '?*') AND EXISTS (
+    SELECT 1 FROM artefact_tags t JOIN artefacts a ON a.id = t.artefact_id
+    WHERE t.tag = f.tag AND a.deleted_at IS NULL AND`,
+    accessRankSql('a', '?1', facts),
+    '>= 1)',
+  ].join(' ')
+
+export async function folderNames({ config, env: { DB: db } }: Runtime, actor: Actor) {
   const family = folderFamily(config.catalogueFacets)
-  const filed = family ? tags.filter((tag) => tag.startsWith(family.prefix)) : []
-  if (!filed.length) return new Map<string, string>()
+  if (!family) return new Map<string, string>()
+  const facts = actorFacts(actor)
   const { results } = await db
-    .prepare('SELECT tag, name FROM catalogue_folders WHERE tag IN (SELECT value FROM json_each(?1))')
-    .bind(JSON.stringify(filed))
+    .prepare(namesSql(facts === undefined ? undefined : '?3'))
+    .bind(actor.id, family.prefix, ...(facts === undefined ? [] : [facts]))
     .all<{ tag: string; name: string }>()
   return new Map(results.map(({ tag, name }) => [tag, name]))
 }

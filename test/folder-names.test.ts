@@ -72,10 +72,49 @@ it('names the folder on a document, and keeps its value in the form', async () =
     expect(details).toContain('<dd>Zeta Works</dd>')
     expect(details).not.toContain('Beta Holding')
   }
+  // Another folder's tag value can equal this name, so each choice of the form also shows its own.
+  await publish('works', ['client-zeta-works'])
+  await save(owner, 'client-beta', 'zeta-works', { expectedName: 'Beta Holding' })
   const fields = await page(owner, '/view/acme-shared?_forge_room=1&panel=details')
-  expect(fields).toMatch(
-    /<option value="beta">Beta Holding<\/option><option value="acme" selected[^>]*>Zeta Works</,
+  const menu = /<select name="value">.*?<\/select>/s.exec(fields)?.[0] ?? ''
+  const choices = Array.from(
+    menu.matchAll(/<option value="([^"]+)"[^>]*>([^<]*)/g),
+    ([, ...choice]) => choice,
   )
+  expect(choices).toEqual([
+    ['acme', 'Zeta Works · acme'],
+    ['zeta-works', 'zeta-works'],
+    ['beta', 'zeta-works · beta'],
+  ])
+})
+
+it('gives an external reader no name for a tag that left their document during the request', async () => {
+  const { publish, owner, guest } = await library()
+  await publish('acme-shared', ['client-acme'], true)
+  await save(owner, 'client-acme', 'Secret Client')
+  const prepare = db.prepare.bind(db)
+  let changed = false
+  const spy = vi.spyOn(Object.getPrototypeOf(db), 'prepare').mockImplementation((sql) => {
+    const statement = prepare(sql as string)
+    if (!(sql as string).startsWith('SELECT f.tag, f.name')) return statement
+    const bind = statement.bind.bind(statement)
+    statement.bind = (...values) => {
+      const bound = bind(...values)
+      const all = bound.all.bind(bound)
+      bound.all = (async () => {
+        changed = true
+        await prepare("DELETE FROM artefact_tags WHERE tag = 'client-acme'").run()
+        return all()
+      }) as typeof bound.all
+      return bound
+    }
+    return statement
+  })
+  const details = await page(guest, '/view/acme-shared?_forge_room=1&panel=details').finally(() =>
+    spy.mockRestore(),
+  )
+  expect(changed).toBe(true)
+  expect(details).not.toContain('Secret Client')
 })
 
 it('lists in the archive only the folders it holds, and names the one that is open', async () => {
@@ -199,7 +238,7 @@ it('names in a removal the same folder name that it sends', async () => {
   const removal = /role="alertdialog".*?<\/form>/s.exec(html)?.[0]
   const sent = /name="expectedName" value="([^"]*)"/.exec(removal ?? '')?.[1]
   expect(sent).toBe('Acme Europe')
-  expect(removal).toContain(`Remove the name “${sent}”?`)
+  expect(removal).toContain(`Remove the name “${sent}” from client-acme?`)
 })
 
 it('belongs to administrators and to instances with folders', async () => {

@@ -20,7 +20,7 @@ const en = {
   edit: 'Edit',
   save: 'Save',
   remove: 'Remove the name',
-  removeTitle: (name: string) => `Remove the name “${name}”?`,
+  removeTitle: (name: string, tag: string) => `Remove the name “${name}” from ${tag}?`,
   removeBody:
     'The folder shows its tag again, or disappears if it is empty, and forgets its client group. Documents keep their tag.',
   none: 'No folder yet.',
@@ -47,7 +47,7 @@ const fr: typeof en = {
   edit: 'Modifier',
   save: 'Enregistrer',
   remove: 'Retirer le nom',
-  removeTitle: (name) => `Retirer le nom « ${name} » ?`,
+  removeTitle: (name, tag) => `Retirer le nom « ${name} » de ${tag} ?`,
   removeBody:
     'Le dossier affiche de nouveau son étiquette, ou disparaît s’il est vide, et oublie son groupe. Les documents gardent leur étiquette.',
   none: 'Aucun dossier pour le moment.',
