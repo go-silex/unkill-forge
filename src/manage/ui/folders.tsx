@@ -21,7 +21,7 @@ export function FolderCards({
   config: Config
   title: string
   folders: readonly Folder[]
-  previews: readonly (string | undefined)[]
+  previews: readonly (string | null | undefined)[]
 }) {
   const labels = catalogueLabels(config)
   const number = new Intl.NumberFormat(config.locale)

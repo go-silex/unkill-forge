@@ -4,6 +4,7 @@ import { registerAccessResetPage } from './access-reset'
 import { registerArtefactPages } from './admin-artefacts'
 import { operationBrowser, sessionOperation } from './admin-browser'
 import { registerConnectPage } from './admin-connect'
+import { registerFolderPages } from './admin-folders'
 import { registerOwnerAndDeletedPages } from './admin-lifecycle'
 import { registerRedirectPages } from './admin-redirects'
 import { registerTokenPages } from './admin-tokens'
@@ -33,4 +34,5 @@ registerTokenPages(adminPages)
 registerDelegatedAccountPages(adminPages)
 registerAccessResetPage(adminPages)
 registerRedirectPages(adminPages)
+registerFolderPages(adminPages)
 registerConnectPage(adminPages)

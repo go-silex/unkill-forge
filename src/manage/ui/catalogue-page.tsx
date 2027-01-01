@@ -65,13 +65,15 @@ export async function cataloguePage(
     },
     counts,
     options,
-    folders,
+    allFolders,
   ] = await Promise.all([
     searchArtefacts(runtime, actor, searchParams, selected, cursor, hiddenGroup),
     catalogueCounts(runtime, actor, archived),
     catalogueFacets(runtime, actor, { archived }),
     readableFolders(runtime, actor, archived),
   ])
+  // The archive lists the folders it holds documents of; the one open keeps its name even when empty there.
+  const folders = archived ? allFolders.filter(({ count, tag }) => count || tag === folder) : allFolders
   const searched = !!(q || selected || tag || facets.some((facet) => facet !== folder) || group)
   const narrowed = searched || archived
   const filtered = favourites || mine || narrowed
@@ -80,8 +82,9 @@ export async function cataloguePage(
   // Every cover of the page comes from this decision, never from one lookup per image.
   const previews = await pagePreviews(runtime, session, operation, [
     ...artefacts,
-    ...cards.map(({ latest }) => latest),
+    ...cards.flatMap(({ latest }) => latest ?? []),
   ])
+  const covers = previews.slice(artefacts.length)
   const params = new URLSearchParams()
   if (sort === 'title' || searchParams.get('sort') === 'recent') params.set('sort', sort)
   const unfiltered = new URLSearchParams(params)
@@ -183,6 +186,7 @@ export async function cataloguePage(
         <CatalogueResults
           artefacts={artefacts}
           previews={previews}
+          folders={folders}
           before={
             cards.length > 0 && (
               <>
@@ -190,7 +194,7 @@ export async function cataloguePage(
                   config={config}
                   title={folderFamily(config.catalogueFacets)?.label[config.locale] ?? ''}
                   folders={cards}
-                  previews={previews.slice(artefacts.length)}
+                  previews={cards.map(({ latest }) => latest && covers.shift())}
                 />
                 <h2>{sort === 'recent' ? labels.recentDocuments : t('artefacts')}</h2>
               </>

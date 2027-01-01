@@ -6,6 +6,7 @@ import { catalogueFacets } from '../../core/catalogue-facets'
 import { documentPeople } from '../../core/document-people'
 import { documentReaders } from '../../core/document-readers'
 import { externalSharingCapability } from '../../core/external-sharing'
+import { folderNames } from '../../core/folders'
 import type { OperationContext } from '../../core/operation'
 import { outsideHistory } from '../../core/outside-history'
 import type { AdminTranslate } from '../../i18n'
@@ -44,9 +45,16 @@ export async function documentView(
     !delegated && artefact.grantSnapshot !== null ? artefactGroupOptions(runtime, actor) : [],
     manager && !delegated ? externalSharingCapability(env.DB, config, actor) : null,
   ])
-  const people = await documentPeople(runtime, operation, artefact.id, [
-    artefact.revision,
-    ...history.revisions.map(({ number }) => number),
+  const families = facets?.families ?? []
+  const [people, names] = await Promise.all([
+    documentPeople(runtime, operation, artefact.id, [
+      artefact.revision,
+      ...history.revisions.map(({ number }) => number),
+    ]),
+    folderNames(runtime, [
+      ...artefact.tags,
+      ...families.flatMap(({ values }) => values.map(({ tag }) => tag)),
+    ]),
   ])
   return {
     config,
@@ -64,7 +72,9 @@ export async function documentView(
     history,
     readers,
     // For an Editor, the values that the documents they can read already use.
-    families: facets?.families ?? [],
+    families,
+    // The names of the folders among those values and the document's own tags, by tag.
+    folderNames: names,
     // For a Manager.
     outsideHistory: shared,
     eligibleOwners: eligible?.owners,

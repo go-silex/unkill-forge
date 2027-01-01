@@ -1,9 +1,11 @@
 import type { Config } from '../../config'
 import type { Member } from '../../core'
+import { folderFamily } from '../../core/folders'
 import { messages } from '../../i18n'
 import { accessResetLabels } from './access-reset-labels'
 import { administrationLabels } from './administration-labels'
 import { delegatedOwnerLabels } from './delegated-owner-labels'
+import { folderSettingsLabels } from './folder-settings-labels'
 
 export type ManagementPlace = { href: string; label: string; about: string }
 
@@ -43,6 +45,12 @@ export function managementPlaces(
         : { href: '/admin/owners', label: t.owners, about: about.owners }),
     admin &&
       config.requireInternalAccess && { href: restrictedPath, label: restricted, about: about.restricted },
+    admin &&
+      folderFamily(config.catalogueFacets) && {
+        href: '/admin/folders',
+        label: folderSettingsLabels(config).title,
+        about: about.folders,
+      },
     admin && { href: '/admin/deleted', label: t.deleted, about: about.deleted },
     admin && { href: '/admin/redirects', label: t.redirects, about: about.redirects },
     internal && config.shortOrigin && { href: '/links', label: t.short.manage.title, about: about.links },
