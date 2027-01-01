@@ -167,7 +167,7 @@ for (const javaScriptEnabled of [true, false])
             if (administers) {
               await press(page, entry)
               await expect(page).toHaveURL(`${manage}/admin`)
-              await expect(page.locator('.forge-places a')).toHaveCount(6)
+              await expect(page.locator('.forge-places a')).toHaveCount(7)
               await contrast(heading.locator('span').last())
               await shot('administration')
             } else expect((await page.goto(`${manage}/admin`))?.status()).toBe(403)
