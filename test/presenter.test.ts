@@ -70,7 +70,9 @@ it('opens a console and an audience window whose markup and scripts never carry 
   expect(roomPage.html).toContain(`data-endpoint="/view/${slug}/comments"`)
 
   const bootstrap = await owner.request(`/view/${slug}?mode=presenter`, { headers: navigation })
-  expect(bootstrap.headers.get('Location')).toBe(`${read}/_forge/room-session/${slug}/?mode=presenter`)
+  expect(bootstrap.headers.get('Location')).toMatch(
+    new RegExp(`^${read}/_forge/room-session/${slug}/\\?mode=presenter&_forge_session=[\\w-]{43}$`),
+  )
 
   const consolePage = await view(owner, 'presenter')
   expect(consolePage.status).toBe(200)

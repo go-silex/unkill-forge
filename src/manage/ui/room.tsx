@@ -1,9 +1,10 @@
 import { Hono } from 'hono'
 import type { Runtime } from '../../config'
 import { artefactSlug, liveHead } from '../../core/artefact-head'
+import { signRead } from '../../core/read-signature'
 import { isDocumentNavigation } from '../../http'
 import inlineScripts from '../../reading-room/generated/inline-scripts.json'
-import { roomPath, roomSessionPath } from '../../reading-room/paths'
+import { roomPath, roomSessionPath, sessionHintParam } from '../../reading-room/paths'
 import { roomPanel, roomSessionMarker } from '../../reading-room/room-marker'
 import { manageError } from '../access'
 import { manageCsp } from '../origin'
@@ -33,7 +34,9 @@ roomPages.get(
         await run('manage.room', ({ actor }, { env }) => liveHead(env.DB, actor, slug, 'reader'))
       if (!isDocumentNavigation(c.req.raw))
         return manageError(config, 404, t('not_found'), { home: '/artefacts' })
-      return c.redirect(`${config.readOrigin}${roomSessionPath(slug)}${url.search}`, 302)
+      const hint = `${sessionHintParam}=${await signRead(config, 'session-hint', session.idHash)}`
+      const query = url.search ? `${url.search}&${hint}` : `?${hint}`
+      return c.redirect(`${config.readOrigin}${roomSessionPath(slug)}${query}`, 302)
     }
 
     const mode = url.searchParams.get('mode')

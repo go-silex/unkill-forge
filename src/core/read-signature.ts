@@ -1,8 +1,10 @@
 import { base64url } from 'jose'
 import type { Config } from '../config'
 
-// Every value the read origin signs for itself. The purpose keeps one from answering for another.
-type Purpose = 'read-session' | 'read-opening'
+// Every value signed for the read origin. The purpose keeps one from answering for another.
+// `session-hint` names Manage's current session to the read origin without revealing it. It allows
+// nothing: it only spares a handoff to a browser whose read cookie already holds that session.
+type Purpose = 'read-session' | 'read-opening' | 'session-hint'
 
 const encoder = new TextEncoder()
 const keys = new WeakMap<Config, Promise<CryptoKey>>()

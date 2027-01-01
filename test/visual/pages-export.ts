@@ -86,7 +86,7 @@ export async function exportPages(page: Page) {
       }
       copy.title = 'Éditions · Forge demo'
       get('.forge-language-switch').remove()
-      const repo = 'https://github.com/go-silex/unkill-forge'
+      const repo = 'https://github.com/unkillablecompanies/unkill-forge'
       const link = get('header a')
       link.setAttribute('href', repo)
       link.textContent = 'View Forge on GitHub'

@@ -6,6 +6,14 @@
 - From a folder, **Share with the client** opens the documents you choose to the folder's client group. You review the list first, then see the result for each document. Nothing is selected in advance, a document changed since the review is not shared, and documents added to the folder later stay as they are.
 - **Preview as the client**, in a folder, lists the documents its client group can read. It opens to people who manage a document of the folder, and only gives the number of the documents they cannot open themselves.
 
+## v3.0.1 — 2027-01-01
+
+No D1 migration and no new setting: deploy the new Worker over v3.0.0.
+
+- **Documents open without a page in between.** Opening a document from Manage showed a **Continue to Forge** page every time. Forge now signs the browser in to the read host once per session, then opens the next documents directly. It signs in again after you change account, sign out or when the session has to be checked again.
+- **The first opening is quieter.** The **Continue to Forge** button shows only if the page is still there after two seconds, or at once without JavaScript.
+- **Documentation:** links to the repository, the demo and the Cloudflare deploy button use the repository's new address.
+
 ## v3.0.0 — 2027-01-01
 
 Forge has a new, neutral look. It opens on recent documents, under your folders if you set them up, shows a document over the whole window, and says in plain words who can read it.
