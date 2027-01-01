@@ -10,7 +10,7 @@ Install Bun 1.4+, Node.js 24+ (Wrangler runs on Node.js), Git and OpenSSL. In **
 
 ## 2. Provision and configure
 
-**Deploy button:** [Deploy to Cloudflare](https://deploy.workers.cloudflare.com/?url=https://github.com/go-silex/unkill-forge) is an alternative to manual provisioning. It uses [Workers Builds](https://developers.cloudflare.com/workers/platform/deploy-buttons/) to create a repository and provision the template's D1, R2 and KV bindings. Keep `bun run deploy` as the build's deploy command so it applies migrations before deploying the unrouted Worker.
+**Deploy button:** [Deploy to Cloudflare](https://deploy.workers.cloudflare.com/?url=https://github.com/unkillablecompanies/unkill-forge) is an alternative to manual provisioning. It uses [Workers Builds](https://developers.cloudflare.com/workers/platform/deploy-buttons/) to create a repository and provision the template's D1, R2 and KV bindings. Keep `bun run deploy` as the build's deploy command so it applies migrations before deploying the unrouted Worker.
 
 Clone the generated repository, run `bun install --frozen-lockfile` and `bunx wrangler login`, and select the same Cloudflare account. Keep the generated bindings; do not provision duplicates. Disable the button-created automatic deployment before switching to the private CLI config. You still need to configure production vars, register an identity provider, set Worker secrets, install the R2 lifecycle rule, and attach the Custom Domains as described below.
 

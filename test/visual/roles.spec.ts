@@ -115,8 +115,12 @@ for (const javaScriptEnabled of [true, false])
             const bar = page.locator('.forge-room__bar')
             const status = page.locator('#forge-room-status')
             if (javaScriptEnabled) await expect(status).toHaveAttribute('data-state', 'ready')
-            // The first opening hands the session to the read host, which takes a click without JavaScript.
-            else if (!(await bar.isVisible())) await press(page, page.getByRole('button'))
+            else {
+              // Only the first opening hands the session to the read host, which takes a click without JavaScript.
+              const handoff = page.locator('.forge-panel--handoff button')
+              await expect(bar.or(handoff)).toBeVisible()
+              if (await handoff.isVisible()) await press(page, handoff)
+            }
             await expect(bar).toBeVisible()
             await expect(page.locator('.forge-room__panel:visible')).toHaveCount(0)
             await shot('document')

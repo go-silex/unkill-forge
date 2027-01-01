@@ -28,6 +28,7 @@ import {
   formValue,
   type Handle,
   location,
+  manage,
   navigation,
   read,
   setupStorage,
@@ -866,10 +867,22 @@ describe('the reading room', () => {
     const { browser, host } = await reader('/a/doc/')
     // The round trip names no document state, so it makes no lookup.
     const trip = await host.request('/view/doc', { headers: navigation })
-    expect(location(trip).href).toBe(`${read}/_forge/room-session/doc/`)
-    expect(location(await host.request('/view/missing', { headers: navigation })).pathname).toBe(
-      '/_forge/room-session/missing/',
-    )
+    const absent = await host.request('/view/missing', { headers: navigation })
+    expect(location(trip).origin + location(trip).pathname).toBe(`${read}/_forge/room-session/doc/`)
+    expect(location(absent).pathname).toBe('/_forge/room-session/missing/')
+    expect(location(absent).search).toBe(location(trip).search)
+    // With this session already bound, the read host returns at once, for any slug.
+    for (const [bound, slug] of [
+      [trip, 'doc'],
+      [absent, 'missing'],
+    ] as const)
+      expect(location(await go(browser, location(bound))).href).toBe(
+        `${manage}/view/${slug}?${roomSessionMarker}=1`,
+      )
+    // Another account signs in on Manage: the read session of the first one does not answer for it.
+    const second = signedHost((await signedIn('bob', 'user-bob')).cookie)
+    const other = location(await second.request('/view/doc', { headers: navigation }))
+    expect(location(await go(browser, other)).pathname).toBe('/auth/handoff')
     expect(lookups()).toHaveLength(0)
     const room = await host.request(roomPage, { headers: navigation })
     expect(room.status).toBe(200)

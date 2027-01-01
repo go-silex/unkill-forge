@@ -3,6 +3,7 @@ import { roomSessionMarker } from './room-marker'
 
 export const guestPrefix = '/_forge/guest/'
 export const roomSessionPrefix = '/_forge/room-session/'
+export const sessionHintParam = '_forge_session'
 
 export const roomPath = (slug: string) => `/view/${slug}`
 export const guestPath = (slug: string) => `${guestPrefix}${slug}/`

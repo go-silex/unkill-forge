@@ -42,7 +42,7 @@ export async function manageHandoff(request: Request, url: URL, runtime: Runtime
   const formAction = path.startsWith(roomSessionPrefix) ? `${readOrigin} 'self'` : readOrigin
   return new Response(
     html`<!doctype html><html lang="${locale}"${scheme}>${DocumentHead({ config, title })}<body>
-<div class="forge-panel forge-panel--handoff">
+<div class="forge-panel forge-panel--handoff" aria-live="polite">
 <header class="forge-panel__header">${BrandBlock({ config })}</header>
 <main class="forge-panel__body">
 <form class="forge-action" id="handoff" method="post" action="${readOrigin}/_forge/session">
