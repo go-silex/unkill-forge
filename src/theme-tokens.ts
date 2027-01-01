@@ -13,8 +13,8 @@ export const themeTokens: Record<string, string | readonly [light: string, dark:
   '--forge-hairline': ['#e5e5e5', '#2e2e2e'],
   // `BRAND.accent` replaces this default.
   '--forge-accent': ['#171717', '#e5e5e5'],
-  // White while it reads on the accent, near-black on a lighter one, whoever sets the accent.
-  '--forge-on-accent': 'oklch(from var(--forge-accent) clamp(.205, (.62 - l) * 1000, 1) 0 0)',
+  // White, or near-black on a light accent, whoever sets it. Nothing in between: it would meet the accent.
+  '--forge-on-accent': 'oklch(from var(--forge-accent) clamp(.205, (.62 - l) * infinity, 1) 0 0)',
   '--forge-link': ['#171717', '#fafafa'],
   '--forge-danger': ['#c4161c', '#ff8a8c'],
   '--forge-focus': ['#737373', '#a3a3a3'],

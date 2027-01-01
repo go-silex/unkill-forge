@@ -1,4 +1,5 @@
 import { expect, type Page } from '@playwright/test'
+import { brandStylesheet } from '../../src/brand-style'
 import { manage, test } from './fixture'
 import { contrast, noOverflow, readyForCapture } from './theme-checks'
 
@@ -293,6 +294,24 @@ test.describe('native form without JavaScript', () => {
         }, accent)
         await contrast(apply)
       }
+      // Around the switch between the two texts: readable, and never the colour of the accent.
+      for (const accent of ['#f00082', 'oklch(61.938% 0 0)', 'oklch(61.99% 0 0)', 'oklch(62.01% 0 0)']) {
+        await page.evaluate((value) => {
+          document.documentElement.style.setProperty('--forge-accent', value)
+        }, accent)
+        await contrast(apply, 'text', 3)
+      }
+    }
+    // `BRAND.accent`, through the stylesheet the Worker makes of it.
+    await page.route('**/style.css', (route) =>
+      route.fulfill({ contentType: 'text/css', body: brandStylesheet('#123a6f') }),
+    )
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme })
+      await page.goto(`${catalogue}?view=list`)
+      const apply = page.locator('.forge-catalogue-controls .forge-button--primary')
+      await expect(apply).toHaveCSS('background-color', 'rgb(18, 58, 111)')
+      await contrast(apply)
     }
   })
 })
