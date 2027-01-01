@@ -93,7 +93,7 @@ it('signs in again after a change of account, and the frame reads as the new one
   expect((await guest()).status).toBe(404)
 })
 
-it('treats a missing, wrong or repeated hint as none, and removes it', async () => {
+it('treats a missing or wrong hint as none, and removes it', async () => {
   const { send, idp, owner, reader } = await fixture()
   await open(owner, reader, '/view/one')
   const valid = await bootstrap(owner)
@@ -107,8 +107,6 @@ it('treats a missing, wrong or repeated hint as none, and removes it', async () 
   const queries = [
     '',
     '?_forge_session=',
-    `?_forge_session=${hint}&_forge_session=${hint}`,
-    `?_forge_session=${hint}&_forge_session=x`,
     `?_forge_session=${hint.slice(1)}`,
     `?_forge_session=${id}`,
     `?_forge_session=${mac}`,
@@ -126,14 +124,27 @@ it('treats a missing, wrong or repeated hint as none, and removes it', async () 
   })
   expect(response.status).toBe(404)
 
-  // A hint typed in Manage's address makes two, under any spelling of its name.
-  for (const name of ['_forge_session', '%5Fforge_session']) {
-    const typed = await bootstrap(owner, `/view/one?${name}=${hint}&panel=share`)
-    await startsHandoff(reader, typed)
-    expect(await open(owner, reader, `/view/one?${name}=${hint}&panel=share`)).toMatchObject({
-      url: `${manage}/view/one?panel=share&_forge_room=1`,
-      handoffs: 1,
-    })
+  // Only the last hint counts: a valid one typed in the address does not answer for it.
+  const wrongLast = new URL(`${read}/_forge/room-session/one/?_forge_session=${hint}&_forge_session=x`)
+  expect(location(await reader.request(wrongLast, { headers: navigation })).pathname).toBe('/auth/handoff')
+  // Typed by hand, a hint is an ordinary parameter, without effect.
+  expect(await open(owner, reader, '/view/one?_forge_session=x&panel=share')).toMatchObject({
+    url: `${manage}/view/one?_forge_session=x&panel=share&_forge_room=1`,
+    status: 200,
+    handoffs: 0,
+  })
+})
+
+it('keeps a query that starts with a second question mark, with or without a handoff', async () => {
+  const { owner, reader } = await fixture()
+  for (const handoffs of [1, 0]) {
+    const opened = await open(owner, reader, '/view/one??mode=audience&mode=presenter')
+    expect(opened).toMatchObject({ status: 200, handoffs })
+    expect([...new URL(opened.url).searchParams]).toEqual([
+      ['?mode', 'audience'],
+      ['mode', 'presenter'],
+      ['_forge_room', '1'],
+    ])
   }
 })
 

@@ -15,6 +15,7 @@ export const readSessionCookie = '__Host-forge'
 export const handoffCallback = '/_forge/session'
 // Form encoding can triple the bounded return value; leave room for the fixed handoff fields.
 const handoffBodyLimit = 32 * 1024
+const hintSuffix = new RegExp(`[?&]${sessionHintParam}=([^&]*)$`)
 
 export async function startHandoff(request: Request, url: URL, runtime: Runtime) {
   const current = readCookie(request, stateCookie)
@@ -35,19 +36,13 @@ export async function startHandoff(request: Request, url: URL, runtime: Runtime)
 // holds the session Manage is using: after a change of account, the old one may still be valid here.
 export async function startRoomSession(request: Request, url: URL, runtime: Runtime) {
   const { config } = runtime
-  const hints = url.searchParams.getAll(sessionHintParam)
-  // `searchParams.delete` would encode the other parameters again, and could lengthen them past the limit
-  // of a return path.
-  if (hints.length > 0)
-    url.search = url.search
-      .slice(1)
-      .split('&')
-      .filter((part) => !new URLSearchParams(part).has(sessionHintParam))
-      .join('&')
+  // Manage adds its hint last. Removing that suffix leaves the rest of the query as it was written.
+  const [search, hint] = url.search.split(hintSuffix)
+  url.search = search
   const room = roomContinuation(url.pathname + url.search, config.manageOrigin)
-  if (room && hints.length === 1) {
+  if (room && hint) {
     const current = await readBoundSession(runtime, readCookie(request, readSessionCookie), Date.now())
-    if (current?.fresh && (await verifyRead(config, 'session-hint', current.session.idHash, hints[0])))
+    if (current?.fresh && (await verifyRead(config, 'session-hint', current.session.idHash, hint)))
       return readRedirect(room)
   }
   return startHandoff(request, url, runtime)
