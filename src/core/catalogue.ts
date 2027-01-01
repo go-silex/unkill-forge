@@ -14,6 +14,7 @@ import { catalogueEligibleSql, catalogueListSql, catalogueState, listedSql } fro
 import { encodeCatalogueCursor, readCatalogueContinuation } from './catalogue-cursor'
 import { catalogueFilterSql, checked, manageFilters } from './catalogue-filter'
 import { catalogueCountLimit, catalogueSearch, scanCataloguePage } from './catalogue-search'
+import { hashSecret } from './index'
 import { cacheRevisionEntries, computeRevisionEntry, entryUrl, type RevisionEntry } from './revision-entry'
 
 const favourite =
@@ -212,8 +213,12 @@ export async function searchArtefacts(
   const restart = () => ({ ...result, artefacts: [], changed: true, nextCursor: undefined })
   // A delegated page has one set of facts: its digest is computed from them, never re-read.
   const facts = actorFacts(member)
-  // A preview is also served for one client: another one starts its own list.
-  const state = async () => `${await catalogueState(db, member)}${client === undefined ? '' : `:${client}`}`
+  // A preview is also served for one client: another one starts its own list. Hashed, because the length of a
+  // cursor would tell that of the group's reference.
+  const state = async () => {
+    const current = await catalogueState(db, member)
+    return client === undefined ? current : hashSecret(`${current}:${client}`)
+  }
   const reader = await state()
   if (after && after.reader !== reader) return restart()
 

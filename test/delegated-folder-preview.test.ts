@@ -64,3 +64,21 @@ it('lists what the rank rule opens to an external person with only this group', 
       previewFolder(runtime, await delegated('reader', facts), tag, 'grp-client'),
     ).rejects.toMatchObject({ code: 'forbidden' })
 })
+
+it('gives pages that do not tell one client group from another', async () => {
+  const runtime = admit({ ...environment, CATALOGUE_FACETS: families })
+  const groups = ['grp-a', `grp-${'long'.repeat(30)}`]
+  for (let at = 0; at < 51; at++) {
+    const id = await artefact({ slug: `page-${at}` })
+    await db.prepare('INSERT INTO artefact_tags (artefact_id, tag) VALUES (?, ?)').bind(id, tag).run()
+    for (const group of groups) await grantReference(id, group, 'reader', 'external')
+  }
+  const chief = await delegated('chief', {
+    contexts: [inheriting(unit, { ...allPowers, inherited_rank: 'manager' })],
+  })
+  const [first, second] = await Promise.all(
+    groups.map(async (group) => (await previewFolder(runtime, chief, tag, group))?.nextCursor ?? ''),
+  )
+  expect(first).not.toBe('')
+  expect(first?.length).toBe(second?.length)
+})
