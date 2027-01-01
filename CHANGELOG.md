@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Administrators can name each folder under **Administration → Folders**, which replaces the tag value wherever Manage shows the folder. Members see every named folder, even empty; an external person only sees a folder when they can read one of its documents. **Upgrade:** apply migration `0037` before activating the new Worker.
+- From a folder, **Share with the client** opens the documents you choose to the folder's client group. You review the list first, then see the result for each document. Nothing is selected in advance, a document changed since the review is not shared, and documents added to the folder later stay as they are.
 
 ## v3.0.0 — 2027-01-01
 

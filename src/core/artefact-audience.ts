@@ -33,7 +33,8 @@ import {
 import { auditChange, type Member } from './index'
 import { localAdministration } from './local-authority'
 
-type AudienceChange = Audience & { visibility?: Visibility; grantSnapshot?: string }
+// What a review showed: the grants, and the version of the document, which every new revision or title advances.
+type AudienceChange = Audience & { visibility?: Visibility; grantSnapshot?: string; updatedAt?: number }
 
 // Check authority and any displayed grant identities before changes. A Manager can
 // remove their own grant, and a stale form must not grant access to a reused slug.
@@ -42,7 +43,7 @@ const updateAudienceSql = `UPDATE artefacts AS a
   accessRankSql('a', '?6'),
   ' = 3 AND (?8 IS NULL OR ',
   groupGrantsSql('a', 'snapshot'),
-  ` = ?8) THEN COALESCE(?1, a.internal_access) END,
+  ` = ?8) AND (?9 IS NULL OR a.updated_at = ?9) THEN COALESCE(?1, a.internal_access) END,
     visibility = COALESCE(?2, a.visibility),
     updated_at = CASE WHEN a.internal_access <> ?1 OR a.visibility <> ?2
       OR (?7 IS NOT NULL AND `,
@@ -81,7 +82,17 @@ export async function setAudience(
     ...entries,
     db
       .prepare(updateAudienceSql)
-      .bind(internalAccess, visibility, now, id, slug, member.id, groupsJson, input.grantSnapshot ?? null),
+      .bind(
+        internalAccess,
+        visibility,
+        now,
+        id,
+        slug,
+        member.id,
+        groupsJson,
+        input.grantSnapshot ?? null,
+        input.updatedAt ?? null,
+      ),
     ...(groupsJson === null ? [] : replaceGroupGrants(db, write, groupsJson)),
     db.prepare(audienceStateSql).bind(id),
   ]

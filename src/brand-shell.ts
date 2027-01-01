@@ -108,7 +108,6 @@ export const shellNavStyle = `
   .forge-drawer .forge-nav__documents { max-block-size: 60vh }
   .forge-nav__folders { margin-block-start: calc(2 * var(--forge-space)) }
   .forge-nav__label { margin: 0; padding: calc(.5 * var(--forge-space)) calc(1.25 * var(--forge-space)); color: var(--forge-muted); font-size: var(--forge-text-small) }
-  .forge-nav__folders .forge-nav__icon { color: var(--forge-folder) }
   .forge-nav__folders .forge-nav__icon path { fill: currentColor }
   .forge-nav__admin { padding-block-start: var(--forge-space); border-block-start: 1px solid var(--forge-hairline) }
   .forge-nav:has(.forge-nav__admin) + .forge-account { border: 0; padding: 0 }
