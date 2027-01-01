@@ -2,40 +2,67 @@
 
 ## Unreleased
 
+## v3.0.0 — 2027-01-01
+
+Forge has a new, neutral look. It opens on folders and recent documents, shows a document over the whole window, and says in plain words who can read it.
+
+### Before you upgrade
+
 - **Breaking, delegated mode only:** Forge speaks one [authority contract](docs/authority-contract/README.md), version 3. Versions 1 and 2 are removed. The Worker and `bun run deploy` refuse `AUTHORITY` with `"mode":"delegated"` or `"mode":"contextual"` and name the configuration to use: `"contextual-inherited"` with `"contractVersion":"3"`. Forge never switches by itself, and an installation in use does not change version: keep it on its current release until the application answers version 3, then start a new, empty one ([upgrade note](docs/authority-contract/README.md#upgrading-from-contract-version-1-or-2)). Standalone installations are unchanged.
-- In delegated mode, the MCP instructions now tell agents that short links are public and need explicit approval, as in standalone.
+- **Upgrade:** apply [D1 migrations 0033 to 0036](docs/self-hosting.md#upgrades-maintenance-and-backups) in order before activating the new Worker. Documents, readers, links and supplied covers do not change. 0033 marks automatic covers for replacement, 0034 prepares archiving, 0035 prepares documents that do not follow the access of their context, and 0036 adds two indexes for **My documents**.
+- **Before going back to an earlier release:** in delegated mode, its Worker ignores the choice to close a document to its context, so the people of that context can read it again. In every mode, it lists archived documents again. See the [upgrade notes](docs/self-hosting.md#upgrades-maintenance-and-backups).
 - **Upgrade:** delete `MANAGE_NAVIGATION`, `PUBLIC_GALLERY_LAYOUT` and `MCP_ALLOWED_ORIGINS` from your configuration; `bun run deploy` stops and names each one still there. Manage always uses the sidebar, the public gallery always leads with its first illustrated result, and MCP refuses requests sent from a web page, as it already did by default.
-- Open the catalogue on folders, for example one per client: add `"folders":true` to one [`CATALOGUE_FACETS`](docs/self-hosting.md#catalogue-filters) family. The home page shows a card per folder with its number of documents and latest cover, then recent documents; the catalogue's sidebar lists the same folders. Search, sort and the other filters work inside a folder, and **Unfiled** gathers the rest. A folder only shows what you can already read and never gives access. Without the setting, nothing changes.
 - A theme can now set the sidebar background, the current sidebar entry, the page background image, the card corners, and the title's font, weight, case, colour and highlight. The [property list](docs/self-hosting.md#css-custom-properties) is now the whole theme contract: existing themes still load, but class names may change without notice. With a theme, the public gallery title follows the title properties too, so it is bolder unless you set `--forge-title-weight: 400`.
-- New default look: neutral black, white and greys, smaller controls with a mouse and 44-pixel ones on a touch screen, one line for search, filters, order and view, and folders that show their latest cover. A phone now shows documents first: filters stay closed until you open them. The Share and Details panels are plain sections instead of nested boxes. Lists no longer repeat the slug, version number and tag prefixes, which stay in **Details**, and **Share** names the groups to your team and only tells someone outside whether an external group has access. Your own accent and theme still apply. **Upgrade:** a theme that relied on other defaults should be checked against the [property list](docs/self-hosting.md#css-custom-properties).
+- **Upgrade:** your own accent and theme still apply. A theme that relied on other defaults should be checked against the [property list](docs/self-hosting.md#css-custom-properties), for example the former cream page, brick accent or 44-pixel controls.
+
+### New look
+
+- New default look: neutral black, white and greys, smaller controls with a mouse and 44-pixel ones on a touch screen, one line for search, filters, order and view, and folders that show their latest cover. Filters stay closed until you open them, so a phone shows documents first.
+- The Share and Details panels are plain sections instead of nested boxes. Lists no longer repeat the slug, version number and tag prefixes, which stay in **Details**. **Share** names the groups to your team and only tells someone outside whether an external group has access.
+
+### Finding a document
+
+- Open the catalogue on folders, for example one per client: add `"folders":true` to one [`CATALOGUE_FACETS`](docs/self-hosting.md#catalogue-filters) family. The home page shows a card per folder with its number of documents and latest cover, then recent documents; the catalogue's sidebar lists the same folders. Search, sort and the other filters work inside a folder, and **Unfiled** gathers the rest. A folder only shows what you can already read and never gives access. Without the setting, nothing changes.
 - Cards show the whole cover in the same frame, never cropped. An automatic cover of a page to read is now a portrait view of its first page; a slide deck keeps a landscape cover. Forge replaces existing automatic covers in the background, one at a time, without republishing.
-- An Editor can correct a document's title through MCP without publishing a new version. The change is refused if the document changed in the meantime.
-- A Manager can archive a document and bring it back through MCP. An archived document leaves the catalogue, search and the public gallery; its address, readers, links, comments and history keep working.
-- **Upgrade:** apply [D1 migration 0036](docs/self-hosting.md#upgrades-maintenance-and-backups) before activating the new Worker. It adds two indexes for **My documents**; no data changes.
-- **Upgrade:** apply [D1 migration 0035](docs/self-hosting.md#upgrades-maintenance-and-backups) before activating the new Worker. It prepares documents that do not follow the access of their context, in delegated mode; every document keeps its readers.
-- In delegated mode, `get_artefact` and `set_audience` say with `inheritsAccess` whether internal people have, on a document, the rank they hold in its context.
-- In delegated mode, an assistant can create a document without the access its context gives, or turn that access off or on later. Off, only the owner, the administrators and the access you add open it. Creating or restoring such a document no longer needs the power to open it to the context. The trash says what a restore will really bring back.
-- **Upgrade:** apply [D1 migration 0034](docs/self-hosting.md#upgrades-maintenance-and-backups) before activating the new Worker. It prepares archiving; no document is archived.
-- **Upgrade:** apply [D1 migration 0033](docs/self-hosting.md#upgrades-maintenance-and-backups) before activating the new Worker. It marks existing automatic covers for replacement; documents, supplied covers and access are unchanged.
-- Manage and the reading room say **document** instead of artefact, and name access and sharing in plain words, in English and French: **Who can access this document?**, **Manage access**, **Team link**, **Create a share link**, **Disable link** and **Your role**. URLs, MCP tools and error codes are unchanged.
-- Cards, the document page, the reading room and the catalogue filter now name who can read a document with the same words: **Private**, **Team**, **Internal** or **Public**, with **Client** and **Share link** added when they apply. These replace **Groups** and "Not public, no groups". A saved catalogue address with `visibility=groups` opens the list without that filter: choose **Team** or **Client** instead.
-- In delegated mode, a Manager chooses in the Share panel whether everyone inside keeps their usual rights on a document, or only the people and groups chosen for it can read it. The review shows this choice before and after, next to the groups, public access and links that remain. The owner and administrators can still read the document.
-- The Manage catalogue shows **Apply** only when its filters cannot apply by themselves, for example without JavaScript.
-- A document now opens over the whole window under one bar: home, back, title, who has access, Comment, Share, Details and Full screen. No panel is open at first, the keyboard goes straight to the document, and Back returns to the same filters and place in the list.
-- The comment form says in one sentence who will see a comment. Showing it outside the team is a checkbox, offered only when someone outside can read the document; it names those groups and starts unchecked for every comment.
-- **Share** and **Details** open beside the document, from its bar or from its card in the catalogue, each at its own address. **Share** says in one sentence who can read the document, then separates access in the team from access outside it. **Details** holds the owner, dates, versions, files and tags, and says that the link stays the same from one version to the next. Going from one panel to another keeps the slide and a comment being typed.
-- A document has one page. Its former page, `/artefacts/<slug>`, now leads to the **Details** panel; **Read and comment** and **Open without comments** are gone. The result of an action appears in the panel where you started it, and restoring a deleted document keeps you on the list of deleted documents.
-- After changing access, creating or disabling a share link, or restoring a version or a deleted document, the notice says the access level now stored and what stays open outside: public access, client groups or share links. When nothing changed, it says so.
-- In delegated mode, **Details** shows the names your application gives for the owner and the authors of versions. Without a name, it says so and shows the reference. Forge asks once each time a document opens and never stores the names.
-- In delegated mode, the reference of the context and the list of your powers moved to the advanced settings in **Details**.
-- Next to each active share link, **Open as recipient** opens the page its recipient gets, in a new tab. It counts as a visit.
-- Restoring a version, renaming a document and transferring its ownership now ask for confirmation.
 - The Manage sidebar now follows documents: **New**, all documents, **My documents**, **Favourites**, then one **Administration** entry and your account. If you are not an administrator, **Groups** and **Short links** are in your account menu. Document search is at the top of each page.
 - **My documents** lists the documents you own, and combines with search, filters, sort and Favourites.
+- The catalogue uses the whole width of the window: a wide screen shows more columns. **Grid** and **List** are next to the sort menu.
+- The Manage catalogue shows **Apply** only when its filters cannot apply by themselves, for example without JavaScript.
+
+### Opening and managing a document
+
+- A document now opens over the whole window under one bar: home, back, title, who has access, Comment, Share, Details and Full screen. No panel is open at first, the keyboard goes straight to the document, and Back returns to the same filters and place in the list.
+- **Share** and **Details** open beside the document, from its bar or from its card in the catalogue, each at its own address. **Share** says in one sentence who can read the document, then separates access in the team from access outside it. **Details** holds the owner, dates, versions, files and tags, and says that the link stays the same from one version to the next. Going from one panel to another keeps the slide and a comment being typed.
+- A document has one page. Its former page, `/artefacts/<slug>`, now leads to the **Details** panel; **Read and comment** and **Open without comments** are gone. The result of an action appears in the panel where you started it, and restoring a deleted document keeps you on the list of deleted documents.
 - **Details** now has fields for the title and, when folders or types are configured, for each of them: choose a value in use or add a new one. Your other tags stay. Moving a document to another folder does not change who can read it.
 - A Manager can archive a document from **Details** and bring it back. A **Status** filter in the catalogue shows archived documents, and an archived document says so when you open it. Before archiving, Forge says that everyone who can read it keeps their access, including outside the team.
 - **Details** shows Managers when and by whom a document was shared outside the team, and when that sharing ended, including past changes that Forge had recorded. In delegated mode, it does not name groups or other people.
-- The catalogue uses the whole width of the window: a wide screen shows more columns. **Grid** and **List** are next to the sort menu.
+- Restoring a version, renaming a document and transferring its ownership now ask for confirmation.
+
+### Access and sharing
+
+- Cards, the document page, the reading room and the catalogue filter now name who can read a document with the same words: **Private**, **Team**, **Internal** or **Public**, with **Client** and **Share link** added when they apply. These replace **Groups** and "Not public, no groups". A saved catalogue address with `visibility=groups` opens the list without that filter: choose **Team** or **Client** instead.
+- Manage and the reading room say **document** instead of artefact, and name access and sharing in plain words, in English and French: **Who can access this document?**, **Manage access**, **Team link**, **Create a share link**, **Disable link** and **Your role**. URLs, MCP tools and error codes are unchanged.
+- After changing access, creating or disabling a share link, or restoring a version or a deleted document, the notice says the access level now stored and what stays open outside: public access, client groups or share links. When nothing changed, it says so.
+- Next to each active share link, **Open as recipient** opens the page its recipient gets, in a new tab. It counts as a visit.
+- The comment form says in one sentence who will see a comment. Showing it outside the team is a checkbox, offered only when someone outside can read the document; it names those groups and starts unchecked for every comment.
+
+### Delegated mode
+
+- In delegated mode, a Manager chooses in the Share panel whether everyone inside keeps their usual rights on a document, or only the people and groups chosen for it can read it. The review shows this choice before and after, next to the groups, public access and links that remain. The owner and administrators can still read the document.
+- In delegated mode, **Details** shows the names your application gives for the owner and the authors of versions. Without a name, it says so and shows the reference. Forge asks once each time a document opens and never stores the names.
+- In delegated mode, the reference of the context and the list of your powers moved to the advanced settings in **Details**.
+- In delegated mode, `get_artefact` and `set_audience` say with `inheritsAccess` whether internal people have, on a document, the rank they hold in its context.
+- In delegated mode, an assistant can create a document without the access its context gives, or turn that access off or on later. Off, only the owner, the administrators and the access you add open it. Creating or restoring such a document no longer needs the power to open it to the context. The trash says what a restore will really bring back.
+- In delegated mode, the MCP instructions now tell agents that short links are public and need explicit approval, as in standalone.
+
+### MCP
+
+- An Editor can correct a document's title through MCP without publishing a new version. The change is refused if the document changed in the meantime.
+- A Manager can archive a document and bring it back through MCP. An archived document leaves the catalogue, search and the public gallery; its address, readers, links, comments and history keep working.
+
+### Administration
+
 - **Administration** is now one page for administrators. It lists members, groups, robots, inactive owners, deleted documents and redirects, says what each one is for, and shows what is waiting, such as access requests. Every page keeps its address.
 - Instance operators can keep every document open to internal members with [`REQUIRE_INTERNAL_ACCESS`](docs/self-hosting.md). Manage and MCP then refuse to restrict a document. Documents already restricted stay so until someone changes them, and administrators can list them.
 
