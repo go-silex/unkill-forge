@@ -1408,7 +1408,7 @@ it('composes exact tags, text search, access, presentation and catalogue paginat
   const first = await html(owner, path)
   expect(visibleSlugs(first)).toHaveLength(50)
   expect(formValue(first, 'tag')).toBe('finance')
-  expect(first).toContain('class="forge-tag">quarterly-brief<')
+  expect(first).toMatch(/class="forge-catalogue-about">[^<]*quarterly-brief/)
   expect(first).toContain('<option value="title" selected="">Title</option>')
   expect(first).toContain(
     'name="return" value="/artefacts?sort=title&amp;q=brief&amp;visibility=internal&amp;tag=finance"',
@@ -1434,7 +1434,7 @@ it('composes exact tags, text search, access, presentation and catalogue paginat
   await html(owner, url, 400)
   const grid = await html(owner, '/artefacts?tag=finance-team&view=grid')
   expect(visibleSlugs(grid)).toEqual(['weekly-052'])
-  expect(grid).toContain('class="forge-tag">finance-team<')
+  expect(grid).toMatch(/class="forge-catalogue-about">[^<]*finance-team/)
 })
 
 it('clears only search and filters, without using the true empty-catalogue state', async () => {
@@ -1529,7 +1529,7 @@ it('lets artefact editors replace and clear tags without a new revision and reje
   const catalogueHtml = await catalogue.text()
   expect(catalogue.headers.get('Content-Language')).toBe('fr')
   expect(catalogueHtml).toContain('Filtrer par tag')
-  expect(catalogueHtml).toContain('class="forge-tag">finance<')
+  expect(catalogueHtml).toMatch(/class="forge-catalogue-about">[^<]*finance/)
   const editor = await publisher.request(room, { headers: frenchHeaders })
   expect(editor.headers.get('Content-Language')).toBe('fr')
   const editorHtml = await editor.text()
@@ -1631,8 +1631,10 @@ it('identifies same-title and blank-title artefacts without covers in both catal
   const grid = await html(owner, '/artefacts?view=grid')
   const list = await html(owner, '/artefacts')
   for (const [slug, , label] of samples) {
+    // Only a title that repeats needs its slug.
+    const about = label === 'Report' ? `<p class="forge-catalogue-about">${slug}</p>` : ''
     expect(grid).toContain(
-      `href="/view/${slug}"><span class="forge-gallery__caption"><span class="forge-gallery__title">${label}</span></span></a><div class="forge-gallery__detail"><code class="forge-catalogue-slug">${slug}</code>`,
+      `href="/view/${slug}"><span class="forge-gallery__caption"><span class="forge-gallery__title">${label}</span></span></a><div class="forge-gallery__detail">${about}`,
     )
     expect(list).toContain(`href="/view/${slug}"><span>${label}</span></a>`)
     for (const view of [grid, list]) {
@@ -1640,7 +1642,7 @@ it('identifies same-title and blank-title artefacts without covers in both catal
         `<a href="/view/${slug}?panel=details" aria-label="Details — ${label}">Details</a>`,
       )
     }
-    expect(list).toContain(`<div class="forge-catalogue-secondary"><span>${slug}</span>`)
+    expect(list).toContain(`<span>${label}</span></a>${about}`)
   }
 })
 
@@ -2782,7 +2784,7 @@ it.each(['en', 'fr'] as const)(
     expect(catalogue).toContain('Quarterly report')
     expect(catalogue).not.toContain(`/_forge/preview/${slug}`)
     expect(catalogue).not.toContain('<dl>')
-    expect(catalogue).toMatch(/v1<\/td><td[^>]*><time datetime="[^"]+Z" title="[^"]+ UTC">[^<]+<\/time>/)
+    expect(catalogue).toMatch(/<td[^>]*><time datetime="[^"]+Z" title="[^"]+ UTC">[^<]+<\/time>/)
     expect(catalogue).toContain(`>${french ? 'Interne' : 'Internal'}</span>`)
     expect(catalogue).toContain(french ? 'Tous les documents</a>' : 'All documents</a>')
     expect(catalogue).toContain(french ? 'Dernière mise à jour' : 'Recently updated')
@@ -2790,7 +2792,6 @@ it.each(['en', 'fr'] as const)(
     expect(catalogue).toContain(
       `<a class="forge-catalogue-title" href="/view/${slug}"><span>Quarterly report</span></a>`,
     )
-    expect(catalogue).toContain(`<div class="forge-catalogue-secondary"><span>${slug}</span>`)
     const details = french ? 'Détails' : 'Details'
     expect(catalogue).toContain(
       `<a href="/view/${slug}?panel=details" aria-label="${details} — Quarterly report">${details}</a>`,

@@ -49,10 +49,8 @@ test('configured catalogue filters update without Apply', async ({ page, forge }
   await expect(client).toHaveValue('client-acme')
   await expect(type).toHaveValue('type-brief')
 
-  if (testInfo.project.name === 'mobile') {
-    await page.locator('.forge-catalogue-filters > summary').click()
-    await page.evaluate(() => window.scrollTo(0, 0))
-  }
+  await page.locator('.forge-catalogue-filters > summary').click()
+  await page.evaluate(() => window.scrollTo(0, 0))
   const first = results.locator('.forge-catalogue-table tbody tr').first()
   await expect(first.locator('.forge-catalogue-access')).toBeVisible()
   await expect(first.locator('.forge-catalogue-access')).toBeInViewport({ ratio: 1 })
@@ -88,6 +86,10 @@ test('configured catalogue filters update without Apply', async ({ page, forge }
   await type.selectOption('type-brief')
   await expect(titles).toHaveText(['Beta brief'])
   await expect.poll(() => params(page).getAll('facet')).toEqual(['client-beta', 'type-brief'])
+  // The open filters float over the list: Escape puts them away and gives the focus back.
+  await type.press('Escape')
+  await expect(type).toBeHidden()
+  await expect(page.locator('.forge-catalogue-filters > summary')).toBeFocused()
   await page.locator('.forge-catalogue-views button[value="grid"]').click()
   await expect(page.locator('[data-catalogue-feed="grid"]')).toBeVisible()
   await expect(results).toContainText('Beta brief')
@@ -230,9 +232,9 @@ test('unconfigured catalogue filters update automatically', async ({ page, forge
 test('Apply stays and submits the filters when the catalogue script fails', async ({ page, forge }) => {
   await forge.seed()
   await page.addInitScript(() => {
-    window.matchMedia = () => {
+    Intl.NumberFormat = (() => {
       throw new Error('Unavailable')
-    }
+    }) as unknown as typeof Intl.NumberFormat
   })
   await page.goto(`${catalogue}?view=list`)
   const controls = page.locator('.forge-catalogue-controls')

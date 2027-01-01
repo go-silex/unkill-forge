@@ -81,7 +81,7 @@ it('gives an external group reader precisely its private artefact and keeps exis
     expect(await page(owner, `/artefacts?visibility=client&q=${slug}&view=${view}`)).toContain(badges)
   const guestPage = await page(guest.browser, documentPage(slug))
   expect(guestPage).toContain(`href="${canonical(slug)}"`)
-  expect(guestPage).toContain('<code>partner-review</code> · Uncategorized · Reader')
+  expect(guestPage).toContain('<code>partner-review</code><span>Reader</span>')
   expect(guestPage).toContain('1 active share link')
   expect(guestPage).toContain('<dt>Your access</dt><dd>Reader</dd>')
   expect(guestPage).toContain('<dt>Internal access</dt><dd>None</dd>')

@@ -5,7 +5,6 @@ import { time } from '../../dates'
 import { Gallery, type GalleryView } from '../../gallery'
 import { type AdminTranslate, messages } from '../../i18n'
 import { roomPath } from '../../reading-room/paths'
-import { TagChips } from '../../tag-chips'
 import { artefactLabels } from './artefact-labels'
 import { catalogueLabels } from './catalogue-labels'
 import { roomPanelPath } from './document-place'
@@ -43,12 +42,24 @@ export function CatalogueResults({
     ['share', roomShare],
     ['details', roomDetails],
   ] as const
+  // A title that appears twice on the page does not say which document is which: their slugs do.
+  const titles = new Set<string>()
+  const repeated = new Set<string>()
+  for (const { title } of artefacts) (titles.has(title) ? repeated : titles).add(title)
   const entries = artefacts.map((entry, index) => ({
     ...entry,
     href: roomPath(entry.slug),
     preview: previews[index],
     updated: time(config, entry.updatedAt),
     badge: <AudienceBadges level={entry.level} t={t} />,
+    // A configured family gives its value alone: the folder and the type, not their tags.
+    about: [
+      ...(repeated.has(entry.title) ? [entry.slug] : []),
+      ...entry.tags.map((tag) => {
+        const family = config.catalogueFacets.find(({ prefix }) => tag.startsWith(prefix))
+        return family ? tag.slice(family.prefix.length) : tag
+      }),
+    ].join(' · '),
     actions: (
       <div class="forge-catalogue-actions">
         <button
@@ -110,16 +121,13 @@ export function CatalogueResults({
                 <th scope="col">{t('title')}</th>
                 <th scope="col">{t('catalogueAccess')}</th>
                 <th scope="col" class="forge-catalogue-extra">
-                  {t('revision')}
-                </th>
-                <th scope="col" class="forge-catalogue-extra">
                   {t('updated')}
                 </th>
                 <th scope="col">{t('actions')}</th>
               </tr>
             </thead>
             <tbody>
-              {entries.map(({ id, href, slug, title, preview, updated, badge, revision, tags, actions }) => (
+              {entries.map(({ id, href, title, about, preview, updated, badge, actions }) => (
                 <tr data-artefact-id={id}>
                   <td class="forge-catalogue-name">
                     <div class="forge-catalogue-identity">
@@ -130,15 +138,11 @@ export function CatalogueResults({
                         <a class="forge-catalogue-title" href={href}>
                           <span>{title}</span>
                         </a>
-                        <div class="forge-catalogue-secondary">
-                          <span>{slug}</span>
-                          <TagChips tags={tags} />
-                        </div>
+                        {about && <p class="forge-catalogue-about">{about}</p>}
                       </div>
                     </div>
                   </td>
                   <td class="forge-catalogue-access">{badge}</td>
-                  <td class="forge-catalogue-extra">v{revision}</td>
                   <td class="forge-catalogue-extra">{updated}</td>
                   <td class="forge-catalogue-action">{actions}</td>
                 </tr>
@@ -148,27 +152,22 @@ export function CatalogueResults({
         ) : (
           <Gallery
             label={t('artefacts')}
-            items={entries.map(
-              ({ id, href, slug, title, preview, updated, badge, revision, tags, actions }) => ({
-                artefactId: id,
-                href,
-                title,
-                preview,
-                detail: (
-                  <>
-                    <code class="forge-catalogue-slug">{slug}</code>
-                    <span class="forge-catalogue-meta">
-                      <span>
-                        {updated} · v{revision}
-                      </span>
-                      {badge}
-                    </span>
-                    {actions}
-                    <TagChips tags={tags} />
-                  </>
-                ),
-              }),
-            )}
+            items={entries.map(({ id, href, title, about, preview, updated, badge, actions }) => ({
+              artefactId: id,
+              href,
+              title,
+              preview,
+              detail: (
+                <>
+                  {about && <p class="forge-catalogue-about">{about}</p>}
+                  <span class="forge-catalogue-meta">
+                    {badge}
+                    <span>{updated}</span>
+                  </span>
+                  {actions}
+                </>
+              ),
+            }))}
           />
         )}
       </div>

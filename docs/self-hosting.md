@@ -386,7 +386,7 @@ Use this checkpoint for a D1 restore or a rollback to an older Worker.
 
 Set `LOCALE` to `en` (default) or `fr` as the fallback for Forge-authored UI. Forge first uses the visitor's explicit preference on that host, then the best supported language in the browser's `Accept-Language` header. Visitors can switch between English and French on the read landing, access cards and in Manage. The read and manage hosts each save their own preference for one year; the short host has no language switch. This does not translate published artefacts, operator branding, provider labels or member names.
 
-`FORGE_NAME` supplies the instance name in document titles, MCP and OAuth resource metadata. `BRAND` is a JSON-encoded string; keep `"{}"` for the bundled defaults, or override the six-digit hex accent, the brand block label (trimmed plain text, 1–40 characters; defaults to `FORGE_NAME`), and the non-index read landing's plain text (up to 500 characters). A label does not require a theme binding. The optional boolean `schemeChoice` (default `false`) declares that a bound theme supports the visitor's choice of colour scheme; see [Theme](#theme).
+`FORGE_NAME` supplies the instance name in document titles, MCP and OAuth resource metadata. `BRAND` is a JSON-encoded string; keep `"{}"` for the neutral defaults, or set a six-digit hex accent that carries white text in both modes, the brand block label (trimmed plain text, 1–40 characters; defaults to `FORGE_NAME`), and the non-index read landing's plain text (up to 500 characters). A label does not require a theme binding. The optional boolean `schemeChoice` (default `false`) declares that a bound theme supports the visitor's choice of colour scheme; see [Theme](#theme).
 
 Set the optional `TIMEZONE` to an IANA time zone name (default `UTC`, for example `Europe/Paris`). Manage shows relative dates where possible; this setting applies to the absolute timestamp on hover and to older dates shown directly. Relative labels use elapsed time and do not depend on the time zone.
 
@@ -447,40 +447,40 @@ A theme is a logo, a favicon, fonts and the properties below: this list is the w
 
 Forge decides the layout, which is the same on every instance. **Class names and the HTML around them may change in any release, without notice.** A stylesheet that targets them still loads, but its rules can stop matching or cause harm after an upgrade: move each one to a property.
 
-| Property                 | Purpose                                                                      | Light default                              | Dark default |
-| ------------------------ | ---------------------------------------------------------------------------- | ------------------------------------------ | ------------ |
-| `--forge-font-sans`      | Interface font stack                                                         | `system-ui, sans-serif`                    | Same         |
-| `--forge-font-mono`      | Code font stack                                                              | `ui-monospace, monospace`                  | Same         |
-| `--forge-page`           | Page background colour                                                       | `#fdfcf9`                                  | `#1c1b19`    |
-| `--forge-page-image`     | Gradient or picture over the page colour; it stays still as the page scrolls | `none`                                     | Same         |
-| `--forge-surface`        | Background of cards, fields, buttons and sheets                              | `#fff`                                     | `#252421`    |
-| `--forge-sidebar`        | Background of the Manage sidebar, and of the top bar and menu on a phone     | 4% of the text colour over the page colour | Same rule    |
-| `--forge-ink`            | Main text                                                                    | `#252421`                                  | `#f4f2e9`    |
-| `--forge-muted`          | Secondary text                                                               | `#65635e`                                  | `#b3ada3`    |
-| `--forge-hairline`       | Borders and dividers                                                         | `#dfddd5`                                  | `#45433d`    |
-| `--forge-accent`         | Main buttons and selected controls                                           | `BRAND.accent`                             | Same         |
-| `--forge-on-accent`      | Text on the accent                                                           | `#fff`                                     | Same         |
-| `--forge-link`           | Links                                                                        | `#993d18`                                  | `#ffa881`    |
-| `--forge-danger`         | Destructive actions and errors                                               | `#aa2436`                                  | `#ff9da9`    |
-| `--forge-focus`          | Keyboard focus ring                                                          | `#963611`                                  | `#ffbd8e`    |
-| `--forge-nav-current`    | Background of the current sidebar entry                                      | 11% of the accent over the surface         | Same rule    |
-| `--forge-on-nav-current` | Text and icon of the current sidebar entry                                   | `--forge-link`                             | Same rule    |
-| `--forge-folder`         | Folder colour, on the folder cards and in the sidebar                        | `#e6d3b4`                                  | `#5b4526`    |
-| `--forge-font-title`     | Page title font stack                                                        | `--forge-font-sans`                        | Same         |
-| `--forge-title-weight`   | Page title weight                                                            | `650`                                      | Same         |
-| `--forge-title-case`     | Page title case, a `text-transform` value such as `uppercase`                | `none`                                     | Same         |
-| `--forge-title-ink`      | Page title colour                                                            | `--forge-ink`                              | Same rule    |
-| `--forge-title-mark`     | Highlight behind each line of the page title                                 | `transparent`                              | Same         |
-| `--forge-radius`         | Corner radius of controls                                                    | `.5rem`                                    | Same         |
-| `--forge-card-radius`    | Corner radius of cards and panels                                            | `--forge-radius`                           | Same         |
-| `--forge-control-height` | Minimum height of regular controls                                           | `44px`                                     | Same         |
-| `--forge-space`          | Base spacing unit                                                            | `.5rem`                                    | Same         |
-| `--forge-text-small`     | Dense text size                                                              | `.8125rem`                                 | Same         |
-| `--forge-text-base`      | Body text size                                                               | `.9375rem`                                 | Same         |
-| `--forge-text-heading`   | Section heading size                                                         | `1.125rem`                                 | Same         |
-| `--forge-text-title`     | Page title size                                                              | `clamp(1.625rem, 4vw, 2.125rem)`           | Same         |
+| Property                 | Purpose                                                                      | Light default                                | Dark default                             |
+| ------------------------ | ---------------------------------------------------------------------------- | -------------------------------------------- | ---------------------------------------- |
+| `--forge-font-sans`      | Interface font stack                                                         | The platform sans-serif stack                | Same                                     |
+| `--forge-font-mono`      | Code font stack                                                              | `ui-monospace, monospace`                    | Same                                     |
+| `--forge-page`           | Page background colour                                                       | `#fff`                                       | `#0a0a0a`                                |
+| `--forge-page-image`     | Gradient or picture over the page colour; it stays still as the page scrolls | `none`                                       | Same                                     |
+| `--forge-surface`        | Background of cards, fields, buttons and sheets                              | `#fff`                                       | `#171717`                                |
+| `--forge-sidebar`        | Background of the Manage sidebar, and of the top bar and menu on a phone     | 2.5% of the text colour over the page colour | Same rule                                |
+| `--forge-ink`            | Main text                                                                    | `#0a0a0a`                                    | `#fafafa`                                |
+| `--forge-muted`          | Secondary text                                                               | `#666`                                       | `#a3a3a3`                                |
+| `--forge-hairline`       | Borders and dividers                                                         | `#e5e5e5`                                    | `#2e2e2e`                                |
+| `--forge-accent`         | Main buttons and selected controls                                           | `BRAND.accent`, or `#171717`                 | `BRAND.accent`, or `#e5e5e5`             |
+| `--forge-on-accent`      | Text on the accent                                                           | `#fff` with `BRAND.accent`, or `#fafafa`     | `#fff` with `BRAND.accent`, or `#171717` |
+| `--forge-link`           | Links                                                                        | `#171717`                                    | `#fafafa`                                |
+| `--forge-danger`         | Destructive actions and errors                                               | `#c4161c`                                    | `#ff8a8c`                                |
+| `--forge-focus`          | Keyboard focus ring                                                          | `#737373`                                    | `#a3a3a3`                                |
+| `--forge-nav-current`    | Background of the current sidebar entry                                      | 8% of the accent over the surface            | Same rule                                |
+| `--forge-on-nav-current` | Text and icon of the current sidebar entry                                   | `--forge-link`                               | Same rule                                |
+| `--forge-folder`         | Folder colour, on the folder cards and in the sidebar                        | `#e2e2e2`                                    | `#3a3a3a`                                |
+| `--forge-font-title`     | Page title font stack                                                        | `--forge-font-sans`                          | Same                                     |
+| `--forge-title-weight`   | Page title weight                                                            | `600`                                        | Same                                     |
+| `--forge-title-case`     | Page title case, a `text-transform` value such as `uppercase`                | `none`                                       | Same                                     |
+| `--forge-title-ink`      | Page title colour                                                            | `--forge-ink`                                | Same rule                                |
+| `--forge-title-mark`     | Highlight behind each line of the page title                                 | `transparent`                                | Same                                     |
+| `--forge-radius`         | Corner radius of controls                                                    | `.5rem`                                      | Same                                     |
+| `--forge-card-radius`    | Corner radius of cards and panels                                            | `calc(1.25 * var(--forge-radius))`           | Same                                     |
+| `--forge-control-height` | Minimum height of regular controls                                           | `2.25rem`, or `44px` on a touch screen       | Same                                     |
+| `--forge-space`          | Base spacing unit                                                            | `.5rem`                                      | Same                                     |
+| `--forge-text-small`     | Dense text size                                                              | `.8125rem`                                   | Same                                     |
+| `--forge-text-base`      | Body text size                                                               | `.875rem`                                    | Same                                     |
+| `--forge-text-heading`   | Section heading size                                                         | `1rem`                                       | Same                                     |
+| `--forge-text-title`     | Page title size                                                              | `1.5rem`                                     | Same                                     |
 
-Without a theme, the public gallery sets its title in a larger, regular-weight Georgia. With a theme, the title properties apply there too. Cards in the public gallery have no frame, so `--forge-card-radius` does not round them.
+The default look is neutral: black, white and greys, without a brand colour. The title properties apply to the public gallery too. A theme that sets `--forge-accent` must also set `--forge-on-accent`, because the default text colour on the accent changes with the mode.
 
 Keep these pairs readable in both modes, at 4.5:1 or more for text: main and secondary text on the page, the page image, the surface and the sidebar; links and destructive actions on the page and the surface; `--forge-on-accent` on `--forge-accent`; `--forge-on-nav-current` on `--forge-nav-current`; the title on its highlight, or on the page and the surface without one. Keep the focus ring at 3:1 or more on all four backgrounds.
 
