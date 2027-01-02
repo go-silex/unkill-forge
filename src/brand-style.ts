@@ -192,7 +192,9 @@ const style = `
   .forge-notice--success { border-inline-start-color: light-dark(#226446, #9ae6ba) }
   .forge-notice--warn { border-inline-start-color: light-dark(#845415, #ffd092) }
   .forge-notice--error { border-inline-start-color: var(--forge-danger) }
-  :where(.forge-notice--info, .forge-notice--success, .forge-notice--warn, .forge-notice--error) > p:last-child { margin-block-end: 0 }
+  /* The tone, for screen readers, comes before what shows first. */
+  .forge-notice > :where(:first-child, .forge-sr-only + *) { margin-block-start: 0 }
+  .forge-notice > :where(:last-child) { margin-block-end: 0 }
   .forge-connect-endpoint { padding: calc(2 * var(--forge-space)); background: var(--forge-surface); border: 1px solid var(--forge-hairline); border-radius: var(--forge-radius) }
   :where(.forge-connect-endpoint) > h2 { margin-block-start: 0 }
   :where(.forge-connect-endpoint) > p { margin-block-end: 0; color: var(--forge-muted); font-size: var(--forge-text-small) }

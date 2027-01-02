@@ -2,9 +2,16 @@
 
 ## Unreleased
 
-- Administrators can name each folder under **Administration → Folders**, which replaces the tag value wherever Manage shows the folder. Members see every named folder, even empty; an external person only sees a folder when they can read one of its documents. **Upgrade:** apply migration `0037` before activating the new Worker.
+## v3.1.0 — 2027-01-02
+
+**Upgrade from v3.0.1:** apply D1 migration `0037` before activating the new Worker; `bun run deploy` does both in that order. There is no new setting.
+
+**Folder names, sharing with the client and the client preview need a folder family.** Without one in `CATALOGUE_FACETS`, Manage offers none of the three: see [Catalogue filters](docs/self-hosting.md#catalogue-filters) to set it up.
+
+- Administrators can name each folder under **Administration → Folders**, which replaces the tag value wherever Manage shows the folder. Members see every named folder, even empty; an external person only sees a folder when they can read one of its documents.
 - From a folder, **Share with the client** opens the documents you choose to the folder's client group. You review the list first, then see the result for each document. Nothing is selected in advance, a document changed since the review is not shared, and documents added to the folder later stay as they are.
 - **Preview as the client**, in a folder, lists the documents its client group can read. It opens to people who manage a document of the folder, and only gives the number of the documents they cannot open themselves.
+- Notices and review pages are evenly spaced, without large gaps around tables and sentences.
 
 ## v3.0.1 — 2027-01-01
 

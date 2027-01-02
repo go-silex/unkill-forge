@@ -10,4 +10,5 @@ export const creationStyle = `
   .forge-choice__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--forge-space) }
   .forge-choice__review th[scope="row"] { color: var(--forge-ink) }
   .forge-choice__review { display: grid; gap: calc(2 * var(--forge-space)); max-inline-size: 44rem; overflow-wrap: anywhere }
+  .forge-choice__review > * { margin-block: 0 }
 `
